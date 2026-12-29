@@ -481,6 +481,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.098 — Expose nonblocking pipeline readiness to the game
 
 - Tags: #feature #test #concurrency #gpu #rendering #api
+- Progress: Compiled stages are looked up by normalized source, stage and compiler identity
+  across the local, baked and shared tiers. A cached fallback is reused when requested under a
+  different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
+  fallback, then publishes the exact pipeline without a blocking stage compile.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.
@@ -509,6 +513,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.100 — Publish a coherent shader generation during live editing
 
 - Tags: #feature #test #robustness #concurrency #gpu #rendering
+- Progress: Surface stages keep their draw-record paging, virtual base color and material
+  specialization flags in generated fragments. Traced vertex paging uses the same convention.
+  Reload replaces editable source from disk and carries the generated fragments into each
+  rebuilt stage. The Vulkan view fixture edits the shared surface source, rebuilds three
+  dependent pipelines, then verifies a tone-map edit, a rejected save and the original source.
 - Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
   save again while old work and two views are active. Track include dependencies and group
   publication by compatible generation at a frame boundary.
@@ -689,7 +698,24 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   permit it. An already prepared general shader for the requested traversal can draw while the
   specialized shader compiles. In the cold Uplink Gold pass reproducer, the specialization took
   8.6 seconds for the trace dispatch, down from 127.0 seconds. The deterministic stage fixture
-  checks identical reflected ray positions and radiance with both traversals.
+  checks identical reflected ray positions and allows one half-float step of radiance rounding
+  with both traversals.
+- Progress: Scenes with constant materials can use these passes with studio lighting. A live
+  panorama keeps the probe-to-camera visibility test. On the instrumented cold Periscope Silver
+  Turn, probe trace took 20.1 seconds and deferred light took 3.7 seconds. A separate High replay
+  with the Mesa cache populated produced all 35 benchmark images after nine loading frames.
+  The probe, gather, cell refresh and reflection stage fixtures compare the outputs in studio
+  light with both traversals.
+- Progress: Index-matched volumes keep layered transmission and attenuation without scheduling
+  a traced exit. The isolated first Dye Dense dispatch compiled and ran the exit pass in 374.9
+  seconds before culling these bounds. Two High replays with nine loading frames went from 77
+  exit dispatches to zero. A native Vulkan fixture checks the same tinted readback and keeps
+  tracing an exit when the material uses IOR 1.5.
+- Progress: Unmapped thin glass and clear shells can use factor-only probe trace, deferred light,
+  gather and traced reflection shaders. The probe fixture compares light and visibility through
+  tinted panes and absorbing shells and checks that adding a map restores the general variant.
+  Dye Dense Travel and Canopy Single Turn reached nine loading frames and produced their four
+  High replay images without Vulkan validation errors on Lavapipe 26.1.6.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

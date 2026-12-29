@@ -7,25 +7,40 @@ struct VulkanValidationObject
 {
     public
     {
-        type:   VkObjectType
-        handle: u64
-        name:   String
+        type:   VkObjectType     // Vulkan object type reported by the messenger.
+        handle: u64              // Raw Vulkan object handle.
+        name:   String           // Debug name supplied for this object.
+    }
+}
+
+// A queue or command-buffer label attached to a Vulkan diagnostic.
+struct VulkanValidationLabel
+{
+    public
+    {
+        name:  String         // Name supplied for the debug label.
+        color: [4] f32        // RGBA components supplied for the label.
     }
 }
 
 // A copy of the metadata and text received by the validation messenger.
+//
+// Text truncated to its storage limit ends on a UTF-8 character boundary.
+// The report retains up to 16 labels from each list in their callback order.
 struct VulkanValidationMessage
 {
     public
     {
-        id:        String
-        number:    s32
-        severity:  VkDebugUtilsMessageSeverityFlagBitsEXT
-        types:     VkDebugUtilsMessageTypeFlagsEXT
-        text:      String
-        objects:   Array!{VulkanValidationObject}
-        waived:    bool     // A known false positive with a verified submission context.
-        truncated: bool     // The diagnostic exceeded the text or object limit.
+        id:        String                                   // Identifier supplied by the messenger.
+        number:    s32                                      // Numeric identifier supplied by the messenger.
+        severity:  VkDebugUtilsMessageSeverityFlagBitsEXT   // Severity supplied by the messenger.
+        types:     VkDebugUtilsMessageTypeFlagsEXT           // Message categories supplied by the messenger.
+        text:      String                                   // Diagnostic text.
+        objects:   Array!{VulkanValidationObject}           // Objects attached to this diagnostic.
+        waived:    bool                                     // A known false positive with a verified submission context.
+        truncated: bool                                     // The diagnostic exceeded a text, object or label limit.
+        queueLabels: Array!{VulkanValidationLabel}          // Labels attached to the queue.
+        commandBufferLabels: Array!{VulkanValidationLabel}  // Labels attached to the command buffer.
     }
 }
 
@@ -60,6 +75,7 @@ internal impl VulkanValidationLog
 {
     const Capacity = 64_u64
     const MaxObjects = 16_u32
+    const MaxLabels = 16_u32
 
     mtd record(message: *VulkanValidationMessage)
     {
@@ -190,15 +206,46 @@ private func isSplitValidationFalsePositive(log: *VulkanValidationLog, types: Vk
 
 private func copyValidationText(value: string, limit: u64, truncated: *bool)->String
 {
-    let size = Math.min(value.count, limit)
-    if size != value.count
+    var size = Math.min(value.count, limit)
+    if size < value.count
     {
         deref truncated = true
+        // A continuation byte at the cut belongs to a character that does not fit.
+        while size and value[size] & 0xC0 == 0x80
+        {
+            size -= 1
+        }
     }
 
     var result: String
     result.setAllocator(Swag.defaultAllocator())
     result.append(value[0 until size])
+    return result
+}
+
+private func copyValidationLabels(labels: maybe [*] const VkDebugUtilsLabelEXT, total: u32,
+                                  truncated: *bool)->Array!{VulkanValidationLabel}
+{
+    var result: #returntype
+    let count = labels ? Math.min(total, VulkanValidationLog.MaxLabels) : 0
+    if count < total
+    {
+        deref truncated = true
+    }
+
+    if count
+    {
+        let source = unwrap labels
+        result.allocator = Swag.defaultAllocator()
+        result.reserve(count)
+        for index in count
+        {
+            let label = ref source[index]
+            let name = label.pLabelName ? cast(string, cast(const cstring, label.pLabelName)) : ""
+            result.add(VulkanValidationLabel{name: copyValidationText(name, 256, truncated), color: label.color})
+        }
+    }
+
     return result
 }
 
@@ -238,6 +285,8 @@ internal func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsE
             }
         }
 
+        result.queueLabels = copyValidationLabels(info.pQueueLabels, info.queueLabelCount, ref result.truncated)
+        result.commandBufferLabels = copyValidationLabels(info.pCmdBufLabels, info.cmdBufLabelCount, ref result.truncated)
         result.waived = severity == .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT and
                         isSplitValidationFalsePositive(log, types, info, id, message)
     }

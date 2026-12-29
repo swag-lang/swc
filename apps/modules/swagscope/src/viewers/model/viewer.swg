@@ -661,6 +661,7 @@ private struct LoadedModel
     unrealSkyIntensity:         f32 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure = {scale: 0}
+    unrealColorGrade:           Unreal.ColorGrade
 }
 
 private impl LoadedModel
@@ -812,6 +813,8 @@ struct ModelView
     unrealSkyIntensity:         f32                 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
+    unrealColorGradeIntensity:  f32                 = -1
+    unrealFilmCurve:            Vector3
     sceneRadius:                f32                 = 1
     hasSceneLights:             bool
     sunlight:                   f32
@@ -1083,6 +1086,14 @@ impl ModelView
         }
 
         view.setEnvironment(#move .openingSky, extractSun: .usesPanoramaSun())
+        let hasGrade = model.unrealColorGrade.lut.size != 0
+        if hasGrade or .unrealColorGradeIntensity >= 0
+        {
+            view.setColorLut(#move model.unrealColorGrade.lut)
+        }
+
+        .unrealColorGradeIntensity = hasGrade ? model.unrealColorGrade.intensity : -1
+        .unrealFilmCurve           = model.unrealColorGrade.filmCurve
 
         .applyOverlays()
         .applyArrangement()
@@ -1128,6 +1139,16 @@ impl ModelView
             if .unrealFog
             {
                 result.volumetricFog.enabled = true
+            }
+
+            if .unrealFilmCurve.x > 0
+            {
+                result.autoExposure.filmCurve = .unrealFilmCurve
+            }
+
+            if .unrealColorGradeIntensity >= 0
+            {
+                result.colorLutIntensity *= .unrealColorGradeIntensity
             }
 
             if .unrealFixedExposure.scale > 0
@@ -3009,6 +3030,7 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.unrealReport               = #move unreal.report
         result.unrealFiles                = #move unreal.files
         result.unrealSkyIntensity         = unreal.skyIntensity
+        result.unrealColorGrade           = #move unreal.colorGrade
         result.unrealFog                  = result.scene.fog.density > 0
         let meter = result.scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100

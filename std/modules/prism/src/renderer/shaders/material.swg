@@ -3,8 +3,6 @@
 
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
 const ReflectionMapIndex = 20_u32
-const HasVirtualBaseColor = false
-const HasMaterialShader   = false
 
 // Interface between a material asset's Swag function and the raster passes.
 struct MaterialShaderInput

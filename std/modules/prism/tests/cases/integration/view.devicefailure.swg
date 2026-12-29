@@ -106,9 +106,10 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let frame = view.request({}, 4, 4, {})
     let pick  = view.requestPick(2, 2, 1)
     var result: ViewPick
-    Swag.require(not view.takePick(pick, ref result))
+    Swag.require(not view.takePick(pick, ref result) and not view.status().deviceLost)
 
     g_ViewPollResult = .VK_ERROR_DEVICE_LOST
+    let beforeLoss = Time.monotonicTicks()
     var error: Swag.Error
     discard catch view.drawBorrowedRequest() into error
     if error.value() is ResultError as native
@@ -121,13 +122,17 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     }
 
     let status = view.status()
-    Swag.check(status.completedFrame == frame and not status.failure.isEmpty())
+    Swag.check(status.completedFrame == frame and status.deviceLost and not status.failure.isEmpty())
+    Swag.check(not status.deviceLossFrame and status.deviceLossObservedAt >= beforeLoss and
+               status.deviceLossObservedAt <= Time.monotonicTicks())
     Swag.check(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
-    Swag.check(view.takePick(pick, ref result) and not result.available)
+    Swag.check(view.takePick(pick, ref result) and not result.available and result.frameRequest == 1)
     let laterFrame = view.request({}, 4, 4, {})
     let laterPick  = view.requestPick(2, 2, 1)
-    Swag.check(view.status().completedFrame == laterFrame and not view.hasRequest())
-    Swag.check(view.takePick(laterPick, ref result) and not result.available)
+    let retiredStatus = view.status()
+    Swag.check(retiredStatus.completedFrame == laterFrame and retiredStatus.deviceLost and not view.hasRequest())
+    Swag.check(not retiredStatus.deviceLossFrame and retiredStatus.deviceLossObservedAt == status.deviceLossObservedAt)
+    Swag.check(view.takePick(laterPick, ref result) and not result.available and result.frameRequest == 1)
 
     // A later poll can see a pending driver response, even after another observer saw the loss.
     g_ViewPollResult = .VK_TIMEOUT
@@ -218,14 +223,59 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let cause = error.value()
     Swag.require(cause and Gpu.isDeviceLoss(cause), "the owner step hid the loss from the failing submission")
     let terminal = view.status()
-    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
+    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed and terminal.deviceLost)
     Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
     Swag.require(terminal.completedTiming.requestedAt >= posted and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
+    Swag.require(terminal.deviceLossFrame == failed and terminal.deviceLossObservedAt >= terminal.completedTiming.publishedAt)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())
 
     let retired = view.request(camera, 32, 24, {})
     let latest  = view.status()
     Swag.require(latest.completedFrame == retired and not view.hasRequest())
     Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
+    Swag.require(latest.deviceLossFrame == failed and latest.deviceLossObservedAt == terminal.deviceLossObservedAt)
+}
+
+struct OwnedDeviceLossOverlay {}
+
+impl IRenderOverlay for OwnedDeviceLossOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        try Gpu.Vulkan.check(.VK_ERROR_DEVICE_LOST, "injected loss while declaring an owned frame")
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// Both overlapped rendering and synchronous picking retire an owned view on device loss.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for picking in [false, true]
+    {
+        var overlay: OwnedDeviceLossOverlay
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        let view = expect View.open(shaderFallbacks: false)
+        defer View.close(view)
+        view.setProfiling(false)
+        view.setRenderSettings(cpuRenderSettings())
+        view.setOverlays(overlays)
+
+        let failed = view.request({}, 24, 16, {}, picking)
+        Threading.waitUntil("the owned frame publishes its submission failure", func|view, failed|()->bool
+                            => view.status().completedFrame == failed)
+        let status = view.status()
+        Swag.require(status.deviceLost and status.failure.contains("injected loss while declaring an owned frame"))
+        Swag.require(status.completedTiming.requestedAt and status.completedTiming.publishedAt >= status.completedTiming.requestedAt)
+        Swag.require(status.deviceLossFrame == failed and status.deviceLossObservedAt >= status.completedTiming.publishedAt)
+
+        let later = view.request({}, 24, 16, {})
+        let retired = view.status()
+        Swag.require(retired.completedFrame == later and not retired.completedTiming.publishedAt and not view.hasRequest(),
+                     "the owned view accepted another frame after its render job reported device loss")
+        Swag.require(retired.failure == status.failure and view.takeFrame().pixels.isEmpty())
+        Swag.require(retired.deviceLossFrame == failed and retired.deviceLossObservedAt == status.deviceLossObservedAt)
+    }
 }

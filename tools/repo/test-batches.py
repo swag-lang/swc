@@ -1,6 +1,6 @@
 """Run the headless tests of std and application modules in parallel batches of files.
 
-Usage: tool.py batches [dm] [-bc release|devmode] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
+Usage: tool.py batches [dm] [-bc release|devmode] [--debug] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
 
 One process per module stops at the first test that panics and hides every failure after it. This
 runner splits each module into batches of files, has the compiler build and run one executable per
@@ -226,10 +226,14 @@ def functional_environment(environment, platform, configuration, checks=None):
 
 class Runner:
     def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None,
-                 costs=None, missing=()):
+                 costs=None, missing=(), *, debug=False):
         self.compiler, self.tag, self.environment = compiler, tag, environment
-        self.source_root, self.configuration, self.workers = source_root, configuration, workers
+        self.source_root, self.workers = source_root, workers
         self.logs, self.timeout = logs, timeout
+        self.debug = debug
+        self.compiler_flags = ['--build-cfg', configuration, '--no-test-jit']
+        if debug:
+            self.compiler_flags.append('--debug')
         self.jobs = queue.Queue()
         self.lock = threading.Lock()
         self.count = 0
@@ -261,7 +265,7 @@ class Runner:
         for name in self.missing:
             if any(tagged_with(name).search(text) for text in texts):
                 tag += ['--test-tag', '!' + name]
-        options = ['--build-cfg', self.configuration, *selection, *tag, '--no-test-jit', *options]
+        options = [*self.compiler_flags, *selection, *tag, *options]
         return module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
 
     def execute(self, command):
@@ -274,13 +278,19 @@ class Runner:
 
     def build(self, workspace, module):
         """Build the module and what it imports once, before batches compile it side by side."""
-        options = ['--build-cfg', self.configuration, '--test-tag', BUILD_ONLY_TAG, '--no-test-jit']
+        options = [*self.compiler_flags, '--test-tag', BUILD_ONLY_TAG]
         command = module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
         return self.execute(command)
 
     def launch(self, workspace, module, files):
         output_directory = self.logs / 'out' / threading.current_thread().name
-        return self.execute(self.command(workspace, module, files, ['--out-dir', str(output_directory)]))
+        if self.debug:
+            output_directory.mkdir(parents=True, exist_ok=True)
+            output_directory = Path(tempfile.mkdtemp(prefix=f'{module}-', dir=output_directory))
+        status, output = self.execute(self.command(workspace, module, files, ['--out-dir', str(output_directory)]))
+        if self.debug:
+            output = f'debug artifact directory: {output_directory}\n{output}'
+        return status, output
 
     def report(self, workspace, module, name, status, message, log):
         print(f'fail {workspace}/{module} {name} exit={status & 0xffffffff:#x} {message} log={log}', flush=True)
@@ -358,6 +368,7 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(prog='tool.py batches', description=__doc__.split('\n\n', 1)[1],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('-bc', '--build-cfg', choices=('release', 'devmode'))
+    parser.add_argument('--debug', action='store_true', help='build with debug symbols and keep each batch executable')
     parser.add_argument('--goldens', action='store_true', help='run the goldens, in Release')
     parser.add_argument('--vulkan', action='store_true', help='run the Vulkan integrations, in Release')
     parser.add_argument('--long', action='store_true', help='with --vulkan, run the tests too slow for a software driver')
@@ -391,7 +402,8 @@ def main(arguments=None):
     begin = time.monotonic()
     costs_path = root / '.output/batch-costs.json'
     costs = read_costs(costs_path)
-    pass_name = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
+    normal_pass = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
+    pass_name = f'{normal_pass}-debug' if args.debug else normal_pass
     # A test that needs a capability this host lacks is skipped, never reported as a failure.
     missing = {f'needs.{name}' for name, available in probe_capabilities().items() if not available}
     for name in sorted(missing):
@@ -402,7 +414,7 @@ def main(arguments=None):
         state = 'off' if 'PRISM_CPU_UNCHECKED' in environment else 'on'
         print(f'shader checks of the Prism tests: {state}', flush=True)
     runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag, environment,
-                    costs.get(pass_name), missing)
+                    costs.get(pass_name, costs.get(normal_pass)), missing, debug=args.debug)
     broken = 0
     for workspace, module in select_modules(root, args.module):
         if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag, missing=missing):

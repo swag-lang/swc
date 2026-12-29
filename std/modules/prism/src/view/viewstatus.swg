@@ -18,6 +18,12 @@ struct ViewCompletionTiming
 }
 
 // Reports the render worker's progress and its latest error.
+//
+// `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
+// with this error. The first loss keeps its frame and observation time while later requests
+// retire. Create a new view on a working device to resume drawing.
+// `presentedAt` uses [[Core.Time.monotonicTicks]] from the host notification. A presenter can
+// notify the view while painting, before the hardware displays that frame.
 struct ViewStatus
 {
     public
@@ -25,11 +31,25 @@ struct ViewStatus
         requestedFrame:   u64                // Most recent request serial, or zero before the first request.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
-        failure:          String             // Startup or frame failure, or an empty string.
+        failure:          String             // Startup, frame or device failure, or an empty string.
         drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
+        completedOriginRevision: u64         // Coordinate origin of that request's world, or zero when unspecified.
+        deviceLost:       bool               // Whether this view has observed terminal device loss.
+        deviceLossFrame:  u64                // Request serial that reported the loss, or zero when no frame reported it.
+        deviceLossObservedAt: u64            // Host monotonic ticks when the view recorded the first loss, or zero before loss.
+        replacedRequests: u64                // Requests replaced by newer requests before rendering started.
+        lastReplacedFrame: u64               // Serial of the latest replaced request, or zero before a replacement.
+        skippedReadbacks:  u64               // Frame readbacks skipped when a newer copy completed in the same poll.
+        lastSkippedReadbackFrame: u64        // Latest frame serial counted in `skippedReadbacks`, or zero before a skip.
+        replacedUnreadFrames: u64            // Published CPU images replaced before [[Prism.View.takeFrame]].
+        lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
+        skippedBorrowedFrames: u64           // Borrowed frame offers superseded by a frame taken by the presenter.
+        lastSkippedBorrowedFrame: u64        // Highest serial counted in `skippedBorrowedFrames`, or zero before a skip.
+        presentedFrame:   u64                // Current serial reported by [[Prism.View.setPresentedFrame]], or zero when released.
+        presentedAt:      u64                // Host time of the first notification for the current serial, or zero when released.
     }
 }
 

@@ -20,6 +20,9 @@ RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
 MORPH_COUNTS = (0, 1, 16, 128, 4096)
 PREFIX_MODES = ('Graphics join', 'Graphics early', 'Queue join', 'Queue early',
                 'Graphics prefix first', 'Queue prefix first')
+ENCODING_MODES = ('Serial', 'Threshold 1,024', 'Parallel')
+ENCODING_SHAPES = tuple((lists, commands, mode) for lists in (1, 4, 16)
+                        for commands in (1023, 1024, 1025, 8192) for mode in range(len(ENCODING_MODES)))
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
@@ -38,7 +41,7 @@ RECORD_LAYOUT_CASES = {
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout'):
+    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout', 'native-encoding'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -47,7 +50,7 @@ def build(compiler, output, scenario):
     sources = sorted((module / 'src').rglob('*.swg'))
     if scenario == 'queue-boundary':
         sources.append(module / 'tests/helpers/deviceproxy.swg')
-    elif scenario not in ('handoff', 'deformation', 'morphs'):
+    elif scenario not in ('handoff', 'deformation', 'morphs', 'native-encoding'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -60,11 +63,12 @@ def build(compiler, output, scenario):
 
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
-               worker_occupancy=None, cadence_gaps=False):
+               worker_occupancy=None, cadence_gaps=False, cadence_contention=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
-               PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)))
+               PRISM_HOST_CADENCE_GAPS=str(int(cadence_gaps)),
+               PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -370,6 +374,52 @@ def record_layout_samples(log):
     return frequency, groups, workers
 
 
+def encoding_samples(log, worker_occupancy):
+    groups = {shape: {} for shape in ENCODING_SHAPES}
+    clock = workers = held = software = validation = adapter = None
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('encoding adapter '):
+            adapter = line.removeprefix('encoding adapter ')
+        elif line.startswith('encoding clock '):
+            _, _, frequency, _, available, _, occupied, _, cpu, _, checked = line.split()
+            clock, workers, held, software, validation = map(int, (frequency, available, occupied, cpu, checked))
+        elif line.startswith('encoding sample '):
+            lists, commands, mode, tick, elapsed, lead, span, longest, parallel = map(int, line.split()[2:])
+            group = groups[lists, commands, mode]
+            expected_parallel = lists if lists > 1 and (mode == 2 or (mode == 1 and commands >= 1024)) else 0
+            if (tick in group or parallel != expected_parallel or min(elapsed, lead, span, longest) < 0
+                    or longest > span or lead + span > elapsed):
+                raise ValueError(f'{log}: invalid encoding sample for {lists} lists, {commands} commands, mode {mode}')
+            group[tick] = elapsed, lead, span, longest
+
+    if (clock is None or clock <= 0 or workers <= 0 or held != workers * (worker_occupancy or 0) // 100
+            or software not in (0, 1) or validation not in (0, 1) or not adapter):
+        raise ValueError(f'{log}: missing or inconsistent encoding replay settings')
+    expected = set(range(100))
+    if any(ticks.keys() != expected for ticks in groups.values()):
+        raise ValueError(f'{log}: incomplete native encoding samples')
+    return clock, groups, (adapter, workers, held, software, validation)
+
+
+def report_encoding(replays):
+    settings = {machine for _, _, machine in replays}
+    if len(settings) != 1:
+        raise ValueError('native encoding replay settings changed across rounds')
+    adapter, workers, held, software, validation = settings.pop()
+    backend = 'software' if software else 'non-software'
+    checked = 'on' if validation else 'off'
+    print(f'{adapter} ({backend}), {workers} runtime workers, {held} held, validation {checked}, {len(replays)} rounds.')
+    print('Median of run p50 / p95 / p99 in microseconds.')
+    print('| Lists | Commands | Encoding | CPU submit | Before first list | Translation span | Longest list |')
+    print('| ---: | ---: | --- | ---: | ---: | ---: | ---: |')
+    for lists, commands, mode in ENCODING_SHAPES:
+        shape = lists, commands, mode
+        timings = [duration_summary([[row[metric] * 1_000_000 / clock for row in groups[shape].values()]
+                                     for clock, groups, _ in replays], (0.5, 0.95, 0.99))
+                   for metric in range(4)]
+        print(f'| {lists} | {commands:,} | {ENCODING_MODES[mode]} | ' + ' | '.join(timings) + ' |')
+
+
 def report_record_layout(replays):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
@@ -439,32 +489,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation',
+                                              'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
+                                              'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
+    parser.add_argument('--cadence-contention', action='store_true',
+                        help='compare secondary view ordering with aligned refreshes and one available slot')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     parser.add_argument('--worker-occupancy', type=int, choices=(0, 50, 90),
-                        help='hold this percentage of pool workers during an extended scheduling replay')
+                        help='hold this percentage of pool workers in the scheduling or native encoding replay')
     args = parser.parse_args()
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
     if args.trace_views and args.scenario != 'scheduling':
         parser.error('--trace-views requires the scheduling scenario')
-    if args.worker_occupancy is not None and args.scenario != 'scheduling':
-        parser.error('--worker-occupancy requires the scheduling scenario')
+    if args.worker_occupancy is not None and args.scenario not in ('scheduling', 'native-encoding'):
+        parser.error('--worker-occupancy requires scheduling or native-encoding')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
         parser.error('--cadence-gaps requires the cadence scenario')
+    if args.cadence_contention and args.scenario != 'cadence':
+        parser.error('--cadence-contention requires the cadence scenario')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
 
-    if args.scenario == 'cadence':
-        log = output / 'cadence.log'
-        run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps)
+    if args.scenario in ('cadence', 'view-retirement'):
+        log = output / f'{args.scenario}.log'
+        run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps,
+                   cadence_contention=args.cadence_contention)
         for line in log.read_text(encoding='utf-8').splitlines():
             if line.startswith('| '):
                 print(line)
@@ -490,6 +547,8 @@ def main():
             replays.append(prefix_samples(log))
         elif args.scenario == 'record-layout':
             replays.append(record_layout_samples(log))
+        elif args.scenario == 'native-encoding':
+            replays.append(encoding_samples(log, args.worker_occupancy))
         else:
             replay, workers = samples(log, args.worker_occupancy)
             replays.append(replay)
@@ -517,6 +576,10 @@ def main():
         return
     if args.scenario == 'record-layout':
         report_record_layout(replays)
+        return
+
+    if args.scenario == 'native-encoding':
+        report_encoding(replays)
         return
 
     if len(counts) != 1:

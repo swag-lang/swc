@@ -62,16 +62,29 @@ impl VulkanDevice
     }
 }
 
+private func validateVulkanWindow(drawable: Env.XcbDrawable) fail
+{
+    if not drawable.connection or not drawable.visual or not drawable.window
+    {
+        fail Errors.BadParameterError{"Vulkan presentation needs a live XCB drawable"}
+    }
+}
+
 public impl VulkanDevice
 {
+    // Reports which adapters support presenting to this window before opening a logical device.
+    // An empty `presentationRequirement` on a checked adapter means it meets the startup checks.
+    func adaptersForWindow(drawable: Env.XcbDrawable, requiredQueues: VulkanQueueRequirements = .None,
+                          requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+    {
+        try validateVulkanWindow(drawable)
+        return try inspectAdapters(requiredQueues, requiredCoreFeatures, ref drawable)
+    }
+
     // Opens a Vulkan device for an XCB window. The device does not keep the drawable.
     func openForWindow(drawable: Env.XcbDrawable, options: VulkanDeviceOptions = {}, services: maybe WindowDeviceServicesFactory = null)->*VulkanDevice fail
     {
-        if not drawable.connection or not drawable.visual or not drawable.window
-        {
-            fail Errors.BadParameterError{"Vulkan presentation needs a live XCB drawable"}
-        }
-
+        try validateVulkanWindow(drawable)
         let stores = services ? try services(options) : WindowDeviceServices{}
         return try openWithPresentation(options, stores.shaders, stores.directory, stores.profile, pipelineStore: stores.pipelines, presentation: ref drawable)
     }

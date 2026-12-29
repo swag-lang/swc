@@ -511,7 +511,8 @@ impl Tracer
     // Returns the light that goes on along a ray through a smooth sheet without thickness.
     mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
     {
-        let glass    = .scene.surface!{.None}(sheet, direction)
+        const Parts = (Mode & .CoverageFactors) != .None ? SurfaceParts.MaterialFactors : .None
+        let glass    = .scene.surface!{Parts}(sheet, direction)
         let material = .scene.material(glass.material)
         let ior      = Swag.max(material.coverage.w, 0)
         var fresnel  = 0.0_f32

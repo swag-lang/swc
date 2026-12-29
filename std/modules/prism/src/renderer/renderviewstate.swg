@@ -91,6 +91,7 @@ impl RenderViewState
         }
 
         .levelFades.clear()
+        .gpuCulling.cut.classicStride = 0
         .shadows.resetCascadeEye()
         .occlusion.reset()
         .virtualTextureFeedback.reset()

@@ -17,6 +17,9 @@ internal func readVulkanShaderIntegerFeatures(caps: *DeviceFeatures, core: *cons
     caps.fragmentInt64Atomics = caps.bufferInt64Atomics and core.fragmentStoresAndAtomics != 0
 }
 
+private func supportsVulkanIndirectCount(core: *const VkPhysicalDeviceFeatures, features12: *const VkPhysicalDeviceVulkan12Features)->bool
+    => features12.drawIndirectCount != 0 and core.multiDrawIndirect != 0 and core.drawIndirectFirstInstance != 0
+
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
@@ -34,6 +37,41 @@ enum VulkanQueueRequirements
     None = 0              // Allow submission kinds to share the graphics queue.
     DedicatedCompute      // Require a compute-capable family without graphics.
     DedicatedTransfer     // Require a transfer-capable family without graphics or compute.
+}
+
+// Optional Vulkan core capabilities a host can require when selecting an adapter.
+#[Swag.EnumFlags]
+enum VulkanCoreRequirements
+{
+    None = 0              // Use the ordinary device requirements.
+    ShaderInt64           // 64-bit integer computations in shaders.
+    BufferInt64Atomics    // 64-bit atomic operations on shader buffer data.
+    SharedInt64Atomics    // 64-bit atomic operations on workgroup shared data.
+    IndirectCount         // Multi-draw indirect calls whose count comes from a buffer, including nonzero first instances.
+}
+
+// Returns the first unmet capability from the host's additional requirements.
+internal func missingVulkanCoreRequirement(requirements: VulkanCoreRequirements, core: *const VkPhysicalDeviceFeatures,
+                                           features12: *const VkPhysicalDeviceVulkan12Features)->string
+{
+    if not requirements
+    {
+        return ""
+    }
+
+    var caps: DeviceFeatures
+    readVulkanShaderIntegerFeatures(ref caps, core, features12)
+    let choices: [?] struct {feature: VulkanCoreRequirements, supported: bool, name: string} = [
+        {.ShaderInt64,        caps.shaderInt64,                              "shaderInt64"},
+        {.BufferInt64Atomics, caps.bufferInt64Atomics,                       "shaderBufferInt64Atomics"},
+        {.SharedInt64Atomics, caps.sharedInt64Atomics,                       "shaderSharedInt64Atomics"},
+        {.IndirectCount,      supportsVulkanIndirectCount(core, features12), "multi-draw indirect count"}]
+    for choice in choices where (requirements & choice.feature) and not choice.supported
+    {
+        return choice.name
+    }
+
+    return ""
 }
 
 // Options of [[Gpu.VulkanDevice.open]].
@@ -72,6 +110,9 @@ struct VulkanDeviceOptions
 
         // Limits adapter selection to devices with the requested independent queue families.
         requiredQueues: VulkanQueueRequirements
+
+        // Limits adapter selection to devices that support these additional core capabilities.
+        requiredCoreFeatures: VulkanCoreRequirements
     }
 }
 
@@ -114,7 +155,9 @@ internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProper
     return result
 }
 
-// A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
+// A physical adapter reported by Vulkan device discovery.
+// The Vulkan 1.2 and 1.3 snapshots have empty feature bits below their respective API versions.
+// Compare the physical feature bits with [[Gpu.VulkanDevice.features]] for an opened device.
 struct VulkanAdapter
 {
     public readonly
@@ -128,6 +171,11 @@ struct VulkanAdapter
         headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
         queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
         limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
+        coreFeatures:        VkPhysicalDeviceFeatures         // Vulkan 1.0 features available on the physical adapter.
+        vulkan12Features:    VkPhysicalDeviceVulkan12Features // Available features promoted to Vulkan 1.2. `pNext` is null.
+        vulkan13Features:    VkPhysicalDeviceVulkan13Features // Available features promoted to Vulkan 1.3. `pNext` is null.
+        presentationChecked: bool                      // Whether this report checks a host window.
+        presentationRequirement: String                // First missing window prerequisite when checked, or empty.
     }
 }
 
@@ -797,6 +845,14 @@ impl VulkanDevice
     }
 }
 
+private struct VulkanAdapterFeatureQuery
+{
+    core:             VkPhysicalDeviceFeatures
+    version12:        VkPhysicalDeviceVulkan12Features
+    version13:        VkPhysicalDeviceVulkan13Features
+    depthClipControl: VkBool32
+}
+
 private struct VulkanRequiredFeature
 {
     supported: VkBool32
@@ -1022,8 +1078,13 @@ internal impl VulkanDevice
                 continue
             }
 
-            let requirement = windowRequirement.count ? windowRequirement :
-                              try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation)
+            var requirement = windowRequirement
+            if not requirement.count
+            {
+                let features = .queryAdapterFeatures(physical, properties.apiVersion)
+                requirement = try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation, ref features)
+            }
+
             if requirement.count
             {
                 if not missing.count
@@ -1093,19 +1154,43 @@ internal impl VulkanDevice
                                          => device.supportsWindowQueue(physical, family, presentation))
     }
 
-    // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
-    mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties, presentation: maybe *const void)->string fail
+    // Reads core feature records from versions the physical adapter supports.
+    private mtd queryAdapterFeatures(physical: VkPhysicalDevice, apiVersion: u32)->VulkanAdapterFeatureQuery
     {
+        var result: #returntype
+        if apiVersion < VK_API_VERSION_1_2
+        {
+            .vki.vkGetPhysicalDeviceFeatures(physical, ref result.core)
+            return result
+        }
+
         var clipControl: VkPhysicalDeviceDepthClipControlFeaturesEXT
-        var features13 = VkPhysicalDeviceVulkan13Features{pNext: ref clipControl}
-        var features12 = VkPhysicalDeviceVulkan12Features{pNext: ref features13}
-        var features   = VkPhysicalDeviceFeatures2{pNext: ref features12}
+        if apiVersion >= VK_API_VERSION_1_3
+        {
+            result.version12.pNext = ref result.version13
+            result.version13.pNext = ref clipControl
+        }
+
+        var features = VkPhysicalDeviceFeatures2{pNext: ref result.version12}
         .vki.vkGetPhysicalDeviceFeatures2(physical, ref features)
+        result.core             = features.features
+        result.depthClipControl = clipControl.depthClipControl
+        result.version12.pNext  = null
+        result.version13.pNext  = null
+        return result
+    }
+
+    // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
+    private mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties,
+                                         presentation: maybe *const void, features: *const VulkanAdapterFeatureQuery)->string fail
+    {
+        let features12 = ref features.version12
+        let features13 = ref features.version13
         let required: [?] VulkanRequiredFeature = [
             {features13.dynamicRendering,                              "dynamicRendering"},
             {features13.synchronization2,                              "synchronization2"},
             {features12.timelineSemaphore,                             "timelineSemaphore"},
-            {clipControl.depthClipControl,                             "depthClipControl"},
+            {features.depthClipControl,                                "depthClipControl"},
             {features12.runtimeDescriptorArray,                        "runtimeDescriptorArray"},
             {features12.descriptorBindingPartiallyBound,               "descriptorBindingPartiallyBound"},
             {features12.descriptorBindingVariableDescriptorCount,      "descriptorBindingVariableDescriptorCount"},
@@ -1147,6 +1232,12 @@ internal impl VulkanDevice
         if (.options.requiredQueues & .DedicatedTransfer) and chosen.transfer == Swag.U32.Max
         {
             return "a dedicated transfer queue family"
+        }
+
+        let requiredCore = missingVulkanCoreRequirement(.options.requiredCoreFeatures, ref features.core, features12)
+        if requiredCore.count
+        {
+            return requiredCore
         }
 
         if presentation
@@ -1243,9 +1334,7 @@ internal impl VulkanDevice
         .windowPresentFences = presentFeatures.swapchainMaintenance1 != 0
         .deviceAddress       = probe12.bufferDeviceAddress != 0
         .multiDrawIndirect   = supported.multiDrawIndirect != 0
-        .indirectCount       = probe12.drawIndirectCount != 0 and
-                               .multiDrawIndirect and
-                               supported.drawIndirectFirstInstance != 0
+        .indirectCount       = supportsVulkanIndirectCount(ref supported, ref probe12)
         readVulkanShaderIntegerFeatures(ref .caps, ref probe.features, ref probe12)
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
@@ -1743,13 +1832,18 @@ impl VulkanDevice
     //
     // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
-    // `headlessRequirement` includes the queue families requested in `requiredQueues`.
-    func adapters(requiredQueues: VulkanQueueRequirements = .None)->Array!{VulkanAdapter} fail
+    // `headlessRequirement` includes the queue and core requirements supplied by the host.
+    func adapters(requiredQueues: VulkanQueueRequirements = .None, requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+        => try inspectAdapters(requiredQueues, requiredCoreFeatures, null)
+
+    internal func inspectAdapters(requiredQueues: VulkanQueueRequirements, requiredCoreFeatures: VulkanCoreRequirements,
+                                   presentation: maybe *const void)->Array!{VulkanAdapter} fail
     {
         let probe = allocate()
         defer VulkanDevice.close(probe)
-        probe.options.requiredQueues = requiredQueues
-        discard try probe.createInstance(null, null, presentation: false)
+        probe.options.requiredQueues       = requiredQueues
+        probe.options.requiredCoreFeatures = requiredCoreFeatures
+        let windowRequirement = try probe.createInstance(null, null, presentation: presentation != null)
         let devices = try probe.physicalDevices()
         var result: #returntype
         result.reserve(devices.count)
@@ -1757,15 +1851,30 @@ impl VulkanDevice
         {
             var properties: VkPhysicalDeviceProperties
             probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            let features = probe.queryAdapterFeatures(physical, properties.apiVersion)
             let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
             var families    = probe.physicalQueueFamilies(physical)
-            let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" :
-                              try probe.missingDeviceRequirement(physical, families.toSlice(), null)
+            let tooOld = properties.apiVersion < VK_API_VERSION_1_3
+            let headlessRequirement = tooOld ? "Vulkan 1.3" :
+                                      try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features)
+            var presentationRequirement = ""
+            if presentation
+            {
+                presentationRequirement = tooOld ? "Vulkan 1.3" : windowRequirement
+                if not presentationRequirement.count
+                {
+                    presentationRequirement = try probe.missingDeviceRequirement(physical, families.toSlice(), presentation, ref features)
+                }
+            }
+
             result.add(VulkanAdapter{id: id, name: String.from(toString(properties.deviceName)),
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
-                                     headlessRequirement: String.from(requirement), queueFamilies: #move families,
-                                     limits: properties.limits})
+                                     headlessRequirement: String.from(headlessRequirement), queueFamilies: #move families,
+                                     limits: properties.limits, coreFeatures: features.core,
+                                     vulkan12Features: features.version12, vulkan13Features: features.version13,
+                                     presentationChecked: presentation != null,
+                                     presentationRequirement: String.from(presentationRequirement)})
         }
 
         return result

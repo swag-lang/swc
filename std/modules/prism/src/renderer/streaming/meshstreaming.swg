@@ -316,6 +316,8 @@ internal struct MeshUploadRetry
     level:      u32
     meshRoom:   u64
     deviceRoom: u64
+    heapMask:   u32
+    heapRoom:   [Gpu.MaxDeviceMemoryHeaps] u64
 }
 
 // One primitive of the scene the renderer streams.
@@ -3202,7 +3204,8 @@ internal impl Renderer
 
     // Publishes level `level` once all of its geometry has been written.
     mtd publishMeshLevel(streamed: *StreamedMesh, level: u32, geometry: GeometryView, head: StreamedGeometry,
-                         buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
+                         buffers: GeometryBuffers, bounds: maybe *const WorldBox = null,
+                         loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})
     {
         let count = cast(u32, streamed.levels.count)
         let error = streamed.levels[level].error
@@ -3261,7 +3264,7 @@ internal impl Renderer
         // The proxy enters the traced scene at its next update.
         if level == streamed.proxy and streamed.proxyBound >= 0 and .rayScene.uploaded
         {
-            .rayScene.stage(streamed.primitive, geometry, error)
+            .rayScene.stage(streamed.primitive, geometry, error, loader: loader, request: request)
         }
 
         if level < gpu.levelResident
@@ -3561,7 +3564,7 @@ internal impl Renderer
 
             catch transfer.write(view, room, spent, ref streaming.bytes) as error
             {
-                if not transfer.progress and error is GpuMemoryBudgetError
+                if not transfer.progress and Gpu.isMemoryExhaustion(error)
                 {
                     transfer.release()
                 }
@@ -3637,7 +3640,9 @@ internal impl Renderer
             if buffers.vertices.isValid()
             {
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(slot.request) : null
-                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(slot.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, slot.request)
+                profile.finish()
                 streaming.forget(slot.request)
                 slot.request = {}
                 slot.ready   = false
@@ -3663,7 +3668,9 @@ internal impl Renderer
             }
 
             let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+            let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh")
             .publishGeometry(streamed.primitive, geometry.view, buffers, bounds)
+            profile.finish()
             if streamed.scatterAnchorQuads
             {
                 let side = cast(u64, streamed.scatterAnchorQuads) + 1
@@ -3677,7 +3684,7 @@ internal impl Renderer
 
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
-                .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)
+                .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound, ref streaming.loader, delivery.request)
             }
 
             streamed.wholeBytes  = buffers.bytes
@@ -3713,7 +3720,9 @@ internal impl Renderer
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
-                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
 
             streamed.awaitingClusters = cooked.pagedPack and not streamed.packless
@@ -3742,8 +3751,8 @@ internal impl Renderer
                 let buffers = catch .uploadMeshGeometry(streaming, delivery, cast(u32, level), geometry.view, spent) into failure orelse GeometryBuffers{}
                 if not failure.isEmpty()
                 {
-                    let error = failure.value()
-                    if level < streamed.proxy and error is GpuMemoryBudgetError
+                    let error = unwrap failure.value()
+                    if level < streamed.proxy and Gpu.isMemoryExhaustion(error)
                     {
                         break
                     }
@@ -3757,7 +3766,9 @@ internal impl Renderer
                 }
 
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request, part) : null
-                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
         }
 
@@ -3797,7 +3808,7 @@ internal impl Renderer
 
     // Let queued reads use the staging of a refused destination. The source or pack can replay
     // this load when device or mesh headroom grows. Eager cook input cannot be reopened here.
-    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery)
+    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, error: any)
     {
         let mesh = ref streaming.meshes[delivery.mesh]
         if mesh.uploadRetry or
@@ -3807,7 +3818,17 @@ internal impl Renderer
             return
         }
 
-        streaming.retryUploads.add({delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()})
+        var retry = MeshUploadRetry{delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()}
+        if error is Gpu.Vulkan.ResultError as failure
+        {
+            retry.heapMask = failure.memoryHeaps & ((1_u32 << .deviceMemory.heapCount) - 1)
+            for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
+            {
+                retry.heapRoom[index] = meshHeapRoom(heap)
+            }
+        }
+
+        streaming.retryUploads.add(retry)
         mesh.uploadRetry = cast(u32, streaming.retryUploads.count)
         streaming.forget(delivery.request)
         if delivery.level == MeshStreaming.Whole
@@ -3820,6 +3841,30 @@ internal impl Renderer
             slot.request = {}
             slot.ready   = false
         }
+    }
+
+    private func meshHeapRoom(heap: Gpu.DeviceMemoryHeap)->u64 => heap.budget - Math.min(heap.budget, heap.usage)
+
+    private mtd const hasMeshRetryRoom(retry: *const MeshUploadRetry, meshRoom, deviceRoom: u64)->bool
+    {
+        if retry.heapMask
+        {
+            for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
+            {
+                if meshHeapRoom(heap) > retry.heapRoom[index]
+                {
+                    return true
+                }
+            }
+
+            // Measured room on another heap cannot satisfy this allocation.
+            if .deviceMemory.measured
+            {
+                return false
+            }
+        }
+
+        return meshRoom > retry.meshRoom or deviceRoom > retry.deviceRoom
     }
 
     mtd retryBlockedMeshUploads(streaming: *MeshStreaming)
@@ -3842,22 +3887,24 @@ internal impl Renderer
         for _ in Math.min(streaming.retryUploads.count, 16)
         {
             streaming.nextUploadRetry %= streaming.retryUploads.count
-            let retry = streaming.retryUploads[streaming.nextUploadRetry]
-            if meshRoom <= retry.meshRoom and deviceRoom <= retry.deviceRoom
+            let retry = ref streaming.retryUploads[streaming.nextUploadRetry]
+            if not .hasMeshRetryRoom(retry, meshRoom, deviceRoom)
             {
                 streaming.nextUploadRetry += 1
                 continue
             }
 
-            streaming.clearUploadRetry(retry.mesh)
-            let mesh = ref streaming.meshes[retry.mesh]
-            if retry.level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
+            let meshIndex = retry.mesh
+            let level     = retry.level
+            streaming.clearUploadRetry(meshIndex)
+            let mesh = ref streaming.meshes[meshIndex]
+            if level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
             {
-                streaming.loadWhole(retry.mesh, mesh.wholeCooking, retry: mesh.retriedRead)
+                streaming.loadWhole(meshIndex, mesh.wholeCooking, retry: mesh.retriedRead)
             }
             else
             {
-                streaming.updateLevels(retry.mesh)
+                streaming.updateLevels(meshIndex)
             }
 
             // One return to the loader leaves headroom for independent work and gives it a new sample.

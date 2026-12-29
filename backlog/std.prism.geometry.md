@@ -778,24 +778,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
 
-### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
-
-- Tags: #bug #gpu #rendering #3d
-- Evidence: the GPU cluster gate's classic draw uses one error
-  threshold each frame. With the default hysteresis, a CPU draw
-  that just switched to fine holds it until the coarse error
-  falls below 0.75 pixels. The GPU fallback can alternate levels
-  as the coarse error moves between 0.99 and 1.01 pixels.
-- Next: exercise that oscillation with all levels resident and
-  the gate consistently choosing classic draws. Preserve the
-  previous drawable level for the view and instance generation.
-- Done when: the fallback follows the configured hysteresis
-  and still switches after crossing the actual exit threshold.
-  Starting coarse, alternate 0.99 and 1.01 px for 120 frames with fades off. Expect
-  one change to fine, then a return at 0.74 px. Verify that recycling the slot resets
-  its history and that an independent camera does not inherit that choice.
-- Related: std.prism.geometry.001
-
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
 - Tags: #bug #rendering #3d
@@ -884,48 +866,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   alignment and the controller cannot present mismatched widths.
 - Related: std.prism.geometry.043, std.prism.streaming.078
 
-### std.prism.geometry.075 — Recompute cluster residency only for hierarchies with changed pages
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: publication or eviction of one page sets a renderer-wide
-  dirty bit. The next GPU cut walks all hierarchies and their pages,
-  rebuilds placement records and propagates group residency even
-  though the table upload already knows which meshes changed.
-- Progress: Page publication and retirement queue the affected mesh for residency refresh.
-  The renderer deduplicates work for each mesh and uploads only the changed word ranges.
-  A topology rebuild refreshes the whole catalog. Failed writes leave the upload pending.
-- Validation: In a CPU replay with RecordingDevice, updating one page in a catalog of
-  4,096 hierarchies with 128 pages each takes under one microsecond at the timer's median
-  resolution, down from 6.46 ms over 512 alternating samples. A native Vulkan budget replay
-  verifies the small root remains available as the larger root is published and retired.
-- Related: std.prism.geometry.006, std.prism.streaming.116
-
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
 
 - Tags: #optim #gpu #3d #streaming
-- Evidence: installing a hierarchy advances the cluster revision.
-  The next GPU cut rebuilds the catalog's topology and index bounds
-  for every previously prepared hierarchy before the new one can draw.
-  Staggered cold headers repeat this work on successive frames.
-- Progress: The streamed header worker prepares immutable GPU cut index bounds for each
-  new hierarchy. Rebuilding the table reuses these words. A hierarchy loaded before GPU
-  cutting is enabled prepares them once on first use.
-- Validation: In 128 paired CPU samples with RecordingDevice, incremental arrivals take
-  a catalog from 48 to 64 hierarchies of 128 groups each. The table rebuild median falls
-  from 26.87 to 0.97 ms and p95 from 43.53 to 1.17 ms. The prepared bounds retain 1 MiB
-  at 64 hierarchies. Prepared and uncached paths write identical topology bytes.
-- Progress: A previously empty header can publish its hierarchy into the unused end of
-  each buffer when the catalog size stays fixed. Existing hierarchies keep their offsets.
-  The upload writes only the new topology, residency and the changed header ranges.
-  Insufficient reserve rebuilds the catalog. A failed write forces a complete retry.
-- Validation: In 128 paired CPU samples with RecordingDevice, 16 arrivals grow a catalog
-  from 64 to 80 hierarchies of 128 groups. The median is 19 µs instead of 805 µs and the
-  median upload is 36,388 bytes instead of 2,638,112. Initial reserve is 582,288 bytes in
-  this replay. Native Vulkan cuts for old and out-of-order new headers match a full rebuild.
-- Next: Keep unchanged ranges when either buffer must grow or the catalog size changes.
+- Next: Preserve unchanged ranges when the mesh catalog grows or its header layout
+  moves. Measure staggered world imports across catalog-size changes.
+- Evidence: Header workers prepare index bounds once. In a fixed-size catalog,
+  filling an empty header writes the new topology and residency only. When the
+  buffers must grow on Vulkan, it copies the existing prefixes on the GPU and
+  keeps their offsets. Catalog-size changes still repack the shared tables.
 - Done when: an added hierarchy does not rebuild unchanged topology
   and the GPU's addressing and cut results match a full rebuild.
-- Related: std.prism.geometry.006, std.prism.geometry.075
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 
@@ -939,8 +891,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and projection in their local frustum planes. At X = ±2^20 the classic raster path
   covers 224 pixels and both cluster paths retain the triangle. The Vulkan replay uses
   a sheared placement and a reflected placement, with an excluded control at the origin.
-- Next: Compare paged raster coverage and classic GPU occlusion at the same offsets.
-  Add a classic GPU occlusion case whose rounded center and extent miss a vertex.
+- Next: Compare packed page raster coverage with the classic raster path at the
+  frustum edge. Classic two-phase occlusion has a perspective regression at the
+  same offsets, recovering visible pixels after an occluder moves.
 - Done when: both cluster and GPU occlusion bounds enclose the
   positions the raster draws, with equivalent results near the origin.
   Repeat across a camera-origin shift with mirrored and sheared transforms.

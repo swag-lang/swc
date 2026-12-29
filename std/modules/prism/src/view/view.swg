@@ -15,6 +15,7 @@ internal struct FrameRequest
     waterTime:     f64
     sceneRevision: u64     // Scene selected when the rendering thread takes the request.
     requestedAt:   u64     // Monotonic tick when the owner handed over this request.
+    originRevision: u64    // Origin of the world prepared for this request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -137,16 +138,26 @@ struct View
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
     requested:        bool
     serial:           u64
+    replacedRequests: u64
+    lastReplacedFrame: u64
     fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
     frame:            Pixel.Image
     picking:          PickingBuffer
     presentedFrame:   u64
+    presentedAt:      u64
     pickSerial:       u64
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
+    completedOriginRevision: u64
+    skippedReadbacks: u64
+    lastSkippedReadbackFrame: u64
+    replacedUnreadFrames: u64
+    lastReplacedUnreadFrame: u64
     framePending:     bool
     deviceFailed:     Swag.AtomicFlag       // Terminal loss observed by the view or its device executor.
+    deviceLossFrame:  u64
+    deviceLossObservedAt: u64
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -321,7 +332,8 @@ impl View
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
     //
     // Returns the request serial at once. A later request replaces a pending request before it
-    // starts rendering. A completed frame carries the serial of its request. `background` is a
+    // starts rendering. [[Prism.View.status]] counts these replacements and reports the last
+    // replaced serial. A completed frame carries the serial of its request. `background` is a
     // display color. After device loss, a new request immediately completes with the device
     // failure and zero completion timestamps.
     #[Swag.Discardable]
@@ -339,9 +351,16 @@ impl View
         .serial += 1
         if .deviceFailed.isRaised()
         {
-            .frameSerial     = .serial
-            .completedTiming = {}
+            .frameSerial             = .serial
+            .completedTiming         = {}
+            .completedOriginRevision = 0
             return .serial
+        }
+
+        if .requested
+        {
+            .replacedRequests += 1
+            .lastReplacedFrame = .wanted.serial
         }
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
@@ -533,13 +552,21 @@ impl View
     }
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
-    // When supplied, `serial` receives the request number of that image, or zero for an empty image.
-    mtd takeFrame(serial: maybe *u64 = null)->Pixel.Image
+    //
+    // When supplied, `serial` and `originRevision` receive the request number and coordinate
+    // origin of that image. Both are zero for an empty image. An unspecified origin is also zero.
+    // [[Prism.View.status]] counts unread images replaced when a newer frame result arrives.
+    mtd takeFrame(serial: maybe *u64 = null, originRevision: maybe *u64 = null)->Pixel.Image
     {
         Sync.scopedLock(ref .mutex)
         if serial
         {
             deref serial = .framePending ? .frameSerial : 0
+        }
+
+        if originRevision
+        {
+            deref originRevision = .framePending ? .completedOriginRevision : 0
         }
 
         if not .framePending
@@ -570,10 +597,16 @@ impl View
     //
     // Pass the serial of a newly displayed frame, or zero to release the previous frame.
     // The serial must still be recent when first supplied. A new scene releases the old pose.
+    // [[Prism.View.status]] records when the presenter first supplied the current serial.
     mtd setPresentedFrame(serial: u64)
     {
         Sync.scopedLock(ref .mutex)
-        .presentedFrame = serial
+        if serial != .presentedFrame
+        {
+            .presentedFrame = serial
+            .presentedAt    = serial ? Time.monotonicTicks() : 0
+        }
+
         if serial and not .firstPresentation.isRaised()
         {
             .firstPresentation.raise()
@@ -587,7 +620,8 @@ impl View
     // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
     // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
     // Geometry and textures use their current residency. A pick does not present a frame or
-    // replace a view request.
+    // replace a view request. When the device is lost, outstanding picks and new requests
+    // complete as unavailable with the serial of their requested frame.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
@@ -604,9 +638,10 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed or .deviceFailed.isRaised()
+        let deviceLost = .deviceFailed.isRaised()
+        if deviceLost or not .frameSerial or .scene or .startupFailed
         {
-            pick.result = {frameRequest: .frameSerial}
+            pick.result = {frameRequest: deviceLost ? frame : .frameSerial}
             pick.ready  = true
         }
         else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
@@ -658,6 +693,20 @@ impl View
         return first
     }
 
+    // Returns the matching request's index, or the end of the queue, with the view mutex held.
+    private mtd const findPick(serial: u64)->u64
+    {
+        let index = .pickLowerBound(serial)
+        return index < .picks.count and .picks[index].request.serial == serial ? index : .picks.count
+    }
+
+    internal mtd hasPendingPick(serial: u64)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let index = .findPick(serial)
+        return index < .picks.count and not .picks[index].ready
+    }
+
     // Copies pending requests in publication order, with the view mutex held.
     internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
     {
@@ -689,13 +738,18 @@ impl View
     internal mtd publishPick(serial: u64, result: ViewPick)
     {
         Sync.scopedLock(ref .mutex)
-        let index = .pickLowerBound(serial)
-        if index == .picks.count or .picks[index].request.serial != serial
+        let index = .findPick(serial)
+        if index == .picks.count
         {
             return
         }
 
         let pick = ref .picks[index]
+        if pick.ready
+        {
+            return
+        }
+
         let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
         if let completion = pick.completion
         {
@@ -718,29 +772,41 @@ impl View
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
-        for ref pick, index in .picks where pick.request.serial == serial and pick.ready
+        let index = .findPick(serial)
+        if index == .picks.count or not .picks[index].ready
         {
-            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
-            .picks.removeAtOrdered(index)
-            return true
+            return false
         }
 
-        return false
+        let pick = ref .picks[index]
+        if pick.request.sceneRevision == .sceneRevision
+        {
+            deref result = pick.result
+        }
+        else
+        {
+            deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
+        }
+
+        .picks.removeAtOrdered(index)
+        return true
     }
 
     // Releases a pending or completed pick without waiting for any work already running.
     mtd cancelPick(serial: u64)
     {
         Sync.scopedLock(ref .mutex)
-        for pick, index in .picks where pick.request.serial == serial
+        let index = .findPick(serial)
+        if index == .picks.count
         {
-            .picks.removeAtOrdered(index)
-            if let completion = pick.completion
-            {
-                completion.publish({frameRequest: .frameSerial})
-            }
-
             return
+        }
+
+        let completion = .picks[index].completion
+        .picks.removeAtOrdered(index)
+        if completion
+        {
+            completion.publish({frameRequest: .frameSerial})
         }
     }
 
@@ -797,9 +863,17 @@ impl View
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
+        let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution, completedTiming: .completedTiming}
+                resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
+                deviceLost: .deviceFailed.isRaised(), deviceLossFrame: .deviceLossFrame,
+                deviceLossObservedAt: .deviceLossObservedAt,
+                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
+                skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
+                replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
+                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial,
+                presentedFrame: .presentedFrame, presentedAt: .presentedAt}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -915,7 +989,7 @@ impl View
         .virtualShadows = stats
     }
 
-    // Returns the reason startup or the last requested frame failed, or an empty string.
+    // Returns the latest startup, frame or terminal device error, or an empty string.
     mtd frameFailure()->String
     {
         Sync.scopedLock(ref .mutex)
@@ -983,29 +1057,40 @@ impl View
 internal impl View
 {
     // Retires queued requests when the device is lost.
-    mtd failDevice(message: #move String, failedRequest = 0_u64)
+    mtd failDevice(message: #move String)
     {
         Sync.scopedLock(ref .mutex)
+        .retireDeviceFailure(#move message, 0)
+    }
+
+    // Call with the view mutex held so the terminal state follows the frame result atomically.
+    mtd retireDeviceFailure(message: #move String, failedRequest: u64)
+    {
         if .deviceFailed.isRaised()
         {
             return
         }
 
-        // Keep the result already published for the request that found the loss. A newer
-        // queued request has no render result or timestamps, so retire it here.
+        // A rendered failure already carries its own error and timestamps. A loss found
+        // while idle or picking leaves the last completed frame's timestamps in place.
         if not failedRequest or failedRequest != .frameSerial or failedRequest != .serial
         {
-            .failure         = #move message
-            .frameSerial     = .serial
-            .completedTiming = {}
+            .failure = #move message
+            if .frameSerial != .serial
+            {
+                .frameSerial             = .serial
+                .completedTiming         = {}
+                .completedOriginRevision = 0
+            }
         }
 
+        .deviceLossFrame      = failedRequest
+        .deviceLossObservedAt = Time.monotonicTicks()
         discard .deviceFailed.raise()
         .requested        = false
         .framePending     = false
         .drawnMeshRegions = 0
 
-        let unavailable = ViewPick{frameRequest: .frameSerial}
         for index in reversed(.picks.count)
         {
             let pick = ref .picks[index]
@@ -1014,6 +1099,7 @@ internal impl View
                 continue
             }
 
+            let unavailable = ViewPick{frameRequest: pick.request.frame}
             if let completion = pick.completion
             {
                 .picks.removeAtOrdered(index)
@@ -1195,6 +1281,8 @@ internal impl View
         {
             if view.deviceFailed.isRaised()
             {
+                renderer.finishFrames()
+                output.presenting.wait()
                 // Leave the view and its profiling state available until its owner closes it.
                 view.wake.wait()
                 if thread.requestEnd.isRaised()
@@ -1235,38 +1323,7 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
-            if pickCopy.pending()
-            {
-                var failed = false
-                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
-                {
-                    failed = true
-                }
-
-                if failed or signaled >= pickCopy.readback.ticket.value
-                {
-                    renderer.finishFrames()
-                    output.presenting.wait()
-                    if failed
-                    {
-                        pickCopy.cancel()
-                    }
-                    else
-                    {
-                        Sync.scopedLock(ref view.mutex)
-                        if view.scene
-                        {
-                            pickCopy.cancel()
-                        }
-                    }
-
-                    pickCopy.publish(view, device)
-                    if failed
-                    {
-                        pickCopy.release(device)
-                    }
-                }
-            }
+            output.publishReadyPick(view, ref renderer, ref pickCopy, signaled)
 
             if signaled != observed and not renderer.hasFrameInFlight()
             {
@@ -1603,7 +1660,7 @@ internal impl View
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
             frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
-            var overlapped = false
+            var overlapped, deviceLost = false
             if failure.isEmpty()
             {
                 catch
@@ -1631,9 +1688,9 @@ internal impl View
                     // A picking frame reads its picking target back at once, and a split frame is
                     // drawn before the next one prepares; another frame goes on meanwhile.
                     overlapped = not request.picking and panes.isEmpty()
-                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
+                    let completed: func||(maybe any) = func|view, vulkan, ref renderer, ref output|(failure: maybe any)
                     {
-                        output.complete(view, ref renderer, vulkan, failure)
+                        output.complete(view, ref renderer, vulkan, Errors.message(failure), failure and Gpu.isDeviceLoss(failure))
                     }
 
                     if not panes.isEmpty()
@@ -1645,6 +1702,7 @@ internal impl View
                         work.extract(ref worlds, profiler)
                         worlds.prepare(view, ref renderer, mirrored, slot)
                         worlds.slots[slot].serial = request.serial
+                        frame.request.originRevision = world.originRevision
                         if work.asksDevice()
                         {
                             failure = work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
@@ -1668,10 +1726,9 @@ internal impl View
                                           mirrored,
                                           view,
                                           target,
-                                          request,
                                           scene.waterSurfaces.toSlice(),
                                           drawn.toSlice(),
-                                          ref frame.picking,
+                                          frame,
                                           overlapped ? completed : null,
                                           ref work,
                                           vulkan,
@@ -1680,12 +1737,13 @@ internal impl View
                 } as error
                 {
                     overlapped = false
+                    deviceLost = Gpu.isDeviceLoss(error)
                     failure    = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 
             // What the scene asked of the renderer goes on when no frame ran it.
-            if not work.isDone()
+            if not deviceLost and not view.deviceFailed.isRaised() and not work.isDone()
             {
                 renderer.finishFrames()
                 work.extract(ref worlds, profiler)
@@ -1703,7 +1761,7 @@ internal impl View
             {
                 // The frames before complete first, in order.
                 renderer.finishFrames()
-                output.complete(view, ref renderer, vulkan, failure)
+                output.complete(view, ref renderer, vulkan, failure, deviceLost)
             }
         }
     }

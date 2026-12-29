@@ -176,6 +176,39 @@ submissions, compared with 1,645 at full rate. Secondary stale samples rise from
 23. Three Lavapipe runs also admit 358 secondary submissions each. The main view
 submits 348 to 353 times with cadence, with oldest sample age of five ticks in each run.
 
+Add `--cadence-contention` to align the secondary deadlines and allow one secondary view
+per host wake. The replay compares choosing the first due feed in declaration order with
+choosing the due feed whose current output expires first. Both policies use the same
+60 Hz main view, monitor and map periods, pause, camera cut and capacity limits. This case
+also accepts `--cadence-gaps` and `--native-cadence`.
+
+With the recording device and no gaps, expiry order reduces the map's oldest sample from
+152 to 13 ticks and its unavailable time from 100 to five ticks. The four monitors together
+have 85 stale ticks, up from 12, and the map falls from 140 to 18. The main view presents
+with the same one-tick maximum age. With skipped host wakes the map's oldest sample falls
+from 152 to 16 ticks, and the main view reaches five ticks under both policies.
+
+## Reconciling view requests at presentation
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-view-retirement --scenario view-retirement
+```
+
+This recording-device replay drives a 60 Hz simulation and wakes the presenter at 30,
+60 or 120 Hz. After 120 warm-up ticks it checks another 600 simulation ticks per case.
+The steady control issues one request per simulation tick. The burst case replaces a
+pending request and delays a copy completion once every 12 ticks. The view then sees
+two completed copies in the same poll. The presenter takes the latest CPU image on each
+wake and otherwise keeps displaying the last one.
+
+The replay accounts for every request serial through `View.status` and `View.takeFrame`.
+It checks that each serial is presented once, replaced before drawing, skipped in a batch
+of completed copies, or published and replaced before the presenter takes it. Delay is
+measured from the request to presentation in simulated
+1/120-second steps. The recording device controls copy completion explicitly, and the
+replay exercises CPU publication and presentation without running a renderer or a window.
+
 ## Final minimap frame after simulation stops
 
 The native Vulkan replay fills both available world packets before the final producer call.
@@ -470,3 +503,63 @@ Each cell gives the median of the runs' p50 and p99 in microseconds.
 With an allowance of two, whole-tick p99 fell from 7.63 to 4.60 ms. Background scheduling
 reduced simulation p99 slightly further in this workload and raised render-tail p99 from
 3.20 to 4.15 ms compared with the shared default.
+
+## Native command translation with occupied workers
+
+The `native-encoding` scenario sends fixed command lists to a headless Vulkan graphics queue.
+It measures 1, 4 and 16 lists with 1,023, 1,024, 1,025 and 8,192 commands per submission.
+Each list begins and ends an empty 4 × 4 pass and sets scissors between those commands.
+The targets are created once. The replay creates no pipelines and issues no draws. Each
+submission completes before the next sample begins.
+
+```sh
+for share in 0 50 90; do
+  taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+    tools/compiler/swc/.output/release/swc "/tmp/prism-encoding-$share" \
+    --scenario native-encoding --workers 3 --rounds 4 --worker-occupancy "$share"
+done
+```
+
+The held jobs wait on an event so the replay isolates the availability of runtime workers.
+The percentages round down to whole workers. With three workers the requested levels hold
+zero, one and two. The replay alternates three encoding thresholds across rounds. Serial
+forces one lane, threshold 1,024 matches the current production setting, and parallel uses
+one lane per list for every submission with multiple lists. The replay checks the number
+of lists translated through the parallel path and discards 16 warm-up submissions per
+shape and mode. It records 100 samples after warm-up.
+
+- CPU submit includes translation, the driver queue call and submission bookkeeping.
+- Before first list runs from entry into `submit` to the first recorded translation start.
+- Translation span runs from the first list's start to the last list's end.
+- Longest list uses the longest individual `Gpu.ListTiming`. It includes command buffer
+  setup and translation for that list.
+
+The report identifies the adapter and whether validation was enabled. Run a separate
+untimed check with `SWAG_PRISM_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` when the Khronos
+validation layer is installed.
+
+### Lavapipe control
+
+Four paired Release rounds on an EPYC 7763, pinned to four logical CPUs with three
+runtime workers, recorded 43,200 samples on llvmpipe with LLVM 19.1.7. Validation was
+disabled for this measurement. A separate synchronization-validation run with two workers
+held checked all 3,600 samples on the same adapter.
+
+The table gives median run p50 / p95 / p99 CPU submit times in microseconds at 8,192 commands.
+
+| Lists | Held workers | Serial | Threshold 1,024 |
+| ---: | ---: | ---: | ---: |
+| 4 | 0 | 632.9 / 921.1 / 1,371.7 | 414.6 / 928.3 / 1,797.9 |
+| 4 | 1 | 630.9 / 913.6 / 1,202.3 | 473.3 / 842.2 / 1,752.7 |
+| 4 | 2 | 616.7 / 780.5 / 1,107.7 | 485.7 / 908.1 / 1,128.1 |
+| 16 | 0 | 603.5 / 797.4 / 1,409.8 | 530.6 / 820.5 / 953.6 |
+| 16 | 1 | 672.4 / 930.8 / 1,872.1 | 597.6 / 1,085.6 / 1,758.5 |
+| 16 | 2 | 643.8 / 804.4 / 956.2 | 599.7 / 956.4 / 1,126.4 |
+
+For four lists without occupied workers, the median interval before the first list rose
+from 0.7 to 16.8 µs, while the translation span fell from 595.5 to 355.6 µs. With two
+workers held, the intervals were 0.7 and 10.3 µs, and the spans were 590.8 and 434.6 µs.
+Above the threshold, the threshold and forced-parallel controls take the same encoder
+path. Their measured tails varied substantially across the replay. At 1,023 commands,
+forcing parallel encoding for four lists raised the median submit time from 116.4 to
+123.7 µs without occupied workers and from 92.7 to 97.1 µs with two workers held.

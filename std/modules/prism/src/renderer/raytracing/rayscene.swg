@@ -139,18 +139,23 @@ struct TracedSpan
 // [[RayScene.insert]] moves them. The frame never builds a hierarchy.
 struct StagedProxy
 {
-    primitive:   u32
-    error:       f32     // How far its surface may lie from the primitive's, in local units.
-    simplifyTo:  f32     // When positive, the error in local units its whole geometry is simplified to first.
-    counted:     u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
-    cancelled:   Swag.AtomicFlag
-    source:      GeometryStreams
-    extraOffset: u32
-    vertices:    Array!{TracedVertex}
-    indices:     Array!{u32}
-    nodes:       Array!{Gpu.BvhNode}
-    triangles:   Array!{TracedTriangle}
-    work:        Swag.Work
+    primitive:      u32
+    error:          f32     // How far its surface may lie from the primitive's, in local units.
+    simplifyTo:     f32     // When positive, the error in local units its whole geometry is simplified to first.
+    counted:        u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
+    cancelled:      Swag.AtomicFlag
+    source:         GeometryStreams
+    sourceLoader:   maybe *Streaming.Loader
+    sourceClaim:    Streaming.Request
+    sourceGeometry: GeometryView
+    sourceBytes:    u64
+    sourceReleased: Swag.AtomicFlag
+    extraOffset:    u32
+    vertices:       Array!{TracedVertex}
+    indices:        Array!{u32}
+    nodes:          Array!{Gpu.BvhNode}
+    triangles:      Array!{TracedTriangle}
+    work:           Swag.Work
 }
 
 impl StagedProxy
@@ -176,19 +181,33 @@ impl StagedProxy
         scope
         {
             let streams = #move .source
-            let source  = streams.vertices.toSlice()
+            defer
+            {
+                if let loader = .sourceLoader
+                {
+                    loader.release(.sourceClaim)
+                    .sourceReleased.raise()
+                }
+            }
+
             if .cancelled.isRaised()
             {
                 return
             }
 
-            .vertices.reserve(source.count)
-            for vertex in source
+            let geometry = .sourceLoader ? .sourceGeometry : streams.view(.indices.toSlice())
+            if .sourceLoader
+            {
+                .indices.add(geometry.indices)
+            }
+
+            .vertices.reserve(geometry.vertices.count)
+            for vertex in geometry.vertices
             {
                 .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
             }
 
-            .extraOffset = appendTraceExtras(ref .vertices, streams.view(.indices.toSlice()))
+            .extraOffset = appendTraceExtras(ref .vertices, geometry)
         }
 
         if .cancelled.isRaised()
@@ -548,6 +567,7 @@ struct RayScene
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
     private proxyGrowth: maybe *ProxyStorageGrowth
+    private proxyAppend: maybe *StagedProxy
     private proxyCompaction: maybe *ProxyCompaction
     compacted:          bool
     keptNodes:          u64
@@ -638,7 +658,8 @@ struct RayScene
     hasClosedGlass:        bool
     hasUnlitSurfaces:      bool     // A traced primitive can use an unlit material.
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
-    complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
+    complexProbeMaterials: u32      // Materials that need more than the opaque probe factors.
+    factorGlassMaterials:  u32      // Of those, clear glass whose transmission uses only its constants.
     animated:              Array!{bool}     // Whether a clip changes each material.
     animatesMaterials:     bool             // Whether a clip changes any material.
     emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
@@ -720,6 +741,7 @@ impl RayScene
 
     mtd opDrop()
     {
+        .cancelProxyAppend()
         .dropStaged()
         for proxy in .retired
         {
@@ -736,6 +758,7 @@ impl RayScene
         device.destroyDescriptor(.brdfDescriptor)
         .brdfTexture    = {}
         .brdfDescriptor = {}
+        .cancelProxyAppend()
         if let growth = .proxyGrowth
         {
             growth.cancelled.raise()
@@ -830,6 +853,7 @@ impl RayScene
         .hasUnlitSurfaces      = false
         .metallicBlendMaterials = 0
         .complexProbeMaterials = 0
+        .factorGlassMaterials  = 0
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
         .traceMaterials        = .Plain
@@ -1952,12 +1976,22 @@ internal impl RayScene
         return (material.flags & (BlendedFlag | UnlitFlag)) == BlendedFlag and material.surface.x >= 1
     }
 
-    private func needsFullProbe(material: *const TracedMaterial)->bool
+    private func needsFullProbeSurface(material: *const TracedMaterial)->bool
     {
-        const Extra = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | ShadowFilterFlag | DiffuseTransmissionFlag |
-                      SpecularTransmissionFlag | Shading.MaterialSpecular
+        const Extra = ShadowFilterFlag | DiffuseTransmissionFlag | Shading.MaterialSpecular
         return (material.flags & Extra) != 0 or material.opacityTexture != 0 or material.terrainLayers[0] != 0 or
                (material.textures[0] | material.textures[1] | material.textures[2] | material.textures[3]) != 0
+    }
+
+    private func needsFullProbe(material: *const TracedMaterial)->bool
+    {
+        const Glass = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | SpecularTransmissionFlag
+        return (material.flags & Glass) != 0 or needsFullProbeSurface(material)
+    }
+
+    private func hasGlassFactors(material: *const TracedMaterial)->bool
+    {
+        return (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0 and not needsFullProbeSurface(material)
     }
 
     mtd replaceTracedMaterial(index: u32, material: TracedMaterial)
@@ -1968,6 +2002,8 @@ internal impl RayScene
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
         .complexProbeMaterials -= cast(u32, needsFullProbe(current))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
+        .factorGlassMaterials -= cast(u32, hasGlassFactors(current))
+        .factorGlassMaterials += cast(u32, hasGlassFactors(ref material))
         .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & ~current.flags & UnlitFlag) != 0
         deref current = material
         .placementMaterialsKnown = false
@@ -1988,6 +2024,7 @@ internal impl RayScene
     {
         let material = ref .materials[index]
         let neededFullProbe = needsFullProbe(material)
+        let hadGlassFactors = hasGlassFactors(material)
         switch slot
         {
         case cast(u32, TextureSlot.BaseColor):
@@ -2029,6 +2066,8 @@ internal impl RayScene
 
         .complexProbeMaterials -= cast(u32, neededFullProbe)
         .complexProbeMaterials += cast(u32, needsFullProbe(material))
+        .factorGlassMaterials -= cast(u32, hadGlassFactors)
+        .factorGlassMaterials += cast(u32, hasGlassFactors(material))
         .placementMaterialsKnown = false
         .placementHashKnown = false
         .materialsDirty.mark(index)
@@ -2083,11 +2122,13 @@ internal impl RayScene
 
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
     // lies within `error` local units of the primitive's, to enter at the next update in place of
-    // what the primitive is traced with. The worker converts a snapshot of the geometry.
+    // what the primitive is traced with. When `request` is the ready delivery containing
+    // `geometry`, the worker may keep it alive through conversion. Other geometry is copied.
     //
     // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
     // pool, until its surface would move by more than `simplifyTo` local units.
-    mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
+    mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0,
+              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})
         where ends .retired
         where ends .staged
     {
@@ -2097,11 +2138,41 @@ internal impl RayScene
         proxy.error      = error
         proxy.counted    = geometry.indices.count / 3
         proxy.simplifyTo = simplifyTo
-        proxy.source.vertices.add(geometry.vertices)
-        proxy.source.extras.add(geometry.extras)
-        proxy.source.extraSets = geometry.extraSets
-        proxy.source.hasColors = geometry.hasColors
-        proxy.indices.add(geometry.indices)
+        if let sourceLoader = loader where request.isValid() and geometry.byteCount() > ProxyCopyLimit
+        {
+            // Charge the full delivery, including other levels in a cold cook.
+            let bytes = sourceLoader.data(request).count
+            var borrowed = 0_u64
+            for proxies in [.staged.toSlice(), .retired.toSlice()]
+            {
+                for active in proxies where active.sourceLoader == sourceLoader and not active.sourceReleased.isRaised()
+                {
+                    borrowed += active.sourceBytes
+                }
+            }
+
+            if bytes and bytes <= sourceLoader.lookupStagingRoom(borrowed)
+            {
+                let claim = sourceLoader.retainReady(request)
+                if claim.isValid()
+                {
+                    proxy.sourceLoader   = sourceLoader
+                    proxy.sourceClaim    = claim
+                    proxy.sourceGeometry = geometry
+                    proxy.sourceBytes    = bytes
+                }
+            }
+        }
+
+        if not proxy.sourceLoader
+        {
+            proxy.source.vertices.add(geometry.vertices)
+            proxy.source.extras.add(geometry.extras)
+            proxy.source.extraSets = geometry.extraSets
+            proxy.source.hasColors = geometry.hasColors
+            proxy.indices.add(geometry.indices)
+        }
+
         .stagedTriangles += proxy.counted
         .staged.add(proxy)
         proxy.work.submit(func|proxy|() { proxy.build() }, .Background)
@@ -2236,11 +2307,72 @@ internal impl RayScene
         return true
     }
 
+    private const ProxyAppendLimit = 8 * 1024 * 1024_u64
+
+    private func proxyAppendBytes(proxy: *const StagedProxy)->u64
+        => proxy.vertices.count * #sizeof(TracedVertex) +
+           proxy.nodes.count * #sizeof(Gpu.BvhNode) +
+           proxy.triangles.count * #sizeof(TracedTriangle)
+
+    // Write only to reserved slots beyond the published counts. The renderer leaves those
+    // allocations alone until the worker has finished, so focus can still read the prefix.
+    private mtd startProxyAppend(proxy: *StagedProxy)
+    {
+        .blasNodes.grow(.blasNodes.count + proxy.nodes.count)
+        .vertices.grow(.vertices.count + proxy.vertices.count)
+        .triangles.grow(.triangles.count + proxy.triangles.count)
+
+        let firstNode     = cast(u32, .blasNodes.count)
+        let firstVertex   = cast(u32, .vertices.count)
+        let firstTriangle = cast(u32, .triangles.count)
+        let nodes         = .blasNodes.storage() + firstNode
+        let vertices      = .vertices.storage() + firstVertex
+        let triangles     = .triangles.storage() + firstTriangle
+        .proxyAppend = proxy
+        proxy.work.submit(func|proxy, nodes, vertices, triangles, firstNode, firstVertex, firstTriangle|()
+        {
+            if proxy.cancelled.isRaised()
+            {
+                return
+            }
+
+            Memory.copy(vertices, proxy.vertices.storage(), proxy.vertices.count * #sizeof(TracedVertex))
+            Memory.copy(nodes, proxy.nodes.storage(), proxy.nodes.count * #sizeof(Gpu.BvhNode))
+            Memory.copy(triangles, proxy.triangles.storage(), proxy.triangles.count * #sizeof(TracedTriangle))
+            rebaseProxyData(Swag.makeSlice(nodes, proxy.nodes.count),
+                            Swag.makeSlice(triangles, proxy.triangles.count),
+                            firstNode, firstVertex, firstTriangle)
+        })
+    }
+
+    private mtd cancelProxyAppend()
+    {
+        if let proxy = .proxyAppend
+        {
+            proxy.cancelled.raise()
+            proxy.work.wait()
+            .proxyAppend = null
+        }
+    }
+
     // Gives ready proxies one target frame interval to accumulate, then publishes them within
     // the service window. Departures and the last proxies on their way can publish immediately.
     // After publication, `entered` and `left` list the primitives added and removed.
     mtd update(device: IDevice, moreComing: maybe func||()->bool = null, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
+        if let proxy = .proxyAppend
+        {
+            if proxy.work.isPending()
+            {
+                return false
+            }
+
+            if proxy.cancelled.isRaised()
+            {
+                .proxyAppend = null
+            }
+        }
+
         .reapRetired()
         if not .finishProxyGrowth()
         {
@@ -2283,6 +2415,7 @@ internal impl RayScene
         }
 
         let canCopyAsync = asyncTransfer and device is VulkanDevice and Swag.workerCount() != 0
+        let prepared = .proxyAppend
         if first < .staged.count and .leaving.isEmpty()
         {
             if budget.startNs and not .readySinceNs
@@ -2291,12 +2424,19 @@ internal impl RayScene
             }
 
             // Start the storage copy during the batch's coalescing interval.
-            if canCopyAsync
+            if canCopyAsync and not prepared
             {
-                let plan = .proxyGrowthPlan(.staged[first])
+                let proxy = .staged[first]
+                let plan = .proxyGrowthPlan(proxy)
                 if plan.copiedBytes > ProxyCopyLimit
                 {
                     .startProxyGrowth(plan)
+                    return false
+                }
+
+                if proxyAppendBytes(proxy) > ProxyAppendLimit
+                {
+                    .startProxyAppend(proxy)
                     return false
                 }
             }
@@ -2319,21 +2459,37 @@ internal impl RayScene
             .remove(primitive)
         }
 
+        // The worker wrote this proxy at the current ends of the arrays. Publish its
+        // new counts before adding other ready proxies to those arrays.
+        if let proxy = prepared
+        {
+            .proxyAppend = null
+            for active, index in .staged where active == proxy
+            {
+                .staged.removeAtOrdered(index)
+                break
+            }
+
+            .stagedTriangles -= proxy.counted
+            .insert(proxy, copied: true)
+            Memory.delete(proxy)
+        }
+
         // Keep the relative order of ready proxies. A pending hierarchy does not
         // hold up another primitive, and the budget admits at least one ready proxy.
-        var admitted  = false
-        var readyLeft = false
-        var pausedForGrowth = false
-        var kept      = first
+        var admitted      = prepared != null
+        var readyLeft     = false
+        var pausedForCopy = false
+        var kept          = first
         for index in first until .staged.count
         {
             let proxy   = .staged[index]
             let pending = proxy.work.isPending()
-            if canCopyAsync and not pending and not pausedForGrowth
+            if canCopyAsync and not pending and not pausedForCopy
             {
-                pausedForGrowth = .proxyGrowthPlan(proxy).copiedBytes > ProxyCopyLimit
+                pausedForCopy = proxyAppendBytes(proxy) > ProxyAppendLimit or .proxyGrowthPlan(proxy).copiedBytes > ProxyCopyLimit
             }
-            if pending or pausedForGrowth or (admitted and not budget.hasRoom())
+            if pending or pausedForCopy or (admitted and not budget.hasRoom())
             {
                 .staged[kept] = proxy
                 kept          += 1
@@ -2696,9 +2852,21 @@ private impl RayScene
         .reapRetired()
     }
 
+    // Before the mesh loader is cleared, cancel and join workers that still hold its data.
+    internal mtd releaseReadyProxySources()
+    {
+        .dropStaged()
+        for proxy in .retired where proxy.sourceLoader and not proxy.sourceReleased.isRaised()
+        {
+            proxy.work.wait()
+        }
+
+        .reapRetired()
+    }
+
     mtd retire(proxy: *StagedProxy)
     {
-        if proxy.work.isPending()
+        if proxy.work.isPending() or proxy == .proxyAppend
         {
             discard proxy.cancelled.raise()
             .retired.add(proxy)
@@ -2713,7 +2881,7 @@ private impl RayScene
         for index in reversed(.retired.count)
         {
             let proxy = .retired[index]
-            if not proxy.work.isPending()
+            if proxy != .proxyAppend and not proxy.work.isPending()
             {
                 .retired.removeAt(index)
                 Memory.delete(proxy)
@@ -2721,33 +2889,48 @@ private impl RayScene
         }
     }
 
+    // Inner nodes store child indices. Leaves store triangle indices.
+    func rebaseProxyData(nodes: [..] Gpu.BvhNode, triangles: [..] TracedTriangle, firstNode, firstVertex, firstTriangle: u32)
+    {
+        let inner = nodes.count > 1
+        for ref node in nodes
+        {
+            node.first += (node.count == 0 and inner) ? firstNode : firstTriangle
+        }
+
+        for ref triangle in triangles
+        {
+            triangle.a += firstVertex
+            triangle.b += firstVertex
+            triangle.c += firstVertex
+        }
+    }
+
     // Replaces the old proxy in the batch that publishes the ready hierarchy. Until this
     // batch publishes, the traced tables still refer to the old geometry.
-    mtd insert(proxy: *const StagedProxy)
+    mtd insert(proxy: *const StagedProxy, copied = false)
     {
         .remove(proxy.primitive)
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
         let firstTriangle = cast(u32, .triangles.count)
         let triangleCount = proxy.triangles.count
-        .vertices.add(proxy.vertices.toSlice())
-
-        // An inner node names its left child, a leaf its first triangle, both from zero.
-        let inner = proxy.nodes.count > 1
-        .blasNodes.add(proxy.nodes.toSlice())
-        for ref node in .blasNodes.toSlice()[firstNode to]
+        if copied
         {
-            node.first += (node.count == 0 and inner) ? firstNode : firstTriangle
+            .vertices.resizeUninitialized(firstVertex + proxy.vertices.count)
+            .blasNodes.resizeUninitialized(firstNode + proxy.nodes.count)
+            .triangles.resizeUninitialized(firstTriangle + triangleCount)
+        }
+        else
+        {
+            .vertices.add(proxy.vertices.toSlice())
+            .blasNodes.add(proxy.nodes.toSlice())
+            .triangles.add(proxy.triangles.toSlice())
+            rebaseProxyData(.blasNodes.toSlice()[firstNode until], .triangles.toSlice()[firstTriangle until],
+                            firstNode, firstVertex, firstTriangle)
         }
 
         let root = firstNode
-        .triangles.add(proxy.triangles.toSlice())
-        for ref triangle in .triangles.toSlice()[firstTriangle until .triangles.count]
-        {
-            triangle.a += firstVertex
-            triangle.b += firstVertex
-            triangle.c += firstVertex
-        }
 
         // A proxy emits the radiance of its material evenly: the emissive map of a streamed
         // primitive is not read on the CPU. A clip can light a material that is dark now.
@@ -2881,6 +3064,7 @@ private impl RayScene
         let traced = .tracedMaterial(renderer, index, material)
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref traced))
+        .factorGlassMaterials += cast(u32, hasGlassFactors(ref traced))
         .materials.add(traced)
         .placementMaterialsKnown = false
         .placementHashKnown = false

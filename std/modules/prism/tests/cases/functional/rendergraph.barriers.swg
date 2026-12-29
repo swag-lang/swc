@@ -704,6 +704,14 @@ impl IRenderPass for TextureDrawPass
     let beforeInvalid = device.batches.count
     requireError(try graph.execute(gpu, single), message: "the producer ticket of 'future upload' names no usable submission on this device")
     Swag.require(device.batches.count == beforeInvalid)
+
+    graph.begin()
+    let released   = overlay.importBufferAfter("released host data", buffer, ready).id
+    let wrongQueue = graph.addPass("compute before graphics acquires", .Compute, .Compute)
+    graph.read(wrongQueue, released)
+    graph.write(wrongQueue, graph.importBuffer("result", output))
+    requireError(try graph.execute(gpu, single), message: "the producer of 'released host data' released it to graphics")
+    Swag.require(graph.tickets.isEmpty() and device.batches.count == beforeInvalid and device.waited == 0)
 }
 
 // A device intermediary can expose the polling service without exposing the separate
@@ -1029,4 +1037,65 @@ impl IOverlayRecorder for TextureReadOverlay
     Swag.require(returned.fromQueue == .Graphics and returned.toQueue == .Transfer)
     Swag.require(returned.before == .CopyDest and returned.after == .CopyDest)
     Swag.require(returned.level == 0 and returned.levelCount == 0 and returned.face == 0 and returned.faceCount == 0)
+}
+
+private impl RenderGraph
+{
+    mtd compileMipBarriers(device: IDevice) fail
+    {
+        .selectQueues(device.features())
+        try .cullPasses()
+        try .compile(device)
+    }
+}
+
+// A producer ticket on one mip does not delay a pass using a sibling mip.
+// A whole-texture import cannot overlap an independently scheduled mip.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let texture = expect gpu.createTexture({width: 4, height: 4, levels: 3}, [])
+    defer gpu.destroyTexture(texture)
+    let ready = expect gpu.submit({queue: .Transfer, lists: []})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let independent = graph.importTextureMip("resident mip", texture, 1, .ShaderRead)
+    let input = graph.importTextureMip("pending mip", texture, 0, .CopyDest, ready)
+    let again = graph.importTextureMip("same resident mip", texture, 1, .ShaderRead)
+    Swag.require(input.id != independent.id and again.id == independent.id)
+    let prefix = graph.addPass("write resident mip", .Copy)
+    graph.use(prefix, independent, .CopyDest)
+    let consumer = graph.addPass("write pending mip", .Copy)
+    graph.use(consumer, input, .CopyDest)
+    expect graph.compileMipBarriers(gpu)
+    Swag.require(graph.waits.count == 1 and graph.waits[0].pass == consumer.id - 1 and graph.waits[0].external == ready)
+    let before = graph.barriersBefore(prefix)
+    Swag.require(before.count == 1 and before[0].level == 1 and before[0].levelCount == 1)
+    let acquire = graph.barriersBefore(consumer)[0]
+    Swag.require(acquire.fromQueue == .Transfer and acquire.toQueue == .Graphics)
+    Swag.require(acquire.level == 0 and acquire.levelCount == 1)
+    Swag.require(not gpu.isComplete(ready))
+
+    for wholeFirst in [false, true]
+    {
+        graph.begin()
+        for whole in [wholeFirst, not wholeFirst]
+        {
+            if whole
+            {
+                discard graph.importTexture("overlap", texture, .ShaderRead)
+            }
+            else
+            {
+                discard graph.importTextureMip("overlap", texture, 0, .ShaderRead)
+            }
+        }
+
+        requireError(try graph.execute(gpu, []), Errors.BadParameterError,
+                     message: "the render graph imports 'overlap' both as a whole texture and by mip")
+        Swag.require(graph.tickets.isEmpty() and device.batches.count == 1)
+    }
 }

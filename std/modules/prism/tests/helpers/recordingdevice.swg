@@ -61,6 +61,7 @@ struct RecordingDevice
     bufferDescs:    Array!{Prism.BufferDesc}       // Description of each buffer, at index id - 1.
     flushes:        u32                            // Upload ranges flushed.
     lastFlush:      RecordedBufferWrite            // Range of the most recent upload flush.
+    invalidates:    u32                            // Readback ranges invalidated.
     timestamps:     u32                            // Timestamps written.
     gpuClock:       u64                            // Time the recorded work has taken, in nanoseconds.
     queryValues:    Array!{Array!{u64}}            // Queries of each pool, at index id - 1; `QueryReset` once reset.
@@ -100,6 +101,7 @@ struct RecordingDevice
     textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     textureQuota:       u64 = Swag.U64.Max              // Texture allocations remaining before a budget refusal.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
+    bufferVulkanDenialHeaps: u32                        // A refused buffer reports native Vulkan exhaustion on these heaps.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:             u32                             // Acceleration structure builds and updates recorded.
     heaps:              Array!{RecordedHeap}            // Every created heap, in creation order.
@@ -916,6 +918,12 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(.featureSet.storageBuffers or not desc.usage.has(.Storage), "a storage buffer is created without storage buffers")
         if .bufferQuota == 0 or desc.size == .refusedBufferSize
         {
+            if .bufferVulkanDenialHeaps
+            {
+                fail Gpu.Vulkan.ResultError{"the recording Vulkan heap is out of memory", result: .VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                                            memoryHeaps: .bufferVulkanDenialHeaps}
+            }
+
             if .bufferBudgetDenial
             {
                 fail Prism.GpuMemoryBudgetError{"the recording device is out of buffers"}
@@ -989,6 +997,7 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")
         Swag.require(.bufferDescs[buffer.id - 1].memory == .Readback and offset + size <= .bufferDescs[buffer.id - 1].size, "the invalidated range is not readback memory")
+        .invalidates += 1
     }
 
     mtd impl bufferAddress(buffer: Prism.BufferHandle)->u64

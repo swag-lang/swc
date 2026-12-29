@@ -957,11 +957,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   to 3.72–3.88 ms. Median publication moves from 32.18–34.61 ms to 38.14–55.68 ms. Native
   validation checks a published focus view, successful replacement and teardown while
   compaction is pending.
+- Large streamed proxies let the worker convert the ready loader delivery directly. The
+  worker releases its handle before simplification and hierarchy construction. Outstanding
+  loans charge the whole delivery and use up to an eighth of the applicable staging budget.
+  Other proxies still take a snapshot. In two pairs of CPU replays with 24.75 MiB of
+  decoded geometry, median staging time falls from 3.14–3.33 ms to 17–20 µs and the
+  median time to a built hierarchy falls from 11.96–13.37 ms to 9.52–9.57 ms. The
+  renderer waits for any remaining loans before resetting its mesh loader.
+- For Vulkan proxy appends over 8 MiB, a worker copies and rebases data in reserved
+  array slots. Their published counts advance after the copy completes. In paired
+  llvmpipe replays of a 524,288-triangle proxy polled at 16 ms, the median longest
+  service call drops from 19.67–29.29 ms to 11.97–18.24 ms. Median publication moves
+  from 53.99–64.18 ms to 55.83–71.91 ms, with a median 3.5–4 service calls versus
+  three before. Native validation covers the published prefix, withdrawal during
+  the copy, and rebasing for a later successful append.
+- Captured replacements of the traced node, triangle and vertex buffers allocate storage
+  without an initial clear. The retained prefix and the new range are both written before
+  publication, and further appends initialize spare capacity before using it. In two pairs
+  of paced llvmpipe replays of the 524,288-triangle proxy, median preparation before
+  submission falls from 3.66–6.94 ms to 45–48 µs. The median longest service call falls
+  from 6.76–7.33 ms to 0.09–0.65 ms and median publication from 58.12–94.12 ms to
+  35.63–52.10 ms. Vulkan validation checks byte-for-byte readback of all three used
+  ranges after appending, and shader reads across vertex descriptor boundaries.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
-  completion. Write mesh deliveries into mapped buffers from the loader and lend the source
-  geometry to proxy workers. Size the traced CPU arrays from the proxy levels of the headers or
-  split them into fixed pages. Cook the proxy hierarchies with the levels.
+  completion. Write classic mesh deliveries into mapped buffers from the loader. Size the traced
+  CPU arrays from the proxy levels of the headers or split them into fixed pages. Cook the proxy
+  hierarchies with the levels.
 - Next: separate device-side visibility readback polling from CPU demand measurement. Batch
   image and mesh measurement from a versioned visibility snapshot on a worker and use the latest
   compatible demand at admission. Measure frame time and time to full detail during camera
@@ -1008,6 +1030,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Four alternating 28-frame lavapipe runs per scene at 960 x 540 measure median GPU times
   of 30.18 to 34.82 ms on the fence and 46.10 to 44.01 ms on the fern route. The two
   fern baseline run medians span 44.51 to 49.53 ms.
+- When masks use nearest texels and blend mip levels, tied alpha values sit symmetrically
+  around a single cutoff. A linear texel filter for any mask use keeps the weighted cook.
+  The two recipes have distinct cache keys. In the 17-frame Vulkan motion chart, the
+  maximum coverage drift falls from 19.43 to 0.92 percentage points for both decoded
+  and streamed images. The six measurements of the linearly filtered sparse-mask chart
+  match the previous cook exactly.
 - Next: Check the first transition from the authored level and compare anisotropic sampling
   on leaves, fences and hair cards. Measure visible area, shadows and ray hits, including
   atlas padding. Target under two percentage points of mean coverage drift.
@@ -1376,6 +1404,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   64 MiB on each heap.
   Releasing one upload retains the pool commitment. Releasing both and the image returns
   the two usage values to zero. Measured budgets still use the driver's values.
+- Classic mesh streaming recovers from native Vulkan memory exhaustion during allocation
+  and copy. A two-heap fixture denies the large mesh on its compatible heap while the
+  aggregate budget still has room. Previously the driver error escaped the streaming
+  service and blocked the queued reader. The smaller mesh now becomes resident first,
+  and the large mesh reopens its source after the updated memory sample arrives. Staging
+  falls from the refused large delivery to 880 of 1,760 bytes, then returns to zero.
+- The Vulkan allocator reports the heaps that refused its allocation. A parked classic
+  mesh records the headroom on those heaps. With measured budgets it retries when one
+  of them gains room. In the two-heap replay, 128 MiB of headroom on the unrelated
+  heap leaves the mesh parked. The mesh begins reading again when the compatible heap
+  gains 128 MiB at the original aggregate budget. Without measured budgets, retries
+  also use tracked commitments and the existing logical budget signals.
 - Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
   headroom with compatible heap headroom and record sample age, intervening commitments and
   per-heap refusals in the streaming scheduler.
@@ -1457,10 +1497,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.173 — Measure the cost of the last mile from demand to visible pixels
 
 - Tags: #test #validate #gpu #rendering #image #3d #streaming
-- Next: Correlate request generations with the first drawable base, pipeline readiness,
-  first submission, depth contribution and first shading at requested detail. Distinguish
-  culled, genuinely occluded, placeholder, failed, coarse and correctly shaded samples.
-  Compare a fixed resident reference with repeated resident and streamed Bistro frames.
+- Next: Join the physical load IDs on successful texture, mesh and page publication to
+  demand generations and stable draw identities. Trace pipeline readiness, first submission,
+  depth contribution and shading at requested detail. Distinguish culled, genuinely occluded,
+  placeholder, failed, coarse and correctly shaded samples. Compare a fixed resident
+  reference with repeated resident and streamed Bistro frames.
 - Evidence: imageSettled includes failures. The [Bistro samples](../bench/render-benchmark/reports/bistro-convergence.csv)
   at frame 895 show MAE 1.5908 for stream and 0.1641 for repeat against resident. Aggregate
   color error alone cannot identify the missing stage.

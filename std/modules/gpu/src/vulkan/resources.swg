@@ -720,12 +720,21 @@ impl VulkanDevice
         return true
     }
 
-    // Queues objects to destroy once the work submitted so far completes.
-    mtd discardLater(garbage: #move VulkanGarbage)
+    // Queues objects for destruction. With an exclusive last graphics use, no
+    // other queue or unsubmitted upload can refer to these objects.
+    mtd discardLater(garbage: #move VulkanGarbage, lastGraphics = 0_u64)
     {
         var item = garbage
-        item.retirement   = .retirement()
-        item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
+        if lastGraphics
+        {
+            item.retirement.values[0] = lastGraphics
+        }
+        else
+        {
+            item.retirement   = .retirement()
+            item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
+        }
+
         item.streaming    = .memory.streaming or .captureTransfers or item.afterStream != 0 or item.preparedImage
         if item.streaming
         {
@@ -1152,10 +1161,12 @@ impl VulkanDevice
             waitInfos.add(VkSemaphoreSubmitInfo{semaphore: acquire, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
 
-        let submitted = queue.submitted + 1
+        var submitted: u64
         scope
         {
             Sync.scopedLock(ref .submitLock)
+            // Reserve the timeline value in the same critical section as the native submit.
+            submitted = queue.submitted + 1
             if let failure = .streamFailure.value()
             {
                 fail Swag.SystemError{Errors.mkString(Errors.message(failure))}

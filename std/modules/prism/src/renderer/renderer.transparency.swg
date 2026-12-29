@@ -289,9 +289,11 @@ internal impl Renderer
         var nearest = 1.0_f32
         for key in .transparentKeys
         {
-            let item = .drawItems[key & DrawIndexMask]
-            let gpu  = ref .primitives[item.primitive]
-            if not (.rayScene.materials[gpu.material].flags & RayScene.ClosedGlassFlag)
+            let item     = .drawItems[key & DrawIndexMask]
+            let gpu      = ref .primitives[item.primitive]
+            let material = ref .rayScene.materials[gpu.material]
+            // The exit shader rejects an interface whose index causes no bending.
+            if not (material.flags & RayScene.ClosedGlassFlag) or material.ior <= 1
             {
                 continue
             }

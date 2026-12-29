@@ -236,7 +236,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Tags: #feature #gpu #rendering #3d
 - Next: Reverse the noise wind and cut the camera independently. Compare previousCell against
   fresh radiance and extinction. Evaluate motion compensation for advected noise and compare
-  reopening a local shadow and moving a directional shadow against fresh radiance.
+  a moving directional shadow against fresh radiance.
 - Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
   different speeds. The blend floor uses a per-frame weight.
 - Progress: An edit to the direct lights temporarily speeds up the scattering history where
@@ -265,6 +265,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   measured 45 frames per run. Median paired changes for injection and the whole frame were
   −0.6% and +1.7% in motion, and −2.3% and +1.2% at rest. The motion injection pairs ranged
   from −5.3% to +25.2%.
+- Progress: Reopening a local shadow can now accelerate the return of scattering where an
+  atlas sample admits resolved direct light. The gain estimate discounts light very close to
+  the cell and the falloff at spot-cone edges, where moving the sample inside the cell can
+  create large changes. The response uses the existing atlas sample, history and edit timer.
+- Evidence: In a 63-frame Vulkan replay at 720 by 405 and 60 Hz, mean absolute linear
+  luminance error in the amber beam fell from 0.759 to 0.450 points over frames 28 to 51
+  against current-frame fog. The control beam changes by 0.00014 points on average, and
+  the separate stationary replay matches pixel for pixel.
+  In the native regression, 80% to 48% of the expected gain is still missing after
+  67 ms. The disjoint light agrees with its stationary control in both runs.
+- Cost: On lavapipe, two paired 45-frame pans give an injection median of 78.48 to
+  73.48 ms and p95 of 109.48 to 113.37 ms. Frame medians are 199.14 to 184.73 ms.
+  In the stationary pair the injection median is 81.89 to 76.18 ms and frame median
+  201.28 to 191.07 ms.
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.
@@ -463,6 +477,22 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The requested cycle is eight times the pixel ratio rounded up. At 960×540 into 4K the
   64-phase cap halves the nominal 128 phases to four internal samples per output pixel on average
   per cycle.
+- Evidence: Filling all 64 strata of the capped cycle with a reordered Sobol sequence improved
+  a horizontal camera pan over vertical wires but increased error on horizontal wires in a
+  diagonal turn. Keep the centered Halton sequence and measure additional camera paths before
+  changing the order.
+- Progress: During a camera rotation, the upscaler broadens the confidence footprint below
+  the render scale where the jitter cycle reaches its cap. It reuses the same samples and history.
+- Evidence: In a 192 × 108 to 768 × 432 Vulkan replay, mean display RGB error against a 3×
+  reference fell by 5.1–7.1% over the turning frames in the three wire panels. Consecutive-frame
+  differences after stopping fell by 23–26%. The 40-frame stationary control at 25% scale and
+  the 40-frame camera turn at 50% scale match their baselines pixel for pixel.
+  The separate 480 × 270 fence regression measures 11.63 to 11.10 display levels against
+  its 3× reference at 25% scale.
+- Cost: In four paired lavapipe runs of 40 frames at 25% scale, median paired changes were
+  −2.7% in temporal upscaling and +0.2% for the whole frame. The paired p95 changes were −6.1%
+  and −6.0%. Two paired 50% runs had median-time changes of +1.6% for temporal upscaling and
+  +2.5% for the frame. The 25% frame medians varied from −21.5% to +11.8% between pairs.
 - Evidence: native TAA now uses the upscaler's depth and motion test on contrasted receivers
   uncovered by moving foreground geometry. The moving-bar Vulkan fixture keeps its original
   per-phase limit and measures mean contrast 0.3770 in fast motion against 0.3789 at rest.
@@ -625,6 +655,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Manual exposure
   preserves global color and shadow grading and the film curve at the same exposure value. Local
   exposure is driven by metering.
+- The exposure resolve now meters immediately when the existing screen-space camera cut
+  detector signals a cut. The next continuous frame resumes timed adaptation, and views that
+  have no cut flag continue to use their existing exposure timing.
+- Evidence: In a fixed 720 by 405 Vulkan replay, a bright-to-dark cut first differed from
+  a fresh dark view by 73.73 mean RGB8 codes, and the reverse cut by 158.15 codes. Both
+  now match pixel for pixel. A 42-frame control without cut detection also matches its
+  previous output pixel for pixel. The native regression checks both directions, the first
+  subsequent adaptation step and the independently metered control view.
+- Cost: On lavapipe, two pairs of 60-frame cut replays measure a median exposure pass of
+  3.13 to 3.06 ms and a median frame time of 264.42 to 270.83 ms. A stationary replay
+  measures 3.12 to 3.17 ms for exposure and 274.60 to 272.44 ms for the frame. The resolve
+  reads the existing one-texel cut flag in the existing dispatch.
 - Done when: Verify independent EV states, percentile limits, black-frame hold and first-frame
   initialization. Define reset versus adaptation on cuts. Check time to 90 and 95 percent against
   the exponential reference, including speed zero.

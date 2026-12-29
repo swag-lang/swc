@@ -143,6 +143,22 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == 0)
 }
 
+// Whole passes cover every bucket equally. A partial list keeps its fractional edge weights.
+#test
+{
+    var samples: [GraphBalance.Buckets] GraphCostSample
+    GraphPassCost.measure(samples, 10, 0, 10, 30)
+    GraphPassCost.measure(samples, 10, 2, 4, 14)
+    GraphPassCost.measure(samples, 10, 4, 4, 64)
+
+    let overlap: [GraphBalance.Buckets] f64 = [0, 0, 0, 0.5, 0.625, 0.625, 0.25, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for sample, bucket in samples
+    {
+        Swag.require(sample.items == 0.625 + overlap[bucket])
+        Swag.require(sample.commands == 1.875 + 7 * overlap[bucket])
+    }
+}
+
 // A sample beneath the timer resolution cannot establish or poison a learned pass cost.
 #test
 {

@@ -659,8 +659,11 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 - Tags: #test #validate #conformance #memory #gpu #rendering #3d #streaming
 - Evidence: the [UE5.3 Sponza port](https://github.com/kovanci/Sponza/tree/805c9eba72159482b9b37d3fbc6ab5d5cbda161f)
-  pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Start with the saved PlayerStart and
-  align the arch and floor landmarks. The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
+  pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Reprojection onto the imported geometry
+  gives a 73.70-degree vertical FOV and aligns 113 retained landmarks to a median 0.46 pixels
+  at 640 pixels wide. Use `SWAGSCOPE_TEST_UNREAL_POSE` with eye `5.989448 1.119985 -0.192446`,
+  target `-3.801871 3.147584 -0.329973`, FOV `73.703557` and aspect `1.575928`.
+  The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
   pairs saved terrain viewpoints with outdoor screenshots. Bookmark 2 aligns the river, cliffs
   and mountains in `HighresScreenshot00000.png`. The shipped `Castle.umap` has no saved castle
   or tree placements matching that image. Use only its shared landmarks.
@@ -678,6 +681,14 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Interchange conversion and the normals derived from the connected height textures.
   Compare from the same atrium landmarks with the imported directional light and sky. The capture
   uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
+  The calibrated 1280 × 812 High replay converged at frame 16 with all seven visible streamed
+  textures settled at their requested detail. The sunlit strip and cast shadow align with
+  the reference. In a paired High capture, the imported film response moves the sky sample
+  from RGB (152, 187, 241) to (174, 200, 223) against (198, 205, 212) in Unreal. The shaded
+  floor remains too bright, and a Low control shows its strong sensitivity to the authored
+  indirect sun multiplier of four. Lumen 5.3 also applies that multiplier. Compare bounce
+  distribution and color transforms with the same multiplier and grading on both sides.
+  The engine LUT is required for the authored grading comparison.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
@@ -697,6 +708,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.038 — Prove visible Unreal resources have converged before capture
 
 - Tags: #test #robustness #rendering #3d #streaming
+- Progress: Unreal screenshot tests wait for visible texture requests to settle under the
+  current memory budget. The Sponza Low replay settled all seven visible streamed images
+  with zero coarse images. Capture logs distinguish missing, settled and coarse images.
 - Next: Delay the first visibility feedback and individual mesh and image completions. A first
   frame can report zero missing resources before subsequent frames request their data. Compare a
   static view, a camera jump and a failed dependency.

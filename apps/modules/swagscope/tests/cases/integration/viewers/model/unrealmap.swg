@@ -52,15 +52,22 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     }
 
     let capture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE")
+    let neutralToneCapture = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_NEUTRAL_TONE")
     let captureQuality = Env.variable("SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY")
     let captureHigh = captureQuality == "high"
     let reportAll = Env.variable("SWAGSCOPE_TEST_UNREAL_REPORT_ALL") == "1"
     Swag.require(captureQuality.isEmpty() or captureQuality == "low" or captureHigh,
                  "The Unreal capture quality must be low or high.")
-    if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1" and not capture.isEmpty()
+    if Env.variable("SWAGSCOPE_TEST_UNREAL_RENDER") == "1"
     {
-        Swag.require(Env.isInsideSandbox(capture) or Env.isInsideCorpus(capture),
-                     "The Unreal capture path must be writable inside the test sandbox.")
+        for path in [capture.toString(), neutralToneCapture.toString()] where path.count
+        {
+            Swag.require(Env.isInsideSandbox(path) or Env.isInsideCorpus(path),
+                         "The Unreal capture path must be writable inside the test sandbox.")
+        }
+
+        Swag.require(neutralToneCapture.isEmpty() or (not capture.isEmpty() and neutralToneCapture != capture),
+                     "The neutral tone control needs a separate path beside a primary capture.")
     }
 
     var opened = expect Viewers.Model.Unreal.load(path)
@@ -172,6 +179,15 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             view.setEnvironment(#move scene.environment)
         }
 
+        let lutSize = opened.colorGrade.lut.size
+        if lutSize != 0
+        {
+            view.setColorLut(#move opened.colorGrade.lut)
+            settings.colorLutIntensity = opened.colorGrade.intensity
+        }
+
+        settings.autoExposure.filmCurve = opened.colorGrade.filmCurve
+        Console.println("Imported film curve ", settings.autoExposure.filmCurve, " color LUT size ", lutSize)
         let meter = scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100
         {
@@ -183,17 +199,22 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         view.setScene(#move opened.scene)
         var stable = 0_u32
         var previousMeshes, previousImages: u32
+        var memory: Prism.RendererMemory
         for index in 120
         {
             let height = cast(u32, cast(f32, width) / aspect)
             let frame = expect view.render(camera, width, height, {0, 0, 0, 1})
             Swag.require(frame.width == cast(s32, width) and frame.height == cast(s32, height))
-            let memory = view.memoryReport()
+            let failure = view.frameFailure()
+            Swag.require(failure.isEmpty(), failure)
+            memory = view.memoryReport()
             // Zero missing on startup can mean that visibility has not been sampled yet.
             let sampled = (memory.meshVisible or memory.imageVisible) or
                           (not report.streamedVertices and not report.streamedImages)
             let unchanged = memory.meshVisible == previousMeshes and memory.imageVisible == previousImages
-            stable = sampled and unchanged and not memory.meshMissing and not memory.imageMissing ? stable + 1 : 0
+            let drawable = not memory.meshMissing and not memory.imageMissing
+            let ready = capture.isEmpty() or memory.imageSettled == memory.imageVisible
+            stable = sampled and unchanged and drawable and ready ? stable + 1 : 0
             previousMeshes = memory.meshVisible
             previousImages = memory.imageVisible
             if stable >= 3
@@ -207,17 +228,30 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
 
                 Console.println("Frame ", index + 1, " quality ", quality, " streamed meshes ", memory.meshVisible,
                                 " images ", memory.imageVisible, " mesh bytes ", memory.meshResident,
-                                " image bytes ", memory.imageResident, " coarse images ", memory.imageCoarse)
-                Swag.require(view.frameFailure().isEmpty())
+                                " image bytes ", memory.imageResident, " settled images ", memory.imageSettled,
+                                " coarse images ", memory.imageCoarse)
                 if not capture.isEmpty()
                 {
                     expect frame.save(capture)
+                }
+
+                if not neutralToneCapture.isEmpty()
+                {
+                    settings.autoExposure.filmCurve = {}
+                    view.setRenderSettings(settings)
+                    let control = expect view.render(camera, width, height, {0, 0, 0, 1})
+                    let error = view.frameFailure()
+                    Swag.require(error.isEmpty(), error)
+                    expect control.save(neutralToneCapture)
                 }
 
                 return
             }
         }
 
-        Swag.require(false, "Visible Unreal resources did not become drawable")
+        Console.println("Unreal capture residency after 120 frames, missing meshes ", memory.meshMissing,
+                        " visible images ", memory.imageVisible, " missing images ", memory.imageMissing,
+                        " settled images ", memory.imageSettled, " coarse images ", memory.imageCoarse)
+        Swag.require(false, "Visible Unreal resources did not converge")
     }
 }

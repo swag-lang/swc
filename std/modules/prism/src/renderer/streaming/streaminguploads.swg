@@ -355,13 +355,13 @@ internal impl Renderer
             catch .writeDelivery(geometry, delivery, ref meshUploaded,
                                  baseOnly: (expired or baseOnly) and upload.urgent, urgent: upload.urgent) as error
             {
-                if not (error is GpuMemoryBudgetError)
+                if not Gpu.isMemoryExhaustion(error)
                 {
                     fail error
                 }
 
                 // Leave the published level usable until its replacement can be written.
-                .releaseBlockedMeshDelivery(geometry, delivery)
+                .releaseBlockedMeshDelivery(geometry, delivery, error)
                 geometry.loader.grantPeerStagingProgress()
                 blockedBase = blockedBase or upload.urgent
                 continue

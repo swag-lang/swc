@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math
 
 private const SceneWidth  = ScreenScene.Width
 private const SceneHeight = ScreenScene.Height
@@ -71,21 +71,23 @@ private const SceneHeight = ScreenScene.Height
 
 // The rays of the reflections that go to the scene, with the lights, the emitters and the probes at their hits. In a
 // scene without glass, the shader without panes gives what the widest one does. Constant opaque materials also
-// give identical rays and radiance through the factor-only stage.
+// give identical rays and radiance through the factor-only stage in darkness and studio light.
 #test
 {
-    for kind in 10_u32
+    for kind in 12_u32
     {
         let hasProbes = kind >= 2
         let hasCache  = kind == 4 or kind == 5
         let hasPanes  = kind < 6
         let factors   = kind >= 8
+        let studio    = kind >= 10
         let device    = TracedTrial.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        let traced = TracedTrial.create(device, factors ? .Opaque : (hasPanes ? .None : .Cutouts), materialFactors: factors)
+        let traced = TracedTrial.create(device, factors ? .Opaque : (hasPanes ? .None : .Cutouts), materialFactors: factors, studio: studio)
         if factors
         {
-            Swag.require(GlobalIllumination.factorTrace(ref traced.renderer.rayScene))
+            let rays = ref traced.renderer.rayScene
+            Swag.require(rays.frame.environment.x == (studio ? 1 : 0) and GlobalIllumination.factorTrace(rays))
         }
         else
         {
@@ -97,6 +99,7 @@ private const SceneHeight = ScreenScene.Height
         let views:      [1] Shading.ScreenView = [scene.view]
         let parameters: [1] Shading.ReflectionParameters = [{raySize: [SceneWidth, SceneHeight], scale: 1, samples: 8, maxRoughness: 1, screenRoughness: -1, distance: 30}]
         var random:     Random.Generator
+        random.seedU32(31337)
         var cells:      Array!{u32}
         var rays:       Array!{Shading.F32x4}
 
@@ -158,7 +161,20 @@ private const SceneHeight = ScreenScene.Height
             Swag.require(materials == (factors ? TraceMaterials.Plain : TraceMaterials.Cutout))
             trial.run!{Shading.ReflectionTracePush}(stage.sources(), push, place, [(count + 63) / 64, 1, 1])
             Swag.require(trial.results[6].toSlice() == trial.results[made + 6].toSlice())
-            Swag.require(trial.results[7].toSlice() == trial.results[made + 7].toSlice())
+            // Separate shaders can round the same radiance to adjacent half floats.
+            let general     = cast([*] const Shading.F32x4, trial.results[7].toSlice().buffer)
+            let specialized = cast([*] const Shading.F32x4, trial.results[made + 7].toSlice().buffer)
+            for pixel in SceneWidth * SceneHeight
+            {
+                Swag.require(general[pixel].w == specialized[pixel].w)
+                for channel in 3 where general[pixel][channel] != specialized[pixel][channel]
+                {
+                    let a = cast(s32, Gpu.CpuTexel.floatToHalf(general[pixel][channel]))
+                    let b = cast(s32, Gpu.CpuTexel.floatToHalf(specialized[pixel][channel]))
+                    Swag.require(Math.abs(a - b) <= 1,
+                                 Format.toString("case %, pixel %, channel %: half-float values % and %", kind, pixel, channel, a, b))
+                }
+            }
         }
 
         var hits, misses, skips, lit, learned: u32

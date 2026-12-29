@@ -83,6 +83,20 @@ impl Renderer
         }
 
         let uses = imageUsage(scene)
+        // The active scene keeps its material bindings during preparation of their replacements.
+        if .device is Gpu.IDescriptorAdmission as admission
+        {
+            try admission.requireFreeDescriptors(.Sampler, scene.samplers.count)
+            var textures = 0_u64
+            for use, index in uses where scene.images[index].width > 0
+            {
+                textures += use.color ? 1 : 0
+                textures += use.data ? 1 : 0
+            }
+
+            try admission.requireFreeDescriptors(.Texture, textures)
+        }
+
         let features = .device.features()
         var animated = findAnimatedMaterials(scene)
         var geometry = try .prepareSceneGeometry(scene, animated.toSlice(), uses.toSlice())
@@ -714,6 +728,7 @@ internal impl Renderer
 
         if .meshStreaming
         {
+            .rayScene.releaseReadyProxySources()
             .meshStreaming.clear()
             .meshStreaming.cookGeneration = .cookGeneration
         }
@@ -1380,6 +1395,12 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
                 let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
                 usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
+                if mask
+                {
+                    let sampler = scene.samplerOf(reference)
+                    usage.linearMask = usage.linearMask or (sampler.minFilter == .Linear and sampler.mipmapFilter != .None)
+                    usage.pointMipBlendMask = usage.pointMipBlendMask or (sampler.minFilter == .Nearest and sampler.mipmapFilter == .Linear)
+                }
             }
             else
             {

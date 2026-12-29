@@ -974,6 +974,22 @@ impl Loader
         return resultOf(entry)
     }
 
+    // Associates publication with the physical load of a ready ticket. The result
+    // keeps its trace identity and asset name even if publication releases the ticket.
+    internal mtd readyProfile(request: Request, name: string)->ReadProfile
+        where result from me or name
+    {
+        if not request.isValid() or not (.profileCapture?.isRecording() orelse false)
+        {
+            return {}
+        }
+
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        return entry and .stateFor(entry, request) == .Ready ? entry.read.beginProfile(name) : ReadProfile{}
+    }
+
     // Returns the bounds prepared for one part of a ready mesh delivery, valid until the request is released.
     internal mtd meshDrawBounds(request: Request, part = 0_u64)->maybe *const WorldBox
     {

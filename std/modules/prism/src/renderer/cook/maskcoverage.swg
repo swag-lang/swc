@@ -11,6 +11,7 @@ struct MaskCoverage
 {
     private targets: Array!{MaskCoverageTarget}
     private classes: [256] u8
+    private pointMipBlend: bool
 }
 
 impl MaskCoverage
@@ -35,6 +36,7 @@ impl MaskCoverage
     func from(image: *const Pixel.Image, cutoffs: MaskCutoffs)->MaskCoverage
     {
         var result: #returntype
+        result.pointMipBlend = cutoffs.pointMipBlend
         let passing = passingCounts(image)
         var band = 0_u8
         for code in 1 until 256_u32
@@ -201,12 +203,11 @@ impl MaskCoverage
                     let distance = cast(u32, (Math.abs(alpha * 2 - center) + 1) / 2)
                     let reach = Math.min(distance, Math.min(target.cutoff, 256 - target.cutoff))
 
-                    // Pull the more common rank toward the cutoff before
-                    // filtering mixes it with the other rank. The square root
-                    // limits the shift toward a weighted mean at the cutoff.
+                    // Equal mip weights are the crossover for opposite point samples.
+                    // Within a linearly filtered mip, pull the more common rank toward the cutoff.
                     let hits = cast(f32, wanted - passing[code + 1])
                     let misses = cast(f32, passing[code] - wanted)
-                    let ratio = Math.sqrt(Math.min(hits, misses) / Math.max(hits, misses))
+                    let ratio = .pointMipBlend ? 1.0_f32 : Math.sqrt(Math.min(hits, misses) / Math.max(hits, misses))
                     let shorter = Math.max(1_u32, cast(u32, Math.round(cast(f32, reach) * ratio)))
                     below = cast(u8, target.cutoff - (misses > hits ? shorter : reach))
                     above = cast(u8, target.cutoff + (hits > misses ? shorter : reach) - 1)

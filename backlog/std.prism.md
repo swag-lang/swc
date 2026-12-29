@@ -494,6 +494,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   separates animation and physics dispatch delay from worker time with opt-in `TaskGraph`
   readiness timestamps. The default scheduler leaves the readiness clock disabled, and the
   node footprint is unchanged on Linux x64.
+- Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
+  including untimed transfer passes. A measured zero has its own value. Frame traces flag
+  whether GPU timing is present separately from whether the clocks were calibrated.
+  Calibration checks clamp the uncertainty window to representable CPU times, including
+  a sample with a large enough deviation to cross either end of the clock range.
+- Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
+  counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
+  including measured zero, and sum repeated pass names within each frame.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -900,6 +908,23 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: An owned view also retires its newest request when its readback detects device loss.
   The failing copy retains its timestamps. A newer queued request and later requests complete
   with the same error and zero timestamps, and the worker stops admitting frames.
+- Progress: An owned frame's job reports device loss through both asynchronous rendering and
+  synchronous picking. The view publishes its terminal state with the failed result. An already
+  prepared successor inherits the terminal error at handover before it draws.
+- Progress: Device loss retires each pending pick as unavailable against the frame it selected.
+  A late copy cannot replace this result. A new pick on the lost view also returns its requested
+  frame serial, including the resolved latest frame when that was requested by default.
+- Progress: `ViewStatus.deviceLost` exposes terminal device loss to the host independently of an
+  ordinary frame failure. An owned pick wait can report the loss while no frame copy is active.
+  The last completed frame keeps its timestamps when the pick finds the loss.
+  The status also keeps the first loss observation's host time and originating frame serial
+  as later requests are retired. Polling can report a loss before any frame starts, leaving
+  the originating serial zero.
+- Progress: The Vulkan flight log keeps at most 2 KiB of pass names per submission and marks
+  omitted names. It counts every submitted command even after reaching the name budget, and
+  clears the truncation marker when a ring slot is reused. The loss report includes the
+  process, ticket issuer, adapter UUID and host monotonic time so diagnostics from multiple
+  devices can be correlated with the view's terminal observation.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene
@@ -963,6 +988,10 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: ViewStatus reports host request and publication timestamps for its completed
   serial. A discarded readback keeps the previous timing, and a request retired by device
   loss has no completion timing. Native borrowed cases cover both published success and failure.
+- Progress: `ViewStatus` also reports the presented serial and the monotonic timestamp of the
+  host's notification through `setPresentedFrame`. A failed newer request and a repeated
+  notification leave that pair intact. The timestamp measures the notification made by the
+  presenter, which can occur while painting before hardware display.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.
@@ -1281,7 +1310,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   wait seen on Windows.
 - Progress: A native timeout now keeps the totals of tests that already completed. A Linux
   replay passed nine tests before the timeout, which the previous driver reported as zero.
-- Next: when the idle wait happens again, capture its stacks from a build with `--debug`.
+- Progress: `tool.py batches -bc release --debug --module std/prism` builds the optimized
+  batches with symbols and preserves each executable in the directory named by its batch log.
+- Evidence: A symbolized Linux Release replay used two batches in parallel and three runtime
+  workers per process with shader checks disabled. It completed in 1,089 seconds with 2,047
+  tests passing. The one failure was the graphics API boundary check on the explicit Vulkan
+  error type in mesh streaming. Process CPU was sampled every two seconds, with stack capture
+  armed after 15 seconds of inactivity. The replay produced no idle captures.
+- Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
 ## Previous entry identifiers

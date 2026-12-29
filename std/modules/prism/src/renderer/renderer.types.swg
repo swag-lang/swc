@@ -351,8 +351,10 @@ internal struct ViewUploads
 // ([[Prism.Renderer.enterView]]).
 internal struct EnteredView
 {
-    state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
-    request: maybe *const RenderView
+    state:    maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
+    request:  maybe *const RenderView
+    fogClock: Time.Stopwatch             // Clock before the pending draw advances it.
+    fogDrift: Vector3                    // Simulation displacement of the last submitted draw.
 }
 
 // The state shared by the jobs of a multi-view batch until its cleanup runs.
@@ -438,7 +440,7 @@ internal struct FrameSlot
     features:    DeviceFeatures
     bounds:      Bounds
     culled:      Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
-    completed:   maybe func||(string)     // Told once the frame is submitted, with why it failed.
+    completed:   maybe func||(maybe any)  // Receives the typed frame error, or null on success.
     pending:     bool                     // Whether the graph started and was not joined since.
     streamingIdle: Swag.AtomicFlag        // Raised at a frame boundary where no streaming work owns the bindings.
     meshBudgetSample: u64                // Budget when the frame began drawing.

@@ -30,12 +30,46 @@ struct LightSource
     bakedGuid:       Guid128
 }
 
+struct ColorGrade
+{
+    lut:       Prism.ColorLut
+    intensity: f32
+    filmCurve: Vector3
+}
+
+private const DefaultFilmCurve = [0.88_f32, 0.55, 0.26]
+
+private struct FilmCurveOverride
+{
+    values:   [3] f32 = DefaultFilmCurve
+    written:  [3] bool
+    weight:   f32
+    priority: f32
+    order:    u64
+}
+
+private struct PostProcessVolume
+{
+    meter:             Prism.AutoExposure
+    priority:          f32
+    gradeIntensity:    f32
+    gradeReference:    s32
+    overridesGrade:    bool
+    film:              FilmCurveOverride
+}
+
 struct LightingReader
 {
     templates:        HashTable!{String, LightSource}
     skyIntensity:     f32     = -1
     exposurePriority: f32     = -Swag.F32.Max
     extendedExposure: bool
+    gradePriority:    f32     = -Swag.F32.Max
+    gradeReference:   s32
+    gradeIntensity:   f32
+    gradePackage:     String
+    gradeAsset:       String
+    filmOverrides:   Array!{FilmCurveOverride}
     sky:              SkyGradient
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
@@ -149,13 +183,82 @@ impl LightingReader
         }
         else
         {
-            let exposure = try readExposureVolume(package, ref reader, .extendedExposure)
-            if exposure.meter.enabled and exposure.priority >= .exposurePriority
+            var volume = try readPostProcessVolume(package, ref reader, .extendedExposure)
+            if volume.film.written[0] or volume.film.written[1] or volume.film.written[2]
             {
-                .exposurePriority = exposure.priority
-                scene.metering    = exposure.meter
+                volume.film.order = .filmOverrides.count
+                .filmOverrides.add(volume.film)
+            }
+
+            if volume.meter.enabled and volume.priority >= .exposurePriority
+            {
+                .exposurePriority = volume.priority
+                scene.metering    = volume.meter
+            }
+
+            if volume.overridesGrade and volume.priority >= .gradePriority
+            {
+                .gradePriority  = volume.priority
+                .gradeReference = volume.gradeReference
+                .gradeIntensity = volume.gradeIntensity
+                .gradePackage   = package.path
+                .gradeAsset     = volume.gradeReference < 0 ? package.importPath(volume.gradeReference) :
+                                  Format.toString("%#%", package.path, volume.gradeReference)
             }
         }
+    }
+
+    mtd readColorGrade(mounts: *ProjectMounts, report: *ImportReport, hasLevel = true)->ColorGrade fail
+    {
+        var result: ColorGrade
+        if hasLevel
+        {
+            // Unreal 4.26+ uses these defaults even when the editor omits all film tags.
+            var values = DefaultFilmCurve
+            .filmOverrides.sort(func(a, b) => a.priority != b.priority ? a.priority <=> b.priority : a.order <=> b.order)
+            for ref volume in .filmOverrides
+            {
+                for i in values.count where volume.written[i]
+                {
+                    values[i] += (volume.values[i] - values[i]) * volume.weight
+                }
+            }
+
+            // Prism's film response anchors 18% gray and has fixed black and white clips.
+            result.filmCurve = {Math.max(values[0], 1e-4), Math.clamp(values[1], 0, 0.82), Math.clamp(values[2], 0.18, 1)}
+        }
+
+        if not .gradeReference or not .gradeIntensity
+        {
+            return #move result
+        }
+
+        catch
+        {
+            let path = .gradeReference < 0 ? try projectAsset(mounts, .gradeAsset) : .gradePackage
+            let source = try Package.load(path)
+            for export, index in source.exports where source.className(export) == "Texture2D"
+            {
+                if .gradeReference > 0 and index + 1 != cast(u64, .gradeReference)
+                {
+                    continue
+                }
+
+                let texture = try readTexture(ref source, export, 65 * 65 * 65)
+                result.lut       = try Prism.ColorLut.fromStrip(ref texture.image)
+                result.intensity = .gradeIntensity
+                return #move result
+            }
+
+            fail UnsupportedFormatError{"The color grading asset has no supported Unreal Texture2D."}
+        } as error
+        {
+            try checkCancellation()
+            report.add(.gradeAsset, .Lighting, .Unavailable,
+                       Format.toString("Unreal color grading LUT unavailable. %", Errors.message(error)))
+        }
+
+        return #move result
     }
 
     mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
@@ -446,12 +549,12 @@ private func fogColor(bytes: [..] const u8)->Vector3 fail
     return color
 }
 
-private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->struct {meter: Prism.AutoExposure, priority: f32} fail
+private func readPostProcessVolume(package: *const Package, reader: *Archive, extended: bool)->PostProcessVolume fail
 {
     var enabled  = true
     var unbound  = false
     var weight   = 1_f32
-    var priority: f32
+    var result: PostProcessVolume
     var settings: [..] const u8 = []
     var property = Property{}
     while try package.readProperty(reader, ref property)
@@ -461,16 +564,15 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
         case "bEnabled":    enabled = property.truth
         case "bUnbound":    unbound = property.truth
         case "BlendWeight": weight = Math.saturate(try lightFloat(property.data))
-        case "Priority":    priority = try lightFloat(property.data)
+        case "Priority":    result.priority = try lightFloat(property.data)
         case "Settings":    settings = property.data
         default:            break
         }
     }
 
-    var meter: Prism.AutoExposure
     if not enabled or not unbound or not weight or not settings.count
     {
-        return {meter, priority}
+        return result
     }
 
     var data = Archive{bytes: settings}
@@ -482,6 +584,8 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
     var useMethod, manual: bool
     var physical = true
     var usePhysical, useShutter, useAperture, useIso: bool
+    var gradeIntensity = 1_f32
+    var useGradeIntensity: bool
     while try package.readProperty(ref data, ref property)
     {
         switch package.name(property.nameIndex)
@@ -505,10 +609,26 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
         case "AutoExposureMinBrightness":           minimum = try lightFloat(property.data)
         case "AutoExposureMaxBrightness":           maximum = try lightFloat(property.data)
         case "AutoExposureBias": bias = try lightFloat(property.data)
+        case "bOverride_ColorGradingLUT":       result.overridesGrade = property.truth
+        case "bOverride_ColorGradingIntensity": useGradeIntensity = property.truth
+        case "ColorGradingIntensity":          gradeIntensity = Math.saturate(try lightFloat(property.data))
+        case "bOverride_FilmSlope":    result.film.written[0] = property.truth
+        case "bOverride_FilmToe":      result.film.written[1] = property.truth
+        case "bOverride_FilmShoulder": result.film.written[2] = property.truth
+        case "FilmSlope":             result.film.values[0] = Math.saturate(try lightFloat(property.data))
+        case "FilmToe":               result.film.values[1] = Math.saturate(try lightFloat(property.data))
+        case "FilmShoulder":          result.film.values[2] = Math.saturate(try lightFloat(property.data))
+        case "ColorGradingLUT":
+            var value = Archive{bytes: property.data}
+            result.gradeReference = try value.number!{s32}()
         default: break
         }
     }
 
+    result.gradeIntensity = weight * (useGradeIntensity ? gradeIntensity : 1)
+    result.film.weight    = weight
+    result.film.priority  = result.priority
+    let meter = ref result.meter
     if useMethod and manual
     {
         // Unreal saves the reciprocal exposure time. Missing overrides keep the
@@ -526,7 +646,7 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
         meter.maxEv100 = ev
         meter.compensation = useBias ? bias * weight : 0
         meter.enabled = true
-        return {meter, priority}
+        return result
     }
 
     if useMinimum
@@ -544,7 +664,7 @@ private func readExposureVolume(package: *const Package, reader: *Archive, exten
     meter.maxEv100     = Math.max(meter.maxEv100, meter.minEv100)
     meter.compensation = useBias ? bias * weight : 0
     meter.enabled      = useMinimum or useMaximum or useBias
-    return {meter, priority}
+    return result
 }
 
 func extendedExposure(root: string, defaultValue: bool)->bool

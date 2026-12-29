@@ -1329,10 +1329,10 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
             }
         }
 
-        let completed: func||(string) = func|ref completions, ref failures, index|(failure: string)
+        let completed: func||(maybe any) = func|ref completions, ref failures, index|(failure: maybe any)
         {
             completions.add(index)
-            if failure != ""
+            if failure
             {
                 failures += 1
             }
@@ -1360,6 +1360,63 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     {
         Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.draw == expected[index].constants.draw)
     }
+}
+
+struct FrameHandoverLossOverlay
+{
+    nextPrepared: *const Swag.AtomicFlag
+}
+
+impl IRenderOverlay for FrameHandoverLossOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        let ready = .nextPrepared
+        Threading.waitUntil("the successor prepares before the first frame fails", func|ready|()->bool
+                            => ready.isRaised())
+        try Gpu.Vulkan.check(.VK_ERROR_DEVICE_LOST, "injected loss before handover")
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// A device loss completes the first frame and fails its already prepared successor before drawing.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var prepared: Swag.AtomicFlag
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var first, next: RenderWorld
+    var overlay = FrameHandoverLossOverlay{ref prepared}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let request = RenderView{target: target, settings: renderer.settings, overlays: overlays}
+
+    var completions: Array!{bool}
+    var accepted: u64
+    let firstDone = func|ref completions, ref accepted, ref device|(failure: maybe any)
+    {
+        completions.add(failure and Gpu.isDeviceLoss(failure))
+        accepted = device.submissions.count
+    }
+    let nextDone = func|ref completions|(failure: maybe any)
+    {
+        completions.add(failure and Gpu.isDeviceLoss(failure))
+    }
+    expect renderer.renderPrepared(ref first, func||(_: Threading.TaskJob) fail {}, request, onComplete: firstDone)
+    Swag.require(renderer.hasFrameInFlight() and completions.isEmpty())
+
+    let prepareNext = func|ref prepared|(_: Threading.TaskJob) fail { discard prepared.raise() }
+    expect renderer.renderPrepared(ref next, prepareNext, {target: target, settings: renderer.settings}, onComplete: nextDone)
+    renderer.finishFrames()
+    Swag.require(completions.count == 2 and completions[0] and completions[1])
+    Swag.require(device.submissions.count == accepted and not renderer.hasFrameInFlight())
 }
 
 // An overlay whose draw, in the frame it holds, waits while it records until the preparation of
@@ -1455,7 +1512,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     let overlays:  [1] IRenderOverlay = [ref overlay]
     let first                         = device.submissions.count
     let prepare                       = func(_: Threading.TaskJob) fail {}
-    let completed: func||(string)     = func(failure: string) { Swag.require(failure == "", failure) }
+    let completed: func||(maybe any)     = func(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) }
     for frame in 3
     {
         expect renderer.renderPrepared(ref world,
@@ -1521,7 +1578,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     for frame in 2
     {
         settings.exposure.scale = frame ? 0.5 : 1
-        expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: settings, background: {0, 0, 0, 1}}, func(_: string) {})
+        expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: settings, background: {0, 0, 0, 1}}, func(_: maybe any) {})
     }
 
     renderer.finishFrames()
@@ -1592,7 +1649,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let overlays:  [1] IRenderOverlay = [ref overlay]
     let first                         = device.submissions.count
     let prepare                       = func(_: Threading.TaskJob) fail {}
-    let completed: func||(string)     = func(failure: string) { Swag.require(failure == "", failure) }
+    let completed: func||(maybe any)     = func(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) }
     for frame in 3
     {
         expect renderer.renderPrepared(ref world,
@@ -1653,7 +1710,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     camera.fit(scene.bounds())
 
     let prepare = func(_: Threading.TaskJob) fail {}
-    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    let completed: func||(maybe any) = func(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) }
     for _ in 2
     {
         expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
@@ -1765,6 +1822,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.publishReady(ref view, gpu, ref profiler)
     let pending = view.status()
     Swag.require(pending.completedFrame == 0 and pending.completedTiming.publishedAt == 0)
+    Swag.require(not pending.skippedReadbacks and not pending.lastSkippedReadbackFrame)
     Swag.require(not published.hasReadbackRoom() and device.waited == 0)
 
     device.queueDone[0] = device.targetCopies[0].ticket.value
@@ -1791,7 +1849,9 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let newest = view.takeFrame(ref serial)
     Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
     Swag.require(published.recent[published.latest].request.serial == 3)
-    let newestTiming = view.status().completedTiming
+    let coalesced = view.status()
+    let newestTiming = coalesced.completedTiming
+    Swag.require(coalesced.replacedRequests == 0 and coalesced.skippedReadbacks == 1 and coalesced.lastSkippedReadbackFrame == 2)
     Swag.require(newestTiming.requestedAt == requested[2] and newestTiming.publishedAt >= firstTiming.publishedAt)
     Swag.require(published.reserved == 0 and device.waited == 0)
     var keptPose = false
@@ -1802,16 +1862,88 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     Swag.require(keptPose)
 
-    published.reserveReadback()
-    published.current.request.serial = 4
-    published.startReadback(ref view, gpu, target)
+    for request in [4_u64, 5]
+    {
+        published.reserveReadback()
+        published.current.request.serial = request
+        published.startReadback(ref view, gpu, target)
+    }
+
     published.forgetReadbacks()
-    device.queueDone[0] = device.targetCopies[3].ticket.value
+    device.queueDone[0] = device.targetCopies[4].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
     let afterDiscard = view.status()
     Swag.require(afterDiscard.completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
+    Swag.require(afterDiscard.skippedReadbacks == 1 and afterDiscard.lastSkippedReadbackFrame == 2)
     Swag.require(afterDiscard.completedTiming.requestedAt == newestTiming.requestedAt and
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
+}
+
+// The host can distinguish unread published images from requests and readbacks dropped earlier.
+#test
+{
+    var view: View
+    view.ready.init()
+    var output: ViewOutput
+    let publisher = ref output.published
+    let frame = ref publisher.current
+    frame.request.serial = 1
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(not view.status().replacedUnreadFrames and not view.status().lastReplacedUnreadFrame)
+
+    frame.request.serial = 2
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    let replaced = view.status()
+    Swag.require(replaced.completedFrame == 2 and replaced.replacedUnreadFrames == 1 and replaced.lastReplacedUnreadFrame == 1)
+    Swag.require(not replaced.replacedRequests and not replaced.skippedReadbacks)
+    var taken: u64
+    Swag.require(view.takeFrame(ref taken).width == 1 and taken == 2)
+
+    frame.request.serial = 3
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+
+    frame.request.serial = 4
+    frame.failure = "the newer frame failed"
+    publisher.publish(ref view, frame)
+    let failed = view.status()
+    Swag.require(failed.completedFrame == 4 and failed.replacedUnreadFrames == 2 and failed.lastReplacedUnreadFrame == 3)
+    Swag.require(view.takeFrame(ref taken).pixels.isEmpty() and taken == 0)
+}
+
+// The host can count pending replacements separately from started requests and terminal failures.
+#test
+{
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    let first = view.request({}, 20, 12, {})
+    let initial = view.status()
+    Swag.require(initial.requestedFrame == first and not initial.replacedRequests and not initial.lastReplacedFrame)
+
+    let second = view.request({}, 24, 16, {})
+    let third  = view.request({}, 32, 24, {}, picking: true)
+    let coalesced = view.status()
+    Swag.require(coalesced.requestedFrame == third and coalesced.replacedRequests == 2 and coalesced.lastReplacedFrame == second)
+
+    // The rendering worker takes the newest pending request before the host submits another one.
+    view.requested = false
+    let fourth = view.request({}, 48, 36, {})
+    let queued = view.status()
+    Swag.require(queued.requestedFrame == fourth and queued.replacedRequests == 2 and queued.lastReplacedFrame == second)
+    let fifth = view.request({}, 64, 48, {})
+    let latest = view.status()
+    Swag.require(latest.requestedFrame == fifth and latest.replacedRequests == 3 and latest.lastReplacedFrame == fourth)
+
+    view.failDevice(String.from("device lost"))
+    let later = view.request({}, 64, 48, {})
+    let retired = view.status()
+    Swag.require(retired.completedFrame == later and retired.deviceLost and retired.replacedRequests == 3 and retired.lastReplacedFrame == fourth)
 }
 
 // A lost device retires the newest owned view request and stops accepting work for that device.
@@ -2031,7 +2163,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
         }
 
         let prepare = func(_: Threading.TaskJob) fail {}
-        let done    = func(failure: string) { Swag.require(failure == "", failure) }
+        let done    = func(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) }
         for _ in 3
         {
             expect renderer.renderPrepared(world, prepare, request, done)
@@ -2057,13 +2189,13 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     let request = RenderView{camera: camera, target: target, settings: renderer.settings}
     let prepare = func(_: Threading.TaskJob) fail {}
-    let done    = func(failure: string) { Swag.require(failure == "", failure) }
+    let done    = func(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) }
     let retire  = func|cells = ref cells|(_: Threading.TaskJob) fail { Swag.require(cells.remove(0)) }
     expect renderer.renderPrepared(ref world, prepare, request, done, prepareScene: retire)
     Threading.waitUntil("overlapped preparation after the last cell retires", func|renderer = ref renderer, world = ref world, request = ref request|()->bool
     {
         expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request,
-                                       func||(failure: string) { Swag.require(failure == "", failure) })
+                                       func||(failure: maybe any) { Swag.require(not failure, Errors.message(failure)) })
         return renderer.frameSlots[renderer.frameSlot].early
     })
     renderer.finishFrames()

@@ -127,6 +127,7 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
 
+    var snapshot: ProfileSnapshot
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
@@ -150,6 +151,12 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         }
     }
 
+    // Trace newly requested detail once the initial coarse delivery has settled.
+    snapshot.durationMs = 60_000
+    snapshot.collecting.store(snapshotNow())
+    let streaming = unwrap renderer.meshStreaming
+    streaming.loader.profileCapture = ref snapshot
+
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
     var camera   = far
@@ -169,6 +176,24 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
     expect renderer.render(ref world, far, target, {0, 0, 0, 1})
     Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
+
+    Sync.scopedLock(ref snapshot.streamMutex)
+    let publication = paged ? "Publish streamed cluster page" : "Publish streamed mesh level"
+    var published = false
+    for ref span in snapshot.streaming where span.name == publication
+    {
+        Swag.require(span.loadId and span.assetType == .Mesh)
+        var found = false
+        for ref earlier in snapshot.streaming where earlier.loadId == span.loadId and earlier.name != publication
+        {
+            found = found or earlier.end <= span.start
+        }
+
+        Swag.require(found)
+        published = true
+    }
+
+    Swag.require(published)
 }
 
 #test
@@ -1110,7 +1135,8 @@ func checkPacklessDetail(cacheBudget: u64)
     }
 }
 
-// Allocation pressure on a large completed decode must not stop smaller mesh reads.
+// An exhausted compatible Vulkan heap can deny a large mesh even when another heap has room.
+// The smaller read can use the other heap, and the large mesh resumes when room returns.
 #test
 {
     var files = documentFiles()
@@ -1130,6 +1156,10 @@ func checkPacklessDetail(cacheBudget: u64)
     source.add("small", encoded.toSlice())
 
     var device: RecordingDevice
+    const HeapBytes = 512 * 1024 * 1024_u64
+    device.memory = {heapCount: 2, measured: true}
+    device.memory.heaps[0] = {size: HeapBytes, budget: HeapBytes, usage: HeapBytes, deviceLocal: true}
+    device.memory.heaps[1] = {size: HeapBytes, budget: HeapBytes, usage: HeapBytes / 2, deviceLocal: true}
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.setMeshUploadBudget(large.byteCount())
     expect renderer.upload(ref scene)
@@ -1148,7 +1178,7 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.require(streaming.loader.state(first) == .Ready and streaming.loader.stats().stagingBytes > stagingBudget)
 
     device.refusedBufferSize  = large.streams()[0].count
-    device.bufferBudgetDenial = true
+    device.bufferVulkanDenialHeaps = 1
     let fitting = ref streaming.meshes[1]
     let second  = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
     streaming.active.add(1)
@@ -1172,8 +1202,21 @@ func checkPacklessDetail(cacheBudget: u64)
 
     Swag.require(not blocked.whole and streaming.loader.stats().stagingBytes == 0)
 
+    // An increase on the other heap must leave the refused mesh waiting.
+    let before = device.memory.localUsage()
+    device.memory.heaps[1].usage = HeapBytes / 4
+    renderer.followDeviceMemory(settle: false)
+    renderer.retryBlockedMeshUploads(streaming)
+    Swag.require(blocked.uploadRetry and not blocked.request.isValid())
+
+    // Return room to the compatible heap while restoring the previous aggregate usage.
     device.refusedBufferSize = 0
-    renderer.setMeshMemoryBudget(renderer.meshMemoryBudget + large.byteCount())
+    device.memory.heaps[0].usage = HeapBytes * 3 / 4
+    device.memory.heaps[1].usage = HeapBytes * 3 / 4
+    Swag.require(device.memory.localUsage() == before)
+    renderer.followDeviceMemory(settle: false)
+    renderer.retryBlockedMeshUploads(streaming)
+    Swag.require(blocked.request.isValid())
     Threading.waitUntil("the formerly refused base recovers", func|renderer = ref renderer, blocked|()->bool
     {
         discard expect renderer.serviceStreaming()

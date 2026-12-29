@@ -574,8 +574,11 @@ other functional passes of `batches` set `PRISM_CPU_UNCHECKED` and say so. `--sh
 `--no-shader-checks` force the choice, so a Windows host that works alone on a shader passes
 `--shader-checks`. A test run by another command checks its shaders unless that variable is set.
 
-Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and
-`reference` keep their own launchers.
+Its logs go to a temporary directory, or to `--log-dir`. Use `--debug` with `-bc release` to
+diagnose a failure in an optimized batch. The compiler emits debug symbols, and each batch log
+names the directory holding that batch's executable. Those directories are kept separately when
+a worker starts another batch. Diagnostic timings are stored separately from regular batch timings.
+The compiler suites, `examples` and `reference` keep their own launchers.
 
 `python tools/tool.py tests integrations --list` lists integration tags and their source modules for the host.
 The default groups need a compatible graphical session. Use `--test-tag integration.<name>` to

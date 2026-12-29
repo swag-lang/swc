@@ -3,6 +3,7 @@
 struct MaskCutoffs
 {
     private words: [4] u64
+    pointMipBlend: bool     // The mask blends mip levels with nearest texels.
 }
 
 impl MaskCutoffs
@@ -37,5 +38,7 @@ impl MaskCutoffs
         {
             recipe.addParameter("maskCutoffs", Swag.makeSlice(codes.buffer, count))
         }
+
+        recipe.addNumber("maskTieOrder", count == 1 and .pointMipBlend ? 3 : 2)
     }
 }

@@ -221,6 +221,131 @@ func seededPrecisionCut(gpu: IDevice, cut: *GpuClusterCut, tables: *ClusterCutTa
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+// Run the native camera gate with no room for cluster values, so it must draw a classic level.
+func gatedClassicLevel(gpu: IDevice, cut: *GpuClusterCut, tables: *ClusterCutTables, seeds: ClusterSeeding, source, result: BufferHandle, screenError: f32, hysteresis = 0.25_f32)->u32
+{
+    let eye        = Vector3{0, 0, 1 / screenError - 1}
+    let projection = Matrix4x4.createPerspective(1, 1, 0.125, 3)
+    let toClip     = Matrix4x4.createTranslation(-eye).multiplied(projection)
+    let camera = ClusterCutCamera{eye: eye, perspective: true, viewProjection: toClip, lodEye: eye,
+                                  pixels: 1, error: 1, hysteresis: hysteresis}
+    var buckets: [3] ClusterCutBucket = [{draws: {capacity: 1}}, {draws: {capacity: 1}}, {draws: {capacity: 1}}]
+    expect cut.prepare(gpu, tables, 0, [], buckets, seeding: seeds, camera: camera)
+    let output = cut.output()
+    let base   = cast(u64, cut.constants.seedBase)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
+    cut.recordReset(ref commands)
+    commands.barriers([Barrier.ofBuffer(output, .ShaderWrite, .CopyDest), Barrier.ofBuffer(source, .AnyRead, .CopySource)])
+    commands.copyBuffer(source, 0, output, base * #sizeof(u32), 4 * #sizeof(u32))
+    commands.copyBuffer(source, 4 * #sizeof(u32), output, (base + GpuClusterCut.SeedHeader) * #sizeof(u32), 3 * #sizeof(u32))
+    commands.barrier(Barrier.ofBuffer(output, .CopyDest, .ShaderWrite))
+    if cut.classicActive
+    {
+        commands.barrier(Barrier.ofBuffer(cut.classicHistory, .AnyRead, .ShaderWrite))
+    }
+
+    cut.recordTraversal(ref commands)
+    if cut.classicActive
+    {
+        commands.barrier(Barrier.ofBuffer(cut.classicHistory, .ShaderWrite, .AnyRead))
+    }
+
+    commands.barrier(Barrier.ofBuffer(source, .CopySource, .AnyRead))
+    commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
+    commands.copyBuffer(output, cast(u64, buckets[0].count) * #sizeof(u32), result, 0, 3 * #sizeof(u32))
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(result, 0, 3 * #sizeof(u32))
+    let counts = cast([*] const u32, (expect gpu.mapBuffer(result)).buffer)
+    Swag.require(counts[0] == 0 and counts[1] + counts[2] == 1, "the native camera gate must draw exactly one classic LOD")
+    return counts[2]
+}
+
+// Movement across the nominal threshold must refine once and stay fine until the exit threshold.
+#[Swag.TestTag("integration.renderer.vulkan.classiclodhysteresis")]
+#test
+{
+    let bounds = Bounds{min: {-0.25, -0.25, -1}, max: {0.25, 0.25, -1}}
+    var dag: MeshClusterDag
+    dag.groups.add({bounds: bounds, reach: bounds, childCount: 1})
+    dag.clusters.add({bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 3, resident: true})
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+    expect tables.upload(gpu)
+
+    let identity = Matrix4x4.createIdentity()
+    var model: [9] Vector4
+    for row in 4
+    {
+        model[row] = {identity.m[row, 0], identity.m[row, 1], identity.m[row, 2], identity.m[row, 3]}
+    }
+
+    let transform = expect gpu.createBuffer({size: #sizeof(model), usage: .Storage, memory: .Upload},
+                                             Swag.makeSlice(cast([*] const u8, ref model), #sizeof(model)))
+    defer gpu.destroyBuffer(transform)
+    let descriptor = expect gpu.createBufferDescriptor(transform, 0, 0)
+    defer gpu.destroyDescriptor(descriptor)
+    var cull = CullRecord{}
+    let cullBytes = Swag.makeSlice(cast([*] const u8, ref cull), #sizeof(cull))
+    let cullBuffer = expect gpu.createBuffer({size: #sizeof(cull), usage: .Storage, memory: .Upload}, cullBytes)
+    defer gpu.destroyBuffer(cullBuffer)
+    let cullDescriptor = expect gpu.createBufferDescriptor(cullBuffer, 0, 0)
+    defer gpu.destroyDescriptor(cullDescriptor)
+    let seed: [7] u32 = [1, 1, 1, 1, 0, 0, 0]
+    let source = expect gpu.createBuffer({size: #sizeof(seed), usage: .CopySource, memory: .Upload},
+                                          Swag.makeSlice(cast([*] const u8, ref seed), #sizeof(seed)))
+    defer gpu.destroyBuffer(source)
+    let result = expect gpu.createBuffer({size: 3 * #sizeof(u32), usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(result)
+
+    let gate = Shading.CutGate{levels: 2, center: [0, 0, -1]}
+    let levels: [2] Shading.CutLevel = [{measure: 12, indices: 12}, {error: 1, measure: 6, indices: 6}]
+    var gateWords: Array!{u32}
+    gateWords.add(wordsOf(ref gate))
+    gateWords.add(wordsOf(ref levels))
+    let primitives: [1] Shading.CutPrimitive = [{mesh: 0, buckets: [0, Shading.CutNone], gates: [Shading.CutNone, 0], classic: [1, Shading.CutNone]}]
+    let seeding = ClusterSeeding{primitives: primitives, gates: gateWords.toSlice(), feedbackWords: GpuClusterCut.FeedbackWords,
+                                 seeds: 1, gatedSeeds: 1, cameraRuns: 2, slots: 1, drawTable: descriptor.index,
+                                 cullTable: cullDescriptor.index, classicStride: 1}
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    for frame in 120
+    {
+        let level = gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, frame % 2 == 0 ? 0.99 : 1.01)
+        Swag.require(level == (frame == 0 ? 1 : 0), "the classic level oscillates inside the hysteresis band")
+    }
+
+    var independent: GpuClusterCut
+    defer independent.release(gpu)
+    Swag.require(gatedClassicLevel(gpu, ref independent, ref tables, seeding, source, result, 0.99) == 1)
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 0.76) == 0)
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 0.74) == 1)
+
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 1.01) == 0)
+    let mapped = expect gpu.mapBuffer(cullBuffer)
+    cast(*CullRecord, mapped.buffer).flags = 1 << CullRecord.GenerationShift
+    expect gpu.flushBuffer(cullBuffer, 0, #sizeof(cull))
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 0.99) == 1)
+
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 1.01, hysteresis: 0.1) == 0)
+    Swag.require(gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, 0.85, hysteresis: 0.1) == 1)
+    for frame in 4
+    {
+        let coarse = frame % 2 == 0
+        let level  = gatedClassicLevel(gpu, ref cut, ref tables, seeding, source, result, coarse ? 0.99 : 1.01, hysteresis: 0)
+        Swag.require(level == (coarse ? 1 : 0), "disabling hysteresis must use the nominal threshold")
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // Each branch can stand on its coarse page or replace it with its original
 // page. Replacing it when neither page is ready takes a chain of producers.
 func clusterChains(branches, depth: u32)->MeshClusterDag
@@ -247,12 +372,9 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
     return dag
 }
 
-// Headers arriving out of order keep the addresses of established hierarchies.
-// Compare the native cuts through the appended and fully rebuilt catalogs.
-#[Swag.TestTag("integration.renderer.vulkan.clusterappend")]
-#test
+// Compare native cuts through catalogs built incrementally and rebuilt from scratch.
+func checkAppendedClusterHeaders(meshes: u64, grows: bool)
 {
-    const Meshes = 14_u64
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
@@ -265,7 +387,7 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
 
     dag.prepareCutIndexBounds()
     var streaming: MeshStreaming
-    streaming.meshes.resize(Meshes)
+    streaming.meshes.resize(meshes)
     var dags: Array!{*const MeshClusterDag}
     for ref mesh, number in streaming.meshes
     {
@@ -289,14 +411,16 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
 
     expect appended.upload(gpu)
     let buffer = appended.tables.buffer
-    let old    = appended.meshes[2]
+    let residency = appended.residency.buffer
+    let old = appended.meshes[2]
     appended.revision = 1
     streaming.meshes[3].clusters = dag
     streaming.meshes[1].clusters = dag
     streaming.newClusterHeaders.add([3_u32, 1])
     streaming.clusterRevision = 3
     Swag.require(expect appended.appendHeaders(gpu, ref streaming))
-    Swag.require(appended.tables.buffer == buffer and appended.meshes[2].groups == old.groups)
+    Swag.require((appended.tables.buffer != buffer) == grows and (appended.residency.buffer != residency) == grows)
+    Swag.require(appended.meshes[2].groups == old.groups and appended.meshes[2].residency == old.residency)
 
     expect rebuilt.build(gpu, dags.toSlice())
     for source, number in dags
@@ -337,6 +461,14 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
     }
 
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// Exercise both preallocated headroom and replacement of both buffers on growth.
+#[Swag.TestTag("integration.renderer.vulkan.clusterappend")]
+#test
+{
+    checkAppendedClusterHeaders(14, false)
+    checkAppendedClusterHeaders(6, true)
 }
 
 // Replay partial residency from both directions. The missing original pages

@@ -1293,6 +1293,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
   the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
   reflection: 4.8% of a band of pixels along that edge, none before it.
+- The reduced-rate AO history now relaxes the clamp when very few samples match the
+  receiver. Rotating the sample grid can otherwise snap visibility to the estimate of
+  one sparse phase and flash along thin contacts. In a fixed 768 x 432 polished-floor
+  replay, the contact strip shows 151 to 20 changes above 30 luma codes over 35
+  transitions. Removing the occluder clears the contact on the same frame in both runs.
+  The motion/depth rejection and the number of taps are unchanged. Widening the
+  specular cone weakened the contact, and changing the angular sequence did not
+  materially reduce these flashes.
+  In three paired 36-frame pans on lavapipe, the frame median was 218.3 to
+  220.0 ms and the AO history pass median was 69.9 to 67.9 ms. Both differences
+  are smaller than the variation between runs.
 - Evidence: Sponza's travel through the atrium flashed on 0.59% of the settled view after
   aa1340b7 (limit 0.1%; 0.02% before it, bisected). Its last frame left the camera just behind a
   one-sided surface. The focus rays hit its back at 6 to 13 cm, which the raster culls, and
@@ -3576,11 +3587,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.176 — Check hybrid screen hit filtering at discontinuous depths
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: Move a thin red bar across a blue background. Hold the reflector still and vary only the
-  hit, then only the camera. Compare standalone SSR and hybrid acceptance at matched pixel
-  footprints, motion vectors and exposure.
-- Evidence: Hybrid screen hits check nearest previous depth with a relative tolerance of 0.005
-  before sampling bilinear light. Standalone SSR tests compatible base-level taps separately.
+- Progress: Hybrid hits keep the nearest-depth visibility test at a relative tolerance of 0.005.
+  The base-level color now normalizes the contribution of the compatible depth taps. The shared
+  history sampler retains the standalone SSR mip blend and coverage rules.
+- Evidence: In a 16-frame 768 × 432 replay of moving red strips against a blue wall, excess
+  linear red above the reflected strips fell from 0.288 to 0.033 points in the mirror and
+  from 0.102 to 0.024 on the polished floor, against scene rays. In a separate 640 × 360
+  camera move with the strips still, the mirror crop fell from 0.282 to 0.014 points. The
+  compact miss counts match in every frame of the two 768 × 432 replays.
+- Cost: Four paired software Vulkan runs at 768 × 432 timed 36 moving frames per variant.
+  The median paired changes were +0.9% for both trace passes together and +0.6% for the whole
+  frame. The corresponding p95 changes were −2.4% and −2.2%. Frame medians varied by
+  −1.3% to +10.8% between pairs.
+- Next: Measure decay as a hit is uncovered and compare wider reflection lobes against more
+  exhaustive scene tracing at matched footprints and exposure.
 - Done when: Measure cross-edge color leakage, rejected taps, extra scene rays and ghost duration.
   Check a support-weighted reconstruction against full scene tracing without losing intentional
   rough-lobe filtering.

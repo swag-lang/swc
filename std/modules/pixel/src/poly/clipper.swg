@@ -6,6 +6,7 @@
 // This port exposes closed-path results. Open-path and PolyTree internals are retained for
 // comparison with the reference, but no public operation enables them.
 
+#global #[Swag.StrictSafety]
 #global namespace Clipper
 #global #[Swag.NeverLocks]
 

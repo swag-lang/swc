@@ -100,7 +100,6 @@ const Seed       = 0xFFFFFFFD_u32     // The cut of the clusters draws it.
 const SlotMirrored = 1_u32
 const SlotDeformed = 2_u32
 const SlotMoving   = 4_u32
-private const SlotGeneration = 0xFFFFFF00_u32
 
 // Levels that the start of the lists of the tree has room for, and words of the counts before it.
 private const TreeLevels = 8_u32

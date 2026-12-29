@@ -44,7 +44,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Tags: #feature #design #gpu #api
 - Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
   entry reports its Vulkan UUID, API version, classification, first missing prerequisite,
-  available queue families in driver order and physical limits. After opening,
+  available queue families in driver order, physical limits and raw Vulkan 1.0, 1.2 and 1.3
+  feature support. Discovery reads the same versioned feature records as startup admission.
+  The fixture compares the physical flags to a direct query and checks the corresponding
+  enabled integer, indirect-draw and sampler capabilities on the logical device.
   `VulkanDevice.queueFamily` reports the active family for each submission kind,
   including kinds sharing a native queue.
   A supplied UUID selects exactly that adapter regardless of the driver enumeration order.
@@ -52,8 +55,14 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   An unknown UUID reaches the synchronous error or asynchronous view failure without selecting
   the default device. Hosts can require dedicated compute or transfer families. Headless
   discovery and startup identify the same missing queue requirement for an exact adapter.
-- Next: Report presentation compatibility before opening. Compare available and enabled features,
-  and let the host supply required and optional profiles.
+  Hosts can also require shader 64-bit integers, buffer or shared 64-bit atomics and indirect
+  draw counts. Discovery and startup check the complete capability and report the same first
+  unmet requirement. The default profile continues to enable these capabilities where available.
+- Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
+  XCB or Win32 window before opening a logical device. The result carries both headless and
+  window requirements. The XCB fixture compares discovery with the adapter selected at startup.
+- Next: Compare available and enabled extension features, and let the host supply optional
+  feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.
@@ -111,8 +120,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Next: Give the game a shared IDevice with a single submission owner or an explicit delegation
   per native queue. Define who may enqueue, transition, wait, signal, present, drain and
   destroy. Route streaming, GUI and host calls through the same ordering mechanism.
-- Evidence: Private Vulkan locks cannot serialize independent external queue calls. Sharing an
-  IDevice does not imply support for adopting arbitrary native handles.
+- Evidence: Vulkan allocates each timeline signal under the same lock as its native
+  submission. The shared IDevice path uses a submission owner. Native handles
+  owned outside that path still need an explicit delegation contract.
 - Progress: A headless host uses one executor for transfer and compute submissions, two Prism
   views and the host's final graphics submission. Three rounds check monotone tickets and
   wait for completion without another view. Lavapipe exposes one native queue for the
@@ -136,9 +146,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   is held, and reuses it with a new identity after completion. A graph record batch now reports the
   descriptor shortage before allocating its buffer. A two-slot request with one free index keeps
   that index free and the peak at 16,382. The next one-slot request succeeds. A batch that would
-  exceed the free and retiring entries together makes no timeline query.
-- Next: Compare with quotas derived from declared graph, material and host needs. Extend batch
-  admission to material bindings and exercise a host reserve. Four simultaneous sets of 1,024
+  exceed the free and retiring entries together makes no timeline query. Scene uploads check
+  their eager color, data and sampler bindings before preparing geometry. A two-entry replacement
+  leaves the last free entry in each table available for an exact-fit scene.
+- Next: Compare with quotas derived from declared graph, material and host needs. Extend admission
+  to streamed material bindings and exercise a host reserve. Four simultaneous sets of 1,024
   parts at four descriptors per part need 16,384 usable entries in one table.
 - Done when: Test three to five tables with tiny and real limits and delayed readers. At
   capacity and one past it, admission either succeeds completely or returns a specific pressure
@@ -186,6 +198,23 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   With two competing CPU jobs, the aligned layout changed submit p95 by +10, +20, −10 and
   −12 percent for 4×512, 16×128, 16×512 and 64×32 commands per list. The 16×128 p99 rose
   by 103 percent. Changes are medians of paired runs.
+- Progress: The [native encoding replay](../bench/render-benchmark/host/README.md#native-command-translation-with-occupied-workers)
+  records CPU submit duration, time before translation, translation span and longest list
+  with zero, one or two of three workers held. Four paired llvmpipe runs captured 43,200
+  samples and a synchronization-validation run checked another 3,600. At 8,192 commands
+  in four lists, the current threshold reduced median submit time from 633 to 415 µs with
+  all workers available and 617 to 486 µs with two held. The corresponding p95s were
+  921 to 928 µs and 781 to 908 µs. Sixteen lists and two held workers raised p99 from
+  956 to 1,126 µs while reducing the median from 644 to 600 µs.
+- Evidence: Skipping the ordering sort for equal-size lists kept the original reverse-index
+  tie break. Across eight Release pairs, the order-only median at 16 lists fell from 71 to
+  7 ns with equal sizes and rose from 73 to 83 ns with a longer last list. In 115,200 paired
+  llvmpipe submit samples with 4, 16 or 64 lists, CPU submit tails varied with the shape and
+  worker load. At 8,192 commands in 64 equal-size lists, median submit time fell from 753 to
+  631 µs with all workers available. With two held, median run p95 rose from 1,180 to 1,331 µs
+  and p99 rose from 1,551 to 2,309 µs. Both variants passed 7,200 combined samples with
+  synchronization validation enabled and half the commands assigned to the first list.
+  Keep the existing sort.
 - Next: Measure pass-view lookup and creation, native translation and pool resets during
   a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker
@@ -217,11 +246,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   The staging is held while graphics waits, and the next 8 MiB upload reuses the same chunk
   once graphics completes. Previously the incomplete unrelated queue pinned the first chunk
   and forced a second 8 MiB chunk. The copied bytes match after reuse.
-- Next: Delay an unrelated queue and compare current retirement against per-resource last-use
-  values. Include indirect references through bindless tables, shared allocations, staging,
-  views and commands recorded but not submitted.
-- Evidence: Vulkan retirement snapshots submitted queue values conservatively. An unrelated long
-  compute dispatch can extend resource lifetimes.
+- Next: Track final uses of resources shared across queues and compare retention under
+  delayed unrelated work. Include bindless tables, shared allocations, views and
+  commands recorded but not submitted.
+- Evidence: Vulkan retires private target readbacks after the last graphics copy.
+  Resources without exclusive ownership still wait for the submitted queue snapshot.
 - Done when: Measure pinned bytes, retirement age, tracking CPU cost and peak heap usage.
   Require all real readers to finish, including on cancellation and partial submission. Retain a
   conservative path for untracked uses and demonstrate bounded reclamation with no subsequent
@@ -273,7 +302,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   errors, including message IDs, severity, type, object names and the layer version. Counts include
   waived messages and those no longer retained. Both aliases of VUID 06192 and loader diagnostics
   reach the callback fixture. The split-pass waiver matches the issuing thread, queue and exact
-  resumed command buffer, and expires at layer 1.4.329.
+  resumed command buffer, and expires at layer 1.4.329. Truncated diagnostics retain complete
+  UTF-8 characters. A snapshot holds its text and object names after transient inputs are cleared
+  and the live log replaces its oldest entry. The report retains queue and command-buffer labels
+  in callback order under separate bounds. A native messenger test submits a labeled diagnostic
+  and checks that the device report retains both labels.
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.

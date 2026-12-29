@@ -41,6 +41,8 @@ internal struct ImageUsage
     alpha:     bool     // A color read can contribute to surface coverage.
     nonNormal: bool     // A data read needs something other than a tangent-space normal.
     varyingMask: bool    // Some use needs opacity as authored or multiplies it by a spatial mask.
+    linearMask:  bool    // Some mask use blends texels within reduced levels.
+    pointMipBlendMask: bool // Some mask use blends reduced levels with nearest texels.
     maskCutoffs: MaskCutoffs
 }
 
@@ -62,7 +64,12 @@ internal impl ImageUsage
         }
     }
 
-    mtd const cookMaskCutoffs()->MaskCutoffs => .color and not .data and not .varyingMask ? .maskCutoffs : MaskCutoffs{}
+    mtd const cookMaskCutoffs()->MaskCutoffs
+    {
+        var result = .color and not .data and not .varyingMask ? .maskCutoffs : MaskCutoffs{}
+        result.pointMipBlend = .pointMipBlendMask and not .linearMask and not result.isEmpty()
+        return result
+    }
 }
 
 // Where a streamed image stands.
@@ -1961,9 +1968,28 @@ internal impl Renderer
             return false
         }
 
+        var publications: Array!{Streaming.ReadProfile}
+        if streaming.loader.profileCapture?.isRecording() orelse false
+        {
+            for part in parts
+            {
+                let request = image.stage == .Whole ? image.whole : image.requests[part.first]
+                let profile = streaming.loader.readyProfile(request, "Publish streamed texture")
+                if profile.work.capture
+                {
+                    publications.add(profile)
+                }
+            }
+        }
+
         try .describeImageReplacements(ref replacements)
 
         .swapImageTextures(index, replacements)
+        for ref profile in publications
+        {
+            profile.finish()
+        }
+
         image.format      = top.format
         image.formatKnown = true
         if not image.levels.levelCount

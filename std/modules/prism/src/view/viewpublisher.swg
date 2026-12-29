@@ -53,6 +53,12 @@ internal impl ViewPickCopy
 
     mtd publish(view: *View, device: IDevice)
     {
+        if .result.available and not view.hasPendingPick(.serial)
+        {
+            .readback.ticket = {}
+            return
+        }
+
         defer
         {
             .readback.ticket = {}
@@ -186,9 +192,25 @@ internal impl ViewPublisher
         }
 
         defer .releaseReadbacks(view, cast(s32, ready))
+        var skipped, lastSkipped: u64
         for offset in ready - 1
         {
-            .readback.skip((.first + cast(u32, offset)) % Slots)
+            let slot = (.first + cast(u32, offset)) % Slots
+            let serial = .frames[slot].request.serial
+            if serial
+            {
+                skipped += 1
+                lastSkipped = serial
+            }
+
+            .readback.skip(slot)
+        }
+
+        if skipped
+        {
+            Sync.scopedLock(ref view.mutex)
+            view.skippedReadbacks += skipped
+            view.lastSkippedReadbackFrame = lastSkipped
         }
 
         let last = (.first + ready - 1) % Slots
@@ -233,14 +255,9 @@ internal impl ViewPublisher
 
     private mtd publishReadbackFailure(view: *View, record: *ViewFrameRecord, error: any)
     {
-        var message = Format.toString("cannot render the scene: %", Errors.message(error))
-        record.failure = message
+        record.failure = Format.toString("cannot render the scene: %", Errors.message(error))
         record.drawnMeshRegions = 0
-        .publish(view, record)
-        if Gpu.isDeviceLoss(error)
-        {
-            view.failDevice(#move message, record.request.serial)
-        }
+        .publish(view, record, Gpu.isDeviceLoss(error))
     }
 
     // Finds the retained frame of a pick in the scene revision the caller requested.
@@ -257,9 +274,23 @@ internal impl ViewPublisher
     }
 
     // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
-    mtd publish(view: *View, record: *ViewFrameRecord)
+    mtd publish(view: *View, record: *ViewFrameRecord, deviceLost = false)
     {
         Sync.scopedLock(ref view.mutex)
+        var terminal: String
+        if deviceLost
+        {
+            terminal = record.failure
+        }
+
+        defer
+        {
+            if deviceLost
+            {
+                view.retireDeviceFailure(#move terminal, record.request.serial)
+            }
+        }
+
         if record.request.serial <= view.frameSerial
         {
             return
@@ -288,10 +319,17 @@ internal impl ViewPublisher
             rendered.players.add(record.players.toSlice())
         }
 
+        if view.framePending
+        {
+            view.replacedUnreadFrames += 1
+            view.lastReplacedUnreadFrame = view.frameSerial
+        }
+
         view.frame            = #move record.frame
         view.picking          = currentScene ? #move record.picking : PickingBuffer{}
         view.frameSerial      = record.request.serial
         view.completedTiming  = record.request.requestedAt ? {record.request.requestedAt, Time.monotonicTicks()} : {}
+        view.completedOriginRevision = record.request.originRevision
         view.framePending     = not view.frame.pixels.isEmpty()
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions
@@ -302,7 +340,10 @@ internal impl ViewPublisher
             view.stats.copyFrom(ref record.stats)
         }
 
-        view.ready.signal()
+        if not deviceLost
+        {
+            view.ready.signal()
+        }
     }
 }
 
@@ -342,6 +383,53 @@ internal struct ViewOutput
 
 internal impl ViewOutput
 {
+    // Retires an owned view's pick copy when its wait finishes.
+    mtd publishReadyPick(view: *View, renderer: *Renderer, pickCopy: *ViewPickCopy, signaled: u64)
+    {
+        if not pickCopy.pending()
+        {
+            return
+        }
+
+        var failure: Swag.Error
+        catch .published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value) into failure
+        let failed = not failure.isEmpty()
+        if not failed and signaled < pickCopy.readback.ticket.value
+        {
+            return
+        }
+
+        renderer.finishFrames()
+        .presenting.wait()
+        let device = renderer.device
+        if let error = failure.value() where Gpu.isDeviceLoss(error)
+        {
+            // A frame copy can be waiting on the same timeline. Publish its failure first,
+            // so that it retains its frame completion timestamps.
+            .published.publishReady(view, device, renderer.profiler())
+            view.failDevice(Errors.message(error))
+        }
+
+        if failed
+        {
+            pickCopy.cancel()
+        }
+        else
+        {
+            Sync.scopedLock(ref view.mutex)
+            if view.scene
+            {
+                pickCopy.cancel()
+            }
+        }
+
+        pickCopy.publish(view, device)
+        if failed
+        {
+            pickCopy.release(device)
+        }
+    }
+
     // Holds the next frame, which draws `request` posed by `players` into `target`.
     mtd hold(request: FrameRequest, players: [..] const AnimationPlayer, target: TargetHandle, mirrored: bool)->*ViewPendingFrame
     {
@@ -363,7 +451,7 @@ internal impl ViewOutput
     // Completes the oldest frame held, which rendered with `failure`, or with an empty string.
     // The renderer is done with that frame: capture what it publishes before the jobs of a later
     // frame change it, and hand it to the device thread.
-    mtd complete(view: *View, renderer: *Renderer, vulkan: *VulkanDevice, failure: string)
+    mtd complete(view: *View, renderer: *Renderer, vulkan: *VulkanDevice, failure: string, deviceLost: bool)
     {
         Swag.assert(.completed < .held, "a view completes a frame it did not hold")
         let frame = ref .frames[.completed % cast(u64, .frames.count)]
@@ -397,6 +485,17 @@ internal impl ViewOutput
             {
                 .stats.copyFrom(renderer.frameStats())
             }
+        }
+
+        if deviceLost
+        {
+            .published.publish(view, record, deviceLost: true)
+            if frame.readback
+            {
+                .published.releaseReadbacks(view, 1)
+            }
+
+            return
         }
 
         let memory = renderer.memoryReport()
@@ -554,23 +653,24 @@ internal func renderViewRequest(renderer: *Renderer,
                                 mirrored: bool,
                                 view: *View,
                                 target: TargetHandle,
-                                request: FrameRequest,
                                 water: [..] const WaterSurface,
                                 overlays: [..] const IRenderOverlay,
-                                picking: *PickingBuffer,
-                                completed: maybe func||(string),
+                                pending: *ViewPendingFrame,
+                                completed: maybe func||(maybe any),
                                 work: *ViewSceneWork,
                                 vulkan: *VulkanDevice,
                                 output: *ViewOutput) fail
-    where picking.generations keeps worlds
+    where pending.picking.generations keeps worlds
 {
+    let request = ref pending.request
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, view, renderer, mirrored, slot, work, serial = request.serial|(_: Threading.TaskJob) fail
+    let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
         worlds.prepare(view, renderer, mirrored, slot)
         worlds.slots[slot].serial = serial
+        pending.request.originRevision = world.originRevision
     }
 
     var prepareScene: maybe func||(Threading.TaskJob) fail
@@ -597,10 +697,10 @@ internal func renderViewRequest(renderer: *Renderer,
         frameRequest: request.serial}
     if request.picking
     {
-        deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
+        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, completed, prepareScene, viewDemandOnly: true)
+        try renderer.renderPrepared(world, prepare, frame, onComplete: completed, prepareScene: prepareScene, viewDemandOnly: true)
     }
 }

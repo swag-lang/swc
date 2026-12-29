@@ -78,23 +78,37 @@ using Core, Core.Math
 
 // Two probes see the same white patch, one through red glass. The probe results retain the path
 // filter, while both observations contribute the same local light to the shared cache.
+// The two shaders retain that behavior through both a thin pane and an absorbing shell.
 #test
 {
     const Rays        = 64_u32
     const FirstMoving = ProbeVolume.FixedRays
     const Tint        = 2 * 2 * Rays
-    for deferred in [false, true]
+    for mode in 8_u32
     {
+        let deferred = (mode & 1) != 0
+        let factors  = (mode & 2) != 0
+        let shell    = (mode & 4) != 0
         let device = TracedTrial.open(deferred)
         defer CpuDevice.close(device)
         let gpu: IDevice = device
         var scene: Scene
-        scene.materials.add(lambertian({1, 1, 1}))
-        scene.materials.add({baseColor: {1, 0.125, 0.25, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1})
+        scene.materials.add({baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1, ior: 1})
+        var glass = Material{baseColor: {1, 0.125, 0.25, 1}, metallic: 0, roughness: 0, transmission: 1, ior: 1}
+        if shell
+        {
+            glass.baseColor = {1, 1, 1, 1}
+            glass.volume    = {thickness: 0.1, attenuationDistance: 0.1, attenuationColor: {1, 0.125, 0.25}}
+        }
+        scene.materials.add(glass)
         var floor = primitiveOf(0)
         addQuad(ref floor, {-1, 0, 1}, {2, 0, 0}, {0, 0, -2})
         var pane = primitiveOf(1)
         addQuad(ref pane, {0.2, 0.4, 0.3}, {0.6, 0, 0}, {0, 0, -0.6})
+        if shell
+        {
+            addQuad(ref pane, {0.2, 0.3, -0.3}, {0.6, 0, 0}, {0, 0, 0.6})
+        }
         var shapes: Array!{Primitive}
         shapes.add(#move floor)
         shapes.add(#move pane)
@@ -156,12 +170,19 @@ using Core, Core.Math
         trial.add(hits.toSlice())
         trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
         let work = trial.createWork(gpu)
-        let trace = renderer.rayScene.tables()
-        Swag.require(renderer.rayScene.frame.hasTop() == deferred)
+        let rays = ref renderer.rayScene
+        Swag.require(rays.frame.hasTop() == deferred)
+        Swag.require(rays.factorGlassMaterials == 1 and GlobalIllumination.factorTrace(rays))
+        const BaseColor = cast(u32, TextureSlot.BaseColor)
+        rays.retexture(1, BaseColor, 13)
+        Swag.require(rays.factorGlassMaterials == 0 and not GlobalIllumination.factorTrace(rays))
+        rays.retexture(1, BaseColor, 0)
+        Swag.require(rays.factorGlassMaterials == 1 and GlobalIllumination.factorTrace(rays))
+        let trace = rays.tables()
         let push = Shading.ProbeTracePush{scene: trace, volume: work.tables[0], rays: work.tables[1], data: work.tables[2],
                                           cache: work.tables[4], hits: deferred ? work.tables[5] : 0, cacheTint: Tint}
         var list: CommandList
-        list.setPipeline(expect gpu.createComputePipeline({shaders: GlobalIllumination.traceShaders(deferred, false),
+        list.setPipeline(expect gpu.createComputePipeline({shaders: GlobalIllumination.traceShaders(deferred, false, glass: factors),
                                                             pushConstantBytes: #sizeof(Shading.ProbeTracePush)}))
         list.setPushConstants(push)
         list.dispatch(2, 2, 1)
@@ -169,7 +190,7 @@ using Core, Core.Math
         if deferred
         {
             list.barrier(Barrier.ofBuffer(work.buffers[5], .ShaderWrite, .ShaderRead))
-            list.setPipeline(expect gpu.createComputePipeline({shaders: GlobalIllumination.traceShaders(true, false, lights: true),
+            list.setPipeline(expect gpu.createComputePipeline({shaders: GlobalIllumination.traceShaders(true, false, lights: true, glass: factors),
                                                                 pushConstantBytes: #sizeof(Shading.ProbeTracePush)}))
             list.setPushConstants(push)
             list.dispatch(4, 1, 1)

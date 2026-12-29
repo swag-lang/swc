@@ -24,6 +24,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   submitted sample. Backward, nonfinite and overflowing durations are rejected.
   Batch rejection identifies the offending display or simulation clock and the view position
   before accepting a draw. The same views can be submitted after correcting the duration.
+  If submission fails after preparing a view, its fog clock and drift retain the last
+  successful draw. Retrying with the same simulation duration advances the clock once.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -41,6 +43,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
   Reset invalidates old handles even after the host graph reuses their storage. A running or
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
+  A host batch rejected at entry because a standalone frame owns the renderer also keeps the
+  previous reports and their tickets intact for the caller to retire.
+  A shared-executor fixture queues two independent host graphs ahead of the renderer's first
+  child job. The second graph's busy rejection preserves its earlier report. The first graph
+  submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one
@@ -71,8 +78,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   a Prism acceleration build, a compute reader and a host overwrite on the next frame.
   Repeat with depth and color on different schedules and independent mips.
 - Evidence: The graph takes the first consuming queue as the initial queue for resources
-  that have no declared producer. The overlay handoff covers whole allocations. Independent
-  image subresources need their own import and release contract.
+  that have no declared producer. Internal copy passes can import and return separate texture
+  mips with independent tickets. Overlay sampling still imports the whole texture, and an
+  import cannot overlap a whole texture and one of its mips in the same graph.
 - Progress: Within one execution, repeated imports of a physical handle share the same state and
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through
@@ -100,6 +108,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   successful check per queue during compilation when several imports name the same ticket.
   Each resource still receives its acquire, and a different producer or a later compilation
   validates the ticket again.
+- Evidence: Native preflight checks a local transfer ticket and rejects a foreign one with the
+  same queue kind and timeline value. The rejected graph issues zero submissions. The original
+  host upload remains readable when the caller retries with the local ticket. A recording-device
+  case also rejects a first consumer on the compute queue when the host producer released the
+  buffer to graphics.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -121,6 +134,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   An overlay that declares an access after adding another pass now fails before recording.
   The named error applies across scene, output and screen stages. A pass that uses an undeclared
   buffer or texture also fails before recording. The same renderer can draw the next valid frame.
+  A pass handle from another declaration fails before recording even when the new pass reuses
+  its index. The regression retries the frame with a pass from the current declaration.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -208,6 +223,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
   Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
   and pruning each took less than 0.25 µs in the median for either view.
+- Progress: Queue selection skips scanning declarations when both optional queues are supported.
+  Eight paired Release runs compared this guard, declaration flags and a list of optional-queue
+  passes. The 614,400 samples covered 12 to 1,024 passes and all four combinations of device
+  support. Every assigned queue and live pass matched. With 64 graphics passes and both queues
+  available, p95 through declaration, queue selection and pruning fell from 1.00 to 0.95 µs.
+  With neither available it stayed near 1.01 µs. The indexed version raised p95 from 1.08 to
+  1.28 µs with 64 passes on unavailable queues, including index construction. The guard adds
+  no retained metadata.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -255,6 +278,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
   bounded passes.
+- Evidence: The CPU recording-cost update visits only density buckets reached by each list.
+  A whole pass contributes the same sample to every bucket. Across 96 paired Release updates
+  with the same list timings and commands, the learned costs matched exactly. The p95 fell from
+  18.1 to 10.8 µs for 192 whole passes, 26.3 to 12.9 µs for 432 mixed lists, and 475 to 123 µs
+  for 6,688 split lists. These timings cover cost learning after submission.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -305,6 +333,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Graph passes declare records per list. The graph allocates records only for live
   writers, flushes the envelope of slots written, and rejects an excess write before submitting.
   If submission fails after accepting a batch, its ticket still protects the upload buffer.
+  An excessive total names the first live pass that crosses the limit, the total requested
+  slots and the available limit before recorder jobs begin.
 - Evidence: A fixture with 1,024 zero-record lists, one unused reservation and four split writers
   reserves 26 KiB and 26 descriptors, down from 4,116 KiB and 4,116 descriptors with fixed slots.
   It writes five records per split list and flushes 23 KiB. A separate fixture keeps the first
@@ -395,6 +425,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   microseconds. Four paired full-render runs restricted to a single view traded p95
   across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
   and transient heap size. Keep the existing scheduling path.
+- Evidence: The accepted-view report fixture changes cameras across a three-view batch with a
+  failed middle view. The submitted prefix advances its history, the failed view retries with
+  a fresh history, and the skipped view uses its last submitted camera when drawn independently.
+  The fixture checks the corresponding serials and queue tickets through both retries.
+- Evidence: Fusing camera setup and culling for a hosted view was tested with 512 placements
+  and one or three pool workers. Four paired Release rounds per worker count matched
+  16,000 batch ticks across one, two, four and eight views, including chains and shared
+  overlays. Indexed work, submission counts and peak heap bytes matched. With one worker
+  and one view, fixed-total-pixel p95 fell from 374 to 308 µs. With eight views holding a
+  shared overlay and fixed per-view pixels, it rose from 1.94 to 3.60 ms. Keep separate jobs.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -434,6 +474,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
   256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
   requests without a new frame request.
+  Host polling and cancelling use the same serial search. With 8,192 requests, a paired
+  Release replay lowered the p95 of polling a pending serial from 18.1 to 0.08 µs and
+  cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
+  in request order. The fixture takes a later completion while an earlier request remains
+  pending and checks that a cancelled serial leaves the result untouched.
+- Progress: A cancelled in-flight pick holds its copy ticket until the GPU completes it.
+  The view then retires the copy without invalidating or reading its discarded pixel. The
+  owned and borrowed checks queue another pick behind the cancelled one and preserve the
+  later request's frame and result.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -458,6 +507,24 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   held 0, 2 or 3 of four pool workers and matched 36,000 sampled ticks across five modes.
   Every view submission serial arrived once, and simulation and indexed draw totals matched.
   It reports CPU p50/p95/p99 after 120 warm-up ticks and 600 measured ticks per mode.
+- Progress: `ViewStatus` counts requests replaced before rendering and reports the latest
+  replaced serial. The borrowed-view fixture checks the count while the owner holds all frame
+  slots and after a rendered request fails. An owned view also reports rendered frame copies
+  skipped when a newer copy completes in the same poll. Scene changes expire old copies
+  separately from this count. A separate count identifies published CPU images replaced before
+  the host takes them. The owned Vulkan fixture holds one published image through another frame
+  request and confirms that the host takes the newer serial.
+- Progress: `ViewStatus` counts borrowed frame offers superseded when the presenter takes a
+  newer serial. The exchange counts an older offer published late and records the highest
+  superseded serial. The native presenter takes the third of three completed offers and
+  accounts for both earlier offers separately from requests replaced before rendering.
+- Evidence: The [view retirement replay](../bench/render-benchmark/host/README.md#reconciling-view-requests-at-presentation)
+  reconciles all 3,750 sampled request serials across steady and burst inputs at 30, 60 and
+  120 Hz. Each burst run replaces 50 pending requests and skips 50 completed copies. At
+  30 Hz, 250 published images are superseded before the presenter reads them, and all 300
+  presenter wakes deliver an image. The maximum simulated request delay grows from one to
+  three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
+  unread image replacements. The recording device drives the copy timeline without waits.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -526,6 +593,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
   6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
   1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
+- Progress: The CPU hand-off reads a dense scattered delta in slot order, then emits its
+  records, pose payload and journal in the original sequence. In four paired Release replays
+  with 8,192 edited slots and 32,768 log entries, capture p95 fell from 6.09 to 3.51 ms at
+  one million slots and from 5.13 to 4.35 ms at 131,072 slots. A 128-slot sparse edit at
+  one million slots took 43.54 to 43.70 µs at p50 and 81.47 to 95.12 µs at p95 across 1,584
+  warm observations per mode. The packet carried identical slot data.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
@@ -564,6 +637,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Delayed frame timings and trace events keep the same origin. A native host replay advances
   the world's revision before collecting the earlier view's timings and matches them to
   the accepted submission.
+- Progress: `BorrowedViewFrame` also carries the origin revision of its rendered world.
+  The host fixture publishes a newer revision before taking the previous frame, then matches
+  both frames to their own pick results. `ViewStatus` carries the origin revision of its
+  completed serial, and `View.takeFrame` can return the revision and serial of the same image.
+  The owned fixture publishes a revision-only change and checks the replacement image and
+  the earlier pick against their respective revisions.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
@@ -636,6 +715,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p50 rose from 46.17 to 48.92 ms and p95 rose from 54.55 to 60.64 ms. At 100k across 100
   cells, p50 rose from 4.88 to 5.58 ms and p95 fell from 8.98 to 8.06 ms. Keep the initialized
   scratch.
+- Progress: The CPU placement writer passes its already computed determinant to matrix
+  inversion. Four paired Release grid replays preserved transforms, inverse transposes,
+  bounds and ordered journal entries. At one million placements across 100 cells, median
+  movement fell from 50.94 to 46.37 ms and p95 fell from 64.96 to 60.90 ms. At 100k in one
+  cell p95 fell from 9.45 to 5.91 ms, and at 100k across 100 cells p95 rose from 7.83 to
+  8.59 ms. The 10k median stayed near 1.16 ms.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.
@@ -748,6 +833,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resumes. The recording device counts seven missed main refreshes and five ticks of maximum
   main sample age. Cadence admits 358 secondary draws instead of 1,645. Three native runs hold
   the same cadence draw count and only sample the resumed feed from after its camera cut.
+- Evidence: With synchronized secondary refreshes and one available slot, earliest expiry
+  reduces the recording-device map's oldest sample from 152 to 13 ticks, or to 16 with host
+  gaps. Without gaps the map's stale time falls from 140 to 18 ticks while the four monitors
+  together rise from 12 to 85. Both policies make every main submission at its host wake and
+  preserve the one-tick main age, or five ticks with gaps. Three synchronization-validated
+  llvmpipe runs reduce the map's oldest sample from 152 to 14 ticks. A fourth with host gaps
+  reduces it to 16 ticks, with five ticks on the main view under both policies.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

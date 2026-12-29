@@ -33,8 +33,14 @@ using Core
     Swag.require(factors.text != plain.text)
     Swag.require(TracedReflections.traceStage(true, .Plain, virtualBaseColor: true, factors: true).text ==
                  TracedReflections.traceStage(true, .Plain, virtualBaseColor: true).text)
+    let emitters = TracedReflections.traceStage(true, .Plain, emitterFactors: true)
+    Swag.require(emitters.text != plain.text and emitters.text != factors.text)
+    Swag.require(emitters.name == "tracedreflections.emitters.factors.hardware.comp")
+    Swag.require(TracedReflections.traceStage(true, .Plain, virtualBaseColor: true, emitterFactors: true).text ==
+                 TracedReflections.traceStage(true, .Plain, virtualBaseColor: true).text)
     let unlit = TracedReflections.traceStage(true, .Plain, unlit: true)
-    Swag.require(unlit.text != plain.text and unlit.text != factors.text)
+    Swag.require(unlit.text != plain.text and unlit.text != factors.text and unlit.text != emitters.text)
+    Swag.require(TracedReflections.traceStage(true, .Plain, unlit: true, emitterFactors: true).text == unlit.text)
     Swag.require(TracedReflections.traceStage(true, .Plain, virtualBaseColor: true, unlit: true).text ==
                  TracedReflections.traceStage(true, .Plain, virtualBaseColor: true).text)
     Swag.require(cutout.text[Utf8.indexOf(cutout.text, "\n") until] == widest[Utf8.indexOf(widest, "\n") until])
@@ -43,21 +49,22 @@ using Core
 // A general ray-query trace stands in for constant materials before falling back to software.
 #test
 {
-    var reflections = TracedReflections{materials: .Plain, materialFactors: true}
-    deref reflections.factorTraces.slot(.Plain, false) = {1}
-    Swag.require(reflections.traceFor(true) == {1})
-    deref reflections.traces.slot(.Plain, true) = {2}
-    Swag.require(reflections.traceFor(true) == {2} and reflections.traceFor(false) == {1})
-    deref reflections.factorTraces.slot(.Plain, true) = {3}
-    Swag.require(reflections.traceFor(true) == {3})
-    reflections.materialFactors = false
-    reflections.unlitOnly = true
-    deref reflections.unlitTraces.slot(.Plain, false) = {4}
-    Swag.require(reflections.traceFor(true) == {2} and reflections.traceFor(false) == {4})
-    deref reflections.unlitTraces.slot(.Plain, true) = {5}
-    Swag.require(reflections.traceFor(true) == {5})
-    reflections.unlitOnly = false
+    var reflections = TracedReflections{materials: .Plain}
+    for kind, i in [ReflectionTraceKind.MaterialFactors, .EmitterFactors, .Unlit]
+    {
+        reflections.traceKind = kind
+        let variants = ref reflections.specializedTraces[cast(u32, kind) - 1]
+        deref reflections.traces.slot(.Plain, true) = {}
+        deref variants.slot(.Plain, false) = {cast(u32, 1 + i * 2)}
+        Swag.require(reflections.traceFor(true) == {cast(u32, 1 + i * 2)})
+        deref reflections.traces.slot(.Plain, true) = {2}
+        Swag.require(reflections.traceFor(true) == {2} and reflections.traceFor(false) == {cast(u32, 1 + i * 2)})
+        deref variants.slot(.Plain, true) = {cast(u32, 3 + i * 2)}
+        Swag.require(reflections.traceFor(true) == {cast(u32, 3 + i * 2)})
+    }
+
+    reflections.traceKind = .General
     Swag.require(reflections.traceFor(true) == {2})
-    reflections.virtualBaseColor = true
+    reflections.traceKind = .VirtualBaseColor
     Swag.require(not reflections.traceFor(true).isValid())
 }

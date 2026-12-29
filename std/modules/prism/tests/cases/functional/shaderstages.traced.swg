@@ -71,20 +71,29 @@ private const SceneHeight = ScreenScene.Height
 
 // The rays of the reflections that go to the scene, with the lights, the emitters and the probes at their hits. In a
 // scene without glass, the shader without panes gives what the widest one does. Constant opaque materials also
-// give identical rays and radiance through the factor-only stage in darkness and studio light.
+// give the same rays and radiance through the factor stage in darkness and studio light. A scene with
+// diffuse sheets and mesh emitters keeps the emitter contribution even when its materials need no maps.
 #test
 {
-    for kind in 12_u32
+    for kind in 14_u32
     {
         let hasProbes = kind >= 2
         let hasCache  = kind == 4 or kind == 5
         let hasPanes  = kind < 6
         let factors   = kind >= 8
-        let studio    = kind >= 10
+        let studio    = kind == 10 or kind == 11
+        let emitters  = kind >= 12
         let device    = TracedTrial.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        let traced = TracedTrial.create(device, factors ? .Opaque : (hasPanes ? .None : .Cutouts), materialFactors: factors, studio: studio)
-        if factors
+        let traced = TracedTrial.create(device, factors ? .Opaque : (hasPanes ? .None : .Cutouts), materialFactors: factors,
+                                        studio: studio, emitters: emitters, sheets: emitters)
+        if emitters
+        {
+            let rays = ref traced.renderer.rayScene
+            Swag.require(GlobalIllumination.emitterFactorTrace(rays) and rays.factorSheetMaterials != 0)
+            Swag.require(traced.renderer.tracedReflections.traceKind == .EmitterFactors)
+        }
+        else if factors
         {
             let rays = ref traced.renderer.rayScene
             Swag.require(rays.frame.environment.x == (studio ? 1 : 0) and GlobalIllumination.factorTrace(rays))
@@ -157,7 +166,7 @@ private const SceneHeight = ScreenScene.Height
         {
             let materials = traced.renderer.rayScene.traceMaterials
             let made      = trial.results.count
-            let stage     = TracedReflections.traceStage(kind & 1 != 0, materials, factors: factors)
+            let stage     = TracedReflections.traceStage(kind & 1 != 0, materials, factors: factors and not emitters, emitterFactors: emitters)
             Swag.require(materials == (factors ? TraceMaterials.Plain : TraceMaterials.Cutout))
             trial.run!{Shading.ReflectionTracePush}(stage.sources(), push, place, [(count + 63) / 64, 1, 1])
             Swag.require(trial.results[6].toSlice() == trial.results[made + 6].toSlice())

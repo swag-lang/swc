@@ -246,6 +246,108 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A counted fill can supply the words of a table, even with a guard
+// on the way to the store. A partial fill leaves old words visible.
+#test
+{
+    enum Init
+    {
+        Fits
+        Checked
+        Bypass
+        EarlyExit
+        WrongSeed
+        Short
+        Stride
+        Repeated
+        Dynamic
+        TooLarge
+        Changed
+        Earlier
+    }
+
+    var prover: GuardProver
+    for kind in Init
+    {
+        for type, shift in [IrType.I8, .I16, .I32, .I64]
+        {
+            var module: IrModule
+            module.data.resize(80)
+            let width = sizeOf(type)
+            module.variables.add({16, 8 * width + 1, 8, false})
+            var b       = IrWriter.start(ref module, "initialize", type, [.I64, type])
+            let index   = b.value(.I64)
+            let head    = b.addBlock()
+            let next    = b.addBlock()
+            let pass    = b.addBlock()
+            let stop    = b.addBlock()
+            let table   = b.op(.GlobalAddress, .I64, imm: 16)
+            let read    = b.op(.And, .I64, 0, b.integer(.I64, 7))
+            let scale   = b.integer(.I64, cast(s64, shift))
+            let address = b.op(.Add, .I64, table, b.op(.Shl, .I64, read, scale))
+            let setup   = b.addBlock()
+            b.jump(setup)
+            b.begin(setup)
+            let before = kind == .Earlier ? b.op(.Load, type, address) : NoValue
+            b.copy(index, b.integer(.I64, kind == .WrongSeed ? 1 : 0))
+            if kind == .Bypass
+            {
+                b.branch(b.op(.Eq, .I64, 0, read), head, next)
+            }
+            else
+            {
+                b.jump(head)
+            }
+
+            b.begin(head)
+            if kind == .Checked or kind == .EarlyExit
+            {
+                let body  = b.addBlock()
+                let leave = kind == .Checked ? b.addBlock() : next
+                b.branch(b.op(.LtU, .I64, index, 0), body, leave)
+                if kind == .Checked
+                {
+                    b.begin(leave)
+                    b.trap(.Overflow)
+                }
+
+                b.begin(body)
+            }
+
+            let part   = kind == .Repeated ? b.op(.And, .I64, index, b.integer(.I64, 3)) : index
+            let offset = b.op(.Shl, .I64, part, scale)
+            let sum    = b.op(.Add, .I64, index, b.integer(.I64, kind == .TooLarge ? 2 : 1))
+            let word   = type == .I64 ? sum : b.op(.Truncate, type, sum)
+            b.store(type, b.op(.Add, .I64, table, offset), kind == .Dynamic ? 1_u32 : word)
+            let step = b.op(.Add, .I64, index, b.integer(.I64, kind == .Stride ? 2 : 1))
+            b.copy(index, step)
+            b.branch(b.op(.LtU, .I64, step, b.integer(.I64, kind == .Short ? 7 : 8)), head, next)
+            b.begin(next)
+            if kind == .Changed
+            {
+                b.store(type, table, b.integer(type, 9))
+            }
+
+            let entry = kind == .Earlier ? before : b.op(.Load, type, address)
+            b.branch(b.op(.LtU, type, entry, b.integer(type, 9)), pass, stop)
+            b.begin(pass)
+            b.ret(entry)
+            b.begin(stop)
+            b.trap(.Bounds)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            var graph: FlowGraph
+            var cfg:   CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 8 * width + 1}])
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            let expected = kind == .Fits ? 0_u32 : 1
+            Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% %", cast(u8, kind), cast(u8, type)).toString())
+        }
+    }
+}
+
 // A cleared array of words contains zero or a value from the loop
 // that fills it. Both ends of the interval must include the initial zero.
 #test

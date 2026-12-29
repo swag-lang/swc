@@ -84,7 +84,7 @@ func addFlat4x4!{T}(destination: [*] T, stride: u64, dc: s32, bitDepth: u32)
 {
     #static if T == u8
     {
-        addDc4x4(destination, stride, dc)
+        addDc4x4(destination[0 until blockSpan(stride, 4, 4)], stride, dc)
     }
     else
     {
@@ -98,7 +98,7 @@ func addFlatQuad!{T}(destination: [*] T, stride: u64, dc0, dc1, dc2, dc3: s32, b
 {
     #static if T == u8
     {
-        addDc8x8Quad(destination, stride, dc0, dc1, dc2, dc3)
+        addDc8x8Quad(destination[0 until blockSpan(stride, 8, 8)], stride, dc0, dc1, dc2, dc3)
     }
     else
     {
@@ -115,7 +115,7 @@ func addBlock4x4!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
 {
     #static if T == u8
     {
-        addIdct4x4(destination, stride, block)
+        addIdct4x4(destination[0 until blockSpan(stride, 4, 4)], stride, block[0 until 16])
     }
     else
     {
@@ -128,7 +128,7 @@ func addBlock8x8!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
 {
     #static if T == u8
     {
-        addIdct8x8(destination, stride, block)
+        addIdct8x8(destination[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64])
     }
     else
     {
@@ -142,7 +142,7 @@ func addCountedBlock8x8!{T, C}(destination: [*] T, stride: u64, count: u8, block
 {
     #static if T == u8
     {
-        addCabacResidual8x8(destination, stride, count, block)
+        addCabacResidual8x8(destination[0 until blockSpan(stride, 8, 8)], stride, count, block[0 until 64])
     }
     else
     {
@@ -162,7 +162,7 @@ func transformDc4x4!{C}(block: [*] C)
 {
     #static if C == s16
     {
-        hadamard4x4(block)
+        hadamard4x4(block[0 until 16])
     }
     else
     {

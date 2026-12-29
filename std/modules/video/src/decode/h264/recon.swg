@@ -696,7 +696,7 @@ impl Slice
             dc[index] = mb.coefficients!{C}().chromaDc[cast(u64, plane) * 4 + index]
         }
 
-        hadamard2x2!{C}(dc.buffer)
+        hadamard2x2!{C}(dc)
 
         // One row of the scaling table serves every block of this plane.
         let table = cast([*] u32, ref pps.dequant4[listDc, cast(u64, qpc), 0])

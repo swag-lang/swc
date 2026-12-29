@@ -343,13 +343,13 @@ func reconstructIntra8Cabac(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop
         predictIntra8AxialDc(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, dc)
         if count != 0 and dc == 0
         {
-            addIdct8x8(dst, stride, block)
+            addIdct8x8(dst[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64])
         }
     }
     else
     {
         intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
-        addCabacResidual8x8(dst, stride, count, block)
+        addCabacResidual8x8(dst[0 until blockSpan(stride, 8, 8)], stride, count, block[0 until 64])
     }
 }
 

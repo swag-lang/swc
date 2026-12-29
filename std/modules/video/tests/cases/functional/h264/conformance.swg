@@ -657,7 +657,7 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
 #test
 {
     var levels: [4] s16 = [32767, 32767, 32767, 32767]
-    H264.hadamard2x2!{s16}(ref levels[0])
+    H264.hadamard2x2!{s16}(levels)
     Swag.require(levels[0] == -4 and levels[1] == 0 and levels[2] == 0 and levels[3] == 0)
 }
 

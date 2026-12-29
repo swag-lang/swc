@@ -913,7 +913,7 @@ impl LossyCoder
         {
             let bx = block & 3
             let by = block >> 2
-            addIdct4x4(pixels + by * 4 * stride + bx * 4, stride, scaled.buffer + block * 16)
+            addIdct4x4((pixels + by * 4 * stride + bx * 4)[0 until H264.blockSpan(stride, 4, 4)], stride, scaled[block * 16 until block * 16 + 16])
         }
     }
 
@@ -959,7 +959,7 @@ impl LossyCoder
             inverse[raster]       = residual.lumaDc[scan]
         }
 
-        hadamard4x4(inverse.buffer)
+        hadamard4x4(inverse)
         let dcScale = (cast(s64, Dequant4Scale[qmod * 3]) * 16) << qdiv
         for block in 16_u64
         {
@@ -972,7 +972,7 @@ impl LossyCoder
 
             let bx = block & 3
             let by = block >> 2
-            addIdct4x4(pixels + by * 4 * stride + bx * 4, stride, scaled.buffer + block * 16)
+            addIdct4x4((pixels + by * 4 * stride + bx * 4)[0 until H264.blockSpan(stride, 4, 4)], stride, scaled[block * 16 until block * 16 + 16])
         }
     }
 
@@ -1047,7 +1047,7 @@ impl LossyCoder
                 anyDc = anyDc or dc[index] != 0
             }
 
-            hadamard2x2(inverse.buffer)
+            hadamard2x2(inverse)
             for block in 4_u64
             {
                 let dcValue = (cast(s64, inverse[block]) * dcScale) >> 5
@@ -1072,7 +1072,7 @@ impl LossyCoder
                     continue
                 }
 
-                addIdct4x4(pixels + (block >> 1) * 4 * stride + (block & 1) * 4, stride, scaled.buffer + at * 16)
+                addIdct4x4((pixels + (block >> 1) * 4 * stride + (block & 1) * 4)[0 until H264.blockSpan(stride, 4, 4)], stride, scaled[at * 16 until at * 16 + 16])
             }
         }
     }
@@ -1865,7 +1865,7 @@ impl LossyCoder
             if residual.lumaCount[block]
             {
                 residual.cbpLuma |= 1_u32 << (index >> 2)
-                addIdct4x4(pixels, stride, scaled.buffer)
+                addIdct4x4(pixels[0 until H264.blockSpan(stride, 4, 4)], stride, scaled)
             }
         }
 

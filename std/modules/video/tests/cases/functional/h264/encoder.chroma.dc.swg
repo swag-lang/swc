@@ -23,8 +23,8 @@ using Core
 
             var before = original
             var after  = levels
-            H264.hadamard2x2(before.buffer)
-            H264.hadamard2x2(after.buffer)
+            H264.hadamard2x2(before)
+            H264.hadamard2x2(after)
             for block in 4_u64
             {
                 var expected: [64] u8
@@ -39,8 +39,8 @@ using Core
                 var afterDc:  [16] s16
                 beforeDc[0] = cast(s16, Math.clamp((cast(s64, before[block]) * scale) >> 5, -32768, 32767))
                 afterDc[0]  = cast(s16, Math.clamp((cast(s64, after[block]) * scale) >> 5, -32768, 32767))
-                H264.addIdct4x4(expected.buffer, 16, beforeDc.buffer)
-                H264.addIdct4x4(actual.buffer, 16, afterDc.buffer)
+                H264.addIdct4x4(expected, 16, beforeDc)
+                H264.addIdct4x4(actual, 16, afterDc)
                 Swag.require(Memory.compare(expected.buffer, actual.buffer, expected.count) == 0,
                              "chroma DC optimization changes decoded samples")
             }

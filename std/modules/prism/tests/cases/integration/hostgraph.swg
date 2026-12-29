@@ -303,7 +303,7 @@ impl IDevice for QueueTraceDevice
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
-// Cancelling a native batch after its first view submits keeps that report and frees the renderer.
+// Reverse a cancelled native batch and check the histories of both logical views on retry.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -324,11 +324,14 @@ impl IDevice for QueueTraceDevice
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
-    let views: [2] RenderView = [
+    var sideCamera = camera
+    sideCamera.yaw = Angle.fromDegrees(35)
+    let settings = RenderSettings{samples: 1, screenSpace: {enabled: true, occlusion: {enabled: false},
+                                 reflections: {enabled: false}, antiAliasing: {enabled: true}}}
+    var views: [2] RenderView = [
         {view: renderer.createView(), target: mainTarget, camera: camera, settings: settings,
          simulationTick: {value: 0, known: true}},
-        {view: renderer.createView(), target: sideTarget, camera: camera, settings: settings,
+        {view: renderer.createView(), target: sideTarget, camera: sideCamera, settings: settings,
          simulationTick: {value: 1, known: true}}]
     var world: RenderWorld
     world.extract(ref scene)
@@ -337,6 +340,16 @@ impl IDevice for QueueTraceDevice
     expect renderer.renderViews(ref world, views, reports)
     let baseline = reports[1].serial
     let graphics = cast(u32, QueueKind.Graphics)
+    let mainHistory = unwrap renderer.stateOf(views[0].view)
+    let sideHistory = unwrap renderer.stateOf(views[1].view)
+    let mainProjection = mainHistory.temporal.viewProjection
+    let sideProjection = sideHistory.temporal.viewProjection
+    let mainFrame = mainHistory.temporal.frameIndex
+    let sideFrame = sideHistory.temporal.frameIndex
+    Swag.require(mainHistory.temporal.finished and sideHistory.temporal.finished)
+    Swag.require(not Memory.bytesEqual(ref mainProjection, ref sideProjection))
+    views[0].camera.yaw = Angle.fromDegrees(15)
+    views[1].camera.yaw = Angle.fromDegrees(70)
 
     var executor: Swag.Executor
     executor.start()
@@ -374,17 +387,42 @@ impl IDevice for QueueTraceDevice
         Swag.require(serial == prefix.serial)
     }
 
+    let acceptedProjection = mainHistory.temporal.viewProjection
+    Swag.require(mainHistory.temporal.finished and mainHistory.temporal.frameIndex == mainFrame + 1 and
+                 Memory.bytesEqual(ref mainHistory.temporal.previousViewProjection, ref mainProjection))
+    Swag.require(not Memory.bytesEqual(ref acceptedProjection, ref mainProjection))
+    Swag.require(sideHistory.temporal.finished and sideHistory.temporal.frameIndex == sideFrame and
+                 Memory.bytesEqual(ref sideHistory.temporal.viewProjection, ref sideProjection))
+
     graph.reset()
     world.originRevision = 43
-    discard expect renderer.scheduleViews(ref graph, ref world, views[1 until 2], reports[1 until 2], workers: 1, executor: ref executor)
+    views[1].camera.yaw = Angle.fromDegrees(55)
+    views[0].camera.yaw = Angle.fromDegrees(25)
+    swap(ref views[0], ref views[1])
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, workers: 1, executor: ref executor)
     expect graph.run()
-    let retry = reports[1]
-    Swag.require(retry.status == .Submitted and retry.serial == prefix.serial + 1 and retry.originRevision == 43)
-    Swag.require(retry.simulationTick.known and retry.simulationTick.value == 1)
-    Swag.require(retry.tickets[graphics].value > prefix.tickets[graphics].value)
+
+    Swag.require(sideHistory.temporal.valid and sideHistory.temporal.frameIndex == sideFrame + 1 and
+                 Memory.bytesEqual(ref sideHistory.temporal.previousViewProjection, ref sideProjection))
+    Swag.require(mainHistory.temporal.valid and mainHistory.temporal.frameIndex == mainFrame + 2 and
+                 Memory.bytesEqual(ref mainHistory.temporal.previousViewProjection, ref acceptedProjection))
     expect prefix.waitForUses(gpu)
-    expect retry.waitForUses(gpu)
-    Swag.require(expect prefix.pollReady(gpu) and expect retry.pollReady(gpu))
+    Swag.require(expect prefix.pollReady(gpu))
+    var lastTicket = prefix.tickets[graphics].value
+    for retry, index in reports
+    {
+        Swag.require(retry.status == .Submitted and retry.serial == prefix.serial + index + 1 and retry.originRevision == 43)
+        Swag.require(retry.simulationTick.known and retry.simulationTick.value == views[index].simulationTick.value)
+        Swag.require(retry.tickets[graphics].value > lastTicket and Slice.contains(traced.tickets.toSlice(), retry.tickets[graphics]))
+        lastTicket = retry.tickets[graphics].value
+        expect retry.waitForUses(gpu)
+        Swag.require(expect retry.pollReady(gpu))
+        let state = unwrap renderer.stateOf(views[index].view)
+        state.frameProfiler.collect(gpu)
+        let stats = unwrap renderer.frameStats(views[index].view)
+        Swag.require(stats.submissionSerial == retry.serial and stats.tickets == retry.tickets)
+    }
+
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

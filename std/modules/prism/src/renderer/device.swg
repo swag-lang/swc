@@ -60,7 +60,8 @@ func openVulkanDevice(options: VulkanDeviceOptions = {})->*VulkanDevice fail => 
 func openCpuDevice(options: CpuDeviceOptions = {})->*CpuDevice fail
 {
     let directory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
-    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders)
+    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders,
+                                 options.compatibleShaderToolchains)
     return try CpuDevice.open(options, cache)
 }
 
@@ -71,9 +72,9 @@ internal func shadersOf(device: *const CpuDevice)->*ShaderCache
 
 impl ShaderCache
 {
-    // Opens the tiers of `options` and reads the compiler identities from the local ones.
+    // Opens the tiers of `options` with the eligible compiler identities.
     //
-    // With `compile` off, only the tiers answer.
+    // The enabled compiler can cook a missing stage under its own identity.
     mtd open(options: ShaderCacheOptions)
     {
         .open(options, rendererStageCompiler())

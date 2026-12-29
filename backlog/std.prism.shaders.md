@@ -369,12 +369,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.090 — Enforce compiler compatibility on shader cache hits
 
 - Tags: #feature #test #robustness #gpu #build #compiler
-- Next: Seed the local, baked and shared tiers with an observable result from compiler A. Open
-  the same source with B, then revoke A. Repeat after restart with compilation enabled and
-  disabled, including a truncated pack and a slow shared tier.
-- Evidence: ShaderCache.open reads existing toolchain lists. find tries listed versions after a
-  current miss and cook accepts the first hit. A version bump alone need not force
-  recompilation.
+- Evidence: The same compute source returned A's 32-invocation group after opening a cache
+  with compiler B configured to produce 64. The regression test now observes a miss, one
+  compilation under B and the 64-invocation stage after reopening.
+- Progress: Compiling caches use their active compiler and explicitly compatible identities.
+  Compilerless installations default to the baked tier's identities when present. CPU and
+  Vulkan openings also accept an explicit list. Tests cover compatibility and revocation across
+  local, baked and shared tiers, including a writable cache that still lists A.
+- Next: Repeat with a truncated approved pack and a stalled shared lookup. Add diagnostics for
+  the identities considered and the tier that answered or declined the request.
 - Done when: Development uses B unless compatibility is declared. Shipping accepts only the
   build's approved identities. A revoked hit never reaches the driver. Diagnostics include
   source, requested and selected identities, tier and reason for recooking or refusal.

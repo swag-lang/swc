@@ -76,10 +76,11 @@ through `VulkanDevice.enabledDeviceExtensions()`.
   kind and the number of the compiler, which changes with the code that it generates. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else
   `prism-shaders` beside the executable; and an optional shared one,
-  `VulkanDeviceOptions.sharedShaders`. A stage no tier holds is compiled by
-  the embedded `swc`, and published to the writable tiers. With
-  `VulkanDeviceOptions.compileShaders` off the device runs from the tiers alone. Each tier names in
-  `shader-toolchains.txt` the compilers whose cooks it holds.
+  `VulkanDeviceOptions.sharedShaders`. The embedded `swc` looks up and cooks its own compiler's
+  stages. Set `VulkanDeviceOptions.compatibleShaderToolchains` to allow reuse under other compiler
+  identities. With `VulkanDeviceOptions.compileShaders` off, that list selects the accepted
+  identities. An empty list uses `shader-toolchains.txt` from the baked tier, falling back to the
+  local tier's list when the baked tier has none.
 - A pipeline whose stages no tier holds and whose `PipelineDesc.fallback` stages a tier holds is
   created from the fallback at once. Its own stages cook on a pipeline lane of the device, which
   also builds the pipeline from them, with the format variants drawn meanwhile; the next

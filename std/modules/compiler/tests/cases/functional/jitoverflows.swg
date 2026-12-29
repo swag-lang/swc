@@ -200,3 +200,48 @@ alias CheckedProduct = func(*const s32, *const s32)->s64
         }
     }
 }
+
+#[Swag.CallingConvention(.C)]
+alias SampleProduct = func(s64, s64)->s64
+
+// The bias must leave room for every possible sample, including the largest one.
+#test
+{
+    for type in [IrType.I8, IrType.I16]
+    {
+        let mask  = cast(s64, maskOf(type))
+        let first = cast(s64, Swag.S32.Min)
+        let last  = cast(s64, Swag.S32.Max) - mask
+        for bias in [first - 1, first, -128_s64, last, last + 1]
+        {
+            var module: IrModule
+            var b        = IrWriter.start(ref module, "sample", .I64, [.I64, .I64])
+            let overflow = b.addBlock()
+            let done     = b.addBlock()
+            let sample   = b.op(.ExtendU, .I64, b.op(.Truncate, type, 0))
+            let x        = b.op(.Add, .I64, sample, b.integer(.I64, bias))
+            let y        = b.op(.ExtendS, .I64, b.op(.Truncate, .I32, 1))
+            let wide     = b.op(.Mul, .I64, x, y)
+            let low      = b.op(.Truncate, .I32, wide)
+            let back     = b.op(.ExtendS, .I64, low)
+            b.branch(b.op(.Ne, .I64, wide, back), overflow, done)
+            b.begin(overflow)
+            b.ret(b.integer(.I64, Swag.S64.Max))
+            b.begin(done)
+            b.ret(b.op(.ExtendS, .I64, low))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countChecked(ref module) == (bias >= first and bias <= last ? 1 : 0))
+            let program = expect JitProgram.compile(ref module)
+            let run     = cast(SampleProduct, program.address(0))
+            for value in [0_s64, 1, mask - 1, mask]
+            {
+                for gain in [Swag.S32.Min, -1, 0, 1, Swag.S32.Max]
+                {
+                    let result = (value + bias) * gain
+                    let fits   = result >= Swag.S32.Min and result <= Swag.S32.Max
+                    Swag.require(run(value, gain) == (fits ? result : Swag.S64.Max))
+                }
+            }
+        }
+    }
+}

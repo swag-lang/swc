@@ -286,7 +286,7 @@ impl SourceIndex
         return try .digestFile(input, cast(u64, Time.Timestamp.utcNow().ticks))
     }
 
-    internal mtd digestFile(input: Input, hashedAt: u64, expected: SourceStamp = {})->Hash.Md5.Digest fail
+    internal mtd digestFile(input: Input, hashedAt: u64, expected: SourceStamp = {}, destination: [..] u8 = [])->Hash.Md5.Digest fail
     {
         var stream = try File.openRead(input.path)
         let opened = catch stampOf(try stream.version()) orelse SourceStamp{}
@@ -296,7 +296,7 @@ impl SourceIndex
         }
 
         let size   = opened.modified ? opened.size : try stream.size()
-        let digest = try .hash(input, ref stream, size)
+        let digest = try .hash(input, ref stream, size, destination)
         // A replaced path must still identify the version held by the stream before the read.
         let after = catch stampOf(input.path) orelse SourceStamp{}
         if opened.modified and Memory.compare(ref after, ref opened, #sizeof(SourceStamp)) == 0
@@ -473,7 +473,7 @@ private impl SourceIndex
     func nameOf(input: Input)->String => Format.toString("%|%|%", input.path, input.offset, input.size)
 
     // Reads and hashes the bytes of `input` in a file of `fileSize` bytes.
-    mtd hash(input: Input, stream: *File.FileStream, fileSize: u64)->Hash.Md5.Digest fail
+    mtd hash(input: Input, stream: *File.FileStream, fileSize: u64, destination: [..] u8)->Hash.Md5.Digest fail
     {
         if input.offset > fileSize
         {
@@ -486,19 +486,25 @@ private impl SourceIndex
             fail Errors.InvalidFormatError{"the input range lies outside its file"}
         }
 
-        var block: Array!{u8}
-        block.resize(Math.min(size, BlockSize))
+        Swag.assert(not destination.count or destination.count == size)
+        var scratch: Array!{u8}
+        if not destination.count
+        {
+            scratch.resizeUninitialized(Math.min(size, BlockSize))
+        }
+
         var md5: Hash.Md5
         var done = 0_u64
         while done < size
         {
             let count = Math.min(size - done, BlockSize)
-            if not try stream.readExactAt(input.offset + done, block.toSlice()[0 until count])
+            let block = destination.count ? destination[done until done + count] : scratch.toSlice()[0 until count]
+            if not try stream.readExactAt(input.offset + done, block)
             {
                 fail Errors.InvalidFormatError{"the input file ended before its range"}
             }
 
-            md5.update(block.toSlice()[0 until count])
+            md5.update(block)
             done += count
         }
 

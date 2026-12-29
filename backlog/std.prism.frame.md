@@ -471,6 +471,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
   in request order. The fixture takes a later completion while an earlier request remains
   pending and checks that a cancelled serial leaves the result untouched.
+- Progress: A cancelled in-flight pick holds its copy ticket until the GPU completes it.
+  The view then retires the copy without invalidating or reading its discarded pixel. The
+  owned and borrowed checks queue another pick behind the cancelled one and preserve the
+  later request's frame and result.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

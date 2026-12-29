@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // A `clip-path` keeps only the part of an element the clip covers.

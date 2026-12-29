@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Text given by assignment, `set` or `append` is literal: nothing in it is read as markup.

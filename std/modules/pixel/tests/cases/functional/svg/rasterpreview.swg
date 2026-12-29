@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // The optional raster bound keeps an embedded bitmap small without changing its aspect ratio.

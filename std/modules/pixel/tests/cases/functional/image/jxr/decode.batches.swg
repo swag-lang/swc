@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 // A tile of more than two batches is read while workers reconstruct the previous batches.

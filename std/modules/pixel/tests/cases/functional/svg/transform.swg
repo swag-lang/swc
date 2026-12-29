@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Rotation and translation put this fringe pixel close to a coverage rounding boundary.

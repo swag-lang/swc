@@ -21,7 +21,7 @@ struct ProbeTracePush
     isFixed:  u32     // Not zero for the probes that trace their fixed rays only.
     cache:    u32     // Persistent world-space radiance cache, zero for none.
     unboundedSamples: u32     // Maximum local samples of lights without a range. Zero keeps the exhaustive query.
-    reserved: u32
+    cacheTint: u32     // Texel offset of path transmission after the ray results, zero to apply it here.
     hits:     u32     // The hits whose light waits for the second pass, zero for none.
 }
 
@@ -624,11 +624,15 @@ impl ProbeTracer
 
                 if isFirst and .push.hits != 0
                 {
-                    // The panes of the first leg filter all that it brings back.
+                    // With the cache, keep this light local until collection has observed it.
                     if request.wanted != 0 or scene.frame().counts.y != 0
                     {
-                        request.lobes.front *= path.pane
-                        request.lobes.back  *= path.pane
+                        if (Mode & .Panes) != .None and .push.cacheTint == 0
+                        {
+                            request.lobes.front *= path.pane
+                            request.lobes.back  *= path.pane
+                        }
+
                         .leave(ref request, ray.base | (ray.isFixed ? HitFixed : 0), random.state)
                     }
 
@@ -702,7 +706,9 @@ impl ProbeTracer
         let scene     = .tracer.scene
         let frame     = scene.frame()
         let isContact = ray.isPlacing and path.distance == 0
-        let light     = isContact ? splat3(0) : (path.emission + path.bounced) * path.pane
+        let keepTint  = (Mode & .Panes) != .None and .push.cacheTint != 0
+        let tint      = keepTint ? splat3(1) : path.pane
+        let light     = isContact ? splat3(0) : (path.emission + path.bounced) * tint
         var offset    = ray.isFixed or path.source.x == TraceNone ? 0.0_f32 : cast #bit (f32, scene.instance(path.source.x).info.z)
 
         // A probe across a thin partition can see the sky even when every surface in sight is indoors. Look once an update whether it
@@ -722,12 +728,16 @@ impl ProbeTracer
 
         let results = writableAt!{F32x4}(.push.rays)
         results[ray.base] = [light.x, light.y, light.z, path.distance]
+        if keepTint
+        {
+            results[.push.cacheTint + ray.base / 2] = [path.pane.x, path.pane.y, path.pane.z, 0]
+        }
 
         // Only a contact of a fixed ray needs the second texel, for the relocation. Its offset of zero also tells the irradiance to leave
         // the normal out of the samples of light.
         if not ray.isFixed or isContact
         {
-            let direct = path.emission * path.pane
+            let direct = path.emission * tint
             results[ray.base + 1] = [offset, direct.x, direct.y, direct.z]
         }
     }

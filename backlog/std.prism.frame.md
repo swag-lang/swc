@@ -142,7 +142,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resize, observes a new target for the resized view and returns every lease before teardown.
   The borrowed view polls the graphics timeline without blocking and propagates device loss to
   its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending.
+  while the latest host submission is still pending. On device loss the borrowed view
+  completes queued frame requests with the failure, resolves pending picks as unavailable
+  and retires later requests immediately. The native fixture checks both queued and later
+  requests. A functional worker test verifies that a blocking pick wakes before teardown.
 - Progress: A graph that fails during allocation or submission retires its own pooled resources
   and the current view's history images. It reports accepted tickets and keeps their upload
   records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
@@ -335,6 +338,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the compact layout. Keep entity handles stable throughout the experiment.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
+- Evidence: A Release recording-device replay compared 8-byte recording times with
+  64-byte aligned entries for 32, 128 and 512 lists. Twelve paired runs used two pool
+  workers and the caller on three EPYC 7763 virtual CPUs. The recorded draw order matched.
+  At 512 lists padding added 28 KiB. Median paired changes in whole-graph process CPU
+  time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
+  per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
+  The host exposed no hardware CPU cycle event for a coherence comparison.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a
@@ -358,7 +368,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and draw variant. With 16,385 placements and eight independent recording-device views,
   two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
   winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
-  Overlapping view preparation is still open.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

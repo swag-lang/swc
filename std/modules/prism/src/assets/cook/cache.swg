@@ -1179,6 +1179,9 @@ impl Cache
 
             if packed
             {
+                // The resource name and range can repeat in separate mounts. Their source
+                // interfaces distinguish the in-flight work, not the persisted recipe key.
+                appendValue(ref identity, source)
                 let resource = packedResource
                 let offset = input.offset
                 let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail

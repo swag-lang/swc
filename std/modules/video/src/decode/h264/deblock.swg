@@ -1128,7 +1128,7 @@ func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Ed
 #[Swag.Inline]
 private func storeLines4(dst: [*] u8, stride: u64, columns: Simd.U32x4)
 {
-    storeRows4(columns, dst, dst + stride, dst + 2 * stride, dst + 3 * stride)
+    storeRows4(columns, dst[0 until 3 * stride + 4], 0, stride, 2 * stride, 3 * stride)
 }
 
 // Filters one complete vertical luma edge: the sixteen lines crossing the edge are

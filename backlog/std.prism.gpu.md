@@ -4,18 +4,6 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 
 [Prism backlog](std.prism.md)
 
-### std.prism.gpu.002 — Report device loss to submission completion observers
-
-- Tags: #feature #test #robustness #concurrency #gpu #api
-- Evidence: a Vulkan wait can report driver loss, while the portable completion poll only returns
-  a boolean. Parts of the host poll for frame availability or target retirement.
-- Next: Inject device loss with pending graphics, compute, borrowed-target, and readback tickets.
-  Exercise logical queues sharing a timeline and a device with independent queues. Trace host
-  waiters that depend on the portable completion poll.
-- Done when: Loss has a distinct outcome on both polling and blocking paths. Every waiter wakes
-  once and a delayed callback cannot release a target of a replacement device.
-- Related: std.prism.057, std.prism.frame.005, std.prism.frame.007
-
 ### std.prism.gpu.005 — Select legal indirect draws for reduced device profiles
 
 - Tags: #test #conformance #robustness #gpu #rendering

@@ -6,6 +6,9 @@ using Core, Vulkan
 const VulkanChunkSize = 4_u64 * 1024 * 1024
 const BufferUploadAlignment = 16_u64
 
+// A waiter on one queue checks for loss reported by work on any queue.
+const DeviceLossPollNs = 50_000_000_u64
+
 // A piece of host-visible memory handed out for one submission.
 struct VulkanStaging
 {
@@ -663,7 +666,12 @@ impl VulkanDevice
     // A failed timeline query leaves its output undefined. Never recycle storage from it.
     mtd sampleTimeline(index: u32)->u64
     {
-        let queue  = ref .queues[index]
+        let queue = ref .queues[index]
+        if .flightLog.lost.isRaised()
+        {
+            return Swag.atomicLoad(ref queue.completed)
+        }
+
         var value: u64
         let status = .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
         if status != .VK_SUCCESS
@@ -674,7 +682,7 @@ impl VulkanDevice
 
         // A queue timeline can only advance to a value signaled by one of our submissions.
         // A device about to report loss can return a larger value even with VK_SUCCESS.
-        if value > Swag.atomicLoad(ref queue.submitted)
+        if .flightLog.lost.isRaised() or value > Swag.atomicLoad(ref queue.submitted)
         {
             return Swag.atomicLoad(ref queue.completed)
         }
@@ -1194,14 +1202,31 @@ impl VulkanDevice
             .pValues        = ref value
         }
 
-        let status = .vkd.vkWaitSemaphores(.device, ref info, timeoutNs)
+        // Unbounded waits still check for loss observed by the owner of another queue.
+        let unbounded = timeoutNs == Swag.U64.Max
+        let interval  = unbounded ? DeviceLossPollNs : timeoutNs
+        var status = VkResult.VK_TIMEOUT
+        while not .flightLog.lost.isRaised()
+        {
+            status = .vkd.vkWaitSemaphores(.device, ref info, interval)
+            if status != .VK_TIMEOUT or not unbounded
+            {
+                break
+            }
+        }
+
+        .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
+        if .flightLog.lost.isRaised() and status != .VK_ERROR_DEVICE_LOST
+        {
+            fail ResultError{"the Vulkan device was lost before the submission completed", result: .VK_ERROR_DEVICE_LOST}
+        }
+
+        try check(status, "vkWaitSemaphores")
         if status == .VK_TIMEOUT
         {
             return false
         }
 
-        .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
-        try check(status, "vkWaitSemaphores")
         discard .noteTimeline(queueIndex, value)
         return true
     }
@@ -1210,6 +1235,11 @@ impl VulkanDevice
     // completion and handles errors, so this call never reads or changes queue bookkeeping.
     mtd waitFrameSignal(value: u64)->VkResult
     {
+        if .flightLog.lost.isRaised()
+        {
+            return .VK_ERROR_DEVICE_LOST
+        }
+
         let timeline = ref .queues[0].timeline
         with var info: VkSemaphoreWaitInfo
         {
@@ -1218,7 +1248,8 @@ impl VulkanDevice
             .pValues        = ref value
         }
 
-        return .vkd.vkWaitSemaphores(.device, ref info, 50_000_000)
+        let status = .vkd.vkWaitSemaphores(.device, ref info, DeviceLossPollNs)
+        return .flightLog.lost.isRaised() ? .VK_ERROR_DEVICE_LOST : status
     }
 
     // Submits the work recorded outside lists and waits for every queue.

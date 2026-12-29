@@ -251,6 +251,27 @@ impl StagedProxy
     }
 }
 
+private struct ProxyGrowthPlan
+{
+    nodes, vertices, triangles: u64
+    copiedBytes:               u64
+}
+
+// The published arrays stay readable while a worker copies the live prefixes. Append and
+// compaction wait for these copies before modifying an array that the worker borrows.
+#[Swag.NoCopy]
+private struct ProxyStorageGrowth
+{
+    sourceNodes:     [..] const Gpu.BvhNode = []
+    sourceVertices:  [..] const TracedVertex = []
+    sourceTriangles: [..] const TracedTriangle = []
+    nodes:           Array!{Gpu.BvhNode}
+    vertices:        Array!{TracedVertex}
+    triangles:       Array!{TracedTriangle}
+    cancelled:       Swag.AtomicFlag
+    work:            Swag.Work
+}
+
 // Counters of the traced scene of a [[Prism.Renderer]], for the streamed primitives that enter it
 // through a proxy level of detail.
 struct TracedSceneStats
@@ -455,6 +476,7 @@ struct RayScene
     pendingTriangles:   ElementArray
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
+    private proxyGrowth: maybe *ProxyStorageGrowth
     compacted:          bool
     keptNodes:          u64
     keptVertices:       u64
@@ -642,6 +664,13 @@ impl RayScene
         device.destroyDescriptor(.brdfDescriptor)
         .brdfTexture    = {}
         .brdfDescriptor = {}
+        if let growth = .proxyGrowth
+        {
+            growth.cancelled.raise()
+            growth.work.wait()
+            Memory.delete(growth)
+            .proxyGrowth = null
+        }
         .releaseProxyTransfer(device)
         .blasNodeArray.release(device)
         .vertexArray.release(device)
@@ -2020,12 +2049,123 @@ internal impl RayScene
         }
     }
 
+    mtd const hasProxyGrowth()->bool => .proxyGrowth != null
+
+    // Small reallocations finish on the caller. A growth that would copy over this much
+    // resident geometry is deferred to the same worker pool that builds proxies.
+    private const ProxyGrowthCopyLimit = 2 * 1024 * 1024_u64
+
+    private mtd const proxyGrowthPlan(proxy: *const StagedProxy)->ProxyGrowthPlan
+    {
+        var result: ProxyGrowthPlan
+        let nodes = .blasNodes.count + proxy.nodes.count
+        if nodes > .blasNodes.capacity
+        {
+            result.nodes = Math.max(nodes, .blasNodes.capacity * 2)
+            result.copiedBytes += .blasNodes.count * #sizeof(Gpu.BvhNode)
+        }
+
+        let vertices = .vertices.count + proxy.vertices.count
+        if vertices > .vertices.capacity
+        {
+            result.vertices = Math.max(vertices, .vertices.capacity * 2)
+            result.copiedBytes += .vertices.count * #sizeof(TracedVertex)
+        }
+
+        let triangles = .triangles.count + proxy.triangles.count
+        if triangles > .triangles.capacity
+        {
+            result.triangles = Math.max(triangles, .triangles.capacity * 2)
+            result.copiedBytes += .triangles.count * #sizeof(TracedTriangle)
+        }
+        return result
+    }
+
+    private mtd startProxyGrowth(plan: ProxyGrowthPlan)
+    {
+        let growth = Memory.new!{ProxyStorageGrowth}()
+        // Keep allocator calls on the renderer. The worker only fills the reserved ranges.
+        if plan.nodes
+        {
+            growth.nodes.allocator = .blasNodes.allocator
+            growth.nodes.reserve(plan.nodes)
+            growth.sourceNodes = .blasNodes.toSlice()
+        }
+
+        if plan.vertices
+        {
+            growth.vertices.allocator = .vertices.allocator
+            growth.vertices.reserve(plan.vertices)
+            growth.sourceVertices = .vertices.toSlice()
+        }
+
+        if plan.triangles
+        {
+            growth.triangles.allocator = .triangles.allocator
+            growth.triangles.reserve(plan.triangles)
+            growth.sourceTriangles = .triangles.toSlice()
+        }
+
+        .proxyGrowth = growth
+        growth.work.submit(func|growth|()
+        {
+            if not growth.cancelled.isRaised()
+            {
+                growth.nodes.add(growth.sourceNodes)
+            }
+            if not growth.cancelled.isRaised()
+            {
+                growth.vertices.add(growth.sourceVertices)
+            }
+            if not growth.cancelled.isRaised()
+            {
+                growth.triangles.add(growth.sourceTriangles)
+            }
+        })
+    }
+
+    private mtd finishProxyGrowth()->bool
+    {
+        if let growth = .proxyGrowth
+        {
+            if growth.work.isPending()
+            {
+                return false
+            }
+
+            if not .staged.isEmpty()
+            {
+                if growth.nodes.capacity
+                {
+                    .blasNodes = #move growth.nodes
+                }
+                if growth.vertices.capacity
+                {
+                    .vertices = #move growth.vertices
+                }
+                if growth.triangles.capacity
+                {
+                    .triangles = #move growth.triangles
+                }
+            }
+
+            Memory.delete(growth)
+            .proxyGrowth = null
+        }
+        return true
+    }
+
     // Gives ready proxies one target frame interval to accumulate, then publishes them within
     // the service window. Departures and the last proxies on their way can publish immediately.
     // After publication, `entered` and `left` list the primitives added and removed.
     mtd update(device: IDevice, moreComing: maybe func||()->bool = null, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
         .reapRetired()
+        if not .finishProxyGrowth()
+        {
+            return false
+        }
+
         var clock: Time.Stopwatch
         if .pendingUpload
         {
@@ -2049,14 +2189,27 @@ internal impl RayScene
                 return false
             }
         }
-        else if .leaving.isEmpty() and budget.startNs
+
+        let canGrowAsync = asyncTransfer and device is VulkanDevice and Swag.workerCount() != 0
+        if first < .staged.count and .leaving.isEmpty()
         {
-            if not .readySinceNs
+            if budget.startNs and not .readySinceNs
             {
                 .readySinceNs = budget.startNs
             }
 
-            if cast(f64, budget.startNs - .readySinceNs) < budget.frameNs and
+            // Start the storage copy during the batch's coalescing interval.
+            if canGrowAsync
+            {
+                let plan = .proxyGrowthPlan(.staged[first])
+                if plan.copiedBytes > ProxyGrowthCopyLimit
+                {
+                    .startProxyGrowth(plan)
+                    return false
+                }
+            }
+
+            if budget.startNs and cast(f64, budget.startNs - .readySinceNs) < budget.frameNs and
                (not moreComing or moreComing())
             {
                 return false
@@ -2078,12 +2231,17 @@ internal impl RayScene
         // hold up another primitive, and the budget admits at least one ready proxy.
         var admitted  = false
         var readyLeft = false
+        var pausedForGrowth = false
         var kept      = first
         for index in first until .staged.count
         {
             let proxy   = .staged[index]
             let pending = proxy.work.isPending()
-            if pending or (admitted and not budget.hasRoom())
+            if canGrowAsync and not pending and not pausedForGrowth
+            {
+                pausedForGrowth = .proxyGrowthPlan(proxy).copiedBytes > ProxyGrowthCopyLimit
+            }
+            if pending or pausedForGrowth or (admitted and not budget.hasRoom())
             {
                 .staged[kept] = proxy
                 kept          += 1

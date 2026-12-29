@@ -453,7 +453,13 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
     if type.kind == .Native
     {
         try decodeTypedNative(destination, type, value)
-        try tagBinCheckEnum(resolved, destination)
+        catch tagBinCheckEnum(resolved, destination) as e
+        {
+            // The caller keeps its storage after a failure: it cannot hold a number that no member is worth.
+            Memory.defaultInit(destination, resolved)
+            fail e
+        }
+
         return
     }
 

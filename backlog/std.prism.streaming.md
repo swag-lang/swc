@@ -941,6 +941,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   from 17.27–25.20 ms. The append batches still have spikes when resident arrays grow.
   The replay isolates CPU array work. Focus queries are checked through a pending Vulkan
   publication as well as an out-of-order proxy compaction.
+- CPU proxy array growth: Vulkan reserves larger arrays on the renderer and copies the
+  resident prefix on a worker during the batch's coalescing interval. The old geometry
+  stays available until the new storage is ready. Retirement still runs if its staged
+  proxy is withdrawn. In a paired llvmpipe replay of a 24 MiB vertex-array growth, the
+  longest service call at a 16 ms interval falls from a median 15.93–26.98 ms to
+  8.14–9.46 ms. Both paths publish in a median of three calls. Elapsed publication is
+  43.99–45.56 ms against 50.36–61.38 ms before. An unpaced drain control reduced peak
+  service time while increasing elapsed publication. Native validation covers retained
+  geometry, withdrawal, teardown and subsequent publication.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

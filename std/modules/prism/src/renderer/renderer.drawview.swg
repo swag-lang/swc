@@ -373,7 +373,7 @@ internal impl Renderer
         .marks.cull(d.world, CullPlanes.from(matrixOf(d.frame.viewProjection)), ref passes.markDraws)
         deref depthPass                   = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
         deref gbufferPass                 = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
-        deref forwardPass                 = ForwardPass{renderer: me, world: d.world, frame: d.frame}
+        deref forwardPass                 = ForwardPass{renderer: me, world: d.world, frame: d.frame, atmosphere: .frameAtmosphere}
         deref visibilityPass              = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
         deref copyPass                    = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
         copyPass.background               = backgroundRadiance(d.background, .settings.background == .Environment)
@@ -1637,7 +1637,8 @@ internal impl Renderer
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
             forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
-            let shaded = .addPass("forward", recordSlots: 1)
+            let atmosphere = forwardPass.atmosphere.enabled != 0 and me.settings.background == .Environment
+            let shaded = .addPass("forward", recordSlots: atmosphere ? 2 : 1)
             me.useVirtualTextureFeedback(d, shaded)
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())

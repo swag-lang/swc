@@ -542,9 +542,14 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   with the matching baked shaders and reproduces the reference pixel with zero stage compiles.
   An ordinary-only shader tier renders the ordinary material and reports the missing virtual
   fragment when the page pack is bound.
-- Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
-  disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
-  changes and optional paths on full and reduced feature profiles.
+- Progress: A High-quality player with only the published 915-pack tier switches from 1x to 4x
+  MSAA, composes a second camera, then cuts between the views at mixed sample counts. The
+  clean Vulkan installs found 140 shaders and published no packs, with zero compiles,
+  fallback binds or validation messages. Removing the `composeView` fragment leaves both
+  views drawable and reports the missing composition stage. The integration also compares
+  the complete Reference images against a compiler-enabled bake on a ray-query-disabled device.
+- Next: Extend the clean-install replay to weather and zone changes and more optional passes.
+  Compare feature profiles and track native pipeline builds and first faithful images independently.
 - Evidence: A baked neutral shader can conceal a missing specialization. Native pipeline
   creation can still occur with a complete stage pack.
 - Done when: Every required stage resolves from approved artifacts with zero Swag compiles.
@@ -898,6 +903,18 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   after nine loading frames with no validation errors or motion flags. The native stage checks
   reflected hit positions and radiance on both traversals and keeps the general ray-query trace
   available during preparation.
+- Progress: An unmapped scalar dielectric specular weight already lives in the traced surface.
+  It can use the factor variants while tinted and mapped specular keep the material lookup.
+  On Lavapipe 26.1.6, the instrumented cold reflection dispatch in the second view of
+  `probetraversal.swg` took 68.9 seconds before and 7.9 seconds after. The old serial test
+  reached its 820-second limit in the fourth view's software probe trace. With scalar factors
+  that dispatch took 15.5 seconds, and the two normal native cases finished in 215 seconds
+  with an empty Mesa cache. With a scalar specular weight of 0.375 in Thin Divider, the lit
+  and isolated views at 256 × 144 match exactly in display RGB and reconstructed indirect
+  radiance after 64 frames, with no Vulkan validation errors. The rotated Canopy Cyanfirst
+  control reaches nine loading frames across four launches. Its four moving views have a 95th
+  percentile RGB delta of one level, with isolated larger differences in repeat launches of
+  both versions.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

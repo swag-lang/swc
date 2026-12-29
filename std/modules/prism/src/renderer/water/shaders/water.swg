@@ -687,7 +687,9 @@ private func distantSwellSlope(body: *const WaterConstants, push: *const WaterPu
 
     let patch  = body.cascadeLengths.x
     let mesh   = waterBandMeshWeight(oceanMeshCell(body.origin.w, p) / patch)
-    let screen = 1 - smoothstep(0.014, 0.036, footprint / patch)
+    // The dominant swell is near patch / 8. Keep its slope until the pixel
+    // approaches half that wavelength, with a gradual fade for the shorter waves.
+    let screen = 1 - smoothstep(0.018, 0.0625, footprint / patch)
     let extra  = (screen - mesh) * (1 - simulated)
     if extra <= 0
     {

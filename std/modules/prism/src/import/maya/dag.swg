@@ -75,6 +75,38 @@ impl DagInstances
             scene.noteIgnored("Maya unresolved DAG instance paths")
         }
     }
+
+    // Maya numbers `instObjGroups` by instance, so a shading link of an instance with no saved
+    // parent shows a placement the import does not know, as in Maya Binary files.
+    mtd const publishUnplaced(document: *Document, scene: *Scene)
+    {
+        var noted = 0_u32
+        for ref connection in document.materialGraph.connections
+        {
+            let plug = meshObjectPlug(connection.source.attribute)
+            let path = connection.source.node
+            if not plug.valid or
+               plug.instance == Missing or
+               plug.instance == 0 or
+               Utf8.indexOf(path, '|') != Swag.U64.Max
+            {
+                continue
+            }
+
+            let node = document.findPlacement(path)
+            if noted < 32 and
+               node != Missing and
+               document.nodes[node].shape != Missing and
+               document.nodes[node].prototype == Missing and
+               .at(node, plug.instance) == Missing
+            {
+                let note = Format.toString("Maya instance placements of % without saved parent links",
+                                           document.nodes[node].name)
+                scene.noteIgnored(note.toString())
+                noted += 1
+            }
+        }
+    }
 }
 
 impl Document
@@ -90,7 +122,7 @@ impl Document
             let value = try .reader.take()
             if not flag
             {
-                names.add(value)
+                names.add(.references.qualify(value))
                 continue
             }
 

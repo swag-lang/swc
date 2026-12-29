@@ -121,7 +121,7 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             }
         }
         Console.println("Sequence shader channels ", shaderChannels)
-        Console.println("Sequence environment intensity ", pose.environmentIntensity())
+        Console.println("Sequence environment intensity ", pose.environmentIntensity(), " visible atmosphere ", scene.drawAtmosphere)
         for channel in clip.channels where channel.path.isTransform()
         {
             let transform = pose.nodePose(channel.target)

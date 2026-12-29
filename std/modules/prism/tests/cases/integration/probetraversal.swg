@@ -73,7 +73,7 @@ using Core, Core.Math
     scene.materials[0].metallic = 1
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.globalIllumination.traceVariant == .Software)
+    Swag.require(renderer.globalIllumination.traceVariant == .MaterialFactors)
 }
 
 // A top level can fit the device even when the next power of two does not.
@@ -125,7 +125,9 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.placements.count == 65 and renderer.rayStructures.capacity == Limit)
     Swag.require(renderer.rayScene.frame.hasTop() and renderer.globalIllumination.traceRayQuery)
-    let hardware = renderer.tracedReflections.traces.find(renderer.rayScene.traceMaterials, true)
+    Swag.require(renderer.tracedReflections.traceKind == .MaterialFactors)
+    let variants = ref renderer.tracedReflections.specializedTraces[cast(u32, ReflectionTraceKind.MaterialFactors) - 1]
+    let hardware = variants.find(renderer.rayScene.traceMaterials, true)
     Swag.require(hardware.isValid() and renderer.tracedReflections.trace.pipeline == hardware)
 
     for index in 2
@@ -139,8 +141,9 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayScene.ordered.count == Limit + 1)
     Swag.require(not renderer.rayScene.frame.hasTop() and not renderer.globalIllumination.traceRayQuery)
-    let general = renderer.tracedReflections.traces.find(renderer.rayScene.traceMaterials, false)
-    Swag.require(general.isValid() and renderer.tracedReflections.trace.pipeline == general)
+    Swag.require(renderer.tracedReflections.traceKind == .MaterialFactors)
+    let software = variants.find(renderer.rayScene.traceMaterials, false)
+    Swag.require(software.isValid() and renderer.tracedReflections.trace.pipeline == software)
     Swag.require(renderer.rayStructures.placements.isEmpty() and renderer.rayStructures.capacity == Limit)
 
     world.remove(extra)

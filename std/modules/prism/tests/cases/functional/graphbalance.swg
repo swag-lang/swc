@@ -474,18 +474,19 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
-    graph.balancing            = true
-    graph.itemsPerList         = GraphBalance.MinItems
-    graph.balance.minPartTicks = 1
+    graph.balancing    = true
+    graph.itemsPerList = GraphBalance.MinItems
 
     const Small = 2 * GraphBalance.MinItems - 1
     const Large = Small + 1
     const Cap   = GraphBalance.MinItems
-    let sizes:        [9] u32 = [Small, Large, Large, Small, Large, Small, Large, Large, Large]
-    let limits:       [9] u32 = [0, Cap, Cap / 2, 0, 0, 0, Cap, 0, 0]
-    let observations: [9] u32 = [0, 0, 0, 0, 1, 1, 1, 2, 3]
+    let sizes:        [10] u32 = [Small, Large, Large, Small, Large, Small, Large, Large, Large, Large]
+    let limits:       [10] u32 = [0, Cap, Cap / 2, 0, 0, 0, Cap, 0, 0, 0]
+    let observations: [10] u32 = [0, 0, 0, 0, 1, 1, 1, 1, 2, 3]
     for items, frame in sizes
     {
+        let floorLimited = frame == 7
+        graph.balance.minPartTicks = floorLimited ? Swag.U64.Max : 1
         device.submissions.clear()
         graph.begin()
         let shown = graph.importTarget("display", display)
@@ -508,6 +509,11 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
 
         let result = submittedDraws(ref device)
         Swag.require(result.draws.count == items)
+        if floorLimited
+        {
+            Swag.require(result.perList.count == 1)
+        }
+
         if limit
         {
             Swag.require(result.perList.count == items / limit)

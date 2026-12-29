@@ -764,7 +764,7 @@ def main():
     parser.add_argument('--cadence-budget-pause', action='store_true',
                         help='suspend secondary admissions for 24 ticks and report recovery')
     parser.add_argument('--cadence-budget-bursts', action='store_true',
-                        help='compare one secondary slot per wake with two on alternate wakes')
+                        help='compare regular secondary slots with bursts on and after aligned deadlines')
     parser.add_argument('--retirement-stalls', action='store_true',
                         help='pause view admissions and correlate consecutive replaced requests')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')

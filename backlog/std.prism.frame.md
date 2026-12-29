@@ -912,6 +912,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p50s fell from 40.69 to 38.31 ms and p95 from 54.09 to 48.70 ms. At 100k across 100 cells,
   dense p95 was 5.09 and 5.05 ms. With one in five placements already at the new offset,
   p95 fell from 4.39 to 3.78 ms. The 10k control remained near 1.04 ms at p50.
+- Evidence: Routing a single large cell through that same batch was tested in isolation.
+  Across six paired Release rounds per layout, 1,440 shifts kept the exact placement data
+  and ordered journal. The 100k single-cell p95 fell from 5.32 to 5.02 ms. The unchanged
+  million-placement multicell control measured 46.54 and 53.13 ms in the two binaries.
+  Keep the existing single-cell writer pending a repeat on a quieter host.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.
@@ -1051,6 +1056,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and 330 slots, respectively. On Vulkan, the main age reaches five ticks in both cases
   and the map still takes five or six ticks to recover. All eight preceding
   recording-device control tables are identical with the burst option off.
+- Evidence: Putting two slots on the same wake as the synchronized secondary deadlines
+  lowers missed refreshes from 360 to 199 at the same 336 offered slots and 316 draws.
+  One slot per wake misses 281. After the pause the aligned bursts recover the map in
+  five ticks, the same as the regular schedule, while both burst schedules leave the
+  map stale for 50 ticks. The recording device and a synchronization-validated Vulkan
+  run agree on these counts. With skipped host wakes the results are 360 and 203 missed
+  refreshes at 330 and 328 offered slots for the late and aligned bursts. The Vulkan
+  map still recovers one tick sooner and both burst schedules keep main sample age
+  within five ticks. All existing recording-device table rows match, and the new
+  reports match between one and three workers.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

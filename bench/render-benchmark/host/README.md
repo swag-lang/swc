@@ -361,6 +361,18 @@ measured from the request to presentation in simulated
 1/120-second steps. The recording device controls copy completion explicitly, and the
 replay exercises CPU publication and presentation without running a renderer or a window.
 
+Add `--retirement-stalls` to suspend view admissions for three simulation ticks every
+12 ticks. Two requests arrive before the first admission after each stall. The replay
+matches every replacement edge in the capture to the new request's timestamp, including
+two replacements between status reads. Each presented image is matched to its host
+notification and to the first request in its replacement chain.
+
+Each presentation rate checks 650 requests and 50 complete chains of four replacements.
+The newest request arrives one half-tick before presentation, and the first request in its
+chain arrives seven half-ticks before presentation. At 30 Hz, 50 presentation wakes keep
+the previous image and 250 wake with a new one. The 60 and 120 Hz cases each present 450
+new images.
+
 ## Final minimap frame after simulation stops
 
 The native Vulkan replay fills both available world packets before the final producer call.

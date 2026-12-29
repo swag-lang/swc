@@ -443,6 +443,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The importer translates straight-line numeric expressions, constructors, swizzles and texture
   sampling to Swag, keeping the projected UV gradients and the linear pigment atlas. This
   lowers the number of approximate materials on the saved street from 85 to 49.
+  The extended material shader also evaluates supported roughness, metallic, occlusion,
+  emissive and normal outputs. The cel-shaded materials use the mapped pixel normal and
+  its gradients. Procedural paving reads its authored local UV adjustments. Material
+  parameter collections supply saved defaults to the daytime view. This leaves 37 reported
+  approximations, 34 of which record the use of saved collection values. OrchardWash
+  still requires unsigned operations and a conditional return in a Custom node.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader

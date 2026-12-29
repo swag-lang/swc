@@ -109,6 +109,13 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
+    let unauthorized: [1] string = ["other-compiler"]
+    let rejected = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: baked,
+                                                 compileShaders: false, compatibleShaderToolchains: unauthorized})
+    requireError(try coverColor(rejected), Gpu.ShaderCompilationError)
+    Swag.require(rejected.stats().shadersFound == 0 and rejected.stats().shaderCompiles == 0)
+    closeTestDevice(rejected)
+
     let bare = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
     requireError(try coverColor(bare))
     closeTestDevice(bare)

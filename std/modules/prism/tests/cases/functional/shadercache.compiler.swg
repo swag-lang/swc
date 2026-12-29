@@ -160,6 +160,124 @@ func writeShaderFile(directory: string, name: string, text: string)
     Swag.require(words[0] == Gpu.Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)
 }
 
+// Distinguishes two compilers by the reflected width they give the same input stage.
+struct VersionedStageCompiler
+{
+    version: string
+    output:  string
+}
+
+impl IStageCompiler for VersionedStageCompiler
+{
+    mtd const impl identity()->String => String.from(.version)
+    mtd const impl compile(_: string)->Array!{u32} fail => try compileStage(.output)
+}
+
+// A development cache must cook the current compiler's stage even when its local tier holds
+// the same text from a compiler with a different identity. Reopening must find the new stage.
+#test
+{
+    let directory = emptyTestDirectory("shader-compiler-version")
+    defer catch Directory.delete(directory, recurse: true)
+    let source = Gpu.ShaderTextSource{text: NarrowStage, stage: .Compute, fileName: "versioned-fill"}
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var old = VersionedStageCompiler{version: "compiler-a", output: NarrowStage}
+    var current = VersionedStageCompiler{version: "compiler-b", output: WideStage}
+    scope
+    {
+        var first: ShaderCache
+        first.open({cook: {tiers: tiers}}, ref old)
+        let words = expect first.load(source)
+        Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())).workgroupSize[0] == 32)
+    }
+
+    scope
+    {
+        var second: ShaderCache
+        second.open({cook: {tiers: tiers}}, ref current)
+        Swag.require(second.find(source).origin == .Missing, "the previous compiler's pack answered a current lookup")
+        let words = expect second.load(source)
+        Swag.require(second.stats().compiled == 1)
+        Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())).workgroupSize[0] == 64)
+    }
+
+    var reopened: ShaderCache
+    reopened.open({cook: {tiers: tiers}}, ref current)
+    let found = reopened.find(source)
+    Swag.require(found.origin == .Found and reopened.stats().compiled == 0)
+    Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(found.words.toSlice())).workgroupSize[0] == 64)
+}
+
+// An explicitly approved compiler may serve a baked or shared hit. The shipping manifest
+// limits the default policy even when a writable local tier lists an older compiler.
+#test
+{
+    let directory = emptyTestDirectory("shader-compiler-approval")
+    defer catch Directory.delete(directory, recurse: true)
+    let first = Path.combine(directory, "first")
+    let oldPacks = Path.combine(first, "shaders")
+    let source = Gpu.ShaderTextSource{text: NarrowStage, stage: .Compute, fileName: "approved-fill"}
+    var old = VersionedStageCompiler{version: "compiler-a", output: NarrowStage}
+    var current = VersionedStageCompiler{version: "compiler-b", output: WideStage}
+    let allowOld: [1] string = ["compiler-a"]
+    let allowCurrent: [1] string = ["compiler-b"]
+    scope
+    {
+        var producer: ShaderCache
+        producer.open({cook: {tiers: [{path: oldPacks}]}}, ref old)
+        discard expect producer.load(source)
+    }
+
+    let releaseTier = Path.combine(directory, "release")
+    expect Directory.create(releaseTier)
+    writeShaderFile(releaseTier, ShaderToolchainFileName, "compiler-b\n")
+    scope
+    {
+        let offline = expect Prism.openCpuDevice({cacheDirectory: first, bakedShaders: releaseTier, compileShaders: false})
+        defer closeCpuTestDevice(offline)
+        let cache = shadersOf(offline)
+        Swag.require(cache.toolchain() == "compiler-b" and cache.find(source).origin == .Missing)
+    }
+
+    scope
+    {
+        let offline = expect Prism.openCpuDevice({cacheDirectory: first, bakedShaders: releaseTier, compileShaders: false,
+                                                 compatibleShaderToolchains: allowOld})
+        defer closeCpuTestDevice(offline)
+        let cache = shadersOf(offline)
+        let words = expect cache.load(source)
+        Swag.require(cache.toolchain() == "compiler-a" and cache.stats().compiled == 0)
+        Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())).workgroupSize[0] == 32)
+    }
+
+    for shared in [false, true]
+    {
+        let currentPacks = Path.combine(directory, shared ? "from-share" : "from-bake")
+        let tiers: [2] Cook.Tier = [{path: currentPacks}, {path: oldPacks, access: .Read, shared: shared}]
+        scope
+        {
+            var compatible: ShaderCache
+            compatible.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compatibleToolchains: allowOld}, ref current)
+            let found = compatible.cook(source)
+            Swag.require(found.origin == .Found and compatible.stats().compiled == 0, found.error)
+            Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(found.words.toSlice())).workgroupSize[0] == 32)
+        }
+
+        scope
+        {
+            var restricted: ShaderCache
+            restricted.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compile: false, compatibleToolchains: allowCurrent})
+            Swag.require(restricted.find(source).origin == .Missing and restricted.stats().cook.sharedHits == 0)
+        }
+
+        var development: ShaderCache
+        development.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}}, ref current)
+        let words = expect development.load(source)
+        Swag.require(development.stats().compiled == 1)
+        Swag.require((expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())).workgroupSize[0] == 64)
+    }
+}
+
 struct ConcurrentStageCompiler
 {
     calls:   *Swag.AtomicValue!{u32}

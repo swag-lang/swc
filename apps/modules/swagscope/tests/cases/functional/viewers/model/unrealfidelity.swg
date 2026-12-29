@@ -186,6 +186,7 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     var mounts: ProjectMounts
     let surface = expect readSurface(ref mounts, ref package, {classIndex: -1, size: package.data.count})
     Swag.require(surface.alphaMode == .Blend and surface.doubleSided)
+    Swag.require(surface.unavailableParent == "/Interchange/gltf/MaterialInstances/MI_Default_Blend_DS")
     Swag.require(surface.values[cast(u32, SurfaceInput.Roughness)].channel == 1)
     Swag.require(surface.values[cast(u32, SurfaceInput.Metallic)].channel == 2)
 }

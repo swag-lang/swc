@@ -302,7 +302,10 @@ impl MaterialLibrary
         if approximate
         {
             .incomplete.add(path)
-            .report.add(path, .Material, .Approximate, "Some Unreal material inputs could only be approximated.")
+            let detail = input.unavailableParent.isEmpty() ?
+                         String.from("Some Unreal material inputs could only be approximated.") :
+                         Format.toString("Material parent '%' could not be opened. Previewed the saved instance parameters.", input.unavailableParent)
+            .report.add(path, .Material, .Approximate, detail)
         }
 
         let index = cast(u32, scene.materials.count)

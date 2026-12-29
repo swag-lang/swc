@@ -707,7 +707,8 @@ internal impl Graph
         node.sourceKey = node.recipe.sourceKey(digests.toSlice(), declaredKeys.toSlice())
 
         // The dependencies the last cook of this recipe discovered, from its manifest.
-        let manifest = .cache.readManifest(node.recipe.cooker, node.sourceKey)
+        let manifestName = Cache.graphManifestName(node.name, ref node.recipe, node.sourceKey)
+        let manifest = .cache.readGraphManifest(node.name, ref node.recipe, node.sourceKey, manifestName)
         var known    = manifest.found
         if known
         {
@@ -761,9 +762,10 @@ internal impl Graph
                 }
             }
         }
-        else
+        else if not manifest.foreign
         {
-            // A result that discovered nothing has its source key: no manifest is needed to find it.
+            // A result that discovered nothing has its source key. Without a competing
+            // provenance record, this also serves packs published outside the graph.
             let found = .cache.lookup(node.recipe.cooker, node.sourceKey)
             if found.isHit()
             {
@@ -785,7 +787,7 @@ internal impl Graph
             return
         }
 
-        try .cook(index, digests.toSlice())
+        try .cook(index, digests.toSlice(), manifestName, manifest.foreign)
     }
 
     // Records that node `index` depends on `target`, discovered while cooking. The lock is held.
@@ -802,7 +804,7 @@ internal impl Graph
 
     // Cooks a node, publishes its result and its manifest; or waits for the dependencies the cook
     // asked for, or for another node cooking the same key.
-    mtd cook(index: u32, digests: [..] const Hash.Md5.Digest) fail
+    mtd cook(index: u32, digests: [..] const Hash.Md5.Digest, manifestName: string, foreign: bool) fail
     {
         let node    = .nodeAt(index)
         let keyName = node.sourceKey.toString()
@@ -838,7 +840,7 @@ internal impl Graph
             fail Errors.BadParameterError{"asset cooking exceeds the CPU memory budget"}
         }
         let revision = .cache.cookMemoryVersion()
-        let memory   = .cache.reserveCookMemory(working)
+        var memory   = .cache.reserveCookMemory(working)
         if not memory.hasValue()
         {
             Sync.scopedLock(ref .mutex)
@@ -902,8 +904,26 @@ internal impl Graph
         node.key         = node.recipe.finalKey(node.sourceKey, keys.toSlice())
         manifest.key     = node.key
         context.pack.key = node.key.value64()
-        .cache.publishGraph(node.recipe.cooker, node.key, ref context.pack, manifest, memory)
-        let found = .cache.lookup(node.recipe.cooker, node.key)
+        let legacyName   = .cache.legacyGraphManifestName(node.name, ref node.recipe, node.sourceKey)
+        var found: Lookup
+        if foreign
+        {
+            found = .cache.lookup(node.recipe.cooker, node.key)
+        }
+
+        if found.isHit()
+        {
+            // Discovery is specific to the reader. Its pack may still be shared.
+            context.pack = {}
+            memory = {}
+            .cache.writeGraphManifest(manifest, manifestName, legacyName)
+        }
+        else
+        {
+            .cache.publishGraph(node.recipe.cooker, node.key, ref context.pack, manifest, manifestName, legacyName, memory)
+            found = .cache.lookup(node.recipe.cooker, node.key)
+        }
+
         if not found.isHit()
         {
             fail Errors.InvalidFormatError{"the cooked asset could not be published to its cache"}

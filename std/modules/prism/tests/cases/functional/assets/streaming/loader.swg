@@ -1283,3 +1283,41 @@ impl Streaming.ISource for DepthSource
     Swag.require(source.deepest.load() < 10, "a read runs inside the submission of another")
     Swag.require(Swag.workerCount() != 0 or highest.load() - lowest.load() < 64 * 1024, "a decode runs inside another")
 }
+
+// The first ticket owns the destination when raw and classic cluster readers share a key.
+#test
+{
+    var source: FakeSource
+    source.add("page", "abcd")
+    var loader = Streaming.Loader.create({manual: true})
+    let input: Streaming.ISource = ref source
+    var buffer: [4] u8
+    var releases: Swag.AtomicValue!{u32}
+    let retired = ref releases
+    let returned = func|retired|() { discard retired.add(1) }
+
+    for mappedFirst in [false, true]
+    {
+        let desc = Streaming.RequestDesc{source: input, resource: "page", size: 4, key: 12}
+        let first = mappedFirst ? loader.requestIntoOrJoin(desc, buffer, returned) : loader.request(desc)
+        let second = mappedFirst ? loader.request(desc) : loader.requestIntoOrJoin(desc, buffer, returned)
+        let expected = 1_u32
+        Swag.require(releases.load() == expected)
+        var delivered: Array!{Streaming.Request}
+        loader.pump(ref delivered)
+        Swag.require(source.heldCount() == 1)
+        source.flush()
+        loader.pump(ref delivered)
+        let a = loader.data(first)
+        let b = loader.data(second)
+        Swag.require(a.count == 4 and a.buffer == b.buffer)
+        Swag.require((a.buffer == buffer[0 to].buffer) == mappedFirst)
+        Swag.require(cast(string, a) == "abcd")
+        loader.release(first)
+        Swag.require(releases.load() == expected)
+        loader.release(second)
+        Swag.require(releases.load() == (mappedFirst ? 2 : 1))
+    }
+
+    Swag.require(loader.stats().coalesced == 2)
+}

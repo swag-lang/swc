@@ -1140,21 +1140,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 
 - Tags: #feature #optim #memory #gpu #image #archive #3d #streaming
-- Next: Lend mapped upload ranges to `Streaming.Loader.requestInto` for the
-  upload-ready cluster resources. Validate the pages in place and record Vulkan
-  buffer copies into `ClusterPagePool`. Keep each range alive through transfer
-  completion and account for it in the staging budget.
-  Compare raw mapped reads with CPU Zstd and ordinary staged copies at equal
-  page coverage. Count storage amplification, CPU bytes copied, mapped padding and
-  p99 submission delay. Delay a transfer while reusing its source pack and test
-  misalignment, truncation and fallback without exposing an incomplete destination.
+- Next: Compare raw mapped reads, ordinary raw staging and CPU Zstd at equal
+  page coverage on physical storage. Count storage amplification, CPU bytes copied,
+  mapped padding and p99 submission delay with cold and warm caches. Replace the
+  source pack while a transfer is pending and exercise misaligned reads and fallback.
 - Done when: eligible cluster pages reach the pool with identical bytes and
   draw results, with no CPU decompression or intermediate CPU copy into
   upload memory. Compare time to the first drawable cut, CPU streaming time
   and bytes read against the Zstd path with cold and warm file caches.
-- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index
-  pages as independently verified raw chunks under a separate recipe key.
-  The mapped texture path already borrows upload memory for reads.
+- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index pages
+  as raw chunks under a separate recipe key. Vulkan can read into a mapped upload
+  buffer, verify the chunk and page in place, and copy directly to the pool. The
+  shared staging budget charges the mapped range until the last read or transfer releases it.
 - Related: std.prism.streaming.040, std.prism.streaming.083
 
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory

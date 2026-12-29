@@ -85,7 +85,7 @@ impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or
+            if meshes.pageUploads.chargedBytes or meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
@@ -856,7 +856,7 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or
+            if meshes.pageUploads.chargedBytes or meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
@@ -973,6 +973,7 @@ internal impl Renderer
             try vulkan.checkStreamTransfers()
         }
 
+        .meshStreaming?.pageUploads.reclaimCharges()
         if onlyPending
         {
             let clusterFeedbackPending  = try .collectLastClusterDemand()
@@ -1003,6 +1004,7 @@ internal impl Renderer
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
+        .meshStreaming?.pageUploads.reclaimCharges()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}
         defer work.finish()
         let streaming = profiler.beginJob("streaming")

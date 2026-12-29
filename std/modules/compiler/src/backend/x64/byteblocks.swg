@@ -26,8 +26,10 @@ private impl Emitter
                 offset += size
             }
 
-            // Finish with a piece that overlaps the previous one.
-            if offset < count and count >= size
+            // An exact tail of at least four bytes uses the same scratch register and costs
+            // one load and store. Avoid overlapping stores that would block forwarding.
+            let tail = count - offset
+            if tail and count >= size and (tail < 4 or not Math.isPowerOf2(tail))
             {
                 .copyPiece(inst, count - size, size)
                 offset = count

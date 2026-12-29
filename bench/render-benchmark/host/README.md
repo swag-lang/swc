@@ -110,15 +110,19 @@ python3 bench/render-benchmark/host/run.py \
 ```
 
 The recording device makes submitted work available at the next simulated display tick.
-Sample age is the number of ticks since that output was drawn. A missed refresh means an
+Add `--native-cadence` to run a headless Vulkan device at 60 Hz and poll its submission
+tickets. Each feed has two targets. It keeps the last completed output while the next draw
+uses the other target. A feed with work still in flight cannot start another draw.
+Sample age is the number of ticks since the host tick carried by the completed submission. A missed refresh means an
 active feed was due at its configured cadence and had no submission that tick. A stale tick
 has a displayed sample older than the feed's maximum age. An unavailable tick has no valid
 sample. The counters exclude time when a feed is invisible.
 
 One monitor is suspended for 120 ticks. On resumption the host resets the view's history,
 cuts its camera to another location and waits for the first new output before sampling it.
-The host passes the elapsed time since the last draw to each scheduled view. The replay
-measures cadence and output age on a recording device with a fixed completion delay.
+The host passes the elapsed time since the last draw to each scheduled view. The native run
+warms its pipelines before timing. It uses a headless presentation clock and counts readiness
+from tickets. It excludes window composition and scanout.
 
 ## Final minimap frame after simulation stops
 

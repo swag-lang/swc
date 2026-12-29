@@ -179,6 +179,9 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
 {
     var device: RecordingDevice
     let gpu: IDevice = ref device
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var scene = screenCube()
     expect renderer.upload(ref scene)
@@ -235,6 +238,31 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     for ticket, index in previous.tickets
     {
         Swag.require(reports[0].tickets[index] == ticket)
+    }
+
+    // A standalone frame can still own the renderer when a scheduled batch starts.
+    scope
+    {
+        renderer.deviceThread = ref executor
+        defer
+        {
+            renderer.finishFrames()
+            renderer.deviceThread = null
+        }
+
+        let standalone = RenderView{camera: camera, target: target, settings: views[0].settings}
+        expect renderer.renderPrepared(ref world, func||(_: TaskJob) fail {}, standalone,
+                                       onComplete: func||(failure: maybe any) { Swag.require(not failure) })
+        Swag.require(renderer.hasFrameInFlight())
+        graph.reset()
+        discard expect renderer.scheduleViews(ref graph, ref world, views, reports)
+        requireError(try graph.run(), Errors.BadParameterError,
+                     message: "finish the previous Prism frame before entering a host view batch")
+        Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial)
+        for ticket, index in previous.tickets
+        {
+            Swag.require(reports[0].tickets[index] == ticket)
+        }
     }
 
     expect reports[0].waitForUses(gpu)

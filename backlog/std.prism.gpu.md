@@ -186,6 +186,14 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   With two competing CPU jobs, the aligned layout changed submit p95 by +10, +20, −10 and
   −12 percent for 4×512, 16×128, 16×512 and 64×32 commands per list. The 16×128 p99 rose
   by 103 percent. Changes are medians of paired runs.
+- Progress: The [native encoding replay](../bench/render-benchmark/host/README.md#native-command-translation-with-occupied-workers)
+  records CPU submit duration, time before translation, translation span and longest list
+  with zero, one or two of three workers held. Four paired llvmpipe runs captured 43,200
+  samples and a synchronization-validation run checked another 3,600. At 8,192 commands
+  in four lists, the current threshold reduced median submit time from 633 to 415 µs with
+  all workers available and 617 to 486 µs with two held. The corresponding p95s were
+  921 to 928 µs and 781 to 908 µs. Sixteen lists and two held workers raised p99 from
+  956 to 1,126 µs while reducing the median from 644 to 600 µs.
 - Next: Measure pass-view lookup and creation, native translation and pool resets during
   a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker
@@ -217,11 +225,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   The staging is held while graphics waits, and the next 8 MiB upload reuses the same chunk
   once graphics completes. Previously the incomplete unrelated queue pinned the first chunk
   and forced a second 8 MiB chunk. The copied bytes match after reuse.
-- Next: Delay an unrelated queue and compare current retirement against per-resource last-use
-  values. Include indirect references through bindless tables, shared allocations, staging,
-  views and commands recorded but not submitted.
-- Evidence: Vulkan retirement snapshots submitted queue values conservatively. An unrelated long
-  compute dispatch can extend resource lifetimes.
+- Next: Track final uses of resources shared across queues and compare retention under
+  delayed unrelated work. Include bindless tables, shared allocations, views and
+  commands recorded but not submitted.
+- Evidence: Vulkan retires private target readbacks after the last graphics copy.
+  Resources without exclusive ownership still wait for the submitted queue snapshot.
 - Done when: Measure pinned bytes, retirement age, tracking CPU cost and peak heap usage.
   Require all real readers to finish, including on cancellation and partial submission. Retain a
   conservative path for untracked uses and demonstrate bounded reclamation with no subsequent

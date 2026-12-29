@@ -41,10 +41,27 @@ struct WriterResource
     rawPrefixParts: u64             // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
 }
 
-private struct ChunkInput
+internal struct ChunkInput
 {
     bytes: [..] const u8
     raw:   bool
+}
+
+// A finalized layout. Chunks stored as raw bytes still borrow the writer's resource storage.
+#[Swag.NoDoc]
+internal struct PreparedPack
+{
+    producer:  u64
+    key:       u64
+    size:      u64
+    indexSize: u64
+    sections:  Array!{SectionEntry}
+    resources: Array!{ResourceEntry}
+    parts:     Array!{Range}
+    chunks:    Array!{ChunkEntry}
+    strings:   Array!{u8}
+    inputs:    Array!{ChunkInput}
+    payloads:  Array!{Array!{u8}}
 }
 
 impl Writer
@@ -159,6 +176,18 @@ impl Writer
     // destination charge that size before allocating the final contiguous file.
     internal mtd finishReserved(reserve: maybe func||(u64)->bool)->Array!{u8}
     {
+        let pack = .prepare()
+        if reserve and not reserve(pack.size)
+        {
+            return {}
+        }
+
+        return pack.toBytes()
+    }
+
+    internal mtd const prepare()->PreparedPack
+        where result from me
+    {
         // Sections follow their kinds in increasing order, and resources the order they were
         // added within a section.
         // A batch of mesh clusters is already in section order. Inspect
@@ -267,53 +296,84 @@ impl Writer
             storePackChunk(ref table[i], ref encoded[i], sources[i].bytes, sources[i].raw)
         }
 
-        // Compute final offsets before copying the tables. Even a pack with
-        // thousands of small clusters needs only one copy of each table.
-        let sectionBytes  = Swag.makeSlice(cast([*] const u8, sections.storage()), sections.count * #sizeof(SectionEntry))
-        let resourceBytes = Swag.makeSlice(cast([*] const u8, entries.storage()), entries.count * #sizeof(ResourceEntry))
-        let partBytes     = Swag.makeSlice(cast([*] const u8, parts.storage()), parts.count * #sizeof(Range))
-        let chunkBytes    = Swag.makeSlice(cast([*] const u8, chunks.storage()), chunks.count * #sizeof(ChunkEntry))
-        let indexSize     = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
-        var position      = alignPackChunk(indexSize)
+        // Compute final offsets from exact stored sizes before admitting the file to its destination.
+        let indexSize = HeaderSize + sections.count * #sizeof(SectionEntry) + entries.count * #sizeof(ResourceEntry) +
+                        parts.count * #sizeof(Range) + chunks.count * #sizeof(ChunkEntry) + strings.count
+        var position = alignPackChunk(indexSize)
         for ref chunk in chunks
         {
             chunk.fileOffset = position
             position         = alignPackChunk(position + chunk.storedSize)
         }
 
-        let fileSize = chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize
-        if reserve and not reserve(fileSize)
+        let size = chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize
+        return {producer: .producer, key: .key, size: size, indexSize: indexSize,
+                sections: #move sections, resources: #move entries, parts: #move parts,
+                chunks: #move chunks, strings: #move strings, inputs: #move inputs, payloads: #move payloads}
+    }
+
+    // Writes the pack to the file `path`, replacing it.
+    //
+    // The pack is written to a temporary file of the same directory, then renamed, so that a
+    // reader never sees it partly written.
+    mtd save(path: string) fail
+    {
+        let pack = .prepare()
+        if let directory = Path.directoryName(path) where directory.count
         {
-            return {}
+            try Directory.create(directory, true)
         }
 
-        var result: #returntype
-        result.reserve(fileSize)
-        result.resize(HeaderSize)
-        result.add(sectionBytes)
-        result.add(resourceBytes)
-        result.add(partBytes)
-        result.add(chunkBytes)
-        result.add(strings.toSlice())
+        var staged = File.stage(path)
+        try pack.writeFile(staged.path.toString())
+
+        // A pack is cooked again when it is lost or damaged: its index is hashed.
+        try staged.commit(durable: false)
+    }
+}
+
+internal impl PreparedPack
+{
+    private mtd const appendIndex(bytes: *Array!{u8})
+    {
+        bytes.resize(HeaderSize)
+        bytes.add(cast([..] const u8, .sections.toSlice()))
+        bytes.add(cast([..] const u8, .resources.toSlice()))
+        bytes.add(cast([..] const u8, .parts.toSlice()))
+        bytes.add(cast([..] const u8, .chunks.toSlice()))
+        bytes.add(.strings.toSlice())
         let header = Header{magic: Magic,
                             version: Version,
-                            indexSize: cast(u32, indexSize),
+                            indexSize: cast(u32, .indexSize),
                             producer: .producer,
                             key: .key,
-                            sectionCount: cast(u32, sections.count),
-                            resourceCount: cast(u32, entries.count),
-                            partCount: cast(u32, parts.count),
-                            chunkCount: cast(u32, chunks.count),
-                            stringsSize: cast(u32, strings.count),
-                            indexHash: Hash.xxHash64(result.toSlice()[HeaderSize to])}
+                            sectionCount: cast(u32, .sections.count),
+                            resourceCount: cast(u32, .resources.count),
+                            partCount: cast(u32, .parts.count),
+                            chunkCount: cast(u32, .chunks.count),
+                            stringsSize: cast(u32, .strings.count),
+                            indexHash: Hash.xxHash64(bytes.toSlice()[HeaderSize to])}
+        Memory.copy(bytes.storage(), ref header, HeaderSize)
+    }
 
-        Memory.copy(result.storage(), ref header, HeaderSize)
-        if chunks.count < 32
+    private mtd const chunkData(index: u64)->[..] const u8
+        where result from me
+    {
+        let payload = ref .payloads[index]
+        return payload.isEmpty() ? .inputs[index].bytes : payload.toSlice()
+    }
+
+    mtd const toBytes()->Array!{u8}
+    {
+        var result: #returntype
+        result.reserve(.size)
+        .appendIndex(ref result)
+        if .chunks.count < 32
         {
-            for chunk, i in chunks
+            for ref chunk, i in .chunks
             {
                 result.resize(chunk.fileOffset)
-                result.add(payloads[i].isEmpty() ? sources[i].bytes : payloads[i].toSlice())
+                result.add(.chunkData(i))
             }
 
             return result
@@ -321,14 +381,18 @@ impl Writer
 
         // Each worker owns a chunk and its leading alignment gap. The
         // final chunk ends exactly at the file size without trailing padding.
-        for chunk in chunks
+        for ref chunk in .chunks
         {
             let size = chunk.fileOffset + chunk.storedSize - result.count
             discard result.emplaceAddress(cast(u32, size))
         }
 
-        let output = result.storage()
-        parallel for |table, encoded, sources, output, indexSize| i in chunks.count
+        let table     = .chunks.storage()
+        let encoded   = .payloads.storage()
+        let sources   = .inputs.toSlice()
+        let output    = result.storage()
+        let indexSize = .indexSize
+        parallel for |table, encoded, sources, output, indexSize| i in .chunks.count
         {
             let start  = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
             let offset = table[i].fileOffset
@@ -340,26 +404,30 @@ impl Writer
         return result
     }
 
-    // Writes the pack to the file `path`, replacing it.
-    //
-    // The pack is written to a temporary file of the same directory, then renamed, so that a
-    // reader never sees it partly written.
-    mtd save(path: string) fail
+    // Write the same index, alignment gaps and chunks without a contiguous copy of the pack.
+    mtd const writeFile(path: string) fail
     {
-        let bytes = .finish()
-        if let directory = Path.directoryName(path) where directory.count
+        var index: Array!{u8}
+        index.reserve(.indexSize)
+        .appendIndex(ref index)
+
+        var spans: Array!{[..] const u8}
+        spans.reserve(1 + .chunks.count * 2)
+        spans.add(index.toSlice())
+        var padding: [Alignment] u8
+        var position = .indexSize
+        for ref chunk, i in .chunks
         {
-            try Directory.create(directory, true)
+            if chunk.fileOffset > position
+            {
+                spans.add(padding[until chunk.fileOffset - position])
+            }
+
+            spans.add(.chunkData(i))
+            position = chunk.fileOffset + chunk.storedSize
         }
 
-        var staged = File.stage(path)
-        if try File.writeAllBytes(staged.path.toString(), bytes.toSlice()) != bytes.count
-        {
-            fail Errors.InvalidFormatError{"the pack was not written whole"}
-        }
-
-        // A pack is cooked again when it is lost or damaged: its index is hashed.
-        try staged.commit(durable: false)
+        try File.writeAllSpans(path, spans.toSlice())
     }
 }
 

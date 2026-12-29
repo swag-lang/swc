@@ -603,6 +603,18 @@ internal struct CacheFreeSpaceError
 #[Swag.NoDoc]
 func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 0, requireRemote = false) fail
 {
+    try writeReplacing(path, func|bytes|(stagedPath: string) fail
+    {
+        if try File.writeAllBytes(stagedPath, bytes) != bytes.count
+        {
+            fail Errors.InvalidFormatError{"the file was not written whole"}
+        }
+    }, minimumFreeSpace, requireRemote)
+}
+
+#[Swag.NoDoc]
+func writeReplacing(path: string, write: func||(string) fail, minimumFreeSpace: u64 = 0, requireRemote = false) fail
+{
     let directory = Path.directoryName(path) orelse ""
     if directory.count
     {
@@ -610,10 +622,7 @@ func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 
     }
 
     var staged = File.stage(path)
-    if try File.writeAllBytes(staged.path.toString(), bytes) != bytes.count
-    {
-        fail Errors.InvalidFormatError{"the file was not written whole"}
-    }
+    try write(staged.path.toString())
 
     // Include the blocks allocated by the staged write and any concurrent volume usage.
     if minimumFreeSpace

@@ -819,6 +819,12 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Extra
         Seed
         OldIndex
+        Stride
+        LastInGroup
+        ExtraGroup
+        WrapStep
+        WrapOffset
+        WrapFirst
         StartsBelow
         StartsAtMax
         Offset
@@ -857,6 +863,9 @@ func buildBounds(b: *IrBuilder, seed: u64)
             var first  = 0_s64
             switch kind
             {
+            case .WrapFirst:   first = Swag.S64.Max - 3
+            case .WrapStep:    first = Swag.S64.Max - 4
+            case .WrapOffset:  first = Swag.S64.Max - 6
             case .StartsBelow: first = -1
             case .StartsAtMax: first = Swag.S64.Max
             case .Offset:      first = 3
@@ -934,8 +943,25 @@ func buildBounds(b: *IrBuilder, seed: u64)
                 break
             }
 
-            let grown = b.op(.Add, .I64, index, b.integer(.I64, 1))
-            let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, limit)
+            let groups = kind >= .Stride and kind <= .WrapFirst
+            let grown  = b.op(.Add, .I64, index, b.integer(.I64, groups ? 3 : 1))
+            var tested = kind == .OldIndex ? index : grown
+            if groups
+            {
+                limit = b.integer(.I64, turns * 3)
+                if kind != .Stride and kind != .WrapStep
+                {
+                    tested = b.op(.Add, .I64, grown, b.integer(.I64, 2))
+                    limit  = b.integer(.I64, turns * 3 + (kind == .ExtraGroup ? 3 : 2))
+                }
+
+                if kind == .WrapStep or kind == .WrapOffset
+                {
+                    limit = b.integer(.I64, Swag.S64.Max)
+                }
+            }
+
+            let again = b.op(.LtS, .I64, tested, limit)
             b.copy(index, grown)
             b.branch(again, loop, afterRow)
             if nested
@@ -975,6 +1001,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
             let fits = kind == .Fits or
+                       kind == .Stride or
+                       kind == .LastInGroup or
                        kind == .Offset or
                        kind == .Narrow or
                        kind == .Capped or

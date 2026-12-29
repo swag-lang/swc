@@ -4045,8 +4045,8 @@ private impl GuardProver
         return def and def.op == .Copy ? def.a : value
     }
 
-    // A nonnegative counter going up by one cannot continue after
-    // reaching the largest possible limit, even if the limit changes.
+    // A counter with a positive stride can test the last element of a group.
+    // Count only completed turns, even when the first turn was unconditional.
     mtd backEdges(header, latch, back: u32, divisor: *u32)->u64
     {
         let block = .function!.blocks[latch]
@@ -4062,27 +4062,48 @@ private impl GuardProver
             return Swag.U64.Max
         }
 
-        let next = .beforeCopy(test.a)
-        let step = .definitionOf(next)
-        if not step or step.op != .Add or step.a == NoValue
+        var next   = .beforeCopy(test.a)
+        let tested = .definitionOf(next)
+        if not tested or tested.op != .Add or tested.a == NoValue
         {
             return Swag.U64.Max
         }
 
-        let index = .names[step.a]
-        let one   = .constantOf(step.b)
+        var offset = 0_u64
+        if .names[tested.a].input == NoValue
+        {
+            let extra = .constantOf(tested.b)
+            if not extra.isKnown
+            {
+                return Swag.U64.Max
+            }
+
+            offset = extra.bits
+            next   = .beforeCopy(tested.a)
+        }
+
+        let step = .definitionOf(next)
+        if not step or step.op != .Add or step.type != tested.type or step.a == NoValue
+        {
+            return Swag.U64.Max
+        }
+
+        let index  = .names[step.a]
+        let stride = .constantOf(step.b)
+        let max    = limitOf(step.type, test.op == .LtS, false).low
         if index.block != header or
            index.input == NoValue or
-           not one.isKnown or
-           one.bits != 1 or
+           not stride.isKnown or
+           stride.bits == 0 or
+           stride.bits > max or
+           offset > max - stride.bits or
            .beforeCopy(.inputs[index.input + back]) != next
         {
             return Swag.U64.Max
         }
 
-        // The first step must not wrap, even when the first turn was unconditional.
         let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
-        if not initial.isKnown or initial.bits >= limitOf(step.type, test.op == .LtS, false).low
+        if not initial.isKnown or initial.bits > max - stride.bits - offset
         {
             return Swag.U64.Max
         }
@@ -4095,14 +4116,21 @@ private impl GuardProver
 
         let edge  = Moment{latch, header}
         let limit = .rangeOf(test.b, test.op == .LtS, false, edge, MaxRange)
-        if limit.isNegative() or limit.low <= initial.bits
+        if limit.isNegative() or limit.low <= initial.bits + offset
         {
             return 0
         }
 
+        // After a successful test, adding the stride to the tested value
+        // must still fit. Otherwise wraparound could keep the loop running.
+        if limit.low - 1 > max - stride.bits
+        {
+            return Swag.U64.Max
+        }
+
         // A successful bound check on the counter can also cap completed
         // turns. The current turn can be the first to fail that check.
-        let count = limit.low - 1 - initial.bits
+        let count = (limit.low - 1 - initial.bits - offset) / stride.bits
         let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }

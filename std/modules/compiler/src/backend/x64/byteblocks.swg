@@ -377,9 +377,7 @@ private impl Emitter
         asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
         .patchHere(.emitEqualVectors())
         asm.clearHighVectors()
-        asm.byte(0xE9)
-        asm.dword(0)
-        let done = asm.size()
+        let done = .endEqualRange()
         asm.bind(isSmall)
         var ends: [5] u32
         for k in 5
@@ -389,20 +387,35 @@ private impl Emitter
             asm.aluImm(.Cmp, true, regOperand(Rcx), size)
             let next = asm.skipIf(.Below)
             .emitEqualEnds(log2, Mem{base: Rsi, index: Rcx, disp: -size}, Mem{base: Rdi, index: Rcx, disp: -size})
-            asm.byte(0xE9)
-            asm.dword(0)
-            ends[k] = asm.size()
+            ends[k] = .endEqualRange()
             asm.bind(next)
         }
 
         // Nothing to compare.
         asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
-        for end in ends
+        if not .isNative
         {
-            .patchHere(end)
+            for end in ends
+            {
+                .patchHere(end)
+            }
+
+            .patchHere(done)
+        }
+    }
+
+    // Only the inline JIT sequence needs to jump over the other cases.
+    mtd endEqualRange()->u32
+    {
+        if .isNative
+        {
+            .asm.ret()
+            return 0
         }
 
-        .patchHere(done)
+        .asm.byte(0xE9)
+        .asm.dword(0)
+        return .asm.size()
     }
 
     mtd patchHere(end: u32) { .patch(end, .asm.size()) }
@@ -468,12 +481,27 @@ private impl Emitter
         }
 
         asm.loadZero(log2, R10, Mem{base: Rsi})
+        if not log2 or (left.index == NoReg and not left.disp)
+        {
+            // A single chunk covers the entire range.
+            asm.update(.Cmp, log2, Mem{base: Rdi}, R10)
+            return
+        }
+
         asm.loadZero(log2, R11, left)
-        asm.loadZero(log2, Rsi, Mem{base: Rdi})
-        asm.loadZero(log2, Rcx, right)
-        asm.alu(.Xor, true, R10, regOperand(Rsi))
-        asm.alu(.Xor, true, R11, regOperand(Rcx))
-        asm.alu(.Or, true, R10, regOperand(R11))
+        if log2 == 1
+        {
+            // MOVZX cleared both upper halves. A word XOR preserves them.
+            asm.op(0x66, 0x33, 0, R10, memOperand(Mem{base: Rdi}))
+            asm.op(0x66, 0x33, 0, R11, memOperand(right))
+        }
+        else
+        {
+            asm.alu(.Xor, log2 == 3, R10, memOperand(Mem{base: Rdi}))
+            asm.alu(.Xor, log2 == 3, R11, memOperand(right))
+        }
+
+        asm.alu(.Or, log2 == 3, R10, regOperand(R11))
     }
 
     mtd emitMemZero(inst: *const Inst)

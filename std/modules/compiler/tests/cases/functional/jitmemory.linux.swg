@@ -248,6 +248,7 @@ private func compile(access: Access)->JitProgram
                 from[at] = 0xFF
                 // The first difference decides the order even when the last one disagrees.
                 if at + 1 < size { other[size - 1] = 0xFF }
+                Swag.require(Swag.memcmp(from, ref other[0], size) != 0)
                 Swag.require(Swag.memcmp(from, ref other[0], size) > 0)
                 Swag.require(Swag.memcmp(ref other[0], from, size) < 0)
                 other[size - 1] = 0

@@ -5,8 +5,10 @@ using Core, Core.Math, Core.Errors
 
 private const MaximumSkeletalSections = 256_u32
 private const MaximumSkeletonBones    = 1024_u32
-private const SkeletalEditorModelVersion = 1009_u32
-private const EditorVertexBytes         = 136_u64
+private const SkeletalEditorModelVersion = 1004_u32
+private const EditorVertexGeometryBytes = 88_u64
+private const EditorBoneInfluences       = 12_u32
+private const SkeletalEditorStreamVersion = 59_s32
 private const EditorTextureCoords       = 4_u32
 private const RemoveEnableClothLod       = 18_s32
 private const SkeletalMeshBuildRefactor = 37_s32
@@ -31,7 +33,7 @@ private struct SkeletalSection
 func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMesh fail
 {
     if package.version < SkeletalEditorModelVersion or package.skeletalVersion != RemoveEnableClothLod or
-       package.editorVersion < SkeletalMeshBuildRefactor or package.mainStreamVersion < IncreasedSkinPrecision or
+       package.editorVersion < SkeletalMeshBuildRefactor or package.mainStreamVersion < SkeletalEditorStreamVersion or
        package.releaseStreamVersion < ClothingMappingLods or package.fortniteVersion < EditorLodStripFlags or
        package.renderingVersion < NormalFloatPrecision
     {
@@ -72,10 +74,12 @@ func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMe
     try readSkeletalStripFlags(ref reader)
     var sections: Array!{SkeletalSection}
     var vertices = 0_u32
+    let weightBytes = package.mainStreamVersion >= IncreasedSkinPrecision ? 2_u64 : 1_u64
+    let skinBytes = cast(u64, EditorBoneInfluences) * (2 + weightBytes)
     for _ in (try reader.count(MaximumSkeletalSections))
     {
         try checkCancellation()
-        var section = try readSkeletalSection(ref reader, MaximumMeshElements - vertices)
+        var section = try readSkeletalSection(ref reader, MaximumMeshElements - vertices, skinBytes)
         vertices += cast(u32, section.mesh.positions.count)
         sections.add(#move section)
     }
@@ -167,7 +171,7 @@ private func skipSkeletalReferencePose(package: *const Package, reader: *Archive
     try reader.skip(cast(u64, names) * 12)     // Bone names and indices.
 }
 
-private func readSkeletalSection(reader: *Archive, maximumVertices: u32)->SkeletalSection fail
+private func readSkeletalSection(reader: *Archive, maximumVertices: u32, skinBytes: u64)->SkeletalSection fail
 {
     var result: SkeletalSection
     try readSkeletalStripFlags(reader)
@@ -177,7 +181,7 @@ private func readSkeletalSection(reader: *Archive, maximumVertices: u32)->Skelet
     try reader.skip(13)     // Tangent regeneration, vertex color mask, shadow and ray-tracing flags.
     result.firstVertex = try reader.number!{u32}()
     let count = try reader.count(maximumVertices)
-    var vertices = Archive{bytes: try reader.read(cast(u64, count) * EditorVertexBytes)}
+    var vertices = Archive{bytes: try reader.read(cast(u64, count) * (EditorVertexGeometryBytes + skinBytes))}
     result.mesh.texCoordSets.resize(EditorTextureCoords)
     for index in count
     {
@@ -215,7 +219,7 @@ private func readSkeletalSection(reader: *Archive, maximumVertices: u32)->Skelet
                                     cast(f32, color & 255) / 255, cast(f32, color >> 24) / 255})
         }
 
-        try vertices.skip(48)     // Twelve bone indices and weights, both 16-bit in this layout.
+        try vertices.skip(skinBytes)     // The 16-bit bone indices and serialized weights are separate arrays.
     }
 
     discard try readSkeletalFlag(reader)     // Bone-map index width used for render data.
@@ -226,7 +230,7 @@ private func readSkeletalSection(reader: *Archive, maximumVertices: u32)->Skelet
         fail InvalidFormatError{"The Unreal skeletal section has inconsistent vertex counts."}
     }
 
-    discard try reader.count(12)      // Maximum influences.
+    discard try reader.count(EditorBoneInfluences)     // Maximum influences.
     for _ in (try reader.count(32))
     {
         let cloth = try reader.count(MaximumMeshElements)

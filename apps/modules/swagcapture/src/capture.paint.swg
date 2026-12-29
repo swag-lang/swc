@@ -650,7 +650,7 @@ impl Capture
                 let reused  = texture.width == .backImg.width and
                               texture.height == .backImg.height and
                               texture.pixelFormat == .backImg.pixelFormat and
-                              renderer.updateTexture(texture, cast(*const u8, unwrap .backImg.pixels.buffer))
+                              renderer.updateTexture(texture, .backImg.pixels.toSlice())
                 if not reused
                 {
                     renderer.removeTexture(ref .backTexture)

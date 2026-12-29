@@ -86,7 +86,11 @@ interface IPictureTrack
     mtd seekTo(rank: u64)
 
     // Releases every picture that waits for its display turn.
-    mtd releasePending() {}
+    mtd releasePending()
+        where ends me
+        where locks Core
+    {
+    }
 }
 
 // Reports a stored sample that shows nothing and that no other picture misses. The decode goes on
@@ -103,6 +107,11 @@ interface IPictureDecoder
 
     // Decodes the picture with the current display rank and hands over its planes unconverted.
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
+        where ends target
 
     // Decodes the picture with the current display rank and converts it to packed colour.
     mtd decodeNext(source: *ByteSource, target: *Image) fail

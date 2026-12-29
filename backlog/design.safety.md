@@ -940,7 +940,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Files whose code is ready, and that only wait for the checker or for a release:
   - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
     not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
-  - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
@@ -964,17 +963,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
 - Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
   generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
-  which the tests of `core` show. `thread/thread.linux` only waits for a new step of the bootstrap.
+  which the tests of `core` show.
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
-- Read on 2026-12-29 after `strict/exchange.swg`: `slice/sort.swg` cannot be marked before a step of the bootstrap has that rule, which the swaps of
-  its instances need. Tried, to apply then: `insertionSort` lifts a value out only under `#static if isRecordValue(#typeof(T))`, and exchanges with
-  `swap` otherwise, so that no permutation of a loop has to be inferred; `where never locks` on every function of the file, `quickSort` and `sortIn`
-  included since a recursion is otherwise said to take any lock, and on `opCompare` of `String` and `Int128`; `clauses.txt` then has a line of
-  `Core.Slice.sort` to remove. `sema` of `core` alone and its 1888 tests passed so, but `sema` of `std` and `apps` still refused the `swap` of
-  `insertionSort`, `siftDown`, `heapSort` and `quickSort` in instances of other modules, whose type the message does not name: find it first.
-  `priorityqueue.swg` waits for the same step, and `slice/treat.swg` has views of its closures said to escape in `transform`, `reduce` and `fold`.
+- Read on 2026-12-29 after the step of the bootstrap that has `strict/exchange.swg`: what holds `slice/sort.swg`, and `priorityqueue.swg` with it, is a
+  false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
+  keeps value`, then `func rec(value: *F) { inner(value) }` gives `strict_err_escaping_view`. Without `id` it is accepted, as with a `string` or a pointer in
+  place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
+  slice) is refused in every module that imports `core`. Fix this first. Then apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
+  `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
+  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
+  512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since
+  only the importers of `core` show these refusals. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `slice/treat.swg` has views
+  of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
 - Read on 2026-12-29 with the collections of `core` marked and `--file tests/cases/functional/clauses.swg`: two limits of the checker of the memory, that no

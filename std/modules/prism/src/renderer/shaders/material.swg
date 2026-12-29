@@ -7,7 +7,7 @@ const ReflectionMapIndex = 20_u32
 // Interface between a material asset's Swag function and the raster passes.
 struct MaterialShaderInput
 {
-    worldPosition, geometricNormal: F32x3
+    worldPosition, geometricNormal, cameraPosition: F32x3
     texCoords: [4] F32x2
     vertexColor: F32x4
     parameters: F32x4
@@ -35,7 +35,7 @@ func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, u
 
     let scale = Swag.exp2(input.textureBias)
     let color = Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), uv, dx * scale, dy * scale)
-    if map != .ShaderData0 and (input.viewTextures & (1_u32 << slot)) != 0
+    if (map == .ShaderColor0 or map == .ShaderColor1) and (input.viewTextures & (1_u32 << slot)) != 0
     {
         return withAlpha(decodeSrgb(color.xyz), color.w)
     }
@@ -517,7 +517,7 @@ impl MaterialReader
         return .find(map, ref found) ? .sample(map, found, .coordinates(map), 0) : splat4(1)
     }
 
-    private mtd const showsView(map: SurfaceMap)->bool => (cast(u32, .material.emissive.w) & (1_u32 << cast(u32, map))) != 0
+    private mtd const showsView(map: SurfaceMap)->bool => (cast #bit (u32, .material.emissive.w) & (1_u32 << cast(u32, map))) != 0
 
     // Returns the texel of `map`, a color that can be the image of a view, which is encoded for a display.
     mtd const readColor(map: SurfaceMap)->F32x4
@@ -850,7 +850,7 @@ impl MaterialReader
     }
 
     // Returns the core of the material on `frame`, at `place` in the world.
-    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3, wetnessSources: U32x4, drawTable, instance: u32)->SurfaceCore
+    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3, frameData: *const FrameConstants, drawTable, instance: u32)->SurfaceCore
     {
         #static if not HasMaterialShader
         {
@@ -918,10 +918,11 @@ impl MaterialReader
         #static if HasMaterialShader
         {
             let {dx, dy} = .placeSteps(place)
-            var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal, texCoords: .texCoords,
+            var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal,
+                                            cameraPosition: frameData.cameraPosition.xyz, texCoords: .texCoords,
                                             vertexColor: .color, parameters: .material.shaderParameters,
                                             worldPositionDx: dx, worldPositionDy: dy, textureBias: .bias,
-                                            viewTextures: cast(u32, .material.emissive.w)}
+                                            viewTextures: cast #bit (u32, .material.emissive.w)}
             let draw = drawRecordAt(drawTable, instance)
             input.objectOrigin = draw.model[3].xyz
             input.objectAxisX  = draw.model[0].xyz
@@ -969,6 +970,7 @@ impl MaterialReader
             }
 
             let response = .material.wetnessResponse
+            let wetnessSources = frameData.wetnessSources
             if response > 0 and wetnessSources.y != 0
             {
                 let wet = response * wetnessAt(wetnessSources, place)

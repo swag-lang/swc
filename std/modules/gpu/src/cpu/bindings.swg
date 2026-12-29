@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -19,6 +20,7 @@ const CpuStructureBinding      = 4_u32
 // those of the command list at the draw or dispatch, zero-padded to the block of the pipeline.
 struct CpuBindings
 {
+    #[Swag.View]
     device:   *CpuDevice
     push:     [MaxPushConstantBytes] u8
     pushSize: u32
@@ -118,7 +120,7 @@ internal impl CpuDevice
         let size  = buffer.desc.size
         let first = Math.min(entry.offset, size)
         let count = entry.size ? Math.min(entry.size, size - first) : size - first
-        return Swag.makeSlice(buffer.data.storage() + first, count)
+        return buffer.data.toSlice()[first until first + count]
     }
 
     // Returns the sampler an entry of the sampler table names: the null sampler for the null
@@ -217,5 +219,5 @@ impl SoftGpu.Spirv.IBindings for CpuBindings
     mtd impl accelerationStructureAt(address: u64)->maybe *const SoftGpu.Ray.TopLevel => CpuDevice.sceneOf(.device.structureAt(address))
 
     mtd impl memory(address: u64, first: *u64)->[..] u8 => .device.addressedBuffer(address, first)
-    mtd impl pushConstants()->[..] const u8 => Swag.makeSlice(.push.buffer, .pushSize)
+    mtd impl pushConstants()->[..] const u8 => .push[0 until .pushSize]
 }

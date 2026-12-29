@@ -65,6 +65,7 @@ public impl View
         result.borrowed = borrowed
         borrowed.renderer.activity          = ref result.activity
         borrowed.renderer.profileCapture    = ref result.snapshot
+        result.snapshot.observeFrames(borrowed.renderer.profiler())
         borrowed.renderer.firstPresentation = ref result.firstPresentation
         borrowed.renderer.baker.activity    = ref result.activity
         borrowed.renderer.retainShadowAtlas = true
@@ -181,6 +182,15 @@ internal impl BorrowedView
         if .lastWrite > completed
         {
             return false
+        }
+
+        let profiler = .renderer.profiler()
+        let measured = profiler.frameStats().frameRequest
+        profiler.collect(gpu)
+        if profiler.frameStats().frameRequest != measured
+        {
+            Sync.scopedLock(ref view.mutex)
+            view.updateFrameStats(profiler.frameStats())
         }
 
         .startPick(view)
@@ -317,7 +327,6 @@ internal impl BorrowedView
             work.settings    = softwareInteractiveSettings(work.settings)
         }
 
-        let profiler = .renderer.profiler()
         profiler.setEnabled(profiling or statistics or view.snapshot.isRecording())
         profiler.setPipelineStatistics(statistics)
         if work.relight and work.environment.pixels.isEmpty()

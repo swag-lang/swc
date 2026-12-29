@@ -130,7 +130,7 @@ impl IDevice for QueueTraceDevice
     let native: IDevice = device
     var traced          = QueueTraceDevice{base: {device: native}}
     let gpu:    IDevice = ref traced
-    let caps            = gpu.features()
+    let families        = [device.queueFamily(.Graphics), device.queueFamily(.Compute), device.queueFamily(.Transfer)]
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     let scene           = screenCube()
     expect renderer.upload(ref scene)
@@ -154,8 +154,9 @@ impl IDevice for QueueTraceDevice
     defer executor.close()
     let caller   = Env.Process.currentThreadId()
     let graphics = cast(u32, QueueKind.Graphics)
-    var reports: [2] ViewSubmission
+    var reports:      [2] ViewSubmission
     var transfer, compute, handoff: SubmitTicket
+    var lastOnFamily: [3] u64
     defer traced.owner = 0
     for _ in 3
     {
@@ -203,13 +204,15 @@ impl IDevice for QueueTraceDevice
                      compute.value > previousCompute)
         Swag.require(traced.tickets.count >= 5 and
                      traced.tickets.front() == transfer and
+                     traced.tickets[1] == compute and
                      traced.tickets.back() == handoff)
-        var latest: [3] u64
         for ticket in traced.tickets
         {
-            let queue = cast(u32, ticket.queue)
-            Swag.require(ticket.value > latest[queue])
-            latest[queue] = ticket.value
+            // Different queue roles can signal the same native timeline.
+            let family = families[cast(u32, ticket.queue)]
+            let first  = Slice.findLinear(families, family)
+            Swag.require(ticket.value > lastOnFamily[first])
+            lastOnFamily[first] = ticket.value
         }
 
         for report in reports
@@ -223,20 +226,6 @@ impl IDevice for QueueTraceDevice
         }
 
         Swag.require(reports[0].tickets[graphics].value > previousGraphics and handoff.value > reports[1].tickets[graphics].value)
-        if not caps.transferQueue
-        {
-            Swag.require(transfer.value > previousGraphics and reports[0].tickets[graphics].value > transfer.value)
-        }
-
-        if not caps.asyncCompute
-        {
-            Swag.require(compute.value > previousGraphics and reports[0].tickets[graphics].value > compute.value)
-            if not caps.transferQueue
-            {
-                Swag.require(compute.value > transfer.value)
-            }
-        }
-
         let issued = traced.tickets.count
         graph.reset()
         let drain = graph.add(func|gpu, ref traced, handoff|(_) fail

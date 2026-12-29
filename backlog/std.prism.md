@@ -519,6 +519,16 @@ window samples the scene texture directly. Headless callers can request CPU read
   reached. The timestamp is the host notification time.
   A view's delayed sample keeps the tick of the applied world packet through frame handover.
   The native trace matches request and tick for presented and discarded frames, including tick zero.
+- Progress: The view capture records each published timing independently of host request rows.
+  A two-slot replay retires both GPU samples in one poll and matches each submission serial,
+  request serial, graphics ticket and origin revision. A frame submitted before the capture is
+  excluded even when its GPU work completes during the capture.
+- Progress: An owned view polls its timer queries when it retires the image readback. A borrowed
+  owner step polls after the submitted target is ready, including with no new request queued.
+  The timing sample for the final request keeps its render ticket independently of the readback.
+  A Vulkan capture on llvmpipe kept all four requests in both view modes; the owned capture
+  previously kept the first three. The recording device distinguishes the render ticket from
+  the copy ticket and verifies that profiling adds no queue wait.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -1022,6 +1032,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   joins per-view trace events by request. It reports median, p95 and p99 separately from the
   request and CPU submission to the host notification. Each distribution counts missing events
   independently. A completed draw can provide its request time even when its GPU timing is pending.
+  The same report counts pending requests replaced before rendering. It follows each recorded
+  chain to its last observed replacement and checks whether that request has a completed draw.
 - Progress: The view status identifies its pending render request and counts borrowed offers
   awaiting the presenter and frames held by it. The snapshot reads exchange state without a
   device query. The native fixture checks request replacement and consuming the newest offer.

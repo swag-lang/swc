@@ -1159,6 +1159,17 @@ impl View
 
 internal impl View
 {
+    // Publishes a new timing sample with the view mutex held, after its request is complete.
+    mtd updateFrameStats(stats: *const FrameStats)
+        where ends .stats.jobs
+        where ends .stats.passes
+    {
+        if stats.frameRequest > .stats.frameRequest and stats.frameRequest <= .frameSerial
+        {
+            .stats.copyFrom(stats)
+        }
+    }
+
     // Retires queued requests when the device is lost.
     mtd failDevice(message: #move String)
     {
@@ -1290,6 +1301,7 @@ internal impl View
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.profileCapture    = ref view.snapshot
+        view.snapshot.observeFrames(renderer.profiler())
         renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true

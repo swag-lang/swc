@@ -533,6 +533,90 @@ impl Streaming.ISource for CatalogReadSource
     requireMatrix(world.transform(replacement), local, 0)
 }
 
+// A reconstructed local placement and host camera project to the same point after a rebase.
+#test
+{
+    var scene = screenCube()
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var streaming = expect WorldStreaming.create(ref renderer, ref world)
+
+    const CellWidth = 128_u32
+    let west = cast(f64, Swag.S32.Min) * CellWidth
+    let east = cast(f64, Swag.S32.Max) * CellWidth
+    let positions: [9] [2] f64 = [
+        [0, 0],
+        [1_000, -1_000], [-1_000, 1_000],
+        [100_000, -100_000], [-100_000, 100_000],
+        [1_000_000, -1_000_000], [-1_000_000, 1_000_000],
+        [west, east], [east, west]]
+    let lens       = Camera{verticalFov: Angle.fromDegrees(90), nearPlane: 0.1, farPlane: 32}
+    let projection = lens.projectionMatrix(16_f32 / 9)
+    var maximumError: [2] [2] f64
+    for position in positions
+    {
+        let home     = WorldCell{cast(s32, Math.floor(position[0] / CellWidth)), cast(s32, Math.floor(position[1] / CellWidth))}
+        let adjacent = WorldCell{
+            home.x == Swag.S32.Min ? home.x + 1 : home.x - 1,
+            home.z == Swag.S32.Max ? home.z - 1 : home.z + 1}
+        let localX    = position[0] - cast(f64, home.x) * CellWidth + 0.2175
+        let localY    = 0.1167_f64
+        let localZ    = position[1] - cast(f64, home.z) * CellWidth - 0.3713
+        let local     = Vector3{cast(f32, localX), cast(f32, localY), cast(f32, localZ)}
+        let placement = Matrix4x4.createTranslation(local)
+        let id        = home.id()
+        expect streaming.setGridOrigin(home, CellWidth)
+        expect streaming.prefetchCell(home, [{mesh: 0, transform: placement}])
+        Swag.require(streaming.setVisible(id, true))
+        let cell     = ref (unwrap streaming.cells.tryFind(id)).value
+        let instance = cell.instances[0]
+
+        for _ in 1_000
+        {
+            for origin in [adjacent, home]
+            {
+                expect streaming.setGridOrigin(origin, CellWidth)
+                Swag.require(world.contains(instance) and world.instanceCount() == 1)
+                let point = world.transform(instance).transformPoint({})
+                let dx    = cast(f64, cast(s64, home.x) - cast(s64, origin.x)) * CellWidth
+                let dz    = cast(f64, cast(s64, home.z) - cast(s64, origin.z)) * CellWidth
+                for depth, depthIndex in [1_f64, 10]
+                {
+                    let eye       = Vector3{cast(f32, dx + localX - 0.1843), cast(f32, localY + 0.1631), cast(f32, dz + localZ + depth)}
+                    let view      = Matrix4x4.createTranslation(-eye)
+                    let projected = view.multiplied(projection).transformPoint(point)
+                    for height, sizeIndex in [1080_f64, 2160]
+                    {
+                        let halfHeight = height * 0.5
+                        let halfWidth  = halfHeight * 16 / 9
+                        let expectedX  = 0.1843 / depth * halfHeight
+                        let expectedY  = -0.1631 / depth * halfHeight
+                        let errorX     = Math.abs(cast(f64, projected.x) * halfWidth - expectedX)
+                        let errorY     = Math.abs(cast(f64, projected.y) * halfHeight - expectedY)
+                        let error      = Math.max(errorX, errorY)
+                        Swag.require(error < 0.1)
+                        maximumError[depthIndex][sizeIndex] = Math.max(maximumError[depthIndex][sizeIndex], error)
+                    }
+                }
+            }
+        }
+
+        requireMatrix(world.transform(instance), placement, 0)
+        Swag.require(streaming.remove(id))
+    }
+
+    Console.printf("Prism CPU origin projection max axis error in pixels: 1 m HD %, UHD %; 10 m HD %, UHD %\n",
+                   maximumError[0][0],
+                   maximumError[0][1],
+                   maximumError[1][0],
+                   maximumError[1][1])
+}
+
 // A rebase journals changed slots in cell and placement order, even during a wrap.
 func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
 {

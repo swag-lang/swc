@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace SoftGpu.Ray
 
@@ -77,6 +78,8 @@ impl Hierarchy
 {
     // Builds the hierarchy over `boxes`, one per item.
     mtd build(boxes: [..] const Box, builder: HierarchyBuilder)
+        where ends .nodes
+        where ends .order
     {
         .nodes.clear()
         .order.clear()
@@ -103,6 +106,8 @@ impl Hierarchy
     // Moves the nodes to new `boxes` of the same items. The hierarchy is built again when an item
     // became active or inactive.
     mtd update(boxes: [..] const Box, builder: HierarchyBuilder)
+        where ends .nodes
+        where ends .order
     {
         var active = 0_u64
         for box in boxes where not box.isEmpty()

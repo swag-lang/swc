@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 namespace Swag
 {
     // #########################################################
@@ -98,6 +99,7 @@ namespace Swag
         public
         {
             obj:    maybe *void     // Pointer to the associated struct instance
+            #[Swag.View]
             itable: maybe [*] const maybe [*] void     // Pointer to the table: [0] type descriptor, then method pointers
         }
     }
@@ -179,6 +181,7 @@ namespace Swag
         // Copies the parameter into the common representation for reflected values.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const toValue()->TypeValue
+            where never locks
         {
             return {name: .name, pointedType: .pointedType, attributes: .attributes}
         }
@@ -203,6 +206,7 @@ namespace Swag
         // Copies the member into the common representation with its declaring enum type.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const toValue(owner: *const TypeInfoEnum)->TypeValue
+            where never locks
         {
             return {name: .name, pointedType: cast(*const TypeInfo, owner), value: .value, attributes: .attributes, crc: .crc}
         }
@@ -210,6 +214,7 @@ namespace Swag
 
     struct TypeFieldDetails
     {
+        #[Swag.View]
         name:        maybe [*] const u8
         pointedType: maybe *const TypeInfo
         attributes:  maybe [..] const Attribute
@@ -233,6 +238,7 @@ namespace Swag
             flags:  TypeValueFlags     // Declaration properties of the field.
         }
 
+        #[Swag.View]
         private details: maybe *const TypeFieldDetails
     }
 
@@ -240,6 +246,7 @@ namespace Swag
     {
         #[Swag.Inline, Swag.ConstExpr]
         private func resolveReference(reference: *const s32)->[*] const u8
+            where never locks
         {
             return cast([*] const u8, cast(*const void, reference)) + #sizeof(s32) + cast(s64, deref reference)
         }
@@ -247,14 +254,19 @@ namespace Swag
         // Returns the borrowed name of the field.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const name()->maybe string
+            where never locks
         {
             let address = .nameReference ? resolveReference(ref .nameReference) : .details?.name
-            return Swag.makeString(address, .nameLength)
+            #[Swag.Trusted("The compiler wrote the name and its length in the type descriptor")]
+            {
+                return Swag.makeString(address, .nameLength)
+            }
         }
 
         // Reports whether the field has the given name.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const hasName(value: maybe string)->bool
+            where never locks
         {
             return .nameLength == value.count and .name() == value
         }
@@ -262,11 +274,15 @@ namespace Swag
         // Returns the type of the field.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const pointedType()->maybe *const TypeInfo
+            where never locks
         {
             if .typeReference
             {
                 let address = resolveReference(ref .typeReference)
-                return cast(*const TypeInfo, cast(*const void, address))
+                #[Swag.Trusted("The compiler wrote a reference that leads to a type descriptor")]
+                {
+                    return cast(*const TypeInfo, cast(*const void, address))
+                }
             }
 
             return .details?.pointedType
@@ -274,11 +290,13 @@ namespace Swag
 
         // Returns the field's borrowed attributes in declaration order.
         #[Swag.Inline, Swag.ConstExpr]
-        public mtd const attributes()->maybe [..] const Attribute => .details?.attributes
+        public mtd const attributes()->maybe [..] const Attribute
+            where never locks => .details?.attributes
 
         // Copies the field into a standalone value. The name and attributes still borrow the type descriptor.
         #[Swag.Inline, Swag.ConstExpr]
         public mtd const toValue()->TypeValue
+            where never locks
         {
             return {name: .name(), pointedType: .pointedType(), attributes: .attributes(), offset: .offset, crc: .crc, flags: .flags}
         }

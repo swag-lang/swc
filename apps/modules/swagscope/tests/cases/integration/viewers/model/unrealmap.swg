@@ -172,6 +172,12 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             view.setEnvironment(#move scene.environment)
         }
 
+        if opened.colorGrade.lut.size != 0
+        {
+            view.setColorLut(#move opened.colorGrade.lut)
+            settings.colorLutIntensity = opened.colorGrade.intensity
+        }
+
         let meter = scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100
         {

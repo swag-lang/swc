@@ -242,7 +242,7 @@ impl PictureIndex
             Memory.copy(.header.storage(), bytes.buffer + StartCodeSize, count - StartCodeSize)
         }
 
-        return BitReader.create(.header.storage(), 0, MaxHeaderSize)
+        return BitReader.create(.header.toSlice(), 0, MaxHeaderSize)
     }
 
     // Opens an access unit at a header that begins one, closing the unit before it.

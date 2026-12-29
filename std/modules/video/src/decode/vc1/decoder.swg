@@ -121,7 +121,7 @@ impl PictureDecoder
 
     private mtd readSetup(unit: Unit)->bool fail
     {
-        var bits = Mpeg2.BitReader.create(.payload.storage(), unit.start, unit.end)
+        var bits = Mpeg2.BitReader.create(.payload.toSlice(), unit.start, unit.end)
         switch unit.code
         {
         case CodeSequence:
@@ -233,7 +233,7 @@ impl PictureDecoder
         .payload.add(bytes)
         .payload.resize(bytes.count + PayloadPadding)
         Memory.clear(.payload.storage() + bytes.count, PayloadPadding)
-        var bits     = Mpeg2.BitReader.create(.payload.storage(), 0, bytes.count)
+        var bits     = Mpeg2.BitReader.create(.payload.toSlice(), 0, bytes.count)
         let rounding = .header.rounding
         .readsAnchor = (try summarize(ref .sequence, bytes)).isReference
         try .header.readMain(ref bits, ref .sequence, ref .tables)
@@ -266,7 +266,7 @@ impl PictureDecoder
         }
 
         let frameUnit = .units[first]
-        var bits      = Mpeg2.BitReader.create(.payload.storage(), frameUnit.start, frameUnit.end)
+        var bits      = Mpeg2.BitReader.create(.payload.toSlice(), frameUnit.start, frameUnit.end)
         .readsAnchor = (try summarize(ref .sequence, .payload.toSlice()[frameUnit.start until frameUnit.end])).isReference
         try .header.readAdvanced(ref bits, ref .sequence, ref .tables)
         if .header.isSkipped
@@ -293,7 +293,7 @@ impl PictureDecoder
                 let code = .units[next].code
                 if code == CodeSlice
                 {
-                    let address = cast(s32, Mpeg2.BitReader.create(.payload.storage(), .units[next].start, .units[next].end).peek(9))
+                    let address = cast(s32, Mpeg2.BitReader.create(.payload.toSlice(), .units[next].start, .units[next].end).peek(9))
                     end        = address - (.header.isSecond ? cast(s32, .current.fieldRows()) : 0)
                     isFieldEnd = false
                     if end <= row or end >= .rows()
@@ -325,7 +325,7 @@ impl PictureDecoder
             }
 
             let unit = .units[next]
-            bits  = Mpeg2.BitReader.create(.payload.storage(), unit.start, unit.end)
+            bits  = Mpeg2.BitReader.create(.payload.toSlice(), unit.start, unit.end)
             index = next
             if isFieldEnd
             {

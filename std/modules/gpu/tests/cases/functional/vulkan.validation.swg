@@ -55,9 +55,12 @@ using Core, Gpu.Vulkan
     let report = log.report()
     Swag.require(report.received == total and log.unexpected.load() == total)
     Swag.require(report.messages.count == VulkanValidationLog.Capacity)
+    var previous: u64
     for ref message, index in report.messages
     {
         Swag.require(message.number == cast(s32, index + 2))
+        Swag.require(message.observedAt >= previous and message.thread == Env.Process.currentThreadId())
+        previous = message.observedAt
     }
 }
 

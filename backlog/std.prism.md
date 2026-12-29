@@ -1008,6 +1008,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   host's notification through `setPresentedFrame`. A failed newer request and a repeated
   notification leave that pair intact. The timestamp measures the notification made by the
   presenter, which can occur while painting before hardware display.
+- Progress: The [offline presentation report](../tools/std/prism/profile/README.md#summarize-host-presentation-latency)
+  joins per-view trace events by request. It reports median, p95 and p99 from CPU submission to
+  the host notification along with counts of missing frame timings and missing notifications.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

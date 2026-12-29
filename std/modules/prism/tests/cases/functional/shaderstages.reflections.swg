@@ -284,6 +284,7 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             let result = writableAt!{F32x4}(push.result)
             result[0] = withAlpha(light.specular, light.coverage)
             result[1] = light.sky
+            result[2] = [light.displayGain, 0, 0, 0]
         }
         """)
 
@@ -307,9 +308,12 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
     let localRow = rows * (Texels * 2 + 2)
     let distance: [1] Shading.F32x4 = [[4, 16, 0, 0]]
     let energy: Shading.F32x3 = [1, 2, 4]
-    for source in 3_u32
+    for test in 4_u32
     {
-        // All sky, all local, or adjacent columns that see different sources.
+        // All sky, all local, or adjacent columns that see different sources, with and without a display gain.
+        let source = Math.min(test, 2)
+        let gain   = test == 3 ? 0.25_f32 : 1.0_f32
+        constants[0].params.z = gain
         var atlas: Array!{Shading.F32x4}
         for y in size.height
         {
@@ -324,7 +328,7 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         var trial: StageTrial
         trial.add(constants)
         trial.add(probes)
-        trial.addEmpty(2 * #sizeof(Shading.F32x4))
+        trial.addEmpty(3 * #sizeof(Shading.F32x4))
         trial.addTexture(size.width, size.height, .Rgba32Float, atlas.toSlice())
         trial.addTexture(1, 1, .Rgba32Float, distance)
         for table, index in [3_u32, 4, 5, 1]
@@ -340,12 +344,13 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         let openness = source == 0 ? 1.0_f32 : (source == 1 ? 0.0_f32 : 0.5_f32)
         for channel in 3_u32
         {
-            Swag.check(Math.abs(result[0][channel] - energy[channel] * (1 - openness)) < 0.002,
+            Swag.check(Math.abs(result[0][channel] - energy[channel] * gain * (1 - openness)) < 0.002,
                        Format.toString("local reflection for source % channel %: %", source, channel, result[0][channel]))
-            Swag.check(Math.abs(result[1][channel] - energy[channel] * openness) < 0.002,
+            Swag.check(Math.abs(result[1][channel] - energy[channel] * gain * openness) < 0.002,
                        Format.toString("sky reflection for source % channel %: %", source, channel, result[1][channel]))
         }
 
         Swag.require(Math.abs(result[0].w - 1) < 0.002 and Math.abs(result[1].w - openness) < 0.002)
+        Swag.require(result[2].x == gain)
     }
 }

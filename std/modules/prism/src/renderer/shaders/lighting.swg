@@ -711,7 +711,7 @@ func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f32)->F32x
 }
 
 // How a lobe mirrors the surroundings.
-private struct MirrorLobe
+struct MirrorLobe
 {
     direction: F32x3
     roughness: f32
@@ -722,7 +722,7 @@ private struct MirrorLobe
 
 // Returns the light that a lobe mirrors. `probes` has what the probes give there. `nearLocal` tells whether the near geometry hides their
 // local light too.
-private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool, skyLimit: f32 = 1)->F32x3
+func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool, skyLimit: f32 = 1)->F32x3
 {
     let environment = sky.mirrored(lobe.direction, lobe.roughness)
     let fallback    = environment * Swag.min(lobe.open, skyLimit)
@@ -735,7 +735,7 @@ private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight
     // averages the local light across near blockers, whose visibility applies to it, but a polished one keeps its directions.
     let visible  = clamp(probes.sky.w, 0.0_f32, 1.0_f32)
     let rough    = smoothstep(0.5, 1, lobe.roughness)
-    let filtered = mix(environment * visible, probes.sky.xyz / Pi, rough)
+    let filtered = mix(environment * (visible * probes.displayGain), probes.sky.xyz / Pi, rough)
     let local    = probes.specular * ((1 - lobe.emission) * (nearLocal ? mix(1.0_f32, lobe.near, rough) : 1.0_f32) / Pi)
     return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), local + filtered * lobe.near, probes.coverage)
 }

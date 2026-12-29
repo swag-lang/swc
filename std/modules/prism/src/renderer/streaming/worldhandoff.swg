@@ -538,7 +538,7 @@ impl WorldHandoff
     // Call it on the thread that changes `source`, while nothing else changes it.
     mtd publish(source: *const RenderWorld)->bool
     {
-        return .publishPacket(source, [], 0, captureViews: false)
+        return .publishPacket(source, [], 0, 0, captureViews: false)
     }
 
     // Publishes one world and its view inputs at the supplied simulation tick.
@@ -547,18 +547,21 @@ impl WorldHandoff
     // published while the world is stationary. Returns false when both packets
     // are occupied, without retaining the supplied inputs.
     //
+    // After committing a coordinate origin change, supply its `originRevision` with the
+    // world and views expressed in that origin. Zero leaves the revision unspecified.
+    //
     // The producer may reuse its view, camera, clock and list storage after this
     // returns. Keep overlay objects and GPU particle systems in their published
     // state until the reader discards the frame or finishes its render call.
     // Keep device resources available and their input data stable until the
     // frame is discarded or its issued [[Prism.ViewSubmission]] tickets complete.
     // Include resources named by water and wetness inputs and sampled targets.
-    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->bool
+    mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision = 0_u64)->bool
     {
-        return .publishPacket(source, views, tick, captureViews: true)
+        return .publishPacket(source, views, tick, originRevision, captureViews: true)
     }
 
-    private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick: u64, captureViews: bool)->bool
+    private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->bool
     {
         let cursor = source.changeCursor()
         if not captureViews and not Swag.atomicLoad(ref .snapshotRequested) and source.lifetime == .lifetime and
@@ -631,7 +634,7 @@ impl WorldHandoff
         packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)
         if captureViews
         {
-            packet.frame.capture(tick, views)
+            packet.frame.capture(tick, originRevision, views)
         }
 
         .cursor           = cursor
@@ -658,7 +661,7 @@ impl WorldHandoff
     // [[Prism.View]]. Keep the source unchanged until this returns. A received state can be
     // rendered or presented later, through the reader's usual frame loop.
     mtd deliver(source: *const RenderWorld)->WorldDelivery
-        => .deliverPacket(source, [], 0, captureViews: false)
+        => .deliverPacket(source, [], 0, 0, captureViews: false)
 
     // Publishes one world and its view inputs at `tick` and waits for the reader to apply them.
     //
@@ -666,11 +669,12 @@ impl WorldHandoff
     // The reader must continue calling [[Prism.WorldHandoff.receiveFrame]] on another thread.
     // Keep `source`, `views` and their inputs unchanged until this call returns. After publication,
     // the borrowed objects and device resources follow the lifetime in [[Prism.WorldHandoff.publishFrame]].
-    // The result confirms receipt by the reader. The reader can render and present the frame later.
-    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64)->WorldDelivery
-        => .deliverPacket(source, views, tick, captureViews: true)
+    // `originRevision` follows [[Prism.WorldHandoff.publishFrame]]. The result confirms receipt
+    // by the reader. The reader can render and present the frame later.
+    mtd deliverFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision = 0_u64)->WorldDelivery
+        => .deliverPacket(source, views, tick, originRevision, captureViews: true)
 
-    private mtd deliverPacket(source: *const RenderWorld, views: [..] const RenderView, tick: u64, captureViews: bool)->WorldDelivery
+    private mtd deliverPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->WorldDelivery
     {
         .deliveryMutex.lock()
         defer .deliveryMutex.unlock()
@@ -686,7 +690,7 @@ impl WorldHandoff
         {
             // The reader must be able to apply and release packets during snapshot capture.
             .deliveryMutex.unlock()
-            let posted = .publishPacket(source, views, tick, captureViews)
+            let posted = .publishPacket(source, views, tick, originRevision, captureViews)
             .deliveryMutex.lock()
             if posted
             {

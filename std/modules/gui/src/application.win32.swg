@@ -299,6 +299,7 @@ impl Application
             return
         }
 
+        .nativeMouseButtons = true
         var msg: MSG
         while PeekMessageW(ref msg, null, 0, 0, PM_REMOVE) != 0
         {
@@ -342,6 +343,77 @@ impl Application
 
                 DispatchMessageW(ref msg)
             }
+        }
+
+        .releaseLostMouseButtons()
+    }
+
+    // Keeps the transition a button message carries, for [[Gui.Application.deliverMouseButtons]].
+    internal mtd queueNativeMouseButton(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)
+    {
+        let extra = ((wParam >> 16) & 0xFFFF) == 1 ? Input.MouseButton.XButton1 : Input.MouseButton.XButton2
+        var button:  Input.MouseButton
+        var pressed: bool
+        switch msg
+        {
+        case WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP:
+            button  = .Left
+            pressed = msg != WM_LBUTTONUP
+
+        case WM_MBUTTONDOWN, WM_MBUTTONDBLCLK, WM_MBUTTONUP:
+            button  = .Middle
+            pressed = msg != WM_MBUTTONUP
+
+        case WM_RBUTTONDOWN, WM_RBUTTONDBLCLK, WM_RBUTTONUP:
+            button  = .Right
+            pressed = msg != WM_RBUTTONUP
+
+        case WM_XBUTTONDOWN, WM_XBUTTONDBLCLK, WM_XBUTTONUP:
+            button  = extra
+            pressed = msg != WM_XBUTTONUP
+
+        default:
+            return
+        }
+
+        var point = POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}
+        ClientToScreen(hWnd, ref point)
+        .pendingMouseButtons.add({button:    button,
+                                  pressed:   pressed,
+                                  position:  {cast(f32, point.x), cast(f32, point.y)},
+                                  modifiers: .keyboard.pressedModifiers(),
+                                  timeMs:    cast(u32, GetMessageTime())})
+    }
+
+    // A release can go elsewhere: to another program, or to a loop the system runs. A button
+    // that is physically up over two cycles with no message left is released here.
+    mtd releaseLostMouseButtons()
+    {
+        if not .pendingMouseButtons.isEmpty()
+        {
+            return
+        }
+
+        // The system reports physical buttons, and messages logical ones, which can be swapped.
+        let current  = .mouse.currentState.pressed
+        let previous = .mouse.previousState.pressed
+        let mainDown = current[Input.MouseButton.Left] or current[Input.MouseButton.Right] or
+                       previous[Input.MouseButton.Left] or previous[Input.MouseButton.Right]
+        for button in Input.MouseButton
+        {
+            if not .heldMouseButtons[button]
+            {
+                continue
+            }
+
+            let isMain = button == Input.MouseButton.Left or button == Input.MouseButton.Right
+            if isMain ? mainDown : current[button] or previous[button]
+            {
+                continue
+            }
+
+            .pendingMouseButtons.add({button:   button,
+                                      position: .mouse.position()})
         }
     }
 

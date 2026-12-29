@@ -125,6 +125,12 @@ if handoff.receiveFrame(ref renderWorld, ref snapshot) and snapshot.hasFrame()
 
 Keep a [[Prism.WorldFrameSnapshot]] with the render mirror between calls.
 [[Prism.WorldFrameSnapshot.simulationTick]] identifies the state drawn or picked.
+After committing an origin change, supply `originRevision` with the world and views in the
+new coordinates. Both [[Prism.WorldHandoff.publishFrame]] and [[Prism.WorldHandoff.deliverFrame]]
+carry the revision with the same packet as the simulation tick. Keep
+[[Prism.WorldFrameSnapshot.originRevision]] with delayed results so the host can identify ones
+from a previous origin.
+
 The publisher can reuse its CPU input lists after publishing. Keep borrowed
 overlay objects, GPU particle systems and device resources available for the
 reader. Use [[Prism.ViewSubmission]] tickets to determine when issued GPU work

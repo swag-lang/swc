@@ -17,6 +17,7 @@ Tests that verify shaders turn it on; a golden draws with it off.
 ## Behaviour
 
 - Submissions run synchronously on one queue; tickets are complete on return; barriers are no-ops.
+- Ticket polling and waiting validate that the device issued the ticket.
 - Handles carry a generation, so a stale handle fails.
 - Timestamps are a deterministic counter (1000 ns per write); pipeline statistics read zero.
 - `asyncCompute`, `transferQueue` are false; those entry points fail. So is `meshShaders`, unless

@@ -288,13 +288,13 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     camera.fit(scene.bounds())
     var views: [1] RenderView = [{view: view, target: target, camera: camera,
                                   settings: {neutralLighting: true, samples: 1}}]
-    Swag.require(handoff.publishFrame(ref source, views, 1))
-    Swag.require(handoff.publishFrame(ref source, views, 2))
+    Swag.require(handoff.publishFrame(ref source, views, 1, originRevision: 40))
+    Swag.require(handoff.publishFrame(ref source, views, 2, originRevision: 40))
 
     source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({5, 0, 0}))
     views[0].camera.distance = 5
     var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
-                               => handoff.deliverFrame(ref source, views, 5)}
+                               => handoff.deliverFrame(ref source, views, 5, originRevision: 41)}
     var writer: Threading.Thread
     expect writer.init(ref deliverWorld, ref run)
     expect writer.start()
@@ -312,7 +312,7 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2 and frame.simulationTick() == 2)
     waitForWorldPacket(ref handoff, ready, 3)
     Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 0)
-    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 2)
+    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 2 and frame.originRevision() == 40)
     waitForWorldPacket(ref handoff, ready, 4)
     Swag.require(Swag.atomicLoad(ref run.done) == 0)
 
@@ -321,6 +321,7 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(expect writer.waitFor(5_s))
     Swag.require(run.outcome == .Received and
                  frame.simulationTick() == 5 and
+                 frame.originRevision() == 41 and
                  frame.views()[0].camera.distance == 5)
     Swag.require(device.batches.count == previousSubmissions)
     requireMirror(ref replacement, ref source)
@@ -1401,10 +1402,10 @@ func changeWorld(thread: *const Threading.Thread)
                                   textures: textures, wetnessFields: wetness},
                                  {camera: {distance: 9}}]
 
-    Swag.require(handoff.publishFrame(ref source, views, 0))
+    Swag.require(handoff.publishFrame(ref source, views, 0, originRevision: 10))
     camera.effectsDistance = 21
     timing.simulationSeconds = 0.25
-    Swag.require(handoff.publishFrame(ref source, views, 1), "a camera-only tick was not published")
+    Swag.require(handoff.publishFrame(ref source, views, 1, originRevision: 10), "a camera-only tick was not published")
     let atTickOne = source
     source.remove(old)
     let reused = source.add(0, identity)
@@ -1429,14 +1430,16 @@ func changeWorld(thread: *const Threading.Thread)
     for index in source.changeRing.count
     {
         source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, index + 1), 0}))
-        Swag.require(not handoff.publishFrame(ref source, views, 2))
+        Swag.require(not handoff.publishFrame(ref source, views, 2, originRevision: 11))
     }
 
     let stalled = ref handoff.packets[writeSlot].frame
     Swag.require(not stalled.hasFrame() and stalled.records.capacity == viewCapacity, "a rejected publication copied its views")
+    Swag.require(stalled.originRevision() == 0)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
     requireMirror(ref mirror, ref atTickOne)
     Swag.require(frame.hasFrame() and frame.simulationTick() == 1 and mirror.contains(old) and not mirror.contains(reused))
+    Swag.require(frame.originRevision() == 10)
     Swag.require(mirror.lights.records[light.slot].range == 2 and mirror.materials[0].value.roughness == 0.25)
     let delivered = frame.views()
     Swag.require(delivered.count == 2 and delivered[1].camera.distance == 9)
@@ -1448,15 +1451,17 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(delivered[0].particleTrails[1].points[0].position.x == 6 and delivered[0].wetnessFields[0].elevation == 8)
 
     let writing = handoff.writer
-    Swag.require(handoff.publishFrame(ref source, views, 2))
+    Swag.require(handoff.publishFrame(ref source, views, 2, originRevision: 11))
     Swag.require(handoff.packets[writing].full, "the world changed beyond its retained log")
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
     requireMirror(ref mirror, ref source)
     Swag.require(frame.simulationTick() == 2 and not mirror.contains(old) and mirror.contains(reused))
+    Swag.require(frame.originRevision() == 11)
     Swag.require(mirror.lights.records[light.slot].range == 4 and mirror.materials[0].value.roughness == 0.5)
     Swag.require((unwrap frame.views()[0].explicitCamera).effectsDistance == 22 and frame.views()[1].camera.distance == 19)
     Swag.require(frame.views()[0].particleTrails[1].points[0].position.x == 16)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
+    Swag.require(frame.originRevision() == 11)
 
     // World-only callers keep their original idle behavior. A later world-only
     // change clears the old frame instead of pairing its camera with new placements.
@@ -1464,9 +1469,10 @@ func changeWorld(thread: *const Threading.Thread)
     source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
+    Swag.require(frame.originRevision() == 0)
     requireMirror(ref mirror, ref source)
 
     Swag.require(handoff.publishFrame(ref source, [], 0))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.hasFrame())
-    Swag.require(frame.simulationTick() == 0 and frame.views().count == 0)
+    Swag.require(frame.simulationTick() == 0 and frame.originRevision() == 0 and frame.views().count == 0)
 }

@@ -319,11 +319,9 @@ impl View
         Sync.scopedLock(ref .mutex)
         .serial += 1
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
-        if .settings.autoExposure.enabled and
-           (.sceneMetering.enabled or
-            not .sceneVolumes.isEmpty() or
-            camera.metering.overrideRange or
-            camera.metering.compensation != 0)
+        let metering = .settings.autoExposure.enabled
+        if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
+           (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -336,23 +334,26 @@ impl View
                 blendMetering(ref meter, volume, camera.position())
             }
 
-            if camera.metering.overrideRange
+            if metering
             {
-                meter.minEv100 = camera.metering.minEv100
-                meter.maxEv100 = camera.metering.maxEv100
+                if camera.metering.overrideRange
+                {
+                    meter.minEv100 = camera.metering.minEv100
+                    meter.maxEv100 = camera.metering.maxEv100
+                }
+
+                .wanted.settings.autoExposure.minEv100     = meter.minEv100
+                .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
+                .wanted.settings.autoExposure.compensation += meter.compensation + camera.metering.compensation
+                if meter.localContrast.z > 0
+                {
+                    .wanted.settings.autoExposure.localContrast = meter.localContrast
+                }
             }
 
-            meter.compensation += camera.metering.compensation
-            .wanted.settings.autoExposure.minEv100     = meter.minEv100
-            .wanted.settings.autoExposure.maxEv100     = meter.maxEv100
-            .wanted.settings.autoExposure.compensation += meter.compensation
-            .wanted.settings.autoExposure.colorGain    *= meter.colorGain
-            .wanted.settings.autoExposure.saturation   *= meter.saturation
-            .wanted.settings.autoExposure.colorPower   *= meter.colorPower
-            if meter.localContrast.z > 0
-            {
-                .wanted.settings.autoExposure.localContrast = meter.localContrast
-            }
+            .wanted.settings.autoExposure.colorGain  *= meter.colorGain
+            .wanted.settings.autoExposure.saturation *= meter.saturation
+            .wanted.settings.autoExposure.colorPower *= meter.colorPower
 
             if meter.shadowRange > 0
             {

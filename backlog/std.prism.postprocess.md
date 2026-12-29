@@ -560,11 +560,12 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: Step between daylight, a dark tunnel and black at 30, 60 and 120 Hz with dropped frames.
   Alternate two views, pause one and toggle manual metering, exposure compensation and grading.
   Compare wall-clock and fixed-frame paths in exposureConstants.
-- Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Several grade
-  fields are packed only when automatic exposure is enabled.
+- Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Manual exposure
+  preserves global color and shadow grading and the film curve at the same exposure value. Local
+  exposure is driven by metering.
 - Done when: Verify independent EV states, percentile limits, black-frame hold and first-frame
-  initialization. Define reset versus adaptation on cuts and which grade controls survive manual
-  mode. Check time to 90 and 95 percent against the exponential reference, including speed zero.
+  initialization. Define reset versus adaptation on cuts. Check time to 90 and 95 percent against
+  the exponential reference, including speed zero.
 - Related: std.prism.postprocess.001, std.prism.postprocess.031, std.prism.088
 
 ### std.prism.postprocess.033 — Avoid excess source filtering on odd-sized windows

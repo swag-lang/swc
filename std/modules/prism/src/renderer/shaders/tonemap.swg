@@ -1,11 +1,14 @@
 #global internal
 #global namespace Shading
 
+const TonemapCurveMask = 0x7F_u32
+const TonemapGradeBit  = 0x80_u32
+
 // The push constants of the output pass.
 struct TonemapPush
 {
     background:                         F32x4     // Display color shown where nothing was drawn.
-    toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
+    toneAndGrain:                       u32       // Tone curve in bits 0–6, grading in bit 7, grain strength in bits 8–15, frame phase above.
     bloomLevels:                        s32       // Total bloom weight, negative when the bloom result is at quarter resolution.
     localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of the final bloom level, exposure state and local map; zero for none.
@@ -167,9 +170,9 @@ private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
 
 private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
 {
-    let mapper = push.toneAndGrain & 255
+    let mapper = push.toneAndGrain & TonemapCurveMask
     var color = linear
-    if push.exposure != 0
+    if (push.toneAndGrain & TonemapGradeBit) != 0
     {
         let r = Swag.Shader.unpackHalf2x16(push.grade[0])
         let g = Swag.Shader.unpackHalf2x16(push.grade[1])

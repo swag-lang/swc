@@ -196,7 +196,8 @@ struct FogInscattering
 // clamped and compensated, then approached at `adaptationSpeed`. The manual
 // [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
 // within a few stops of the result. Every level but `Reference` meters it: the frames of a still
-// scene then depend on the frames before them.
+// scene then depend on the frames before them. Color gain, power, saturation, shadow grading and
+// the film curve also apply to manually exposed frames.
 struct AutoExposure
 {
     public
@@ -209,7 +210,7 @@ struct AutoExposure
         lowPercentile:   f32     = 0.1           // Share of the darkest pixels left out of the average.
         highPercentile:  f32     = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
         saturation:      f32     = 1             // Linear color saturation before tone mapping. Zero gives gray.
-        colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after metering and before tone mapping.
+        colorGain:       Vector3 = {1, 1, 1}     // Linear RGB gains after exposure and before tone mapping.
         colorPower:      Vector3 = {1, 1, 1}     // Positive RGB exponents applied before the gains.
         shadowPower:     Vector3 = {1, 1, 1}     // RGB exponents at black, blended into the main correction.
         shadowGain:      Vector3 = {1, 1, 1}     // RGB gains of the shadow correction.

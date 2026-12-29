@@ -682,11 +682,21 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, filmGray.r) - srgbCode(0.18)) <= 2)
     settings.autoExposure.shadowRange = 1
     settings.autoExposure.shadowGain = {0.1, 1, 2}
+    settings.autoExposure.saturation = 0.75
     settings.autoExposure.localContrast = {1, 1, 1}
     settings.autoExposure.localStrength = 1
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let graded = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(graded.r < graded.g and graded.g < graded.b)
+
+    // Paint the same exposed gray directly. The manual path keeps the grade without the meter.
+    settings.autoExposure.enabled = false
+    let exposed = Vector4{0.5 * scale, 0.5 * scale, 0.5 * scale, 1}
+    let fixed = PaintPass{pipeline: pipeline, constants: {inside: exposed, outside: exposed}}
+    showPainted(gpu, ref renderer, ref graph, display, fixed, settings, Size)
+    let manual = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
+    Swag.check(Math.abs(cast(s32, manual.r) - graded.r) <= 2 and Math.abs(cast(s32, manual.g) - graded.g) <= 2 and
+               Math.abs(cast(s32, manual.b) - graded.b) <= 2, "switching off the meter changed the color grade")
     settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
 
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.

@@ -56,7 +56,7 @@ using Core, Core.Math
     Swag.require(view.wanted.settings.autoExposure.compensation == 1)
 }
 
-// Compose camera and scene settings afresh for every request. Manual exposure opts out.
+// Compose the scene grade afresh for every request and meter only with automatic exposure.
 #test
 {
     var view: View
@@ -73,7 +73,9 @@ using Core, Core.Math
 
     view.settings.autoExposure.enabled = false
     Swag.require(view.request({}, 16, 16, {}) > 0)
-    Swag.require(view.wanted.settings.autoExposure.compensation == 0.5)
+    let manual = view.wanted.settings.autoExposure
+    Swag.require(manual.compensation == 0.5 and manual.minEv100 == -4)
+    Swag.require(manual.colorGain == Vector3{1, 1, 2})
     view.settings.autoExposure.enabled = true
     view.sceneMetering = {}
     Swag.require(view.request({}, 16, 16, {}) > 0)

@@ -21,14 +21,14 @@ impl Renderer
     //
     // Cook the pack with color usage using [[Prism.Cook.VirtualTexture.cook]]. The renderer
     // pins the coarse mip tail before replacing the binding. The budget counts the new atlas
-    // and its page table in device bytes. Capacity limits the layers including the pinned tail.
+    // and its page table in device bytes. Capacity limits the page count including the pinned tail.
     // Materials with the same file version and layer capacity may share that allocation and its
     // resident pages. Set `shareFinePages` to also share a fine-page cache with packs of the same
-    // format, stored extent and fine capacity. Each pack keeps its own mip tail. The cache
-    // replaces the least recently requested page. The binding charges its tail, table and
-    // the whole cache against `budget`.
-    // Replace or remove the binding on the renderer's thread between draws. Uploading another
-    // scene releases these bindings.
+    // format, stored extent and fine capacity. When the shared allocation fits the budget,
+    // each pack stores its own coarse mip tail in one layer. The cache replaces the least
+    // recently requested page. The binding charges its tail, table and the whole cache
+    // against `budget`. Replace or remove the binding on the renderer's thread between draws.
+    // Uploading another scene releases these bindings.
     //
     // For material zero of an uploaded scene, bind the pack and request its first fine page.
     //

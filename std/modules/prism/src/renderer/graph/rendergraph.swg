@@ -524,6 +524,7 @@ struct RenderGraph
     nextRecordPiece: Swag.AtomicValue!{u64}       // Next recording rank that a running job will take.
     recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
     recordInPlace: bool                           // Whether the execution has one list, which its end records.
+    hasInternalWaits: bool                        // Whether a consumer needs a ticket issued by this graph.
     startTicks:    u64                            // Ticks when the execution's lists were laid out.
     bounds:        Array!{u32}                    // Item bounds of the parts of each live pass.
     listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
@@ -622,6 +623,7 @@ impl RenderGraph
         .barriers.clear()
         .post.clear()
         .waits.clear()
+        .hasInternalWaits = false
         .badRead       = {}
         .badReader     = {}
         .badImport      = 0
@@ -1726,6 +1728,7 @@ private impl RenderGraph
             barrier.toQueue   = queue
             .addPostBarrier(previous - 1, barrier)
             .waits.add(GraphWait{pass, previous - 1})
+            .hasInternalWaits = true
         }
 
         .barriers.add(barrier)
@@ -2086,8 +2089,8 @@ private impl RenderGraph
     mtd submit(device: IDevice, trace: Gpu.SubmitTraceContext) fail
     {
         .passTickets.clear()
-        let hasWaits = not .waits.isEmpty()
-        if hasWaits
+        let tracksProducers = .hasInternalWaits
+        if tracksProducers
         {
             .passTickets.resize(.passes.count)
             .planSignals()
@@ -2170,7 +2173,7 @@ private impl RenderGraph
             .tickets.add(ticket)
             // Keep the accepted work even if a later submission fails.
             .history.uses[cast(u32, ticket.queue)] = ticket
-            if hasWaits
+            if tracksProducers
             {
                 for pass in index until last + 1
                 {

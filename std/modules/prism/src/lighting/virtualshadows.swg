@@ -1508,7 +1508,8 @@ private impl VirtualShadowMaps
     mtd invalidateChanges(world: *const RenderWorld, filtering: [..] const u32)
     {
         .changes.clear()
-        let known = .changedCasters(world, ref .changes)
+        let previous = .cursor.serial
+        let known    = .changedCasters(world, ref .changes)
         .cursor       = world.changeCursor()
         .windRevision = world.windRevision
         if not known
@@ -1570,8 +1571,16 @@ private impl VirtualShadowMaps
             let placed    = live ? VirtualPlacement{world.windBox(world.localBoxes[slot], slot), world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
-                .invalidatePieces(.placed[slot], not filters)
-                .invalidatePieces(placed, not filters)
+                let before    = ref .placed[slot]
+                let rootMoved = before.transform.m != placed.transform.m
+                let pose      = world.deformationSerials.tryFind(slot)
+                let stagger   = rootMoved or not pose or pose.value <= previous
+                if rootMoved or before.local.center != placed.local.center or before.local.extent != placed.local.extent
+                {
+                    .invalidatePieces(deref before, not filters, stagger)
+                }
+
+                .invalidatePieces(placed, not filters, stagger)
             }
             else
             {
@@ -1596,7 +1605,7 @@ private impl VirtualShadowMaps
     // Invalidates the pages along the box `placed` places: the box is
     // cut along its longest axis in pieces about as long as it is wide, at most `MaxPieces`, and
     // each piece invalidates the pages its own footprint overlaps.
-    mtd invalidatePieces(placed: VirtualPlacement, moving = true)
+    mtd invalidatePieces(placed: VirtualPlacement, moving = true, stagger = true)
     {
         let local = placed.local
         if local.isEmpty()
@@ -1630,7 +1639,7 @@ private impl VirtualShadowMaps
                 extent.z = step
             }
 
-            .invalidatePlaced({center, extent}, placed.transform, moving, placed.levels)
+            .invalidatePlaced({center, extent}, placed.transform, moving, placed.levels, stagger)
         }
     }
 
@@ -1643,7 +1652,7 @@ private impl VirtualShadowMaps
     }
 
     // Does what `invalidateBox` does for `box` in an instance's own space, which `placed` places.
-    mtd invalidatePlaced(box: WorldBox, placed: Matrix4x4, moving: bool, levels: u32 = Swag.U32.Max)
+    mtd invalidatePlaced(box: WorldBox, placed: Matrix4x4, moving: bool, levels: u32 = Swag.U32.Max, stagger = true)
     {
         if box.isEmpty()
         {
@@ -1666,10 +1675,10 @@ private impl VirtualShadowMaps
                     continue
                 }
 
-                // A coarse level draws its moving casters again in its turn alone: its pages
-                // shadow distant receivers, for which a few frames of lag do not show.
+                // Stagger ordinary caster motion at coarse levels. Mark the
+                // pages of a changed pose stale together, before allocating slots.
                 let alone = moving and .keepsStatic()
-                if alone and updatePeriod(level) > 1
+                if alone and stagger and updatePeriod(level) > 1
                 {
                     .postpone({cast(u32, slot), level, held, true})
                     continue

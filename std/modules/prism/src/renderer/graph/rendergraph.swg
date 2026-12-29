@@ -1241,6 +1241,11 @@ private impl RenderGraph
     // Work for unavailable queues shares graphics barriers and submissions with graphics passes.
     mtd selectQueues(features: DeviceFeatures)
     {
+        if features.asyncCompute and features.transferQueue
+        {
+            return
+        }
+
         for ref pass in .passes
         {
             if (pass.queue == .Compute and not features.asyncCompute) or

@@ -1576,11 +1576,15 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
 
     let device = openTestDevice({validation: true, memoryBudget: DeviceCap})
     defer closeTestDevice(device)
+    var snapshot: ProfileSnapshot
+    snapshot.durationMs = 60_000
+    snapshot.collecting.store(snapshotNow())
     var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.shadows.enabled = false
     expect renderer.upload(ref scene)
-    renderer.setImageStreamingActive(0, true)
     let images = unwrap renderer.imageStreaming
+    images.loader.profileCapture = ref snapshot
+    renderer.setImageStreamingActive(0, true)
     let planner = unwrap images.planner
     let old = ref images.images[0]
     let large = ref images.images[1]
@@ -1641,6 +1645,22 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
         worker.wait()
     }
 
+    let smallLoad = images.loader.readyProfile(delivery(small), "inspect fixture load").work.loadId
+    let largeLoad = images.loader.readyProfile(delivery(large), "inspect fixture load").work.loadId
+    Swag.require(smallLoad and largeLoad and smallLoad != largeLoad)
+    func publications(snapshot: *ProfileSnapshot, loadId: u64)->u32
+    {
+        Sync.scopedLock(ref snapshot.streamMutex)
+        var count = 0_u32
+        for ref span in snapshot.streaming where span.loadId == loadId and span.name == "Publish streamed texture"
+        {
+            Swag.require(span.assetType == .Texture)
+            count += 1
+        }
+
+        return count
+    }
+
     var passes = 0_u32
     for _ in 32 where not small.residentBytes
     {
@@ -1648,6 +1668,7 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
         planner.work.wait()
         if small.transfer.sequence
         {
+            Swag.require(publications(ref snapshot, smallLoad) == 0)
             let sequence = small.transfer.sequence
             Threading.waitUntil("the independent transfer completes", func|device, sequence|()->bool
             {
@@ -1664,6 +1685,7 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
     Swag.require(images.dropsPending and old.preparation and old.preparation.isPending())
     Swag.require(old.resident == 0 and small.residentBytes > 0 and not large.residentBytes)
     Swag.require(images.residentBytes <= budget)
+    Swag.require(publications(ref snapshot, smallLoad) == 1 and publications(ref snapshot, largeLoad) == 0)
     let texels = expect Prism.readTexture(gpu, {renderer.colorTextures[2]})
     requireTexel(texels, 0, 0, {1, 0, 0, 1}, 0.002)
     gate.signal()
@@ -1675,6 +1697,7 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
     })
     Swag.require(old.resident >= old.tailFirst and small.residentBytes > 0 and images.residentBytes <= budget)
     Swag.require(device.stats().peakAllocatedBytes <= DeviceCap)
+    Swag.require(publications(ref snapshot, largeLoad) == 1)
 }
 
 // A whole image cannot monopolize the per-frame upload allowance while the

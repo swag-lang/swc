@@ -105,6 +105,50 @@ func cameraPackage(orthographic: bool)->Package
 
 #test
 {
+    var package: Package
+    for name in ["None", "CineCameraComponent", "Filmback", "StructProperty",
+                 "CameraFilmbackSettings", "SensorWidth", "SensorHeight", "CurrentFocalLength", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add(ObjectImport{nameIndex: 1})
+    var filmback: Array!{u8}
+    for size, index in [36_f32, 24]
+    {
+        for word in [cast(u32, index + 5), 0, 8, 0, 4, 0]
+        {
+            filmback.addLittleEndian(word)
+        }
+
+        filmback.add(0)
+        filmback.addLittleEndian(cast #bit(u32, size))
+    }
+
+    filmback.addLittleEndian(0_u64)
+    for word in [2_u32, 0, 3, 0, cast(u32, filmback.count), 0, 4, 0, 0, 0, 0, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.add(filmback.toSlice())
+    for word in [7_u32, 0, 8, 0, 4, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.addLittleEndian(cast #bit(u32, 24_f32))
+    package.data.addLittleEndian(0_u64)
+
+    let camera = expect readMapCamera(ref package, {classIndex: -1, nameIndex: 1, size: package.data.count})
+    Swag.require(camera.aspect == 1.5)
+    Swag.require(Math.abs(camera.verticalFov.toDegrees() - 53.1301) < 0.001)
+}
+
+#test
+{
     var camera = Prism.OrbitCamera{sceneRadius: 1500, distance: 5}
     Swag.require(camera.depthRange().nearPlane > 2)
     camera.nearClip = previewNearClip(camera.distance)

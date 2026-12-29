@@ -659,8 +659,11 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 - Tags: #test #validate #conformance #memory #gpu #rendering #3d #streaming
 - Evidence: the [UE5.3 Sponza port](https://github.com/kovanci/Sponza/tree/805c9eba72159482b9b37d3fbc6ab5d5cbda161f)
-  pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Start with the saved PlayerStart and
-  align the arch and floor landmarks. The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
+  pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Reprojection onto the imported geometry
+  gives a 73.70-degree vertical FOV and aligns 113 retained landmarks to a median 0.46 pixels
+  at 640 pixels wide. Use `SWAGSCOPE_TEST_UNREAL_POSE` with eye `5.989448 1.119985 -0.192446`,
+  target `-3.801871 3.147584 -0.329973`, FOV `73.703557` and aspect `1.575928`.
+  The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
   pairs saved terrain viewpoints with outdoor screenshots. Bookmark 2 aligns the river, cliffs
   and mountains in `HighresScreenshot00000.png`. The shipped `Castle.umap` has no saved castle
   or tree placements matching that image. Use only its shared landmarks.

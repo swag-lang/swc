@@ -12,6 +12,7 @@ struct MaterialShaderInput
     vertexColor: F32x4
     parameters: F32x4
     worldPositionDx, worldPositionDy: F32x3
+    objectOrigin, objectAxisX, objectAxisY, objectAxisZ, objectNormal: F32x3
     texCoordDx, texCoordDy: [4] F32x2
     textures: [ShaderTextureCount] U32x2
     viewTextures: u32
@@ -849,8 +850,14 @@ impl MaterialReader
     }
 
     // Returns the core of the material on `frame`, at `place` in the world.
-    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3, wetnessSources: U32x4)->SurfaceCore
+    mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3, wetnessSources: U32x4, drawTable, instance: u32)->SurfaceCore
     {
+        #static if not HasMaterialShader
+        {
+            discard drawTable
+            discard instance
+        }
+
         let isRecorded = .key.has(SurfaceKey.RecordedNormal)
         let values     = .material.surface
         var result     = SurfaceCore{baseColor: baseColor, specular: 1, occlusion: 1}
@@ -915,6 +922,16 @@ impl MaterialReader
                                             vertexColor: .color, parameters: .material.shaderParameters,
                                             worldPositionDx: dx, worldPositionDy: dy, textureBias: .bias,
                                             viewTextures: cast(u32, .material.emissive.w)}
+            let draw = drawRecordAt(drawTable, instance)
+            input.objectOrigin = draw.model[3].xyz
+            input.objectAxisX  = draw.model[0].xyz
+            input.objectAxisY  = draw.model[1].xyz
+            input.objectAxisZ  = draw.model[2].xyz
+            let local: F32x3   = [Swag.vecDot(frame.normal, input.objectAxisX),
+                                  Swag.vecDot(frame.normal, input.objectAxisY),
+                                  Swag.vecDot(frame.normal, input.objectAxisZ)]
+            let lengthSquared = Swag.vecDot(local, local)
+            input.objectNormal = lengthSquared > 1e-20 ? local / Swag.sqrt(lengthSquared) : frame.normal
             for index in 4_u32
             {
                 let steps = .coordinateSteps(index)

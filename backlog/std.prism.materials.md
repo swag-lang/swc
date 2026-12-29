@@ -1115,6 +1115,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   through the regular texture residency path. The shader receives world and UV gradients for
   forward and visibility-resolved sampling. The cook test switches texels on a draw using one
   shader asset and verifies ordinary cache reuse.
+  The real UE5.3 `MI_PrototypeGrid_Gray` instance uses its nested material function and original
+  checker mask on the cube and ramp supplied with FreePalestine. The shader input carries
+  the draw's origin, model axes and geometric normal so the grid follows the mesh. The native
+  cube comparison shows the authored grid and subdivisions on all visible faces.
 - Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.

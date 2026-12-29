@@ -427,6 +427,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   through their attribute nodes, static switches and project material functions. Tormented Shrine
   loads 37 images after this change, up from 19. The legacy individual pins still apply when the
   bundle is disabled. Attribute projection still reports approximation.
+  FreePalestine's `MI_PrototypeGrid_Gray` now cooks its connected color graph into a Swag
+  shader. It resolves the imported `MF_ProcGrid` outputs by their saved IDs, applies the
+  instance's static switches and samples the original grid mask in object-aligned projections.
+  Scope reports the first unsupported expression when it falls back on an approximated color.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader

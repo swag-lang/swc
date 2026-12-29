@@ -608,6 +608,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   50.23 ms at one million placements. The million-placement p95 fell from 217.63 to 101.51 ms.
   The 10k median was 1.27 to 1.30 ms and the single-cell 100k median was 4.93 to 4.85 ms.
   An idle frame join and history restart were timed separately from the placement work.
+- Evidence: Three paired Release runs with three workers tested skipping initialization of the
+  ordered journal scratch. All 72 sampled shifts per layout preserved transforms, normal
+  matrices, culling bounds and journal order. At one million placements across 100 cells,
+  p50 rose from 46.17 to 48.92 ms and p95 rose from 54.55 to 60.64 ms. At 100k across 100
+  cells, p50 rose from 4.88 to 5.58 ms and p95 fell from 8.98 to 8.06 ms. Keep the initialized
+  scratch.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

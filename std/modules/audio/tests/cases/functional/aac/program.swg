@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -8,7 +9,7 @@ const Tolerance = 2
 func requireNearReference(samples: [..] const s16, referenceName: string, firstSample: u64)
 {
     let bytes     = expect File.readAllBytes(audioGetTestFixturePath(referenceName))
-    let reference = cast([*] const s16, unwrap bytes.buffer)[until bytes.count / #sizeof(s16)]
+    let reference = audioPcm16Samples(bytes.toSlice())
     Swag.require(firstSample + reference.count <= samples.count)
     for sample, index in reference
     {
@@ -33,7 +34,8 @@ func requireWindow(sound: *const SoundFile, samples: [..] const s16, first, coun
     var first: Array!{s16}
     for name in ["aac-program-7.1-48000.aac", "aac-program-7.1-48000.m4a", "aac-program-7.1-48000.mka"]
     {
-        let sound   = expect SoundFile.load(audioGetTestFixturePath(name))
+        let soundPath = audioGetTestFixturePath(name)
+        let sound   = expect SoundFile.load(soundPath)
         let samples = expect audioDecodeSoundPcm16(ref sound)
         Swag.require(sound.numChannels() == 8 and sound.sampleRateHz() == 48_000, name)
         Swag.require(sound.speakerChannelMask() == 0xFF and not sound.hasUnmappedLayout(), name)
@@ -53,7 +55,8 @@ func requireWindow(sound: *const SoundFile, samples: [..] const s16, first, coun
 {
     for name in ["aac-960-stereo-44100.latm", "aac-960-stereo-44100.caf"]
     {
-        let sound   = expect SoundFile.load(audioGetTestFixturePath(name))
+        let soundPath = audioGetTestFixturePath(name)
+        let sound   = expect SoundFile.load(soundPath)
         let samples = expect audioDecodeSoundPcm16(ref sound)
         Swag.require(sound.numChannels() == 2 and sound.sampleFrameCount() == 10 * 960, name)
         requireNearReference(samples.toSlice(), "aac-960-stereo-44100.pcm", 0)

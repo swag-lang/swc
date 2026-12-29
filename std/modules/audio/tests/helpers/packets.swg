@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -8,6 +9,7 @@ private func readSize(data: [..] const u8, at: u64)->u64 => cast(u64, Math.make3
 // 32-bit size. The packets state their
 // own durations, or follow from their size for QuickTime ADPCM.
 func audioOpenPackets(name: string, encoding: SoundFileEncoding, sampleRateHz, channels: u32, options: PacketStreamOptions = {})->SoundFile fail
+    where result from options.layout
 {
     let path  = audioGetTestFixturePath(name)
     let bytes = try File.readAllBytes(path)

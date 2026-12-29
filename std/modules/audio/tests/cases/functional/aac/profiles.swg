@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -7,12 +8,13 @@ const WindowStart = 4096_u64
 
 func requireReference(fileName, referenceName: string, sampleRate: u32)
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath(fileName))
+    let soundPath = audioGetTestFixturePath(fileName)
+    let sound = expect SoundFile.load(soundPath)
     Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == sampleRate, fileName)
     Swag.require(sound.sampleFrameCount() == 12 * 1024, fileName)
 
     let bytes  = expect File.readAllBytes(audioGetTestFixturePath(referenceName))
-    let window = cast([*] const s16, unwrap bytes.buffer)[until bytes.count / #sizeof(s16)]
+    let window = audioPcm16Samples(bytes.toSlice())
     let whole  = expect audioDecodeSoundPcm16(ref sound)
     for sample, index in window
     {

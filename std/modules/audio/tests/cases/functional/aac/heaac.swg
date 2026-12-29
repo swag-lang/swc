@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -10,13 +11,14 @@ func reference(name: string)->Array!{s16}
 {
     let bytes = expect File.readAllBytes(audioGetTestFixturePath(name))
     var result: Array!{s16}
-    result.add(cast([*] const s16, unwrap bytes.buffer)[until bytes.count / #sizeof(s16)])
+    result.add(audioPcm16Samples(bytes.toSlice()).toSlice())
     return result
 }
 
 func requireReference(fileName, referenceName: string, encoding: SoundFileEncoding, sampleRate: u32)
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath(fileName))
+    let soundPath = audioGetTestFixturePath(fileName)
+    let sound = expect SoundFile.load(soundPath)
     Swag.require(sound.encoding == encoding and sound.numChannels() == 2)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.sampleFrameCount() == 24 * 2048)
 
@@ -124,7 +126,8 @@ func requireFormat(config: [..] const u8, expected: AacFormat)
     const FirstFrame = 5 * 1920_u64
     for name in ["he-aac-960-v1-48000.latm", "he-aac-960-v2-48000.latm", "he-aac-960-v2-48000.caf", "he-aac-960-v2-48000.m4a", "he-aac-960-v2-48000.mka"]
     {
-        let sound = expect SoundFile.load(audioGetTestFixturePath(name))
+        let soundPath = audioGetTestFixturePath(name)
+        let sound = expect SoundFile.load(soundPath)
         Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 48_000, name)
         Swag.require(sound.sampleFrameCount() == 14 * 1920, name)
 

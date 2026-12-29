@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func addBigEndian(bytes: *Array!{u8}, value: u64, size: u32)
@@ -179,7 +180,8 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
     scope
     {
         // The configuration is inside an elementary stream descriptor, with sizes of one or four bytes.
-        let source = expect SoundFile.load(audioGetTestFixturePath("aac-lc-5.1-48000.aac"))
+        let sourcePath = audioGetTestFixturePath("aac-lc-5.1-48000.aac")
+        let source = expect SoundFile.load(sourcePath)
         let config = source.decoderConfig.toSlice()
         var cookie: Array!{u8}
         cookie.add([3_u8, 0x80, 0x80, 0x80, cast(u8, 20 + config.count), 0, 0, 0, 4, cast(u8, 15 + config.count), 0x40, 0x14])
@@ -221,7 +223,8 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
     for isBoxed in [false, true]
     {
         // The last block is shorter than the ones that the description states.
-        let source = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
+        let sourcePath = audioGetTestFixturePath("flac-stereo-44100.flac")
+        let source = expect SoundFile.load(sourcePath)
         let stored = expect File.readAllBytes(source.path)
         var cookie: Array!{u8}
         if isBoxed
@@ -241,7 +244,8 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
     let imaFormat = CafFormat{rate: 44_100, format: "ima4", bytesPerPacket: 68, framesPerPacket: 64}
     requireSame(cafPackets(ref ima, imaFormat, [], 0, 0), ref ima, 0, ima.sampleFrameCount())
 
-    let layered       = expect SoundFile.load(audioGetTestFixturePath("eac3-7.1-48000.eac3"))
+    let layeredPath = audioGetTestFixturePath("eac3-7.1-48000.eac3")
+    let layered       = expect SoundFile.load(layeredPath)
     let layeredFormat = CafFormat{format: "ec-3", framesPerPacket: 1536, channels: 8}
     requireSame(cafPackets(ref layered, layeredFormat, [], 0, 0), ref layered, 0, layered.sampleFrameCount())
 }
@@ -277,7 +281,8 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
 #test
 {
     defer discard catch File.delete(audioRunTempPath("caf", "caf"))
-    let source = expect SoundFile.load(audioGetTestFixturePath("eac3-stereo-48000.eac3"))
+    let sourcePath = audioGetTestFixturePath("eac3-stereo-48000.eac3")
+    let source = expect SoundFile.load(sourcePath)
     let bytes  = cafPackets(ref source, {format: "ec-3", framesPerPacket: 1536}, [], 0, 0)
 
     // The last packet of a cut file goes with the cut.
@@ -297,7 +302,7 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
             changed[TableAt + 7] = 0xFF     // More packets than the table has.
 
         case 1:
-            Memory.set(changed.storage() + TableAt + 24, 0xFF, 6)     // A number of six bytes.
+            Slice.fill(changed.toSlice()[TableAt + 24 until TableAt + 30], 0xFF)     // A number of six bytes.
 
         case 2:
             changed[TableAt - 1] = 20     // A short table.

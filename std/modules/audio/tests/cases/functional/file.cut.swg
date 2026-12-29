@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -89,7 +90,8 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
 // A page can end the last complete packet of a cut Ogg file and start one whose end is lost.
 #test
 {
-    let whole = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.oga"))
+    let wholePath = audioGetTestFixturePath("flac-stereo-44100.oga")
+    let whole = expect SoundFile.load(wholePath)
     let bytes = expect File.readAllBytes(audioGetTestFixturePath("flac-stereo-44100.oga"))
     let first = expect whole.packet(0)
     let page  = expect Ogg.readPageHeader(bytes.toSlice(), first.sourceOffset)
@@ -200,7 +202,8 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
 // PCM playback needs neither the byte rate nor a RIFF size that covers every chunk.
 #test
 {
-    let whole = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
+    let wholePath = audioGetTestFixturePath("pcm16-stereo.wav")
+    let whole = expect SoundFile.load(wholePath)
     let bytes = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     defer closeBytes("wav")
 

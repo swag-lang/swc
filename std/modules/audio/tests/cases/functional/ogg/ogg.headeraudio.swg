@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Core.Errors
 
 private struct OggTestPage
@@ -303,7 +304,7 @@ private func oggSetUnexpectedHeaderContinuation(source: [..] const u8)->Array!{u
 private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u8)
 {
     Swag.require(decoded.count * #sizeof(s16) == expected.count)
-    let reference = cast([*] const s16, expected.buffer)
+    let reference = audioPcm16Samples(expected)
     var energy: f64
     for index in decoded.count
     {
@@ -345,7 +346,8 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 #test
 {
     let path     = audioGetTestFixturePath("flac-stereo-44100.oga")
-    let native   = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
+    let nativePath = audioGetTestFixturePath("flac-stereo-44100.flac")
+    let native   = expect SoundFile.load(nativePath)
     let expected = expect audioDecodeSoundPcm16(ref native)
     let ogg      = expect SoundFile.load(path)
     Swag.require(ogg.sampleEncoding() == .Flac and ogg.numChannels() == 2 and ogg.sampleRateHz() == 44_100)
@@ -436,7 +438,8 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, mixed.toSlice())
     let decoded = expect SoundFile.load(path)
-    let native  = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
+    let nativePath = audioGetTestFixturePath("flac-stereo-44100.flac")
+    let native  = expect SoundFile.load(nativePath)
     Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref decoded)).toSlice(), (expect audioDecodeSoundPcm16(ref native)).toSlice()))
 }
 

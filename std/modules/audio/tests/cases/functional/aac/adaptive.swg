@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -71,7 +72,7 @@ func encodeAdaptive(samples: [..] const s16, chunk: u64)->AdaptiveOutput fail
     samples[Second] = -20_000
     samples[Last]   = 20_000
 
-    let input   = Swag.makeSlice(ref samples[0], samples.count)
+    let input   = samples[to]
     let whole   = expect encodeAdaptive(input, 1_024)
     let chopped = expect encodeAdaptive(input, 83)
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
@@ -117,7 +118,7 @@ func encodeAdaptive(samples: [..] const s16, chunk: u64)->AdaptiveOutput fail
     for length in [0_u64, 1, 1_023, 1_024, 1_025, 2_048]
     {
         var silence: [2_048] s16
-        let samples = Swag.makeSlice(ref silence[0], length)
+        let samples = silence[until length]
         let whole   = expect encodeAdaptive(samples, 1_024)
         let chopped = expect encodeAdaptive(samples, 19)
         Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))

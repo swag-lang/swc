@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -31,7 +32,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
                                                             1_000.0 * frame / 48_000.0)))
     }
 
-    expect feeder.pushPcm16(Swag.makeSlice(ref source[0], source.count), 0, 0)
+    expect feeder.pushPcm16(source[to], 0, 0)
     expect feeder.finish()
     let output = collectCaptureSamples(ref queue)
     Swag.require(output.count == 2 * 1_024 and queue.sampleEnd() == 1_024)
@@ -61,7 +62,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
         source[frame * 2 + 1] = -0.2
     }
 
-    expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), 0, 0)
+    expect feeder.pushFloat32(source[to], 0, 0)
     expect feeder.finish()
     let output = collectCaptureSamples(ref queue)
     Swag.require(output.count == 1_024 and queue.sampleEnd() == 1_024)
@@ -82,7 +83,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
         one[frame] = 0.125
     }
 
-    expect upmix.pushFloat32(Swag.makeSlice(ref one[0], one.count), 0, 0)
+    expect upmix.pushFloat32(one[to], 0, 0)
     expect upmix.finish()
     let doubled = collectCaptureSamples(ref stereo)
     Swag.require(doubled.count == 2 * 1_024)
@@ -101,7 +102,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
         two[frame * 2 + 1] = -6_000
     }
 
-    expect downmix.pushPcm16(Swag.makeSlice(ref two[0], two.count), 0, 0)
+    expect downmix.pushPcm16(two[to], 0, 0)
     expect downmix.finish()
     let averaged = collectCaptureSamples(ref mono)
     Swag.require(averaged.count == 1_024)
@@ -118,6 +119,6 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
     requireError(try CaptureResampledFeeder.create(ref queue, 48_000, 3), BadParameterError)
     var feeder = expect CaptureResampledFeeder.create(ref queue, 48_000, 2)
     const Odd: [3] s16 = [1, 2, 3]
-    requireError(try feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0, 0), BadParameterError)
+    requireError(try feeder.pushPcm16(Odd[to], 0, 0), BadParameterError)
     Swag.require(queue.sampleEnd() == 0)
 }

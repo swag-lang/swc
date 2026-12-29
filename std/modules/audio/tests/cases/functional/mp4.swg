@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -46,8 +47,10 @@ private func unsupportedMessage(bytes: [..] const u8)->String
                    Mp4SoundCase{"alac-stereo-44100.m4a", "flac-stereo-44100.flac", 35_100}]
     for entry in Cases
     {
-        let value     = expect SoundFile.load(audioGetTestFixturePath(entry.copy))
-        let reference = expect SoundFile.load(audioGetTestFixturePath(entry.reference))
+        let valuePath = audioGetTestFixturePath(entry.copy)
+        let value     = expect SoundFile.load(valuePath)
+        let referencePath = audioGetTestFixturePath(entry.reference)
+        let reference = expect SoundFile.load(referencePath)
         Swag.require(value.sampleRateHz() == reference.sampleRateHz() and value.numChannels() == reference.numChannels(), entry.copy)
         Swag.require(value.sampleFrameCount() + entry.missing == reference.sampleFrameCount(), entry.copy)
         Swag.require(value.timelineStartSeconds() == 0 and not value.isIncomplete(), entry.copy)

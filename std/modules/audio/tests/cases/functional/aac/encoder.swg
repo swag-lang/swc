@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -22,7 +23,7 @@ using Swag, Core, Core.Errors
     for block in 10
     {
         var encoded: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref input[block * 1_024], 1_024), ref encoded)
+        expect encoder.encode(input[block * 1_024 until block * 1_024 + 1_024], ref encoded)
         Swag.require(encoded.count > 10 and encoded.count < 2_048)
         packets.add({file.count, cast(u32, encoded.count), encoder.packetFrames()})
         file.add(encoded.toSlice())
@@ -79,7 +80,7 @@ using Swag, Core, Core.Errors
     for block in 12
     {
         var encoded: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref input[block * 1_024 * 2], 1_024 * 2), ref encoded)
+        expect encoder.encode(input[block * 1_024 * 2 until block * 1_024 * 2 + 1_024 * 2], ref encoded)
         Swag.require(encoded.count > 10 and encoded.count < 2_048)
         packets.add({file.count, cast(u32, encoded.count), encoder.packetFrames()})
         file.add(encoded.toSlice())
@@ -136,7 +137,7 @@ using Swag, Core, Core.Errors
         for block in 8
         {
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
+            expect encoder.encode(source[block * 1_024 until block * 1_024 + 1_024], ref packet)
             packets.add({file.count, cast(u32, packet.count), 1_024})
             file.add(packet.toSlice())
         }
@@ -190,7 +191,7 @@ using Swag, Core, Core.Errors
         for block in 8
         {
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
+            expect encoder.encode(source[block * 1_024 until block * 1_024 + 1_024], ref packet)
             packets.add({file.count, cast(u32, packet.count), 1_024})
             file.add(packet.toSlice())
         }
@@ -249,7 +250,7 @@ using Swag, Core, Core.Errors
     for block in 8
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024 * 2], 1_024 * 2), ref packet)
+        expect encoder.encode(source[block * 1_024 * 2 until block * 1_024 * 2 + 1_024 * 2], ref packet)
         Swag.require(packet.count < 8_191)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
@@ -298,7 +299,7 @@ using Swag, Core, Core.Errors
     for block in 6
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
+        expect encoder.encode(source[block * 1_024 until block * 1_024 + 1_024], ref packet)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
     }
@@ -351,7 +352,7 @@ using Swag, Core, Core.Errors
     for block in 8
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024 * 2], 1_024 * 2), ref packet)
+        expect encoder.encode(source[block * 1_024 * 2 until block * 1_024 * 2 + 1_024 * 2], ref packet)
         Swag.require(packet.count > 100 and packet.count < 8_191)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
@@ -394,10 +395,10 @@ using Swag, Core, Core.Errors
     var encoder = expect Aac.Encoder.create(48_000, 1)
     var short:  [1_023] s16
     var packet: Array!{u8}
-    requireError(try encoder.encode(Swag.makeSlice(ref short[0], short.count), ref packet), BadParameterError)
+    requireError(try encoder.encode(short[to], ref packet), BadParameterError)
     Swag.require(packet.isEmpty())
     var complete: [1_024] s16
-    expect encoder.encode(Swag.makeSlice(ref complete[0], complete.count), ref packet)
+    expect encoder.encode(complete[to], ref packet)
     Swag.require(not packet.isEmpty())
 }
 
@@ -412,19 +413,19 @@ using Swag, Core, Core.Errors
             let silent  = expect Aac.SilenceEncoder.create(48_000, channels)
             var input:  [2 * 1_024] s16
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
+            expect encoder.encode(input[until 1_024 * channels], ref packet)
             Swag.require(packet.count == silent.packet().count)
-            Swag.require(Memory.compare(packet.toSlice().buffer, silent.packet().buffer, packet.count) == 0)
+            Swag.require(Slice.equals(packet.toSlice(), silent.packet()))
 
             input[512 * channels] = 10_000
-            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
+            expect encoder.encode(input[until 1_024 * channels], ref packet)
             Swag.require(packet.count > silent.packet().count)
             input[512 * channels] = 0
-            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
+            expect encoder.encode(input[until 1_024 * channels], ref packet)
             Swag.require(packet.count > silent.packet().count)
-            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
+            expect encoder.encode(input[until 1_024 * channels], ref packet)
             Swag.require(packet.count == silent.packet().count)
-            Swag.require(Memory.compare(packet.toSlice().buffer, silent.packet().buffer, packet.count) == 0)
+            Swag.require(Slice.equals(packet.toSlice(), silent.packet()))
         }
     }
 }

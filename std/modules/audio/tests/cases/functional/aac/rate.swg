@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -71,7 +72,7 @@ func encodeRateLimited(samples: [..] const s16, chunk: u64)->RateOutput fail
         samples[index] = cast(s16, cast(s32, state & 0xFFFF) - 32_768)
     }
 
-    let input   = Swag.makeSlice(ref samples[0], samples.count)
+    let input   = samples[to]
     let whole   = expect encodeRateLimited(input, 1_024)
     let chopped = expect encodeRateLimited(input, 79)
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
@@ -111,7 +112,7 @@ func encodeRateLimited(samples: [..] const s16, chunk: u64)->RateOutput fail
     var packet: Array!{u8}
     packet.add(61_u8)
     const Odd = [17_s16]
-    requireError(try encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet), BadParameterError)
+    requireError(try encoder.push(Odd[to], ref packet), BadParameterError)
     Swag.require(encoder.inputFrameCount() == 0)
     Swag.require(packet.count == 1 and packet[0] == 61)
     Swag.require(not (expect encoder.finish(ref packet)) and packet.isEmpty())

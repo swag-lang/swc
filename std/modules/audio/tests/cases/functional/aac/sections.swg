@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -14,8 +15,8 @@ using Swag, Core
         }
 
         var codes: [98] Aac.EncoderSectionCode
-        let count = Aac.planEncoderSections(Swag.makeSlice(ref active[0], length),
-                                            Swag.makeSlice(ref codes[0], codes.count))
+        let count = Aac.planEncoderSections(active[until length],
+                                            codes[to])
         Swag.require(codes[0].value == 11 and codes[0].width == 4)
         if length < 31
         {
@@ -30,8 +31,8 @@ using Swag, Core
 
     let active: [5] bool = [true, true, false, false, true]
     var codes:  [10] Aac.EncoderSectionCode
-    let count = Aac.planEncoderSections(Swag.makeSlice(ref active[0], active.count),
-                                        Swag.makeSlice(ref codes[0], codes.count))
+    let count = Aac.planEncoderSections(active[to],
+                                        codes[to])
     let expected: [6] u32 = [11, 2, 0, 2, 11, 1]
     Swag.require(count == expected.count)
     for index in count
@@ -66,7 +67,7 @@ using Swag, Core
         }
 
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(ref samples[0], samples.count), ref packet)
+        expect encoder.encode(samples[to], ref packet)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
     }

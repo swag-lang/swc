@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -40,8 +41,8 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
         source[index] = cast(s16, cast(s32, index * 31 % 20_000) - 10_000)
     }
 
-    let one  = expect collectStreamPackets(Swag.makeSlice(ref source[0], source.count), source.count)
-    let many = expect collectStreamPackets(Swag.makeSlice(ref source[0], source.count), 137)
+    let one  = expect collectStreamPackets(source[to], source.count)
+    let many = expect collectStreamPackets(source[to], 137)
     Swag.require(Slice.equals(one.toSlice(), many.toSlice()))
 }
 
@@ -58,11 +59,11 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     }
 
     var packet: Array!{u8}
-    let first = expect encoder.push(Swag.makeSlice(ref source[0], source.count), ref packet)
+    let first = expect encoder.push(source[to], ref packet)
     Swag.require(first == 1_024 and packet.count > 0)
     Swag.require(encoder.lastPacketStartSample() == 0 and encoder.lastPacketValidFrames() == 1_024)
 
-    let second = expect encoder.push(Swag.makeSlice(ref source[first * 2], source.count - first * 2), ref packet)
+    let second = expect encoder.push(source[first * 2 until first * 2 + source.count - first * 2], ref packet)
     Swag.require(second == 6 and packet.isEmpty() and encoder.inputFrameCount() == 1_030)
     Swag.require(expect encoder.finish(ref packet))
     Swag.require(packet.count > 0 and encoder.lastPacketStartSample() == 1_024)
@@ -95,7 +96,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     {
         var packet: Array!{u8}
         let count = Math.min(113_u64, source.count - cursor)
-        cursor += expect encoder.push(Swag.makeSlice(ref source[cursor], count), ref packet)
+        cursor += expect encoder.push(source[cursor until cursor + count], ref packet)
         if packet.count
         {
             packets.add({encoded.count, cast(u32, packet.count), 1_024})
@@ -140,7 +141,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     const Odd: [3] s16 = [1, 2, 3]
     var packet: Array!{u8}
     packet.add(99_u8)
-    requireError(try encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet), BadParameterError)
+    requireError(try encoder.push(Odd[to], ref packet), BadParameterError)
     Swag.require(encoder.inputFrameCount() == 0 and packet.count == 1 and packet[0] == 99)
     Swag.require(not (expect encoder.finish(ref packet)) and packet.isEmpty())
     requireError(try encoder.push([], ref packet), BadParameterError)
@@ -153,14 +154,14 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     const Input: [3] s16 = [100, 200, 300]
     const Extra: [1] s16 = [400]
     var packet: Array!{u8}
-    Swag.require(expect encoder.push(Swag.makeSlice(ref Input[0], Input.count), ref packet) == Input.count)
+    Swag.require(expect encoder.push(Input[to], ref packet) == Input.count)
     Swag.require(packet.isEmpty())
     Swag.require(expect encoder.finish(ref packet))
     Swag.require(packet.count > 0 and encoder.lastPacketValidFrames() == Input.count)
 
     packet.clear()
     packet.add(0xA5_u8)
-    requireError(try encoder.push(Swag.makeSlice(ref Extra[0], Extra.count), ref packet), BadParameterError)
+    requireError(try encoder.push(Extra[to], ref packet), BadParameterError)
     Swag.require(packet.count == 1 and packet[0] == 0xA5)
     Swag.require(encoder.inputFrameCount() == Input.count and encoder.packetCount() == 1)
 

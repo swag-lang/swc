@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -44,7 +45,7 @@ using Swag, Core
                                          0.07 * Math.sin(Math.ConstF64.TwoPi * 12_000.0 * time))
         }
 
-        expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), firstTick, firstFrame)
+        expect feeder.pushFloat32(source[to], firstTick, firstFrame)
         while expect track.nextPacket(ref encoded, ref info)
         {
             Swag.require(info.startSample == packets.count * 1_024)

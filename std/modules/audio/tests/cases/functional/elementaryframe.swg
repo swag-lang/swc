@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -83,7 +84,8 @@ func requireLayoutPlayback(fileName: string, encoding: SoundFileEncoding)
                                                    packets.toSlice(),
                                                    config.toSlice(),
                                                    PacketStreamOptions{layout: ref layout})
-    let direct = expect SoundFile.load(audioGetTestFixturePath(fileName))
+    let directPath = audioGetTestFixturePath(fileName)
+    let direct = expect SoundFile.load(directPath)
     Swag.require(direct.sampleRateHz() == first.sampleRate and direct.numChannels() == first.channels)
 
     let count = Math.min(sound.sampleFrameCount(), direct.sampleFrameCount())
@@ -96,7 +98,7 @@ func requireLayoutPlayback(fileName: string, encoding: SoundFileEncoding)
         expected.resize(samples)
         expect sound.decodePcm16(start, actual.toSlice())
         expect direct.decodePcm16(start, expected.toSlice())
-        Swag.require(Memory.compare(actual.storage(), expected.storage(), samples * #sizeof(s16)) == 0)
+        Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
     }
 }
 

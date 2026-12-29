@@ -100,7 +100,7 @@ func checkChromaFromLuma!{T}(probe: *Av1Probe, depth: u32)
             {
                 probe.fill!{T}(luma.buffer, 64 * 64, depth)
                 probe.fill!{T}(chroma.buffer, 1, depth)
-                Av1.fillSamples!{T}(chroma.buffer, chroma[0], 32 * height)
+                Av1.fillSamples!{T}(Swag.makeSlice(chroma.buffer, 32 * height), chroma[0])
                 let lumaWidth   = width << subsamplingX
                 let lumaHeight  = height << subsamplingY
                 let knownWidth  = min(8 * cast(u32, probe.between(1, max(cast(s32, lumaWidth / 8), 1))), lumaWidth)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -205,7 +206,7 @@ impl SliceHeader
                 sets[index] = sps.shortTermRps[index]
             }
 
-            try readShortTermRps(reader, ref sets[0], sps.numShortTermRps, sps.numShortTermRps)
+            try readShortTermRps(reader, sets, sps.numShortTermRps, sps.numShortTermRps)
             .localRps     = sets[sps.numShortTermRps]
             .usesLocalRps = true
         }
@@ -293,6 +294,7 @@ impl SliceHeader
     // dependent segment inherits everything but its own address from.
     mtd read(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32, previous: *const SliceHeader) fail
         where ends .entryPointOffsets
+        where ends me
     {
         .firstSliceInPic = reader.bit() != 0
         if isIrapNal(nalType)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #command == Swag.CompilerCommand.Test
 
 namespace Swag

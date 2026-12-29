@@ -80,7 +80,7 @@ func keptAfterEarlyExit()
         {
             installed(cxt)
             {
-                if i == 0
+                if i == 1
                 {
                     break
                 }

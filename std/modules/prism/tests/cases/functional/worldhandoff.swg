@@ -200,8 +200,7 @@ func requireMirror(mirror, source: *const RenderWorld)
 
 struct FinalPublication
 {
-    handoff: *WorldHandoff
-    source:  *const RenderWorld
+    deliver: func||()->WorldDelivery
     outcome: WorldDelivery
     done:    u32
 }
@@ -209,8 +208,24 @@ struct FinalPublication
 func deliverWorld(thread: *const Threading.Thread)
 {
     let run = expect cast(*FinalPublication, thread.userParam)
-    run.outcome = run.handoff.deliver(run.source)
+    run.outcome = run.deliver()
     Swag.atomicStore(ref run.done, 1)
+}
+
+func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
+{
+    Threading.waitUntil("the final packet is published", func|handoff, ready, serial|()->bool
+    {
+        for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
+        {
+            if handoff.packets[index].serial == serial
+            {
+                return true
+            }
+        }
+
+        return false
+    })
 }
 
 // The producer can stop after its final removal while both packets are occupied. The wait
@@ -234,7 +249,7 @@ func deliverWorld(thread: *const Threading.Thread)
         source.remove(instance)
         Swag.require(not handoff.publish(ref source))
 
-        var run = FinalPublication{handoff: ref handoff, source: ref source}
+        var run = FinalPublication{deliver: func|ref handoff, ref source|()->WorldDelivery => handoff.deliver(ref source)}
         var writer: Threading.Thread
         expect writer.init(ref deliverWorld, ref run)
         expect writer.start()
@@ -251,23 +266,63 @@ func deliverWorld(thread: *const Threading.Thread)
         }
 
         Swag.require(handoff.receive(ref mirror) == 2 and mirror.contains(instance))
-        Threading.waitUntil("the final packet is published", func|ref handoff, ready|()->bool
-        {
-            for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
-            {
-                if handoff.packets[index].serial == 2
-                {
-                    return true
-                }
-            }
-
-            return false
-        })
+        waitForWorldPacket(ref handoff, ready, 2)
         Swag.require(Swag.atomicLoad(ref run.done) == 0)
         Swag.require(handoff.receive(ref mirror) == 1 and not mirror.contains(instance))
         Swag.require(expect writer.waitFor(5_s))
         Swag.require(run.outcome == .Received)
         view.detachWorld()
+    }
+}
+
+// Pausing under back pressure keeps the final view inputs paired with the world at their tick.
+#test
+{
+    let scene = rowScene(1)
+    for cancel in [false, true]
+    {
+        var source, mirror: RenderWorld
+        var handoff: WorldHandoff
+        var frame: WorldFrameSnapshot
+        source.extract(ref scene)
+        let instance = source.instanceOf(0)
+        var views: [1] RenderView = [{camera: {distance: 1}}]
+        let first = handoff.writer
+        Swag.require(handoff.publishFrame(ref source, views, 1))
+        let ready = Swag.atomicLoad(ref handoff.states[first])
+        views[0].camera.distance = 2
+        Swag.require(handoff.publishFrame(ref source, views, 2))
+        source.setTransform(instance, Matrix4x4.createTranslation({3, 0, 0}))
+        views[0].camera.distance = 3
+
+        var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
+            => handoff.deliverFrame(ref source, views, 3)}
+        var writer: Threading.Thread
+        expect writer.init(ref deliverWorld, ref run)
+        expect writer.start()
+        Threading.waitUntil("the final frame waits for the reader",
+                            func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+        Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2)
+        Swag.require(frame.simulationTick() == 2 and frame.views()[0].camera.distance == 2)
+        Swag.require(mirror.transforms[instance.slot].m[3, 0] == 0)
+        waitForWorldPacket(ref handoff, ready, 2)
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+
+        if cancel
+        {
+            handoff.cancelDelivery()
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Cancelled)
+        }
+
+        Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
+        Swag.require(frame.simulationTick() == 3 and frame.views()[0].camera.distance == 3)
+        Swag.require(mirror.transforms[instance.slot].m[3, 0] == 3)
+        if not cancel
+        {
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Received)
+        }
     }
 }
 

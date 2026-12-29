@@ -106,3 +106,34 @@ func trianglePositions()->Array!{u8}
     Swag.require(decodeBytesFailure(container(truncated.toSlice()).toSlice()) ==
                  Format.toString("GLB chunk at byte % extends past the end of the file", size))
 }
+
+// A threshold by itself must leave a large GLB payload in the file. The same file
+// at the threshold remains eager and its full size still counts against a read limit.
+#test
+{
+    const Payload = 1024_u64 * 1024
+    const Limit   = 4096_u64
+    let vertices: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+    var binary: Array!{u8}
+    binary.resize(Payload)
+    Memory.copy(unwrap binary.buffer, vertices.buffer, #sizeof(vertices))
+    let json = Format.toString(#raw """
+        {"asset":{"version":"2.0"},"buffers":[{"byteLength":%}],
+         "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+         "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0}],
+         "scenes":[{"nodes":[0]}],"scene":0}
+        """, Payload)
+    let glb = binaryGlb(json, binary.toSlice())
+    var files = documentFiles()
+    let path = files.write("threshold.glb", glb.toSlice())
+    requireError(try Prism.Scene.load(path, {deferExternalAboveBytes: glb.count, maxInputBytes: Limit}))
+    let eager = expect Prism.Scene.load(path, {deferExternalAboveBytes: glb.count})
+    Swag.require(eager.meshes[0].primitives[0].positions.count == 3)
+
+    let explicit = expect Prism.Scene.load(path, {deferMeshBuffers: true, maxInputBytes: Limit})
+    let automatic = expect Prism.Scene.load(path, {deferExternalAboveBytes: glb.count - 1, maxInputBytes: Limit})
+    let file = ref automatic.meshes[0].primitives[0].deferred
+    Swag.require(file.vertexCount == 3 and file.ranges.count == 1 and file.ranges[0].size == #sizeof(vertices))
+    Swag.require(file.identity(0) == explicit.meshes[0].primitives[0].deferred.identity(0))
+}

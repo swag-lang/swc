@@ -346,6 +346,8 @@ internal impl Renderer
         .drawnRegions    = 0
         .shadowTriangles = 0
         var kept = 0_u64
+        // The views can bind different textures and attachments. Reuse selections only within this draw list.
+        var readyPipelines: [16] struct {key: u64, value: CameraPipelines}
         for item, index in .drawItems where item.primitive < .primitives.count
         {
             let gpu       = ref .primitives[item.primitive]
@@ -368,10 +370,17 @@ internal impl Renderer
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
             let paged     = pageLevel != NoLevel and .meshLevels[pageLevel].packed
-            let pipelines = pickOnly ? CameraPipelines{} : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+            var pipelines: CameraPipelines
             if not pickOnly
             {
-                let ready = try .cameraPipelinesReady(pipelines)
+                let variant      = (mirrored ? 1_u64 : 0) | (deformed ? 2_u64 : 0) |
+                                   (cellFade != 0 ? 4_u64 : 0) | (paged ? 8_u64 : 0)
+                let pipelineKey  = ((cast(u64, item.primitive) << 4) | variant) + 1
+                let bucket       = (cast(u64, item.primitive) ^ variant) & (readyPipelines.count - 1)
+                let cached       = ref readyPipelines[bucket]
+                let alreadyReady = cached.key == pipelineKey
+                pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+                let ready = alreadyReady or try .cameraPipelinesReady(pipelines)
                 if not gpu.indexCount
                 {
                     .meshStreaming?.noteCameraBase(item.primitive, ready)
@@ -380,6 +389,13 @@ internal impl Renderer
                 if not ready
                 {
                     continue
+                }
+
+                // Another draw of this primitive can use the same ready pipelines. A pending
+                // pipeline still gets another chance if it becomes available during the view.
+                if not alreadyReady
+                {
+                    deref cached = {pipelineKey, pipelines}
                 }
             }
 

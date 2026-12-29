@@ -3,14 +3,21 @@
 
 using Core, Core.Math, Core.Errors
 
+// Ten centimeters is Unreal's default. Reduce it as the orbit target approaches the eye.
+func previewNearClip(distance: f32)->f32 => Math.min(0.1_f32, distance * 0.5)
+
+func isMapCamera(kind: string)->bool => kind == "CameraComponent" or kind == "CineCameraComponent"
+
 func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera fail
 {
     var camera      = Prism.Camera{name: String.from(package.name(object.nameIndex))}
-    var constrained = false
+    let cinematic   = package.className(object) == "CineCameraComponent"
+    var constrained = cinematic
     if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
     {
         let owner = package.exports[cast(u64, object.outer - 1)]
-        if package.className(owner) == "CameraActor"
+        let ownerClass = package.className(owner)
+        if ownerClass == "CameraActor" or ownerClass == "CineCameraActor"
         {
             camera.name = try cameraActorLabel(package, owner)
             constrained = true
@@ -18,6 +25,7 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
     }
 
     var horizontalFov = 90_f32
+    var cineFov       = 0_f32
     var aspect        = 16_f32 / 9
     var orthoWidth    = 512_f32
     var orthoNear     = 0_f32
@@ -32,6 +40,12 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
         {
         case "FieldOfView":
             horizontalFov = try value.float32()
+
+        case "CurrentHorizontalFOV":
+            if cinematic
+            {
+                cineFov = try value.float32()
+            }
 
         case "AspectRatio":
             aspect = try value.float32()
@@ -89,7 +103,9 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
     }
     else
     {
-        let halfHorizontal = Angle.fromDegrees(horizontalFov * 0.5).radians
+        // The cinematic component saves the horizontal angle calculated by its lens.
+        let fov = cinematic and cineFov > 0 and cineFov < 180 ? cineFov : horizontalFov
+        let halfHorizontal = Angle.fromDegrees(fov * 0.5).radians
         let halfVertical   = Math.atan(Math.tan(halfHorizontal) / aspect)
         if not (halfHorizontal > 0 and
                 halfHorizontal < Math.ConstF32.Pi / 2 and

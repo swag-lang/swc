@@ -17,7 +17,7 @@ struct RayVertexStorage
 impl RayVertexStorage
 {
     // The file of the shaders that tells whether the vertices can have several ranges, then the same one when they can.
-    const OneRange      = #run swagFile("vertexpages.swg", #include("shaders/vertexpages.swg"))
+    const OneRange      = #run swagGeneratedFile("vertexpages.swg", #include("shaders/vertexpages.swg"))
     const SeveralRanges = #run severalRanges()
 
     private func severalRanges()->string

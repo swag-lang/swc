@@ -20,6 +20,9 @@ tiers of cooked shaders.
 public const SwagEntryMark = "//@swag "
 public const SwagFileMark  = "//@file "
 
+// Names generated stage fragments whose text the shader reloader keeps with the pipeline.
+public const SwagGeneratedFilePrefix = "@generated/"
+
 // Returns whether a text names the function of a stage first.
 public func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)
 

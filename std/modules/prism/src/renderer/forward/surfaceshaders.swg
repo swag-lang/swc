@@ -13,21 +13,21 @@ using Core
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
-// The files of the forward passes.
-const SwagSurface                      = #run surfaceFiles()
-private const SwagDirectSurface        = #run directSurfaceFiles(SwagSurface)
-private const SwagVirtualSurface       = #run surfaceFiles(virtualBaseColor: true)
-private const SwagDirectVirtualSurface = #run directSurfaceFiles(SwagVirtualSurface)
-
-private func directSurfaceFiles(files: string)->string
+// Defaults for the host module's shared shader declarations. A stage embeds its own options.
+namespace Shading
 {
-    var result = String.from(files)
-    result.replace("const HasDrawRecordPages = true", "const HasDrawRecordPages = false")
-    Swag.assert(result != files)
-    return kept(result)
+    const HasDrawRecordPages  = true
+    const HasVirtualBaseColor = false
+    const HasMaterialShader   = false
 }
 
-private func surfaceFiles(virtualBaseColor = false)->string
+// The files of the forward passes.
+const SwagSurface                      = #run surfaceFiles()
+private const SwagDirectSurface        = #run surfaceFiles(drawPages: false)
+private const SwagVirtualSurface       = #run surfaceFiles(virtualBaseColor: true)
+private const SwagDirectVirtualSurface = #run surfaceFiles(drawPages: false, virtualBaseColor: true)
+
+private func surfaceFiles(drawPages = true, virtualBaseColor = false)->string
 {
     var result: String
     result += SwagCommon
@@ -36,16 +36,22 @@ private func surfaceFiles(virtualBaseColor = false)->string
     result += SwagAuthoredLighting
     result += SwagMaterialData
     result += SwagFrame
+    let options = Format.toString("""
+        #global internal
+        #global namespace Shading
+        const HasDrawRecordPages  = %
+        const HasVirtualBaseColor = %
+        const HasMaterialShader   = false
+        """, drawPages, virtualBaseColor)
+    result += swagGeneratedFile("surface-options.swg", options.toString())
     result += swagFile("surface.swg", #include("../shaders/surface.swg"))
     result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))
-    var material = String.from(#include("../shaders/material.swg"))
     if virtualBaseColor
     {
         result += Streaming.SwagVirtualTextureSampling
-        material.replace("const HasVirtualBaseColor = false", "const HasVirtualBaseColor = true")
     }
 
-    result += swagFile("material.swg", material.toString())
+    result += swagFile("material.swg", #include("../shaders/material.swg"))
     result += swagFile("volume.swg", #include("../shaders/volume.swg"))
     result += swagFile("forward.swg", #include("../shaders/forward.swg"))
     result += swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))

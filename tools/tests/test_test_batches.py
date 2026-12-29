@@ -118,6 +118,19 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(test_batches.default_workers(4, 2 * gigabyte, 'release'), 1)
         self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release', vulkan=True), 5)
 
+    def test_one_functional_pass_checks_the_shaders(self):
+        def unchecked(platform, configuration, checks=None, inherited=None):
+            environment = test_batches.functional_environment(inherited or {}, platform, configuration, checks)
+            return 'PRISM_CPU_UNCHECKED' in environment
+
+        self.assertFalse(unchecked('linux', 'release'))
+        self.assertTrue(unchecked('linux', 'devmode'))
+        self.assertTrue(unchecked('win32', 'release'))
+        self.assertTrue(unchecked('win32', 'devmode'))
+        self.assertFalse(unchecked('win32', 'release', checks=True))
+        self.assertTrue(unchecked('linux', 'release', checks=False))
+        self.assertFalse(unchecked('linux', 'release', inherited={'PRISM_CPU_UNCHECKED': '1'}))
+
     def test_a_failed_check_is_attributed_to_its_own_test(self):
         output = event('start', 'a.swg:1') + event('fail', 'a.swg:1') + event('start', 'b.swg:1') + event('pass', 'b.swg:1') + TALLY
         self.assertEqual(test_batches.read_events(output), (['a.swg:1', 'b.swg:1'], ['b.swg:1'], ['a.swg:1']))

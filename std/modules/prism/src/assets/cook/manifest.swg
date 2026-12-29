@@ -16,11 +16,10 @@ struct ManifestDependency
 
 // What a cooked result was made from, written beside it by a [[Prism.Cook.Graph]].
 //
-// A manifest is stored under the source key of its result, which the recipe alone gives, so a
-// later lookup finds it before it knows the final key. It serves two purposes: for a cooker that
-// discovers dependencies while it cooks, it lists them, so that the next lookup computes the final
-// key from their keys without cooking again; and it records the inputs and dependencies by name,
-// so that the assets to cook again when a source changes are known without cooking
+// The graph stores a manifest by source key and by the asset's name and input paths, so a
+// lookup can find it before computing the final key. The manifest lists dependencies discovered
+// by the cooker, letting future lookups compute the final key from their keys. It also records
+// the source paths and asset names used to find which assets a source edit affects
 // ([[Prism.Cook.ReverseIndex]]).
 struct Manifest
 {
@@ -43,6 +42,41 @@ impl Manifest
 
     // Version of the layout of a manifest file.
     const Version = 1_u32
+
+    // An equal content key does not identify the files or named assets of another reader.
+    internal mtd const matchesRecipe(asset: string, recipe: *const Recipe)->bool
+    {
+        if .asset != asset or .inputs.count != recipe.inputs.count or .dependencies.count < recipe.dependencies.count
+        {
+            return false
+        }
+
+        for ref input, index in .inputs
+        {
+            let expected = ref recipe.inputs[index]
+            if input.path != expected.path or input.offset != expected.offset or input.size != expected.size
+            {
+                return false
+            }
+        }
+
+        for ref dependency, index in .dependencies
+        {
+            if index < recipe.dependencies.count
+            {
+                if dependency.discovered or dependency.name != recipe.dependencies[index]
+                {
+                    return false
+                }
+            }
+            else if not dependency.discovered
+            {
+                return false
+            }
+        }
+
+        return true
+    }
 
     // Returns the keys of the dependencies discovered while cooking, in order.
     mtd const discoveredKeys()->Array!{Key}

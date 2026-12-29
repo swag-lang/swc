@@ -568,6 +568,12 @@ python tools/tool.py batches --vulkan --module std/prism
 python tools/tool.py batches --vulkan --long --module std/prism
 ```
 
+The functional tests of Prism that run shaders on the CPU device check them in one pass only, Release on
+Linux: a check reports what a shader does with its inputs, and it costs several times the shader. The
+other functional passes of `batches` set `PRISM_CPU_UNCHECKED` and say so. `--shader-checks` and
+`--no-shader-checks` force the choice, so a Windows host that works alone on a shader passes
+`--shader-checks`. A test run by another command checks its shaders unless that variable is set.
+
 Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and
 `reference` keep their own launchers.
 

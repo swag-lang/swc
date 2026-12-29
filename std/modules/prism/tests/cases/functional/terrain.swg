@@ -87,6 +87,58 @@ func readTerrainTile(region: *const TerrainRegion, index: u64, bytes: [..] const
     Swag.require(Math.abs(receivers[0].density - 1.0 / 24) < 0.002)
 }
 
+// Integrating a narrow stripe preserves its weight and center at both phases of the
+// coarse lattice. Two regions also share the same filtered value at their common edge.
+#test
+{
+    var files = documentFiles()
+    var scene: Scene
+    scene.materials.add(Material{metallic: 0})
+    scene.materials.add(Material{terrain: {layers: [0, 0, 0, 0]}})
+    let options = TerrainCookOptions{cellSize: 4, quads: 4, material: 1}
+    for peak in [16_f64, 17, 31]
+    {
+        let sample: TerrainSampler = func|peak|(x, z) fail
+        {
+            let stripe = cast(f32, Math.max(0, 1 - Math.abs(x - peak)))
+            let bank   = z >= 12 ? 1 - stripe : 0
+            return TerrainSample{weights: {1 - stripe - bank, 0, bank, stripe}}
+        }
+
+        let name = Format.toString("stripe-%.terrain", peak)
+        files.names.add(String.from(name.toString()))
+        let path = Path.combine(files.directory, name.toString())
+        expect scene.writeTerrain(path, {}, 3, sample, options)
+        let region = expect TerrainRegion.open(path, options.cellSize)
+        let bytes  = expect File.readAllBytes(path)
+        let coarse = expect readTerrainTile(ref region, 0, bytes.toSlice())
+        Swag.require(region.errors[0].meters == 0)
+        Swag.require(coarse.colors[5].z == 0 and coarse.colors[10].z == 1)
+        if peak == 31
+        {
+            const Neighbor = "stripe-neighbor.terrain"
+            files.names.add(String.from(Neighbor))
+            let pathEast = Path.combine(files.directory, Neighbor)
+            expect scene.writeTerrain(pathEast, {8, 0}, 3, sample, options)
+            let eastRegion = expect TerrainRegion.open(pathEast, options.cellSize)
+            let eastBytes  = expect File.readAllBytes(pathEast)
+            let east       = expect readTerrainTile(ref eastRegion, 0, eastBytes.toSlice())
+            Swag.require(coarse.colors[4].w == 7.0_f32 / 64)
+            for row in 5
+            {
+                Swag.require(coarse.colors[row * 5 + 4] == east.colors[row * 5])
+            }
+        }
+        else
+        {
+            let west = coarse.colors[2].w * 8
+            let east = coarse.colors[3].w * 8
+            Swag.require(west + east == 1 and cast(f64, 16 * west + 24 * east) == peak)
+            Swag.require(coarse.colors[0].w == 0 and coarse.colors[1].w == 0 and coarse.colors[4].w == 0)
+        }
+    }
+}
+
 func terrainRavine(x: f64, _: f64)->TerrainSample fail
 {
     if x == 8

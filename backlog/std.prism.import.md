@@ -428,9 +428,17 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
 
 - Tags: #feature #test #3d #streaming
-- Next: Trace one edit through model, external maps, skeleton, clips, material variants, shader
-  stages, proxies and HLOD. Reconcile declared and discovered graph edges with renderer-specific
-  mesh and texture cooks.
+- Progress: Graph manifests distinguish the named reader, its input paths and ranges, and
+  its declared dependency names. Equivalent content can still share a cooked pack. A lookup
+  follows only the discovery manifest of its own reader, including compatible older manifests.
+- Validated: Two equal-content texture files share one pack publication and retain three
+  invalidation targets each after reopening the cache. Before the fix, the second file had
+  zero targets. An edit recooks only its texture, material and zone, and the result matches
+  a clean build byte for byte. Equal recipes discovering relative maps in separate zones
+  resolve their own maps without overwriting an older reader's manifest.
+- Next: Trace one edit through a glTF model, its external maps, skeleton, clips, material
+  variants, shader stages, proxies and HLOD. Reconcile graph edges with the renderer's mesh
+  and texture cooks.
 - Evidence: Cook.Graph records discovered dependencies but the renderer also produces assets
   through separate paths.
 - Done when: For each edit compare incremental output with an independent clean build. Explain

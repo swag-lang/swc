@@ -551,14 +551,14 @@ internal impl TerrainRefinement
         .wanted.add({tile, streamed.primitive, origin, priority, distance, factor, quads, width, file.bounds})
     }
 
-    private mtd const requestedFactor(tile: u64)->u32
+    private mtd const requestOf(tile: u64)->maybe *const TerrainPatchRequest
     {
-        for request in .wanted where request.tile == tile
+        for ref request in .wanted where request.tile == tile
         {
-            return request.factor
+            return request
         }
 
-        return 0
+        return null
     }
 
     private mtd const settled(maxPatches: u64)->bool
@@ -569,9 +569,13 @@ internal impl TerrainRefinement
             return false
         }
 
-        for ref patch in .patches where not patch.visible or patch.blend < 1 or .requestedFactor(patch.request.tile) != patch.request.factor
+        for ref patch in .patches
         {
-            return false
+            let request = .requestOf(patch.request.tile)
+            if not patch.visible or patch.blend < 1 or not request or request.factor != patch.request.factor
+            {
+                return false
+            }
         }
 
         return true
@@ -600,13 +604,42 @@ internal impl TerrainRefinement
         }
     }
 
-    private mtd const hasRoomForPatch(limit, budget, used: u64)->bool
+    // Counts the replacement only after the old buffers and their exclusive topology retire.
+    // Zero means the requested upgrade cannot fit.
+    private mtd const residentAfterUpgrade(request: *const TerrainPatchRequest, active: *const TerrainPatch, limit, budget, used: u64)->u64
     {
-        for ref request in .wanted where not .patchAt(request.tile)
+        let layout = TerrainPatchLayout.of(request.quads, request.factor)
+        let buildTopology = .topologyAt(request.quads, request.factor) == Swag.U64.Max
+        let previous = ref .topologies[active.topology]
+        let current = active.bytes + (previous.users == 1 ? previous.bytes : 0)
+        let remaining = used - current
+        return layout.fits(limit, budget, remaining, buildTopology) ? remaining + layout.bytes(buildTopology) : 0
+    }
+
+    private mtd const hasPatchWork(maxPatches, limit, budget, used: u64)->bool
+    {
+        for ref patch in .patches
         {
-            if .fittingFactor(request, limit, budget, used)
+            let request = .requestOf(patch.request.tile)
+            if not patch.visible or patch.blend < 1 or not request or request.factor < patch.request.factor
             {
                 return true
+            }
+
+            if request.factor > patch.request.factor and .residentAfterUpgrade(request, patch, limit, budget, used)
+            {
+                return true
+            }
+        }
+
+        if .patches.count + .retired.count < maxPatches
+        {
+            for ref request in .wanted where not .patchAt(request.tile)
+            {
+                if .fittingFactor(request, limit, budget, used)
+                {
+                    return true
+                }
             }
         }
 
@@ -641,12 +674,12 @@ internal impl TerrainRefinement
             return
         }
 
-        // If only new patches need work, reject the batch when none can fit.
+        // Reject new patches and upgrades that cannot fit while the frame is still recording.
         // Use fresh counters after joining if the sample admits a request.
-        if heightsCurrent and .settled(.patches.count + .retired.count)
+        if heightsCurrent
         {
             let memory = renderer.pendingMeshMemory()
-            if memory.resident != Swag.U64.Max and not .hasRoomForPatch(limit, memory.budget, memory.resident)
+            if memory.resident != Swag.U64.Max and not .hasPatchWork(options.maxPatches, limit, memory.budget, memory.resident)
             {
                 return
             }
@@ -669,15 +702,11 @@ internal impl TerrainRefinement
             let materialHeight = renderer.materialTable[primitive.material].terrainLayers[0] != 0
             if active
             {
-                let layout = TerrainPatchLayout.of(request.quads, request.factor)
-                let buildTopology = .topologyAt(request.quads, request.factor) == Swag.U64.Max
-                // Reserve the additional bytes in priority order. The replacement can
-                // allocate only after the previous buffers have retired.
-                let previous = ref .topologies[active.topology]
-                let current = active.bytes + (previous.users == 1 ? previous.bytes : 0)
-                if layout.fits(limit, budget, used - current, buildTopology)
+                // Reserve the additional bytes in priority order.
+                let next = .residentAfterUpgrade(request, active, limit, budget, used)
+                if next
                 {
-                    used += layout.bytes(buildTopology) - current
+                    used = next
                 }
                 else
                 {
@@ -741,7 +770,8 @@ internal impl TerrainRefinement
             remaining -= 1
             let patch = ref .patches[remaining]
 
-            let wanted = .requestedFactor(patch.request.tile) == patch.request.factor
+            let request = .requestOf(patch.request.tile)
+            let wanted  = request and request.factor == patch.request.factor
             if not wanted and patch.blend == 0
             {
                 .removeAt(cells, remaining)

@@ -22,8 +22,10 @@ using Core, Core.Math
     settings.autoExposure.enabled = true
     settings.autoExposure.adaptationSpeed = 3
     settings.volumetricFog = {enabled: true, density: 0.1, wind: {2, 0, 0}, slices: 16}
-    let span = 1.0_f32 / 30
-    var timing: [3] RenderViewTiming = [{span, span / 2}, {span / 2, span / 4}, {span / 4, span / 8}]
+    let span   = 1.0_f32 / 30
+    let origin = RenderViewClockSample{100_000_000, 100_000_000}
+    var previous: [3] RenderViewClockSample = [origin, origin, origin]
+    var timing:   [3] RenderViewTiming
     var views: [3] RenderView
     defer
     {
@@ -46,9 +48,19 @@ using Core, Core.Math
     var batch: Array!{RenderView}
     for tick in 1_u32 to 4
     {
+        // The display advances every slice. The fixed-step simulation advances every other slice.
+        let step  = cast(f64, span) / 4
+        let clock = RenderViewClockSample{origin.displaySeconds + cast(f64, tick) * step,
+                                          origin.simulationSeconds + cast(f64, tick / 2) * step}
         batch.clear()
         for view, index in views where tick % (4_u32 >> index) == 0
         {
+            timing[index] = expect clock.elapsedSince(previous[index])
+            if tick % 2
+            {
+                Swag.require(timing[index].simulationSeconds == 0)
+            }
+
             batch.add(view)
         }
 
@@ -56,6 +68,7 @@ using Core, Core.Math
         for view, index in views where tick % (4_u32 >> index) == 0
         {
             let state = unwrap renderer.stateOf(view.view)
+            previous[index] = clock
             exposure[index] *= 1 - state.post.exposurePass.resolving.limits.z
             fade[index] += state.levelFades.step
         }
@@ -83,6 +96,12 @@ using Core, Core.Math
     Swag.require(Math.abs(still.screenSpace.fogDrift.x - span) < 1e-6)
     Swag.require(Math.abs(fixed.levelFades.step - FramePacing.FrameSeconds) < 1e-6)
     Swag.require(Math.abs(fixed.screenSpace.fogDrift.x - span - 2 * FramePacing.FrameSeconds) < 1e-6)
+
+    let zero = RenderViewClockSample{}
+    requireError(try RenderViewClockSample{-1e-100, 0}.elapsedSince(zero), Errors.BadParameterError)
+    requireError(try RenderViewClockSample{0, -1}.elapsedSince(zero), Errors.BadParameterError)
+    requireError(try RenderViewClockSample{1e100, 0}.elapsedSince(zero), Errors.BadParameterError)
+    requireError(try RenderViewClockSample{0, Swag.F64.NaN}.elapsedSince(zero), Errors.BadParameterError)
 
     let submitted = device.batches.count
     for invalid in [RenderViewTiming{-1, 0}, RenderViewTiming{0, -1}, RenderViewTiming{Swag.F32.NaN, 0}, RenderViewTiming{0, Swag.F32.Inf}]

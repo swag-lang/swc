@@ -4,30 +4,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 [Prism backlog](std.prism.md)
 
-### std.prism.frame.001 — Let a game host submit a frame on its own device
-
-- Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Trace an accepted request through a partial native submission when the host stops
-  sending requests, including the terminal failure and work the host can still retire.
-- Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
-  is internal and may run on a later call. View.request updates the latest wanted frame.
-- Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
-  CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
-  and retire partial work with waitForUses without another render request. Tests distinguish
-  skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
-  Scheduled batches initialize reports after their predecessors, including when a predecessor
-  cancels the batch. A host graph checks that reusing a slice preserves the first batch's
-  report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
-  A rejected schedule preserves the tickets the host still needs from the preceding batch.
-  A headless Vulkan host submits the latest of two queued requests and takes one borrowed
-  frame with that serial. A subsequent accepted failure reports its serial and error in
-  View.status without publishing an image. View.takeFrame returns zero for completions
-  that supply no CPU image, including a borrowed frame or a failed readback.
-- Done when: A host submits and observes a frame without a Prism-owned window or calls into
-  renderer internals. Every accepted serial has one terminal outcome even when no later frame
-  arrives. Retain the standalone and synchronous paths with matching output.
-- Related: std.prism.058, std.prism.frame.005, std.prism.frame.007
-
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
 - Tags: #design #test #rendering #api #3d
@@ -42,6 +18,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The functional replay matches exposure, fade progress and fog drift at 30, 60 and 120 Hz,
   including skipped views, slow simulation and a pause. Vulkan confirms that a paused view
   can adapt its exposure beside another view that holds its exposure and fog.
+- Progress: `RenderViewClockSample.elapsedSince` computes the delays from a host's display and
+  simulation samples in double precision. The fixed-step replay renders some simulation ticks
+  twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
+  submitted sample. Backward, nonfinite and overflowing durations are rejected.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -186,7 +166,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
   graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
-  live accesses even when an older version is dead.
+  live accesses even when an older version is dead. The liveness fixture covers a diagnostic
+  after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
+  replacement as its producer. An earlier live reader keeps the earlier producer.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -255,7 +237,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched at 128, 512 and 2,048 resources for all three layouts. A graph test checks reuse
   at offset zero and two adjacent placements in the gap before a higher live range.
 - Evidence: beginExecution still compiles each execution. Existing pools and memory requirement
-  caches reuse allocations and descriptions.
+  caches reuse allocations and descriptions. The profiler measures six child phases under
+  `compile graph`, including queue selection and pruning separately from binding and barriers.
+  In the 8,192-body host recording replay with three workers, median compilation was 4.60 µs
+  for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
+  Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
+  and pruning each took less than 0.25 µs in the median for either view.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -489,8 +476,21 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
   full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
   included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
-- Next: Compare dirty-only entity columns and full columns in a host replay. Measure the
-  density crossover and tail under live simulation scheduling.
+- Evidence: Eight paired Release runs compared full and dirty-only columns on four logical
+  CPUs. Requiring 4,096 edits before checking for parallel work, down from 32,768, moved
+  the 4,260-edit dirty column's p50 from 0.84 to 0.52 ms and p99 from 1.50 to 0.81 ms
+  with two competing jobs. An 8,192-edit dirty column moved from 1.18 to 0.75 ms p50
+  and 1.76 to 1.16 ms p99. An 8,192-row full column with 82 changes still runs serially
+  after selection, with p50 moving from 79 to 85 microseconds. The two column forms
+  preserve the same placements and publish one journal entry per effective change.
+- Progress: Very sparse unordered columns track only the live slots they mention. In eight
+  paired Release runs with 1,048,576 slots, an eight-row column with four changed slots
+  moved from 2.20 to 0.66 microseconds p50 and 4.63 to 1.12 microseconds p99. With 32
+  rows and 16 changed slots, p50 moved from 3.62 to 2.06 microseconds. The functional
+  test checks winner order, stale generations and unchanged final edits through both kinds
+  of duplicate tracking.
+- Next: Measure the cost of producing the dirty column inside a live game simulation,
+  including its frame-to-frame change density and worker contention.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.

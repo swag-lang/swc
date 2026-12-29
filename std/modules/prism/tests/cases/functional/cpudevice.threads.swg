@@ -23,7 +23,7 @@ using Core, Core.Math, Gpu.Vulkan
     var shared: Array!{Pixel.Image}
     for mode in 2
     {
-        let device = expect Prism.openCpuDevice({checkShaders: true})
+        let device = expect Prism.openCpuDevice({checkShaders: testShaderChecks()})
         defer CpuDevice.close(device)
         Swag.require(device.usesThreadPool(), "a device shares its work between threads unless it is told not to")
         device.useThreadPool(mode == 1)

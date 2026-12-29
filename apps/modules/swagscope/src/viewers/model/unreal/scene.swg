@@ -30,6 +30,7 @@ private struct SceneReader
     mounts:          ProjectMounts
     loaded:          HashTable!{String, s32}
     blueprintMeshes: HashTable!{String, BlueprintMesh}
+    unavailableBlueprints: HashSet!{String}
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
     lighting:        LightingReader
@@ -730,7 +731,7 @@ private impl SceneReader
     mtd blueprintMesh(package: *const Package, object: ObjectExport)->BlueprintMesh fail
     {
         let path = blueprintPath(package, object)
-        if path.isEmpty()
+        if path.isEmpty() or .unavailableBlueprints.contains(path)
         {
             return {}
         }
@@ -742,17 +743,19 @@ private impl SceneReader
             return cached.value
         }
 
+        let blueprint = catch .loadBlueprint(path) as error
+        {
+            try checkCancellation()
+            .unavailableBlueprints.add(path)
+            .lastAssetError = String.from(Errors.message(error))
+            .result.report.add(path, .Blueprint, .Unavailable, .lastAssetError)
+            return {}
+        }
+
         var result: BlueprintMesh
         catch
         {
-            let file = try projectAsset(ref .mounts, path)
-            if not File.exists(file)
-            {
-                fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
-            }
-
-            let blueprint = try loadAssetFile(ref .mounts, file)
-            let index     = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
+            let index = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
             if index >= 0
             {
                 var template: Component
@@ -773,6 +776,17 @@ private impl SceneReader
 
         .blueprintMeshes[key] = result
         return #move result
+    }
+
+    mtd loadBlueprint(path: string)->Package fail
+    {
+        let file = try projectAsset(ref .mounts, path)
+        if not File.exists(file)
+        {
+            fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
+        }
+
+        return try loadAssetFile(ref .mounts, file)
     }
 
     mtd componentMesh(package: *const Package, reference: s32, skeletal = false)->u32 fail

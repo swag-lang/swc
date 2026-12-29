@@ -62,10 +62,16 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   device exercises a sampled-depth limit of one sample under a four-sample request.
   The camera and graph agree on the effective count. A Vulkan fixture compares the
   capability's result with the target created under format-specific limits.
+- Progress: `DeviceFeatures` reports dynamic front face and depth bias independently. Indexed
+  and mesh material draws choose shared mirrored pipelines from the winding capability, and
+  shadow pipelines choose recorded or baked bias from the bias capability. A recording-device
+  test alternates baked winding and dynamic winding and checks the pipeline handle and draw
+  flag. A separate fixture enables dynamic bias while retaining baked winding and checks the
+  bias in the recorded shadow pass.
 - Next: Wrap the same IDevice in a forwarding implementation including its optional services.
   Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
-  scenes. Inventory every concrete cast and move dynamic front face, depth bias and other
-  backend operations behind focused capabilities.
+  scenes. Inventory the remaining concrete casts and move the backend operations behind focused
+  capabilities.
 - Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a
   supported device can change path selection.
 - Done when: Direct and wrapped runs select identical passes, uploads, draws and images. Disable

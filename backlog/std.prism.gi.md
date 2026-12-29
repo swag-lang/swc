@@ -2955,22 +2955,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   history keeps accumulating.
 - Related: std.prism.gi.109
 
-### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
-
-- Tags: #bug #rendering #3d
-- Evidence: any traced emitter switches metallic transparent
-  receivers from multiplying the coverage of the first four
-  partial blockers to a stochastic nearest-hit trace. A lone
-  25 percent film changes from 0.75 visibility to a binary
-  result per ray even when the added emitter is out of reach.
-- Next: compare the raw short-ray visibility through that
-  film with and without a remote emitter, including a view
-  with temporal accumulation disabled. Keep a nearby emitter
-  as a reflected-emission control.
-- Done when: a remote emitter leaves the short visibility
-  stable and reachable emission still appears in the metal.
-- Related: std.prism.materials.001
-
 ### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
 
 - Tags: #bug #rendering #3d #streaming

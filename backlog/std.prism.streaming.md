@@ -1278,6 +1278,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the resource's aligned size. A two-heap dispatch fixture verifies that a 64 MiB image can
   reach its alternate heap and that a 4 KiB buffer fits after a refused 64 MiB commitment.
   The allocation limit, incompatible type masks and device-loss results remain enforced.
+- Progress: Without driver budget telemetry, Vulkan reports each heap's tracked commitments
+  by memory type. The streaming budget sees nonlocal staging on its own heap.
+  A two-heap fixture holds a 64 MiB image and a 64 MiB upload pool with two live ranges.
+  The previous fallback attributed 128 MiB to the local heap. The fixture now reports
+  64 MiB on each heap.
+  Releasing one upload retains the pool commitment. Releasing both and the image returns
+  the two usage values to zero. Measured budgets still use the driver's values.
 - Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
   headroom with compatible heap headroom and record sample age, intervening commitments and
   per-heap refusals in the streaming scheduler.

@@ -108,6 +108,12 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             Console.println("Sequence light ", channel.target, " ", light.kind, " ", channel.path,
                             " intensity ", light.intensity, " color ", light.color)
         }
+        for channel in clip.channels where channel.path.isTransform()
+        {
+            let transform = pose.nodePose(channel.target)
+            Console.println("Sequence transform ", channel.target, " ", scene.nodes[channel.target].name, " ", channel.path,
+                            " position ", transform.position, " orientation ", transform.rotation, " scale ", transform.scale)
+        }
     }
 
     if reportAll

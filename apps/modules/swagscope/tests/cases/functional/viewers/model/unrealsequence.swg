@@ -65,3 +65,39 @@ func sequenceCurve(interpolation: u8, end: s32 = 200, channelRate: s32 = 60000)-
         Swag.require(rejected)
     }
 }
+
+#test
+{
+    var axes: [3] SequenceCurve
+    axes[0].hasDefault = true
+    axes[0].defaultValue = 15
+    axes[1].sampler.times.add([0_f32, 0.4_f32, 1_f32])
+    axes[1].sampler.values.add([-36_f32, 42_f32, 0_f32])
+    axes[2].sampler.times.add([0_f32, 1_f32])
+    axes[2].sampler.values.add([0_f32, 270_f32])
+    var sampler = expect bakeSequenceTransform(axes, {}, .Rotation, {0, 100}, 0.01)
+    Swag.require(sampler.times.count > 3 and sampler.times.back() == 1)
+
+    var scene: Prism.Scene
+    scene.nodes.add({})
+    scene.roots.add(0)
+    var clip: Prism.Animation
+    clip.samplers.add(#move sampler)
+    clip.channels.add({target: 0, path: .Rotation, sampler: 0})
+    scene.animations.add(#move clip)
+    let rig = Prism.AnimationRig.create(ref scene)
+    var pose = Prism.AnimationInstance.create(ref rig)
+    pose.players.add({clip: 0, looping: false})
+
+    // Compare a source key and a point between unrelated axis keys. The yaw takes
+    // the authored long way around rather than a single shortest quaternion arc.
+    let pitches = [42_f32, 35_f32, 0_f32]
+    for time, index in [0.4_f32, 0.5_f32, 1_f32]
+    {
+        pose.players[0].time = time
+        pose.evaluateNodes()
+        let pitch = pitches[index]
+        let expected = unrealRotation({pitch, 270 * time, 15})
+        Swag.require(Math.abs(pose.nodePose(0).rotation.dot(expected)) > 0.999999)
+    }
+}

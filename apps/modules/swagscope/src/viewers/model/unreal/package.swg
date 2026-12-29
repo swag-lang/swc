@@ -33,6 +33,7 @@ struct Property
 {
     nameIndex: u32
     typeIndex: u32
+    arrayIndex: u32
     data:      [..] const u8 = []
     truth:     bool
 }
@@ -518,7 +519,7 @@ impl Package
         }
 
         var kind: u32
-        var size: u32
+        var size, arrayIndex: u32
         var truth = false
         if .version >= 1012
         {
@@ -543,7 +544,7 @@ impl Package
             truth = (flags & 0x10) != 0
             if flags & 1
             {
-                try reader.skip(4)
+                arrayIndex = try reader.number!{u32}()
             }
 
             if flags & 2
@@ -560,7 +561,7 @@ impl Package
         {
             kind = try .readName(reader)
             size = try reader.number!{u32}()
-            try reader.skip(4)     // Array index.
+            arrayIndex = try reader.number!{u32}()
             switch .name(kind)
             {
             case "StructProperty": try reader.skip(24)
@@ -581,7 +582,7 @@ impl Package
             }
         }
 
-        deref result = {nameIndex: name, typeIndex: kind, truth: truth}
+        deref result = {nameIndex: name, typeIndex: kind, arrayIndex: arrayIndex, truth: truth}
         return {true, size}
     }
 

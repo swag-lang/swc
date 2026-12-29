@@ -3,6 +3,7 @@
 //! Not supported: ProRes RAW, whose streams share nothing but the name, and slices taller than one macroblock.
 //! Role: This file owns the syntax above the slice layer and the names of the profiles.
 //
+#global #[Swag.StrictSafety]
 #global namespace ProRes
 #global internal
 
@@ -149,18 +150,18 @@ impl FrameHeader
         var at = FixedHeaderSize
         if loadsLuma
         {
-            Memory.copy(ref .lumaWeights, frame.buffer + at, MatrixSize)
+            Slice.copy(.lumaWeights, frame[at until at + MatrixSize])
             at += MatrixSize
         }
         else
         {
-            Memory.set(ref .lumaWeights, DefaultWeight, MatrixSize)
+            Slice.fill(.lumaWeights, DefaultWeight)
         }
 
         .chromaWeights = .lumaWeights
         if loadsChroma
         {
-            Memory.copy(ref .chromaWeights, frame.buffer + at, MatrixSize)
+            Slice.copy(.chromaWeights, frame[at until at + MatrixSize])
         }
 
         return size

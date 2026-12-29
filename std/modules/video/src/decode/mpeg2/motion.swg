@@ -174,7 +174,7 @@ impl SliceDecoder
     private mtd readComponent(predictor: s32, code: u32)->s32 fail
     {
         var delta: s32
-        if not .reader.code(MotionDeltas.buffer, MotionCodeBits, ref delta)
+        if not .reader.code(MotionDeltas, MotionCodeBits, ref delta)
         {
             fail InvalidFormatError{"MPEG-2 macroblock states an unknown motion code"}
         }

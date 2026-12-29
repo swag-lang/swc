@@ -3,6 +3,7 @@
 //! Not supported: 4:4:4 sampling, D pictures, and the scalable extensions.
 //! Role: This file owns the headers above the slice layer and the geometry and timing they state.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 

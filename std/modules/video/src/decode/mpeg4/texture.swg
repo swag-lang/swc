@@ -124,8 +124,8 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
         return false
     }
 
-    let data   = unwrap reader.data + (at >> 3)
-    let word   = cast(u32, Swag.byteSwap(cast([*] const u16, data)[0]))
+    let byte   = at >> 3
+    let word   = cast(u32, Swag.byteSwap(Slice.loadAt!{u16}(reader.data, byte)))
     let offset = cast(u32, at & 7)
     let bits   = (word >> (7 - offset)) & 511
     var code   = 0_u32
@@ -135,7 +135,7 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
     }
     else if at + 24 <= reader.bitEnd
     {
-        let expanded = ((word << 8) | cast(u32, data[2])) >> (11 - offset)
+        let expanded = ((word << 8) | cast(u32, reader.data[byte + 2])) >> (11 - offset)
         code = prefixes.codes[expanded & 8191]
     }
 
@@ -175,7 +175,7 @@ func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u
         // This inner loop calls nothing, so its state stays in registers.
         while bitPos + 64 <= bitEnd
         {
-            let word   = cast([*] const u64, unwrap data + (bitPos >> 3))[0]
+            let word   = Slice.loadAt!{u64}(data, bitPos >> 3)
             let window = Swag.byteSwap(word) << (bitPos & 7)
             let code   = prefixes.codes[coefficientCodeIndex(cast(u32, window >> 51))]
             if code

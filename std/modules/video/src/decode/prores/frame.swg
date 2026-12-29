@@ -2,6 +2,7 @@
 //! Supported: 4:2:2 and 4:4:4 frames at the depth they are decoded with, and planar export with alpha at that depth or in eight bits.
 //! Role: This file owns picture storage and its export to what a reader returns.
 //
+#global #[Swag.StrictSafety]
 #global namespace ProRes
 #global internal
 
@@ -34,7 +35,7 @@ impl Frame
 {
     // Sizes the planes for one frame, keeping what is already the right size.
     mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, alpha: AlphaForm)
-        where ends .deepAlpha
+        where ends me
     {
         .width  = header.width
         .height = header.height
@@ -67,6 +68,8 @@ impl Frame
     // Hands the visible picture over as eight-bit planes, reduced with the rounding every deeper
     // format of this module uses.
     mtd const writePlanar(target: *PlanarFrame)
+        where ends target
+        where lends target
     {
         target.resize(cast(s32, .width), cast(s32, .height), .is444 ? 0 : 1, fullHeightChroma: not .is444)
         target.studioRange = true
@@ -79,24 +82,27 @@ impl Frame
 
     // Gives `target`, which holds the colour of this frame, the alpha it was decoded with.
     mtd const writeAlpha(target: *PlanarFrame)
+        where ends target.alpha
     {
         let width = cast(u64, .width)
         target.alpha.resize(.alpha.isEmpty() ? 0 : width * cast(u64, .height))
         for row in target.alpha.count / width
         {
-            Memory.copy(target.alpha.storage() + row * width, .alpha.storage() + row * .strides[0], width)
+            let from = row * .strides[0]
+            Slice.copy(target.alpha.toSlice()[row * width until (row + 1) * width], .alpha.toSlice()[from until from + width])
         }
     }
 
     private mtd const writePlane(index: u64, target: [..] u8, width: u64)
+        where lends target
     {
-        let source = .planes[index].storage()
+        let source = .planes[index].toSlice()
         let stride = .strides[index]
         let shift  = .depth() - 8
         let rows   = Swag.partsOf(target[until width * .height], width)
-        parallel for |source, rows, stride, width, shift| row in rows.count()
+        parallel for |source, rows, stride, shift| row in rows.count()
         {
-            reduceRow(rows[row].buffer, source + row * stride, width, shift)
+            reduceRow(rows[row], source[row * stride until row * stride + rows[row].count], shift)
         }
     }
 
@@ -124,16 +130,17 @@ impl Frame
 }
 
 // Writes one row of samples as bytes, without their `shift` lowest bits, rounded.
-func reduceRow(target: [*] u8, source: [*] const u16, width: u64, shift: u32)
+func reduceRow(target: [..] u8, source: [..] const u16, shift: u32)
 {
+    let width    = target.count
     let rounding = cast(u16, 1_u32 << (shift - 1))
     let packed   = Simd.splat(rounding)
     var column   = 0_u64
     while column + 16 <= width
     {
-        let first  = cast #bit(Simd.S16x8, (Simd.load(source + column) + packed) >> shift)
-        let second = cast #bit(Simd.S16x8, (Simd.load(source + column + 8) + packed) >> shift)
-        Simd.store(target + column, Simd.packUnsigned(first, second))
+        let first  = cast #bit(Simd.S16x8, (Slice.loadAt!{Simd.U16x8}(source, column) + packed) >> shift)
+        let second = cast #bit(Simd.S16x8, (Slice.loadAt!{Simd.U16x8}(source, column + 8) + packed) >> shift)
+        Slice.storeAt(target, column, Simd.packUnsigned(first, second))
         column += 16
     }
 

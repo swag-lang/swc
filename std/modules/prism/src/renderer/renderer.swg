@@ -214,6 +214,7 @@ struct Renderer
     cooking:                             CookChoices     // What is cooked into `cookCache`.
     assetDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
+    pipelineAdoption:                    maybe Gpu.IPipelineAdoption
     interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
@@ -339,9 +340,13 @@ impl Renderer
             result.settings.headlight        = 1
         }
 
-        if device is VulkanDevice as vulkan where options.deferMaterialPipelines and not thumbnail
+        if options.deferMaterialPipelines and not thumbnail
         {
-            result.deferredPipelines = vulkan
+            result.pipelineAdoption = catch cast(maybe Gpu.IPipelineAdoption, device) orelse null
+            if device is VulkanDevice as vulkan
+            {
+                result.deferredPipelines = vulkan
+            }
         }
 
         result.toneMapPipeline = try device.createPipeline(toneMapDesc())

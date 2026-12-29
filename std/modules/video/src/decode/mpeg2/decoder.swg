@@ -69,7 +69,7 @@ impl Decoder
         padded.reserve(config.count + PayloadPadding)
         padded.add(config)
         padPayload(ref padded)
-        try .readUnit(padded.toSlice()[until config.count], false)
+        try .readUnit(padded.toSlice(), config.count, false)
         if not .hasSequence
         {
             fail InvalidFormatError{"MPEG-2 track has no sequence header"}
@@ -107,7 +107,7 @@ impl Decoder
         .pendingField       = 0
         .skipsBidirectional = skipsBidirectional
         .hasSkipped         = false
-        try .readUnit(payload.toSlice()[until size], true)
+        try .readUnit(payload.toSlice(), size, true)
         if .hasSkipped
         {
             return
@@ -146,8 +146,10 @@ impl Decoder
     }
 
     // Walks the start codes of one unit. A picture is decoded once all its slices are known.
-    private mtd readUnit(bytes: [..] const u8, decodesPictures: bool) fail
+    private mtd readUnit(padded: [..] const u8, size: u64, decodesPictures: bool) fail
     {
+        // The bit readers take the padding too; the start codes are in the unit alone.
+        let bytes = padded[until size]
         var hasPicture: bool
         .slices.clear()
         var at = nextStartCode(bytes, 0)
@@ -156,7 +158,7 @@ impl Decoder
             let code   = bytes[at + 3]
             let start  = at + StartCodeSize
             let end    = nextStartCode(bytes, start)
-            var reader = BitReader.create(bytes.buffer, start, end)
+            var reader = BitReader.create(padded, start, end)
             at = end
             if code >= CodeFirstSlice and code <= CodeLastSlice
             {
@@ -171,7 +173,7 @@ impl Decoder
             // Any other code past the slices ends the picture they belong to.
             if hasPicture and not .slices.isEmpty()
             {
-                try .decodePicture(bytes)
+                try .decodePicture(padded)
                 hasPicture = false
             }
 
@@ -216,7 +218,7 @@ impl Decoder
                 fail InvalidFormatError{"MPEG-2 picture has no slice"}
             }
 
-            try .decodePicture(bytes)
+            try .decodePicture(padded)
         }
     }
 
@@ -271,7 +273,7 @@ impl Decoder
     }
 
     // Decodes the gathered slices as one frame, or as one field of it.
-    private mtd decodePicture(bytes: [..] const u8) fail
+    private mtd decodePicture(padded: [..] const u8) fail
     {
         if .picture.kind == PictureBidirectional and .skipsBidirectional
         {
@@ -298,7 +300,7 @@ impl Decoder
         .covered.fill(0)
 
         let slice = SliceDecoder{
-            reader: BitReader.create(bytes.buffer, 0, 0),
+            reader: BitReader.create(padded, 0, 0),
             picture: ref .picture,
             weights: ref .weights,
             scan: .picture.alternateScan ? Mpeg4.ScanAlternateVerticalPaired.buffer : Mpeg4.ScanZigzagPaired.buffer,
@@ -312,7 +314,7 @@ impl Decoder
             isMpeg1: .sequence.isMpeg1,
             isFrame: isFrame,
             is422: .sequence.chromaFormat == Chroma422}
-        try .decodeSlices(bytes, slice, mbCount)
+        try .decodeSlices(padded, slice, mbCount)
         .slices.clear()
         .pendingField = isFrame or isSecond ? 0 : .picture.structure
     }
@@ -390,7 +392,7 @@ impl Decoder
 
     // Decodes every slice, on several threads when the rows allow it, and checks that together
     // they cover the picture.
-    private mtd decodeSlices(bytes: [..] const u8, first: SliceDecoder, mbCount: u32) fail
+    private mtd decodeSlices(padded: [..] const u8, first: SliceDecoder, mbCount: u32) fail
     {
         let rows = cast(u64, first.mbHeight)
 
@@ -404,7 +406,7 @@ impl Decoder
             var count = 0_u32
             for slice in .slices
             {
-                let reader = BitReader.create(bytes.buffer, slice.start, slice.end)
+                let reader = BitReader.create(padded, slice.start, slice.end)
                 count += try lane.decode(reader, slice.row, .sequence.height)
             }
 
@@ -412,7 +414,7 @@ impl Decoder
             return
         }
 
-        var context = SliceContext{me, bytes, first, 0}
+        var context = SliceContext{me, padded, first, 0}
         try parallel for |ref context| row in rows
         {
             let decoder = context.decoder
@@ -421,7 +423,7 @@ impl Decoder
             for index in decoder.rowSlices[row] until decoder.rowSlices[row + 1]
             {
                 let slice  = decoder.slices[index]
-                let reader = BitReader.create(context.bytes.buffer, slice.start, slice.end)
+                let reader = BitReader.create(context.bytes, slice.start, slice.end)
                 count += try lane.decode(reader, slice.row, decoder.sequence.height)
             }
 

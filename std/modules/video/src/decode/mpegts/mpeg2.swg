@@ -38,7 +38,7 @@ impl Mpeg2Parser
     {
         let count = Math.min(unit.head.count, HeaderBytes)
         Memory.copy(cast([*] u8, storage), unit.head.buffer, count)
-        return Mpeg2.BitReader.create(cast([*] const u8, storage), 1, HeaderBytes)
+        return Mpeg2.BitReader.create(deref storage, 1, HeaderBytes)
     }
 
     // Keeps a unit of the sequence header for the decoder, with the zeros the splitter took off.

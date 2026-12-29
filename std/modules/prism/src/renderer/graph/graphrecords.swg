@@ -56,8 +56,23 @@ impl GraphRecords
         .ranges.clear()
         .ranges.resize(lists)
         var slots = 0_u64
-        for pass in passes where pass.live and pass.recordSlots
+        var limit = 0_u64
+        for pass in passes where pass.live and pass.recordSlots and pass.listCount
         {
+            if not slots
+            {
+                let descriptors = device.features().maxBindlessBuffers
+                limit = descriptors ? descriptors - 1 : 0     // The descriptor table reserves index zero.
+            }
+
+            let reservation = cast(u64, pass.listCount) * pass.recordSlots
+            if reservation > limit - slots
+            {
+                let message = Format.toString("render graph pass '%' brings the record reservation to % slots, above the limit of %",
+                                              pass.name, slots + reservation, limit)
+                fail Errors.BadParameterError{Errors.mkString(message)}
+            }
+
             for part in pass.listCount
             {
                 .ranges[pass.firstList + part] = {first: slots, capacity: pass.recordSlots}
@@ -68,11 +83,6 @@ impl GraphRecords
         if not slots
         {
             return
-        }
-
-        if slots >= device.features().maxBindlessBuffers
-        {
-            fail Errors.BadParameterError{"the graph reserves more record descriptors than the device supports"}
         }
 
         for ref owned, index in .buffers

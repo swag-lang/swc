@@ -297,25 +297,37 @@ impl IRenderPass for RecordWriterPass
     defer graph.release(gpu)
     graph.itemsPerList = 1
     graph.balancing = false
-    graph.begin()
+    func declare(graph: *RenderGraph, buffer: BufferHandle, desc: BufferDesc)->GraphPass
+    {
+        graph.begin()
 
-    let intermediate = graph.createBuffer("intermediate", desc)
-    let initialized = graph.createBuffer("initialized", desc)
-    let output = graph.importBuffer("output", buffer)
-    let first = graph.addPass("many lists without records", .Compute)
-    graph.write(first, intermediate)
-    graph.splitPass(first, 1024)
-    let unused = graph.addPass("unused reservation", .Compute, recordSlots: 2)
-    graph.read(unused, intermediate)
-    graph.write(unused, initialized)
-    let last = graph.addPass("split writer", .Compute, recordSlots: 6)
-    graph.read(last, initialized)
-    graph.write(last, output)
-    graph.splitPass(last, 4)
+        let intermediate = graph.createBuffer("intermediate", desc)
+        let initialized = graph.createBuffer("initialized", desc)
+        let output = graph.importBuffer("output", buffer)
+        let first = graph.addPass("many lists without records", .Compute)
+        graph.write(first, intermediate)
+        graph.splitPass(first, 1024)
+        let unused = graph.addPass("unused reservation", .Compute, recordSlots: 2)
+        graph.read(unused, intermediate)
+        graph.write(unused, initialized)
+        let last = graph.addPass("split writer", .Compute, recordSlots: 6)
+        graph.read(last, initialized)
+        graph.write(last, output)
+        graph.splitPass(last, 4)
+        return first
+    }
 
+    discard declare(ref graph, buffer, desc)
     var idle = RecordWriterPass{}
     var writer = RecordWriterPass{5}
     let recorders: [3] IRenderPass = [ref idle, ref idle, ref writer]
+    device.featureSet.maxBindlessBuffers = 26
+    requireError(try graph.execute(gpu, recorders), Errors.BadParameterError,
+                 message: "render graph pass 'split writer' brings the record reservation to 26 slots, above the limit of 25")
+    Swag.require(graph.records.buffers.isEmpty() and device.batches.isEmpty() and device.flushes == 0)
+
+    device.featureSet.maxBindlessBuffers = 27
+    let first = declare(ref graph, buffer, desc)
     expect graph.execute(gpu, recorders)
     Swag.require(graph.passes[first.id - 1].listCount == 1024)
     Swag.require(graph.records.buffers.count == 1)

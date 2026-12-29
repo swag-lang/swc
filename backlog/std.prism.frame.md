@@ -305,6 +305,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Graph passes declare records per list. The graph allocates records only for live
   writers, flushes the envelope of slots written, and rejects an excess write before submitting.
   If submission fails after accepting a batch, its ticket still protects the upload buffer.
+  An excessive total names the first live pass that crosses the limit, the total requested
+  slots and the available limit before recorder jobs begin.
 - Evidence: A fixture with 1,024 zero-record lists, one unused reservation and four split writers
   reserves 26 KiB and 26 descriptors, down from 4,116 KiB and 4,116 descriptors with fixed slots.
   It writes five records per split list and flushes 23 KiB. A separate fixture keeps the first

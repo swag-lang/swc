@@ -1139,12 +1139,22 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.103 — Resolve shallow fronts on bounded water meshes
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Next: compare the fixed 64 × 64 simulated grid in [WaterPass](../std/modules/prism/src/renderer/water/waterpass.swg)
-  with aspect-aware spacing and local refinement around wet fronts and breaker folds.
-  Hold the simulation fixed, then increase solver resolution alone as a control.
-- Evidence: the preview spans Alder Lake's 136² cells at 25 cm with 53.1 cm mesh spacing.
-  Alder Run's 110 × 168 cells at 22 cm give 37.8 and 57.8 cm along the mesh axes.
-  Fragment samples can resolve features missing from the silhouette.
+- Evidence: [WaterPass](../std/modules/prism/src/renderer/water/waterpass.swg) keeps the 64 × 64
+  shallow grid for oceans, square bodies and fields the mesh already samples at solver density.
+  On detailed rectangles with at least a 1.5:1 aspect ratio, it doubles tessellation along the
+  longer axis. The near-plane mask and surface use the same grid. Each rectangular orientation
+  allocates one shared 96 KiB index buffer on demand, with no ocean ring indices.
+- Evidence: On Alder Run's 110 × 168 solver at 22 cm per cell, the longitudinal mesh step falls
+  from 57.8 to 28.9 cm with the 37.8 cm transverse step held constant. In the 840 × 472
+  river-contact shot, mean RGB error against a 128 × 192 render grid with the same solver and
+  time falls from 2.97 to 1.98 display codes, and from 8.15 to 5.60 around the rock. Trading
+  transverse resolution for longitudinal resolution at the original triangle budget increased
+  the error on this shot. Alder Lake retains its 53.1 cm mesh spacing.
+- Evidence: In alternating 640 × 360 lavapipe runs with 4× MSAA (46 warmed frames per build),
+  the median water surface pass stayed at 31.8 ms and its p95 rose from 37.6 to 46.4 ms.
+  Whole-frame GPU p95 measured 272.7 to 279.0 ms.
+- Next: Compare the rectangular grid at 16,384 triangles with local refinement around wet
+  fronts and breaker folds. Hold the simulation fixed, then increase solver resolution alone.
 - Done when: reduce projected front and crest error against a dense reference at a
   recorded triangle budget. Check dry banks, grazing views, camera crossings and
   matching mask geometry. Report surface time and peak geometry bytes per body.

@@ -215,6 +215,7 @@ func nullableStringCaseRank(state: NullableStringCase)->s32
     var insideRange   = cast #bit(SignedState, 0_s32)
     var unnamedText:   TextState
     var namedEmpty:    TextWithEmpty
+    Swag.memset(ref unnamedText, 0, #sizeof(unnamedText))
 
     Swag.require(isReadyOrDone(NonZeroState.Ready))
     Swag.require(not isReadyOrDone(unnamedNumber))

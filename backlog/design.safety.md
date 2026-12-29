@@ -980,7 +980,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locks and atomics cannot go to two tasks, although one such object can.
 - Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
   is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
-- Waiting files of `video`: no codec is converted. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
+- Waiting files of `video`: of the picture codecs, only `h264/transform.swg` is converted; the other H.264 pixel kernels still take pointers. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
   through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
 - `pixel/src/poly/poly2tri.swg` is ready and not marked: once it is strict, `image/filter/applykernel.gpu.swg` and `image/stats/histogram.gpu.swg` are refused
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
@@ -1000,15 +1000,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   signature tells that a function calls through an interface, or no implementation of such a method can do so, directly or not. Nothing in the repository uses
   `never recurses` today: the owner can choose which.
 - Done when: the program above is refused.
-- Related: design.safety.007
-
-### design.safety.018 — A closed enum over a text or an aggregate can still hold zero
-
-- Tags: #safety #language #soundness
-- Problem: an enum over numbers that has no member worth zero takes its first member as default value. An enum whose values are texts or aggregates still
-  holds zero by default, which none of its members can be: a `maybe string` enum without a null member is one.
-- Next: give them the same default, which is a constant of the module data and not a number.
-- Done when: a variable, a field and an array element of such an enum hold its first member.
 - Related: design.safety.007
 
 ### design.safety.019 — Two right programs that the threads checker refuses

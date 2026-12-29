@@ -1408,6 +1408,8 @@ internal impl VulkanDevice
             .arrayTextures                     = true
             .sampledDepthSamples               = me.sampleCounts & cast(u32, me.sampledDepthAttachment.sampleCounts)
             .sampledDepth                      = .sampledDepthSamples != 0
+            .dynamicFrontFace                  = true
+            .dynamicDepthBias                  = true
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .rgba32FloatBlend                  = fullColor.optimalTilingFeatures & blendable == blendable

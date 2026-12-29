@@ -375,6 +375,40 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(Utf8.contains(encoded, "\"frameRequest\"") and Utf8.contains(encoded, "\"simulationTick\""), encoded)
 }
 
+// The device profile is discoverable and reports startup state in a headless command catalog.
+#test
+{
+    var view:   Prism.View
+    var camera: Prism.OrbitCamera
+    let provider = Prism.ViewCommands{view: ref view, camera: ref camera,
+                                      cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+
+    let name = Prism.ViewCommands.DeviceProfile.name
+    var listed = false
+    for entry in catalog.entries("main") where entry.spec.name == name
+    {
+        listed = not entry.disabled and entry.spec.description.count != 0
+    }
+
+    Swag.require(listed)
+    var read = false
+    expect catalog.run("main", name, [], func|ref read|(value) fail
+    {
+        if value is Prism.ViewDeviceProfile as profile
+        {
+            read = not profile.opened and profile.adapterId.isNull() and profile.enabledExtensions.isEmpty()
+        }
+    })
+    Swag.require(read)
+    requireError(try catalog.run("main", name, ["unused"]), Errors.BadParameterError)
+
+    let encoded = expect Mcp.runTargetCommand(ref catalog, "{\"target\":\"main\",\"name\":\"prism.view.deviceProfile\"}")
+    Swag.require(Utf8.contains(encoded, "\"opened\"") and Utf8.contains(encoded, "\"queueFamilies\"") and
+                 Utf8.contains(encoded, "\"enabledExtensions\""), encoded)
+}
+
 // Profile status and invalid combinations are handled by the view command without opening a device.
 #test
 {

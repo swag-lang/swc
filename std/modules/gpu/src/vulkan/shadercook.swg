@@ -418,17 +418,15 @@ public impl VulkanDevice
             return null
         }
 
-        var vertex   = KeptStage.of(desc.shaders.vertex)
-        var fragment = KeptStage.of(desc.shaders.fragment)
-        let key      = preparedKey(desc.shaders.vertex, desc.shaders.fragment, desc.shaders.name)
+        let key = preparedKey(desc.shaders.vertex, desc.shaders.fragment, desc.shaders.name)
         if let existing = .findPrepared(false, key, state) where not retryFailed or not .discardFailedPreparation(existing)
         {
             return existing
         }
 
         let job = .newPrepared(false, key)
-        job.vertex   = #move vertex
-        job.fragment = #move fragment
+        job.vertex   = KeptStage.of(desc.shaders.vertex)
+        job.fragment = KeptStage.of(desc.shaders.fragment)
         job.state    = #move state
         .queuePrepared(job)
         .startPipelines()

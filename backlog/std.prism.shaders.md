@@ -425,6 +425,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   three packs are delivered to its share, and the recovered graphics pipeline draws the
   reference pixel. The paused caller takes no shared hits. Duplicate requests reuse the
   pending or ready job, and the replay sees zero compiles, waits or validation messages.
+- Progress: A queued graphics preparation owns its stage text once. Repeating the request
+  reuses that copy. In six paired launches with two 256 KiB stages and 5,000 polls,
+  stage-sized allocations fall from 10,000 to zero and median polling time falls from
+  327.79 to 232.60 ms. At 64 KiB per stage the median falls from 81.70 to 63.46 ms.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.

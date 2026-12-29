@@ -991,6 +991,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
   reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
+- VC-1 (`decode/vc1/frame.swg`), right code refused: a struct literal with `[..] u8` views of `Array!{u8}` fields of `me`, whose other field is an
+  `Array!{Vector}`, gives "the bytes of 'Vector' leave the function"; a function that returns each view, `where result from plane`, passes.
+- VP9 `decoder.swg` and `tile.swg` wait: the presented picture is a view of a sibling field of the decoder, and tile tasks write one frame by columns.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 

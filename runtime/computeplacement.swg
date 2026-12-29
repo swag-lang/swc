@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Swag
 
 // Measured rates for the specific workload and device. An Auto call with no profile uses CPU.

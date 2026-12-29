@@ -83,6 +83,7 @@ private func __linuxUnsigned(bytes: [..] const u8, offset: *u64)->(u64, bool)
 // System and process CPU counters use USER_HZ ticks. Memory has an independent validity bit:
 // inaccessible procfs never turns into fabricated free capacity or an idle CPU.
 func __hostWorkPressure()->Swag.WorkPressure
+    where never locks
 {
     var result: Swag.WorkPressure
     var buffer: [8192] u8

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Math, Swag
@@ -61,7 +62,7 @@ public func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode
 
     var smallBins: [64] u8
     var largeBins: Array!{u8}
-    var itemBins = Swag.makeSlice(ref smallBins[0], smallBins.count)
+    var itemBins: [..] u8 = smallBins
     if boxes.count > smallBins.count
     {
         largeBins.resize(boxes.count)

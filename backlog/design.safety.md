@@ -967,13 +967,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
-- Read on 2026-12-29 after `strict/exchange.swg`: `slice/sort.swg` cannot be marked before a step of the bootstrap has that rule, which the swaps of
-  its instances need. Tried, to apply then: `insertionSort` lifts a value out only under `#static if isRecordValue(#typeof(T))`, and exchanges with
-  `swap` otherwise, so that no permutation of a loop has to be inferred; `where never locks` on every function of the file, `quickSort` and `sortIn`
-  included since a recursion is otherwise said to take any lock, and on `opCompare` of `String` and `Int128`; `clauses.txt` then has a line of
-  `Core.Slice.sort` to remove. `sema` of `core` alone and its 1888 tests passed so, but `sema` of `std` and `apps` still refused the `swap` of
-  `insertionSort`, `siftDown`, `heapSort` and `quickSort` in instances of other modules, whose type the message does not name: find it first.
-  `priorityqueue.swg` waits for the same step, and `slice/treat.swg` has views of its closures said to escape in `transform`, `reduce` and `fold`.
+- Read on 2026-12-29 after the step of the bootstrap that has `strict/exchange.swg`: what holds `slice/sort.swg`, and `priorityqueue.swg` with it, is a
+  false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
+  keeps value`, then `func rec(value: *F) { inner(value) }` gives `strict_err_escaping_view`. Without `id` it is accepted, as with a `string` or a pointer in
+  place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
+  slice) is refused in every module that imports `core`. Fix this first. Then apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
+  `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
+  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
+  512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since
+  only the importers of `core` show these refusals. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `slice/treat.swg` has views
+  of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
 - Read on 2026-12-29 with the collections of `core` marked and `--file tests/cases/functional/clauses.swg`: two limits of the checker of the memory, that no

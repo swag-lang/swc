@@ -235,6 +235,15 @@ impl SceneReader
             }
         }
 
+        // A solid has no point: only joints that hold it whole can move it.
+        let influences = try readInfluences(builder, prim, 1)
+        if influences.isPresent() and influences.isRigid
+        {
+            var pointOf: Array!{u32}
+            pointOf.resize(shape.primitive.positions.count)
+            try influences.deal(builder, prim, ref shape.primitive, pointOf.toSlice())
+        }
+
         try .finishPrimitive(prim, bound, ref shape.primitive)
         var result: #returntype
         result.add(#move shape.primitive)

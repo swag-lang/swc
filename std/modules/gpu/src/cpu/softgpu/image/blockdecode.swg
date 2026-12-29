@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -12,7 +13,7 @@ using Core
 // decodes to the value its format documents for it, so every byte pattern is defined.
 
 // Stores an 8-bit RGBA texel, converting color to linear light for an sRGB format.
-func put8(texels: [*] Math.Vector4, index, r, g, b, a: u32, srgb: bool)
+func put8(texels: [..] Math.Vector4, index, r, g, b, a: u32, srgb: bool)
 {
     if srgb
     {
@@ -25,7 +26,7 @@ func put8(texels: [*] Math.Vector4, index, r, g, b, a: u32, srgb: bool)
 }
 
 // Decodes one four-by-four block of a compressed format into sixteen texels, row by row.
-func decodeBlock(format: Format, block: [*] const u8, texels: [*] Math.Vector4)
+func decodeBlock(format: Format, block: [..] const u8, texels: [..] Math.Vector4)
 {
     switch format
     {

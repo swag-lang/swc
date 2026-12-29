@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // The state of pipeline work before a worker takes it.

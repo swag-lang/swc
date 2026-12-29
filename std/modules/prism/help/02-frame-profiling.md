@@ -62,9 +62,10 @@ the trace uses the frame submission as its GPU start.
 A view's timeline capture keeps each measurement the profiler publishes, including when several
 frames' GPU results arrive together. Match the measurements to host request and presentation
 events by [[Prism.FrameStats.frameRequest]].
-An owned view polls for timings when it retires a readback. A borrowed view polls on the
-owner's [[Prism.View.drawBorrowedRequest]] step, even with no request waiting. This can collect
-the last frame's GPU result without rendering another frame.
+An owned view polls for timings when it retires a readback. If another queue is still busy,
+its worker continues polling until the remaining measurements are ready. A borrowed view polls
+on the owner's [[Prism.View.drawBorrowedRequest]] step, even with no request waiting. Both can
+collect the last frame's GPU result without rendering another frame.
 
 [[Prism.FrameProfiler.setPipelineStatistics]] requests per-pass counts of primitives and shader
 invocations on devices with [[Prism.DeviceFeatures.pipelineStatistics]]. The profiler adds the

@@ -72,6 +72,19 @@ impl SceneReader
             }
         }
 
+        let influences = try readInfluences(builder, prim, points.count)
+        if influences.isPresent()
+        {
+            var pointOf: Array!{u32}
+            pointOf.reserve(primitive.positions.count)
+            for vertex in primitive.positions.count
+            {
+                pointOf.add(cast(u32, vertex / 4))
+            }
+
+            try influences.deal(builder, prim, ref primitive, pointOf.toSlice())
+        }
+
         let inputs = builder.pointInputs(prim, "widths")
         var frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count, inputs)
         for ref offsets, frame in frames.offsets

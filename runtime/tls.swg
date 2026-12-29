@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Swag
 
 // Releases the copy a thread made of a thread-local global.
@@ -6,7 +7,10 @@ private func __releaseTlsVar(value: maybe *void)
 {
     if value
     {
-        __bootstrapFree(cast(maybe [*] void, value))
+        #[Swag.Trusted("The host gives back the block that '__tlsVarPtr' stored in the slot")]
+        {
+            __bootstrapFree(cast(maybe [*] void, value))
+        }
     }
 }
 
@@ -24,6 +28,8 @@ func __tlsAlloc()->u64
 
 #[Swag.Inline]
 func __tlsGetValue(id: u64)->maybe *void => __hostTlsGet(id)
+#[Swag.NeedsTrust("The slot keeps 'value', which is read back as the context of the thread"),
+  Swag.Trusted("The host only keeps the address, that the caller answers for")]
 func __tlsSetValue(id: u64, value: maybe *void)->bool => __hostTlsSet(id, value)
 
 // Returns the current thread's runtime context, lazily creating it on a thread the runtime has
@@ -57,11 +63,24 @@ private func __tlsCreatePtr(id: u64)->maybe *void
         return null
     }
 
-    Swag.memset(ptr, 0, size)
-    cast(*Swag.Context, ptr).runtimeTlsIdPlusOne = id + 1
-    if not __tlsSetValue(id, ptr)
+    #[Swag.Trusted("The block was just allocated with the size of a 'Context'")]
     {
-        __bootstrapFree(cast(maybe [*] void, ptr))
+        Swag.memset(ptr, 0, size)
+        cast(*Swag.Context, ptr).runtimeTlsIdPlusOne = id + 1
+    }
+
+    var isKept = false
+    #[Swag.Trusted("'ptr' is the context that was just made for this thread")]
+    {
+        isKept = __tlsSetValue(id, ptr)
+    }
+
+    if not isKept
+    {
+        #[Swag.Trusted("The slot did not take the block, so that nothing else holds it")]
+        {
+            __bootstrapFree(cast(maybe [*] void, ptr))
+        }
         return null
     }
 
@@ -111,10 +130,22 @@ func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: *const void)->ma
         return null
     }
 
-    Swag.memcpy(created, init, size)
-    if not __hostThreadStorageSet(id, created)
+    #[Swag.Trusted("The compiler gives the initial value of the global and its size, which is the size of the block")]
     {
-        __bootstrapFree(cast(maybe [*] void, created))
+        Swag.memcpy(created, init, size)
+    }
+    var isStored = false
+    #[Swag.Trusted("The host keeps the block for the thread, and gives it back to '__releaseTlsVar'")]
+    {
+        isStored = __hostThreadStorageSet(id, created)
+    }
+
+    if not isStored
+    {
+        #[Swag.Trusted("The slot did not take the block, so that nothing else holds it")]
+        {
+            __bootstrapFree(cast(maybe [*] void, created))
+        }
         return null
     }
 

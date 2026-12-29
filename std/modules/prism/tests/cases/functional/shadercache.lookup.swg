@@ -38,3 +38,55 @@ using Core, Gpu.Vulkan
     let found = cache.find({text: "the text of a stage", stage: .Compute})
     Swag.require(found.origin == .Missing)
 }
+
+// Exact stock geometry shares its ordinary pack without making old virtual packs unreadable.
+#test
+{
+    let shared = cookDirectory()
+    let legacy = cookDirectory()
+    defer
+    {
+        catch Directory.delete(legacy, recurse: true)
+        catch Directory.delete(shared, recurse: true)
+    }
+
+    var common, virtualOnly: ShaderCache
+    common.open({cook: {tiers: [{path: shared}]}})
+    virtualOnly.open({cook: {tiers: [{path: legacy}]}})
+
+    let modes: [5] struct { pass: ShadingPass, bits: u64, mesh, drawPages: bool } = [
+        {.Opaque, 0, false, false},
+        {.Depth, ShaderKey.PagedBit, false, true},
+        {.GBuffer, ShaderKey.DeformedBit, false, false},
+        {.Visibility, ShaderKey.PagedBit, true, true},
+        {.Shadow, ShaderKey.PagedBit, true, false}]
+    for mode in modes
+    {
+        var key = ShaderKey.forPass(mode.bits, mode.pass, false, false)
+        key.bits |= mode.bits
+        key.drawPages = mode.drawPages
+        let ordinary = surfaceStages(key, false, false, false, mode.mesh, false)
+        key.virtualBaseColor = true
+        let virtual = surfaceStages(key, false, false, false, mode.mesh, false)
+        let pairs: [3] struct {stage: Gpu.ShaderTextStage, regular, specific: string} = [
+            {.Vertex, ordinary.vertex, virtual.vertex},
+            {.Task, ordinary.task, virtual.task},
+            {.Mesh, ordinary.mesh, virtual.mesh}]
+        for pair in pairs where pair.regular.count
+        {
+            let source = Gpu.ShaderTextSource{pair.specific, pair.stage}
+            let regular = expect common.load({pair.regular, pair.stage})
+            let old = virtualOnly.cookMissing(source)
+            Swag.require(old.origin != .Missing and old.words.toSlice() == regular.toSlice())
+
+            let compiled = common.stats().compiled
+            let reused = expect common.load(source)
+            Swag.require(reused.toSlice() == regular.toSlice() and common.stats().compiled == compiled)
+            Swag.require(virtualOnly.find({pair.regular, pair.stage}).origin == .Missing)
+            Swag.require(virtualOnly.find(source).words.toSlice() == old.words.toSlice())
+
+            let edited = String.join(pair.specific, "\n")
+            Swag.require(sharedVirtualGeometry(edited, pair.stage).isEmpty())
+        }
+    }
+}

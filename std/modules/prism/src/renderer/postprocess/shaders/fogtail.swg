@@ -5,6 +5,13 @@
 
 const FogAuthoredInscattering = 1_u32 << 17
 
+impl LightRecord
+{
+    // The light kind's high half also stores the authored fog scattering gain.
+    mtd const fogScatteringScale()->f32 => 1 + cast #bit (f32, .kind & 0xFFFF0000)
+    mtd const scatteredIntensity()->F32x3 => .intensity * .fogScatteringScale()
+}
+
 // Composites the fog past the grid and applies any authored scattering colors.
 struct FogTail
 {
@@ -62,15 +69,16 @@ impl FogTail
         if (.lights.z & 1) != 0 and ambient.z > 0
         {
             let texels = bufferAt!{U32x4}(.lights.x)
-            let count  = texels[2].w
-            let first  = texels[3].x
+            let header = ref bufferAt!{LightDataHeader}(.lights.x)[0]
+            let count  = header.clusterCounts.w
+            let first  = header.sections.x
             for slot in count
             {
-                let record    = cast([*] const F32x4, ref texels[first + texels[4 + slot].x * 6 + 1])
-                let toward    = -record[0].xyz
+                let record    = cast(*const LightRecord, ref texels[first + header.directional[slot].x * 6])
+                let toward    = -record.direction
                 let reached   = Swag.exp(-heightOpticalDepth(profile.xyz, origin.y, toward.y, reach))
                 let scattered = reached * fogPhase(Swag.vecDot(ray, toward), bias) + (1 - reached) * ambient.z / (4 * Pi)
-                light += record[1].xyz * (scattered * ambient.z)
+                light += record.intensity * (scattered * (ambient.z * record.fogScatteringScale()))
             }
         }
 

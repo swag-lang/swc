@@ -206,8 +206,8 @@ impl ClusterCutTables
         discard .setResidency(number, dag, [], trackChanges: false)
     }
 
-    // Publishes newly read hierarchies into empty catalog entries. When both
-    // buffers have room, the ranges of the published hierarchies keep their offsets.
+    // Publishes newly read hierarchies into empty catalog entries. Existing ranges
+    // keep their offsets, copying their prefix on Vulkan when a buffer grows.
     mtd appendHeaders(device: IDevice, streaming: *MeshStreaming)->bool fail
     {
         let pending = streaming.newClusterHeaders.toSlice()
@@ -237,15 +237,28 @@ impl ClusterCutTables
             residency += dag.groups.count + dag.clusters.count * 3
         }
 
-        if (topology + 3) / 4 > .tables.count or (residency + 3) / 4 > .residency.count
+        let topologyCount = (topology + 3) / 4
+        let residencyCount = (residency + 3) / 4
+        let first = .residencyWords.count / 4
+        var nextTopology, nextResidency: ElementArray
+        defer #fail nextTopology.release(device)
+        defer #fail nextResidency.release(device)
+        if topologyCount > .tables.count or residencyCount > .residency.count
         {
-            return false
+            if device is VulkanDevice as vulkan
+            {
+                try growTable(vulkan, ref .tables, ref nextTopology, topologyCount, .topologyWords / 4)
+                try growTable(vulkan, ref .residency, ref nextResidency, residencyCount, first)
+            }
+            else
+            {
+                return false
+            }
         }
 
         // The written headers are the publication. If any write fails, the
         // next refresh rebuilds the catalog before another cut can use it.
         defer #fail .meshes.clear()
-        let first = .residencyWords.count / 4
         var words:      Array!{u32}
         var levels:     Array!{u32}
         var placements: Array!{ClusterPlacement}
@@ -258,7 +271,8 @@ impl ClusterCutTables
 
         discard elementsOf(ref words)
         let all = elementsOf(ref .residencyWords)
-        try .residency.writeAt(device, first, all[first until all.count])
+        let residencyTarget = nextResidency.buffer.isValid() ? ref nextResidency : ref .residency
+        try residencyTarget.writeAt(device, first, all[first until all.count])
 
         // The new tail and the disjoint header ranges share one topology upload.
         var writes: Array!{BufferWrite}
@@ -271,9 +285,29 @@ impl ClusterCutTables
             writes.add({offset: start * #sizeof(u32), data: data})
         }
 
-        try device.writeBufferRanges(.tables.buffer, writes.toSlice())
+        let target = nextTopology.buffer.isValid() ? nextTopology.buffer : .tables.buffer
+        try device.writeBufferRanges(target, writes.toSlice())
+        .tables.publishSnapshot(device, ref nextTopology)
+        .residency.publishSnapshot(device, ref nextResidency)
         .topologyWords += words.count
         return true
+    }
+
+    // Keeps the uploaded prefix on the device while reserving room for the append.
+    private func growTable(device: *VulkanDevice, current: *const ElementArray, next: *ElementArray, count, kept: u64) fail
+    {
+        if count <= current.count
+        {
+            return
+        }
+
+        let capacity = count + Math.min(ElementArray.SnapshotHeadroom, count / 4)
+        next.concurrentRead = current.concurrentRead
+        try next.replace(device, capacity, [], minimumCapacity: count)
+        if kept
+        {
+            try device.copyUploadBufferPrefix(current.buffer, next.buffer, kept * #sizeof(Vector4))
+        }
     }
 
     // Returns, for each group of `dag`, `BoundWords` words that bound the indices the wanted cut

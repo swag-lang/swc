@@ -653,7 +653,8 @@ private impl Renderer
             if request.explicitCamera or (system and system.initialized)
             {
                 frame.follow(state)
-                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device, water: request.waterBodies.count != 0)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device,
+                                  water: request.waterBodies.count != 0, viewNumber: index + 1)
             }
 
             if system and system.initialized and

@@ -795,6 +795,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: CPU frustum extraction normalizes in wider precision when a finite camera
   matrix would overflow or underflow the intermediate single-precision plane. The
   accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
+- Progress: An invalid host camera identifies its one-based view position in batch preflight.
+  The fixture rejects a malformed pose, lens or clip range before submitting any work and
+  retries both views after correcting the camera.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

@@ -1312,6 +1312,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Vulkan block, heap, offset and size. Replay a cancelled upgrade and a replacement still
   referenced by an older frame.
 - Evidence: File-read and decode spans share a load ID across coalesced requests.
+  Vulkan heap statistics distinguish queued, submitted and reusable stream staging.
   Renderer.memoryReport reports logical residency. Device allocation counters also include
   unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
 - Done when: At every sampled instant reconcile unique committed blocks with live ranges,

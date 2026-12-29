@@ -36,6 +36,11 @@ struct PartitionTrace
     physicsReady, physicsStart, physicsEnd:       u64
 }
 
+struct PartitionWorkers
+{
+    animation, physics: u64
+}
+
 // Writes CPU marks on one clock so jobs from two view reports can be compared.
 func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)
 {
@@ -133,6 +138,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
     let allowances: [3] u32 = [1, 2, 0]
     let priority: Swag.TaskPriority = mode == .SharedBackground ? .Background : .Normal
     var trace:    [PartitionCount] PartitionTrace
+    var threads:  [PartitionCount] PartitionWorkers
     var routes:   [BackgroundCount] f32
     let mutableBodies = bodies.toSlice()
     let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
@@ -170,12 +176,14 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
             let from            = partition * (BodyCount / PartitionCount)
             let partitionBodies = mutableBodies[from until from + BodyCount / PartitionCount]
             let timing          = ref trace[partition]
-            let animation       = graph.add(func|partitionBodies, timing, phase, traceViews|(job)
+            let workers         = traceViews ? ref threads[partition] : null
+            let animation       = graph.add(func|partitionBodies, timing, phase, workers|(job)
             {
                 timing.animationStart = Time.monotonicTicks()
-                if traceViews
+                if workers
                 {
                     timing.animationReady = job.readyAt()
+                    workers.animation = Env.Process.currentThreadId()
                 }
 
                 for ref body, index in partitionBodies
@@ -186,12 +194,13 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
                 timing.animationEnd = Time.monotonicTicks()
             })
-            let physics = graph.add(func|partitionBodies, timing, traceViews|(job)
+            let physics = graph.add(func|partitionBodies, timing, workers|(job)
             {
                 timing.physicsStart = Time.monotonicTicks()
-                if traceViews
+                if workers
                 {
                     timing.physicsReady = job.readyAt()
+                    workers.physics = Env.Process.currentThreadId()
                 }
 
                 for ref body in partitionBodies
@@ -203,7 +212,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                     }
                 }
 
-                if traceViews
+                if workers
                 {
                     timing.physicsEnd = Time.monotonicTicks()
                 }
@@ -314,6 +323,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                                    partition.physicsReady,
                                    partition.physicsStart,
                                    partition.physicsEnd)
+                    Console.printf("host workers % % % % %\n", cast(u32, mode), tick, index,
+                                   threads[index].animation, threads[index].physics)
                 }
 
                 traceRecording(ref renderer, mode, tick, tickViews, tickReports)

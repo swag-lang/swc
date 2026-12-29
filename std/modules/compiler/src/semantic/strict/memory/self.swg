@@ -397,7 +397,7 @@ impl MemoryChecker
                 return .Unknown
             }
 
-            if not .isOwnSource(.program.symbols[symbol].unit)
+            if .hidesStores(.program.symbols[symbol].unit)
             {
                 return .Itself
             }
@@ -548,11 +548,16 @@ impl MemoryChecker
         }
     }
 
-    // Returns whether a source is one that the checker reads, for this module.
-    private mtd const isOwnSource(unit: u32)->bool
+    // Returns whether the functions of a source can store what the checker does not see, for the function that is judged.
+    //
+    // An imported module that is compiled from its sources has here each of its functions that can run. Each one is judged and
+    // says what it stores, as those of the module of the judged function do. The program has no body of a module in a
+    // library. A generic of an imported module takes nothing for granted of a type of the module that is compiled.
+    private mtd const hidesStores(unit: u32)->bool
     {
         let source = ref .program!.units[unit]
-        return source.isStrict and source.module == .program.units[.info!.unit].module
+        return source.module != .program.units[.info!.unit].module and
+               (not source.isLazy or source.module == NoModule or .program.modules[source.module].isLibrary)
     }
 
     // ------------------------------------------------------------------------------------------------

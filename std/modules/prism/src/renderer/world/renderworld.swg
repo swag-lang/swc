@@ -874,19 +874,23 @@ impl RenderWorld
     // Returns the world-space box of every live instance.
     mtd const bounds()->Bounds
     {
-        var result: #returntype
-        if .boxes.isEmpty()
+        if not .liveCount
         {
-            return result
+            return {}
         }
 
+        return .liveCount == .meshes.count ? .slotBounds!{false}() : .slotBounds!{true}()
+    }
+
+    private mtd const slotBounds!{CheckLive: bool}()->Bounds
+    {
         // A lane load of a corner reads four floats, one past the last extent: the last box goes alone.
         let last = .boxes.count - 1
         let base = cast([*] const f32, cast(*const void, .boxes.storage()))
         const Stride = #sizeof(WorldBox) / #sizeof(f32)
         var lowest  = Simd.splat(Swag.F32.Max)
         var highest = Simd.splat(-Swag.F32.Max)
-        for index in last where not .boxes[index].isEmpty()
+        for index in last where (not CheckLive or .meshes[index] != NoMesh) and not .boxes[index].isEmpty()
         {
             let center = Simd.load(base + index * Stride)
             let extent = Simd.load(base + index * Stride + 3)
@@ -897,8 +901,12 @@ impl RenderWorld
         var low, high: [4] f32
         Simd.store(cast([*] f32, ref low), lowest)
         Simd.store(cast([*] f32, ref high), highest)
-        result = {{low[0], low[1], low[2]}, {high[0], high[1], high[2]}}
-        result.add(.boxes[last].toBounds())
+        var result = Bounds{{low[0], low[1], low[2]}, {high[0], high[1], high[2]}}
+        if not CheckLive or .meshes[last] != NoMesh
+        {
+            result.add(.boxes[last].toBounds())
+        }
+
         return result
     }
 

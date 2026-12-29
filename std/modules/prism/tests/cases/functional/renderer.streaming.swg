@@ -1513,6 +1513,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     }
 
     scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    scene.materials[0].setTexture(.ShaderColor0, {texture: 0})
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
 
@@ -1533,6 +1534,10 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(renderer.meshStreaming != null, "no mesh streams")
     settle(ref renderer)
     Swag.require(renderer.imageStreamingStats().complete == 1)
+    let record = ref renderer.materialTable[0]
+    let base = cast(u32, TextureSlot.BaseColor)
+    let shader = cast(u32, TextureSlot.ShaderColor0)
+    Swag.require(record.maps[base].x != 0 and Swag.vecAll(record.maps[shader] == record.maps[base]))
     let mesh = ref (unwrap renderer.meshStreaming).meshes[0]
     Swag.require(mesh.whole or mesh.resident < mesh.levels.count)
 

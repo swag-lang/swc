@@ -648,10 +648,14 @@ impl SceneBuilder
         let graph  = .graph
         let parent = .models[index].node
         var node   = Node{name: .scene.nodes[parent].name}
+
+        // A geometric transform places what the model holds, a camera or a light as well as a mesh.
+        let geometric = ModelTransform.readGeometric(graph, .models[index].object)
+        node.translation = geometric.position
         switch graph.classOf(attribute)
         {
         case "Camera":
-            node.rotation = Quaternion.fromAxisAngle(Vector3.UnitY, -Math.ConstF32.Pi / 2)
+            node.rotation = geometric.rotation.multiply(Quaternion.fromAxisAngle(Vector3.UnitY, -Math.ConstF32.Pi / 2))
             node.camera   = cast(u32, .scene.cameras.count)
             var camera = .cameraOf({graph, attribute})
             camera.name = node.name
@@ -668,13 +672,13 @@ impl SceneBuilder
                 return
             }
 
-            node.rotation = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
+            node.rotation = geometric.rotation.multiply(Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2))
             node.light    = cast(u32, .scene.lights.count)
             var light = .lightOf({graph, attribute})
             light.name = node.name
             if kind == AreaLight
             {
-                .sizeLight(ref light, .worldOf(index))
+                .sizeLight(ref light, geometric.toMatrix4x4().multiplied(.worldOf(index)))
             }
 
             .scene.lights.add(#move light)
@@ -821,6 +825,11 @@ impl SceneBuilder
             .kind      = kind
             .color     = reader.color("Color", {1, 1, 1})
             .intensity = cast(f32, Math.max(reader.real("Intensity", 100), 0) / 100)
+        }
+
+        if reader.real("CastLight", 1) < 0.5
+        {
+            result.intensity = 0
         }
 
         if reader.integer("EnableFarAttenuation", 0)

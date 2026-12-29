@@ -118,12 +118,12 @@ impl MeshBuilder
             let a       = positions[corners[0]]
             let b       = positions[corners[1]]
             let c       = positions[corners[2]]
-            let normal  = (b - a).cross(c - a).normalizedOrZero()
+            let normal  = unitFaceNormal(a, b, c)
             for corner, index in corners
             {
                 let place  = positions[corner]
-                let before = (positions[corners[(index + 2) % 3]] - place).normalizedOrZero()
-                let after  = (positions[corners[(index + 1) % 3]] - place).normalizedOrZero()
+                let before = unitVector(positions[corners[(index + 2) % 3]] - place)
+                let after  = unitVector(positions[corners[(index + 1) % 3]] - place)
                 shares.add(normal * Math.acos(Math.clamp(before.dot(after), -1, 1)))
                 result.add(normal)
                 points.add(pointOf[corner])
@@ -139,7 +139,7 @@ impl MeshBuilder
         let sums = groupedNormals(points.toSlice(), shares.toSlice(), masks.toSlice(), positions.count)
         for sum, corner in sums where not sum.isZeroEpsilon()
         {
-            result[corner] = sum.normalizedOrZero()
+            result[corner] = unitVector(sum)
         }
 
         return result

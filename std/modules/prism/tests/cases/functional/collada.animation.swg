@@ -209,3 +209,21 @@ func isNear(a, b: f32, tolerance: f32 = 1e-3)->bool => Math.abs(a - b) <= tolera
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
+
+// The times, values and tangents of a curve are numbers, and only its modes are names.
+#test
+{
+    const Nodes = "<node id=\"a\"><translate sid=\"t\">1 2 3</translate></node>"
+    for semantic in ["INPUT", "OUTPUT", "IN_TANGENT"]
+    {
+        var body = numbers("t", "0 2", 2)
+        body += names("m", "LINEAR LINEAR", 2)
+        body += names("bad", "x y", 2)
+        body += Format.toString("<sampler id=\"s\"><input semantic=\"%\" source=\"#bad\"/><input semantic=\"INPUT\" source=\"#t\"/><input semantic=\"OUTPUT\" source=\"#t\"/><input semantic=\"INTERPOLATION\" source=\"#m\"/></sampler><channel source=\"#s\" target=\"a/t.Y\"/>", semantic)
+        let animations = Format.toString("<animation>%</animation>", body)
+        var error: Swag.Error
+        discard catch load(animations.toString(), Nodes) into error
+        Swag.require(error.value() is Errors.InvalidFormatError, semantic)
+        Swag.require(Utf8.contains(Errors.message(error.value()), "needs numbers"), semantic)
+    }
+}

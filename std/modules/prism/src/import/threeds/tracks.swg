@@ -89,8 +89,8 @@ impl Track
         }
 
         // Keys that are not evenly spread share the speed of the mean segment.
-        let earlier = cast(f32, key.frame - .keys[index - 1].frame)
-        let later   = cast(f32, .keys[index + 1].frame - key.frame)
+        let earlier = cast(f32, cast(f64, key.frame) - .keys[index - 1].frame)
+        let later   = cast(f32, cast(f64, .keys[index + 1].frame) - key.frame)
         return result * (2 * (isLeaving ? later : earlier) / (earlier + later))
     }
 
@@ -127,8 +127,8 @@ impl Track
         return axis.isZero() ? Quaternion.Identity : Quaternion.fromAxisAngle(axis, RotationSign * .keys[index].value[3] * share)
     }
 
-    // Adds to `frames` those where the track needs a value, up to `last`.
-    mtd const listFrames(frames: *Array!{f64}, last: f64)
+    // Adds to `frames` those where the track needs a value, from `from` up to `last`.
+    mtd const listFrames(frames: *Array!{f64}, from, last: f64)
         where ends frames
     {
         if .keys.count < 2
@@ -138,10 +138,17 @@ impl Track
 
         // Splines and turns are followed frame by frame, or in a bounded number of steps.
         const MaxSteps = 4096_f64
-        let first = cast(f64, .keys.front().frame)
+        // The keys before `from` only shape the value there.
+        let first = Math.max(cast(f64, .keys.front().frame), from)
         let stop  = .repeats ? Math.max(last, .keys.back().frame) : cast(f64, .keys.back().frame)
-        let step  = Math.max(Math.ceil((stop - first) / MaxSteps), 1_f64)
-        for key in .keys
+        frames.add(first)
+        if stop < first
+        {
+            return
+        }
+
+        let step = Math.max(Math.ceil((stop - first) / MaxSteps), 1_f64)
+        for key in .keys where key.frame > first
         {
             frames.add(key.frame)
         }

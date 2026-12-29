@@ -39,6 +39,10 @@ impl Plane
 
     mtd at(x, y: s32)->[*] u8 => .pixels.storage() + cast(s64, ((y + 32) * .stride + x + 32))
 
+    // Where the sample at `x`, `y` stands in `pixels`.
+    #[Swag.Inline]
+    mtd const offset(x, y: s32)->u64 => cast(u64, (y + 32) * .stride + x + 32)
+
     #[Swag.Inline]
     mtd const referenceRow(y: s32)->[*] const u8
     {

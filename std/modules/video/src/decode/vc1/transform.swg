@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The inverse transforms of blocks of 8 or 4 samples a side, annex A.
 //! Not supported: This file does not dequantize coefficients.
@@ -66,16 +67,29 @@ private func pass4(rows: *Rows, bias: s32, shift: u32)
 }
 
 #[Swag.Inline]
-private func transpose(rows: *Rows) { Math.Simd.transpose8x8(cast(*[8] Math.Simd.U16x8, rows)) }
+private func transpose(rows: *Rows)
+{
+    var lanes: [8] Math.Simd.U16x8
+    for ref lane, index in lanes
+    {
+        deref lane = cast #bit(Math.Simd.U16x8, (deref rows)[index])
+    }
+
+    Math.Simd.transpose8x8(ref lanes)
+    for lane, index in lanes
+    {
+        (deref rows)[index] = cast #bit(Math.Simd.S16x8, lane)
+    }
+}
 
 // Transforms the `width` by `height` coefficients at the start of `block`, whose rows stand eight
 // apart, into differences.
-func inverse(block: [*] s16, width, height: u64)
+func inverse(block: [..] s16, width, height: u64)
 {
     var rows: Rows
     for ref row, index in rows
     {
-        deref row = Math.Simd.load(block + index * 8)
+        deref row = Slice.loadAt!{Math.Simd.S16x8}(block, index * 8)
     }
 
     transpose(ref rows)
@@ -100,49 +114,49 @@ func inverse(block: [*] s16, width, height: u64)
 
     for row, index in rows
     {
-        Math.Simd.store(block + index * 8, row)
+        Slice.storeAt(block, index * 8, row)
     }
 }
 
 // Transforms a block of 8 by 8 whose first coefficient is the only one.
-func inverseFlat(block: [*] s16)
+func inverseFlat(block: [..] s16)
 {
     let across = (12 * cast(s32, block[0]) + 4) >> 3
     let upper  = Math.Simd.splat(cast(s16, Math.clamp((12 * across + 64) >> 7, Swag.S16.Min, Swag.S16.Max)))
     let lower  = Math.Simd.splat(cast(s16, Math.clamp((12 * across + 65) >> 7, Swag.S16.Min, Swag.S16.Max)))
     for row in 4_u64
     {
-        Math.Simd.store(block + row * 8, upper)
-        Math.Simd.store(block + (row + 4) * 8, lower)
+        Slice.storeAt(block, row * 8, upper)
+        Slice.storeAt(block, (row + 4) * 8, lower)
     }
 }
 
 // Adds `width` by `height` differences, whose rows stand eight apart, to a prediction.
-func addDifferences(target: [*] u8, stride: u64, block: [*] const s16, width, height: u64)
+func addDifferences(target: [..] u8, stride: u64, block: [..] const s16, width, height: u64)
 {
     for row in height
     {
-        let line   = target + row * stride
-        let before = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, line)[0]))
-        let words  = Math.Simd.addSaturating(cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(before)), Math.Simd.load(block + row * 8))
+        let line   = row * stride
+        let before = cast #bit(Math.Simd.U8x16, Math.Simd.splat(Slice.loadAt!{u64}(target, line)))
+        let words  = Math.Simd.addSaturating(cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(before)), Slice.loadAt!{Math.Simd.S16x8}(block, row * 8))
         let pixels = Math.Simd.packUnsigned(words, words)
         if width == 8
         {
-            Math.Simd.storeLow8(line, pixels)
+            Slice.storeAt(target, line, cast #bit(Math.Simd.U64x2, pixels)[0])
         }
         else
         {
-            Math.Simd.storeLow4(line, pixels)
+            Slice.storeAt(target, line, cast #bit(Math.Simd.U32x4, pixels)[0])
         }
     }
 }
 
 // Writes the 8 by 8 differences of an intra block around `middle`.
-func storeSamples(target: [*] u8, targetStride: u64, block: [*] const s16, blockStride: u64, middle: s16)
+func storeSamples(target: [..] u8, targetStride: u64, block: [..] const s16, blockStride: u64, middle: s16)
 {
     for row in 8_u64
     {
-        let words = Math.Simd.addSaturating(Math.Simd.load(block + row * blockStride), Math.Simd.splat(middle))
-        Math.Simd.storeLow8(target + row * targetStride, Math.Simd.packUnsigned(words, words))
+        let words = Math.Simd.addSaturating(Slice.loadAt!{Math.Simd.S16x8}(block, row * blockStride), Math.Simd.splat(middle))
+        Slice.storeAt(target, row * targetStride, cast #bit(Math.Simd.U64x2, Math.Simd.packUnsigned(words, words))[0])
     }
 }

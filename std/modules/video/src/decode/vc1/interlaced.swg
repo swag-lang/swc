@@ -324,7 +324,7 @@ impl SliceDecoder
         let atY    = .row * side + y
         let source = ref .references[direction, 0, plane]
         let stride = .strides[plane]
-        let target = .targets[plane] + cast(u64, atY) * stride + cast(u64, atX)
+        let target = .targets[plane][cast(u64, atY) * stride + cast(u64, atX) to]
         let fromX  = atX + (vector.x >> 2)
         let fromY  = atY + (vector.y >> 2)
         let partX  = cast(s32, vector.x & 3)

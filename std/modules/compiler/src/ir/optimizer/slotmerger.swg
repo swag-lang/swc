@@ -27,6 +27,7 @@ private struct MergedPlace
     slot:    u32 = NoValue     // Index in the states, or `NoValue`
     offset:  s64
     isKnown: bool     // `offset` is the only one
+    isMixed: bool     // The definitions of a variable disagree
 }
 
 private struct Exposure
@@ -112,6 +113,10 @@ private impl SlotMerger
         if function.hasNewResult and not .definitions!.isVariable[0]
         {
             .places[0] = {slot: cast(u32, function.slots.count), isKnown: true}
+            if .definitions!.hasVariables
+            {
+                .findRepeatedPlaces(function)
+            }
         }
 
         for ref inst in function.code where writesValue(inst) and not .definitions!.isVariable[inst.dst]
@@ -143,6 +148,30 @@ private impl SlotMerger
 
             default:
                 break
+            }
+        }
+    }
+
+    // Each arm of a conditional expression can name the same destination slot. Establish that all writes
+    // agree before following addresses derived from it, even in a block that comes before one of the arms.
+    mtd findRepeatedPlaces(function: *IrFunction)
+    {
+        for ref inst in function.code where writesValue(inst) and inst.dst >= function.paramCount and .definitions!.writes[inst.dst] > 1
+        {
+            let place = ref .places[inst.dst]
+            if place.isMixed
+            {
+                continue
+            }
+
+            let offset = cast #bit(s64, inst.imm)
+            if inst.op != .SlotAddress or place.isKnown and (place.slot != inst.a or place.offset != offset)
+            {
+                deref place = {isMixed: true}
+            }
+            else
+            {
+                deref place = {slot: inst.a, offset: offset, isKnown: true}
             }
         }
     }
@@ -204,7 +233,7 @@ private impl SlotMerger
             switch inst.op
             {
             case .SlotAddress:
-                if .definitions!.isVariable[inst.dst]
+                if .places[inst.dst].slot == NoValue
                 {
                     .expose(inst.a, block, at)
                 }
@@ -371,6 +400,13 @@ private impl SlotMerger
         if not .isCandidate(function, ref copy) or
            .states[source.slot].isTaken or
            .states[into.slot].isTaken
+        {
+            return false
+        }
+
+        // The whole-function check for the result follows every arm. The local check for another
+        // slot only reasons about one block and still requires single definitions.
+        if into.slot != result and (.definitions!.isVariable[copy.a] or .definitions.isVariable[copy.b])
         {
             return false
         }

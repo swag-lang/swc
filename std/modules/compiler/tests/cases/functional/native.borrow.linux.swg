@@ -243,3 +243,88 @@ func requireConflict(source: string)
 
     Swag.require(calls == 3)
 }
+
+// Both value arguments come from the same stack slot. The pointer can write between them,
+// but a write reaching even the first byte of the last field must still fail.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        struct Row { first: Item, count: u64, last: Item }
+        #[Swag.NoInline]
+        func update(first: Item, target: *u64, last: Item)->u64
+        {
+            deref target = 31
+            return first.a + last.b
+        }
+        #main
+        {
+            var row = Row{first: {11, 12}, last: {13, 14}}
+            Swag.print(update(row.first, %, row.last), row.count)
+        }
+
+        """
+    let apart   = Format.toString(Source, "ref row.count")
+    let parsed  = ParsedSources.from([apart.toString()])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    requireCall(ref lowered.module, "update", false)
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "2531")
+    for address in ["ref row.first.b", "ref row.last.a", "cast(*u64, cast(u64, ref row.count) + 1)"]
+    {
+        let overlap = Format.toString(Source, address)
+        requireConflict(overlap.toString())
+    }
+}
+
+// The temporary's two writes need no protection after the read is proved harmless. Passing
+// its address to another function that saves it must keep both checks.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        var saved: u64
+        #[Swag.NoInline]
+        func save(item: *Item) { saved = cast(u64, item) }
+        #[Swag.NoInline]
+        func read(value: Item)->u64 => value.first + value.second
+
+        """
+    const Local  = """
+
+        func sum(i: u64)->u64 => read(Item{i, 5})
+
+        """
+    const Saved  = """
+
+        func sum(i: u64)->u64
+        {
+            var item = Item{i, 5}
+            save(ref item)
+            return read(item)
+        }
+
+        """
+    const Main   = "#main { Swag.print(sum(7)) }"
+    for escapes in [false, true]
+    {
+        let parsed  = ParsedSources.from([Source, escapes ? Saved : Local, Main])
+        let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        var calls = 0
+        for ref code in lowered.module.functions where code.name == "sum"
+        {
+            for inst in code.code where inst.op == .Call
+            {
+                calls += 1
+            }
+        }
+
+        Swag.require(calls == (escapes ? 4 : 1))
+    }
+}

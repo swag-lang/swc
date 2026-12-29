@@ -63,3 +63,16 @@ func bounded(values: [..] u32, index: u64)->u32 => values[index]
 
 // Right: to something less precise.
 func weaker(value: *u32)->*const u32 => value
+
+// Right: the braces of a result that the signature writes are not those of the body.
+#[Swag.Trusted("The caller gives two values")]
+func trustedPair(values: [*] const u32)->struct {first, second: u32}
+{
+    return {values[0], values[1]}
+}
+
+// Wrong: the reason ends with the body of its own function.
+func untrustedPair(values: [*] const u32)->struct {first: u32}
+{
+    return {values[0]}     // swc-expected-error {{strict_err_untrusted_operation}}
+}

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -18,7 +19,28 @@ const SigCtxPattern: [4, 16] u8 = [[2, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 // Context offsets in coefficient scan order. Rows zero through three are the neighbour patterns
 // for larger blocks, and row four is the dedicated 4x4 map.
 const SigCtxSmallBlock = 4_u32
-var SigCtxScan: [5, 3, 16] u8
+private const SigCtxScan = #run buildSigCtxScan()
+
+#[Swag.ConstExpr]
+private func buildSigCtxScan()->[5, 3, 16] u8
+{
+    var table: [5, 3, 16] u8
+    for order in 3_u32
+    {
+        for position in 16_u32
+        {
+            let inner = cast(u32, ScanY[2, order, position]) * 4 + cast(u32, ScanX[2, order, position])
+            for pattern in SigCtxSmallBlock
+            {
+                table[pattern, order, position] = SigCtxPattern[pattern, inner]
+            }
+
+            table[SigCtxSmallBlock, order, position] = SigCtxMap4x4[inner]
+        }
+    }
+
+    return table
+}
 
 // The explicitly coded residual prediction direction of an inter transform block.
 enum RdpcmMode: u8
@@ -74,11 +96,11 @@ impl Decoder
         #static if Wide
         {
             let range = sps.log2TransformRange(component)
-            Memory.set(ref .wideCoefficients, 0, cast(u64, (size * size)) * #sizeof(s32))
+            Slice.clear(.wideCoefficients[0 until size * size])
         }
         else
         {
-            Memory.set(ref .coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
+            Slice.clear(.coefficients[0 until size * size])
         }
 
         Memory.set(ref .coefficientRows, 0, #sizeof(.coefficientRows))
@@ -208,7 +230,7 @@ impl Decoder
             var coded = true
             if index < lastSubBlock and index > 0
             {
-                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(ref codedSubBlock[0], xS, yS, subBlockLog2, component)) != 0
+                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(codedSubBlock, xS, yS, subBlockLog2, component)) != 0
                 inferDcSignificant = true
             }
 
@@ -233,10 +255,10 @@ impl Decoder
             var base      = dcContext
             if not mapped
             {
-                base = .significanceContextBase(ref codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, ref pattern)
+                base = .significanceContextBase(codedSubBlock, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, ref pattern)
             }
 
-            let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
+            let contexts: [..] const u8 = SigCtxScan[pattern, scanIdx]
             let flagBase = CtxSigCoeffFlag + base
             if codedFlags and singleContext
             {
@@ -251,7 +273,7 @@ impl Decoder
             }
             else if codedFlags
             {
-                significant = .cabac.decisionRun(flagBase, contexts + 1, codedFlags - 1, significant)
+                significant = .cabac.decisionRun(flagBase, contexts[1 until codedFlags], significant)
 
                 // A sub-block coded without any other coefficient has its first one.
                 var hasFirst = 1_u32
@@ -348,8 +370,8 @@ impl Decoder
             var riceParam      = sps.persistentRiceAdaptation ? cast(u32, deref riceLevel >> 2) : 0_u32
             var lastAbsLevel   = 0_u32
             var firstRemaining = true
-            let positionsX     = cast([*] const u8, ref ScanX[2, scanIdx, 0])
-            let positionsY     = cast([*] const u8, ref ScanY[2, scanIdx, 0])
+            let positionsX: [..] const u8 = ScanX[2, scanIdx]
+            let positionsY: [..] const u8 = ScanY[2, scanIdx]
 
             pending = significant
             while pending
@@ -547,7 +569,7 @@ impl Decoder
     }
 
     // Returns the context of one `coded_sub_block_flag`, clause 9.3.4.2.4.
-    private mtd const codedSubBlockContext(coded: [*] const bool, xS, yS, subBlockLog2, component: u32)->u32
+    private mtd const codedSubBlockContext(coded: [..] const bool, xS, yS, subBlockLog2, component: u32)->u32
     {
         let limit   = (1_u32 << subBlockLog2) - 1
         var context = 0_u32
@@ -570,7 +592,7 @@ impl Decoder
     // Only the position inside the sub-block varies from one coefficient to the next: which
     // neighbouring sub-blocks are coded selects one of four patterns, and everything else adds a
     // constant. Both are answered once here, and a coefficient then reads one byte and adds it.
-    private mtd const significanceContextBase(coded: [*] const bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
+    private mtd const significanceContextBase(coded: [..] const bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
     {
         let limit    = (1_u32 << subBlockLog2) - 1
         var previous = 0_u32

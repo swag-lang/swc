@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 samples of both widths.
 //! Role: Moves groups of samples between a plane and wider lanes, for bytes at eight bits and words above.
 //
@@ -11,19 +12,9 @@ using Core, Core.Math
 func maximumSample!{T}(bitDepth: u32)->s32 => T == u8 ? 255_s32 : (1_s32 << bitDepth) - 1
 
 #[Swag.Inline]
-func fillSamples!{T}(destination: [*] T, value: T, count: u32)
+func fillSamples!{T}(destination: [..] T, value: T)
 {
-    #static if T == u8
-    {
-        Memory.set(destination, value, count)
-    }
-    else
-    {
-        for index in count
-        {
-            destination[index] = value
-        }
-    }
+    Slice.fill(destination, value)
 }
 
 // Divides by a power of two, to the nearest and upwards from the middle.

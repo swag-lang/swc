@@ -765,6 +765,17 @@ private impl ThreadChecker
 
         case .Wait:
             .report(.StrictErrUnboundedWait, inst.position, {"sym", nameOfCallee(program, callee)})
+
+            // A condition gives its lock back and takes it again, trusted or not: what was read before is old.
+            if cast(u32, inst.imm) == 2
+            {
+                let lock = .places.placeOf(.places.argumentOf(inst, 1))
+                for ref item in .held where item.place.isSame(lock)
+                {
+                    .waits.add({.at, item.at})
+                }
+            }
+
             return
 
         case .Gather:

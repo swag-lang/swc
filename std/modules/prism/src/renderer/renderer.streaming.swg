@@ -76,7 +76,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work()
+                if image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return false
                 }
@@ -263,7 +263,7 @@ internal impl Renderer
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
                                                 not renderer.awaitsStreamedAcceleration() and
                                                 renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
-                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.rayScene.traceMaterials, renderer.deferredPipelines)
+                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.rayScene.traceMaterials, renderer.pipelineAdoption)
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared, request.waterBodies), virtual)
                         renderer.retainSettledShadows(world)
                         prepared.shadowViews = renderer.shadows.viewCount
@@ -844,9 +844,13 @@ internal impl Renderer
                 return true
             }
 
-            for index in images.active.items where images.images[index].repairing or images.images[index].hasMip0Work()
+            for index in images.active.items
             {
-                return true
+                let image = ref images.images[index]
+                if image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                {
+                    return true
+                }
             }
         }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 blocks.
 //! Role: Describes the shapes of blocks and keeps the ones of a frame for their neighbors and its filters.
 //
@@ -210,17 +211,19 @@ impl BlockGrid
 
     #[Swag.Inline]
     mtd at(column, row: u32)->*BlockInfo
+        where lends me
     {
-        return .blocks.storage() + .cells.storage()[cast(u64, row) * .columns + column]
+        return ref .blocks[.cells[cast(u64, row) * .columns + column]]
     }
 
     // Returns the block that covers a cell, for code that only reads it.
     #[Swag.Inline]
     mtd const readAt(column, row: u32)->*const BlockInfo
+        where lends me
     {
-        return .blocks.storage() + .cells.storage()[cast(u64, row) * .columns + column]
+        return ref .blocks[.cells[cast(u64, row) * .columns + column]]
     }
 
     #[Swag.Inline]
-    mtd isDecoded(column, row: u32)->bool => .cells.storage()[cast(u64, row) * .columns + column] != 0
+    mtd isDecoded(column, row: u32)->bool => .cells[cast(u64, row) * .columns + column] != 0
 }

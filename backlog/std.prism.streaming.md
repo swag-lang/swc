@@ -814,14 +814,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   unpinned layer after its graphics and compute users retire. The atlas uploads both normal
   planes before it publishes their mapping. Only pipelines for bound materials compile
   virtual sampling. Masked virtual maps use hardware coverage in software visibility frames.
+  Materials using the same stable pack version and layer capacity share its atlas, page table
+  and resident pages. Each binding keeps a separate shader feedback ID range.
 - Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
   page table. It loads and replaces a fine page within that allocation. Raster fixtures
   compare the coarse, fine and authored colors. A held Graphics and Compute replay checks
-  that an attempted replacement changes neither the mapping nor the wait counter.
-- Next: Wire automatic demand in std.prism.streaming.163. Share atlas storage across textures
-  of the same format and sample virtual maps in traced material paths. Compare fixed-cache
-  bytes, sampling cost and visible misses to ordinary textures in std.prism.validation.036.
-  Keep small maps on the direct whole-mip path.
+  that an attempted replacement changes neither the mapping nor the wait counter. In the 32-binding
+  fixture, sharing one RGBA8 pack uses 995,840 recorded device bytes instead of 31,866,880,
+  or 995,704 Vulkan bytes instead of 31,862,528 on llvmpipe. An unbind keeps the allocation
+  live for the other materials, and a replaced file uses a new atlas. Repeated demands for
+  a shared one-layer cache publish only one replacement.
+- Next: Share physical layers across distinct packs of compatible format and page extent.
+  Automatic demand and traced reflection hits are available in std.prism.streaming.163.
+  Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
+  std.prism.validation.036. Keep small maps on the direct whole-mip path.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
 - Related: std.prism.streaming.001, std.prism.streaming.018, std.prism.streaming.019,
@@ -1482,7 +1488,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the active tails. Compare whole tails and virtual parents at equal physical commitment.
 - Evidence: At one layer, before device alignment, each such tail takes 21,872 bytes
   in BC7 or 87,380 in RGBA8. Ten thousand cost about 208.6 or 833.3 MiB. The planner
-  accounts for tails before allocating finer levels.
+  accounts for tails before allocating finer levels. A refused base keeps its ready delivery
+  and remains pending for idle service. When the base working set exceeds the budget, that
+  image retries after four plans.
 - Progress: Image streaming counters expose the active tail bytes, the minimum
   including whole images and the deficit against the current image budget. The
   planner reserves the floor first and skips finer candidates when there is no

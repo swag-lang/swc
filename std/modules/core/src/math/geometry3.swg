@@ -109,8 +109,22 @@ private func frustumPlane(worldToClip: Matrix4x4, axis: u32, side: f32)->Plane3
     }
 
     let length = normal.length()
-    Swag.assert(length > 0)
-    return Plane3{normal / length, -coefficients[3] / length}
+    if length >= Swag.F32.MinNormal and Math.isFinite(length)
+    {
+        return Plane3{normal / length, -coefficients[3] / length}
+    }
+
+    // A finite clip matrix may produce an out-of-range plane coefficient or length.
+    var wide: [4] f64
+    for row in 4
+    {
+        wide[row] = cast(f64, worldToClip.m[row, 3]) + cast(f64, side) * worldToClip.m[row, axis]
+    }
+
+    let magnitude = Math.sqrt(wide[0] * wide[0] + wide[1] * wide[1] + wide[2] * wide[2])
+    Swag.assert(magnitude > 0)
+    return Plane3{{cast(f32, wide[0] / magnitude), cast(f32, wide[1] / magnitude), cast(f32, wide[2] / magnitude)},
+                  cast(f32, -wide[3] / magnitude)}
 }
 
 // A sphere described by its center and nonnegative radius.

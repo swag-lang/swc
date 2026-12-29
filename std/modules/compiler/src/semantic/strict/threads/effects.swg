@@ -2135,7 +2135,6 @@ private const CallNames: [..] const struct {type: string, name: string, call: Th
     {"TaskGroup", "opDrop",                  .Join},
     {"Task",      "submit",                  .Start},
     {"Task",      "wait",                    .Join},
-    {"Task",      "waitUnlessCancelled",     .Join},
     {"Task",      "take",                    .Join},
     {"Task",      "opDrop",                  .Join},
     {"Work",      "submit",                  .Start},

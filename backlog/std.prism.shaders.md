@@ -570,6 +570,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   their own workspace. Device prerequisites can still use the full remaining budget
   when it is below the estimate. Two probe stages took a median 562 ms before and 347 ms
   after over six paired runs, with identical SPIR-V digests and 277 MiB peak reservations.
+- Progress: Raising a paused lane limit now admits queued preparations and essential material
+  cooks. Reducing the limit counts all running builds until they finish, including lanes
+  outside the new limit. Vulkan fixtures reproduce both scheduler faults and exercise
+  pause, resume and adoption over ten repeated runs.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.

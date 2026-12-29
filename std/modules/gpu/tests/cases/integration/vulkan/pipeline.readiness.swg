@@ -97,3 +97,84 @@ func preparedCompute() {}
         Swag.require(readiness.computePipelineStatus(running) == .Ready)
     }
 }
+
+func preparationStarted(device: *VulkanDevice)->bool
+{
+    Sync.scopedLock(ref device.pipelineLock)
+    return device.preparedJobs.count == 1 and device.preparedJobs[0].started
+}
+
+// Raising a paused limit starts admitted jobs without another enqueue or explicit cook wait.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let readiness = expect cast(IPipelineReadiness, gpu)
+    let compute   = ComputePipelineDesc{shaders: {compute: Swag.shaderOf(preparedCompute)}}
+    device.setPipelineConcurrency(0)
+    Swag.require(readiness.computePipelineStatus(compute) == .Pending and not preparationStarted(device))
+
+    device.setPipelineConcurrency(1)
+    Swag.require(preparationStarted(device), "resuming admission left queued preparation without a worker")
+    Threading.waitUntil("the queued compute stage becomes ready", func|readiness, compute = ref compute|()->bool
+    {
+        return readiness.computePipelineStatus(deref compute) == .Ready
+    })
+
+    let graphics = PipelineDesc{shaders: {vertex: Swag.shaderOf(preparedVertex), fragment: Swag.shaderOf(preparedFragment)},
+                                depthTest: false, depthWrite: false, attachments: {samples: 1, depth: false}}
+    device.setPipelineConcurrency(0)
+    let material = expect device.queueMaterialPipeline(graphics, essential: true)
+    defer gpu.destroyPipeline(material)
+    Swag.require(not expect device.materialPipelineReady(material))
+
+    device.setPipelineConcurrency(1)
+    Threading.waitUntil("the queued base material becomes drawable", func|device, material|()->bool
+    {
+        device.publishCompletedPipelines()
+        return expect device.materialPipelineReady(material)
+    })
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// A lane still active above a reduced limit counts against further admission.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let readiness = expect cast(IPipelineReadiness, gpu)
+    let compute   = ComputePipelineDesc{shaders: {compute: Swag.shaderOf(preparedCompute)}}
+    device.setPipelineConcurrency(2)
+    var occupied: VulkanPreparedPipeline
+    var started: bool
+    scope
+    {
+        scope
+        {
+            Sync.scopedLock(ref device.pipelineLock)
+            device.pipelineLanes[1].prepared = ref occupied
+        }
+
+        defer
+        {
+            Sync.scopedLock(ref device.pipelineLock)
+            device.pipelineLanes[1].prepared = null
+        }
+
+        device.setPipelineConcurrency(1)
+        discard readiness.computePipelineStatus(compute)
+        started = preparationStarted(device)
+    }
+
+    Swag.require(not started, "the running lane outside the new limit was not counted")
+    device.setPipelineConcurrency(2)
+    Swag.require(preparationStarted(device))
+    device.waitForShaderCooks()
+    Swag.require(readiness.computePipelineStatus(compute) == .Ready)
+    Swag.require(device.stats().validationMessages == 0)
+}

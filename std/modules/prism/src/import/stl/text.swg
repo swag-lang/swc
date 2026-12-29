@@ -45,13 +45,26 @@ private impl TextParser
                 try .readFacet()
 
             case .None:
-                .reader.skipLine()
-                .reader.advance()
+                .skipUnknownLine()
 
             default:
                 fail invalidError("STL line % has \"%\" outside a facet", .reader.line, .reader.token)
             }
         }
+    }
+
+    // Skips a line the format does not define. The colors some exporters write this way are not
+    // read, so the scene says so.
+    mtd skipUnknownLine()
+    {
+        if Latin1.compare(.reader.token, "color", ignoreCase: true) == 0 or
+           Latin1.compare(.reader.token, "colour", ignoreCase: true) == 0
+        {
+            .builder.scene.noteIgnored("STL color statements of a text file")
+        }
+
+        .reader.skipLine()
+        .reader.advance()
     }
 
     // Reads one facet, from the current `facet` to its `endfacet`.
@@ -89,9 +102,12 @@ private impl TextParser
                 .reader.advance()
                 return
 
-            case .None, .Normal:
+            case .Normal:
                 .reader.skipLine()
                 .reader.advance()
+
+            case .None:
+                .skipUnknownLine()
 
             case .Facet, .Solid, .EndSolid:
                 fail invalidError("STL line % has \"%\" before the end of a facet", .reader.line, .reader.token)

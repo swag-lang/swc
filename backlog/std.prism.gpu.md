@@ -382,6 +382,16 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   600 measured frames per variant.
 - Evidence: A shorter GPU pass can coincide with a longer frame when submission or simulation
   becomes critical.
+- Progress: The [paired host replay](../bench/render-benchmark/host/README.md#paired-submission-comparison)
+  runs caller, executor, executor and caller controls with matching mode order within each pair.
+  Each run warms for 120 ticks and measures 600 ticks per mode. It checks simulation and indexed
+  work by tick, counts changed submission totals and reports paired whole-tick differences.
+  One recording-device block with one of three workers held matched 7,200 ticks and kept the
+  batch counts equal. Standalone p95 was 2.27 and 3.02 ms across the two arms of this block.
+  A headless Lavapipe block with no workers held matched another 6,000 ticks with equal
+  batch counts and no synchronization diagnostics. The automatic-allowance p95 through
+  CPU graph join was 17.38 ms on the caller and 19.47 ms on the executor. The standalone
+  control measured 17.94 and 19.71 ms in the same block.
 - Done when: Publish p50/p95/p99 CPU critical path, locks, driver calls, whole GPU span,
   committed memory, presentation latency and slow frame traces. Record driver, clocks, thermals,
   enabled paths and unavailable counters. Set regression budgets from repeated runs on

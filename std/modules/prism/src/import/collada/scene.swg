@@ -255,6 +255,10 @@ impl SceneBuilder
         {
             .scene.noteIgnored(ExternalReference)
         }
+        else if url.count
+        {
+            .scene.noteIgnored(Format.toString("COLLADA instance of '%' that the document does not define", url))
+        }
     }
 
     private mtd const nodeOf(element: u32)->Node fail
@@ -363,6 +367,7 @@ impl SceneBuilder
         let shape    = Deformation.read(document, source)
         if shape.geometry == NoElement
         {
+            .scene.noteIgnored(Format.toString("COLLADA controller '%' without a geometry that the document defines", document.label(source)))
             return
         }
 
@@ -469,6 +474,12 @@ impl SceneBuilder
             if let known = bound.tryFind(symbol)
             {
                 material = document.target(known.value, "target", "material")
+                if material == NoElement
+                {
+                    .scene.noteIgnored(Format.toString("COLLADA material '%' that the document does not define",
+                                                       document.attribute(known.value, "target")))
+                }
+
                 for input in document.children(known.value, "bind_vertex_input") where document.attribute(input, "input_semantic") == "TEXCOORD"
                 {
                     bindings.add({document.attribute(input, "semantic"), try document.count(input, "input_set", 0)})

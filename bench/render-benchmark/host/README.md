@@ -72,6 +72,29 @@ ticks and recorded no validation failures. These are medians of run p99s, in mil
 | Shared automatic | 4.51 | 1.28 | 26.40 | 25.59 | 72.73 |
 | Shared background | 7.21 | 1.41 | 57.64 | 40.90 | 67.05 |
 
+## Paired submission comparison
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-submit-pairs \
+  --compare-submission-executors --workers 3 --worker-occupancy 50
+```
+
+A block runs caller, executor, executor and caller controls in that order. The first pair
+runs the scheduling modes forward and the second reverses them. Each run warms for 120 ticks
+and measures 600 ticks per mode. The comparison defaults to one block and zero held workers.
+Add `--native-scheduling` for headless Vulkan or `--changing-allowance` for the varying quota.
+Every run has its own `compare-*.log` file.
+
+The report matches simulation totals and indexed instance counts at each mode and tick. It
+also counts differences in submission counts. The host tick ends at the task-graph join.
+Whole-tick differences subtract the caller measurement from its paired executor measurement
+before calculating percentiles. The native table measures time from simulation commit to
+Prism closing its recording scope and to the caller observing the GPU tickets. The recording
+scope closes in the submission job. The view tables separate ready-to-start delay from CPU
+submission work. Standalone frames control for timing variation because they use the same path
+in both runs.
+
 ## Occupied host workers
 
 Use an extended scheduling replay to hold a fixed number of pool workers while the

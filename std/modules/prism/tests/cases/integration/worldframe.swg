@@ -4,6 +4,7 @@ using Core, Core.Math
 
 // A queued frame uses the camera and placement generation that were published
 // together, even after the simulation changes the camera and reuses a slot.
+// Cancelling and retrying a view keeps the packet's origin and simulation tick paired.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -56,6 +57,7 @@ using Core, Core.Math
     var first: [1] ViewSubmission
     expect renderer.renderViews(ref mirror, frame.views(), first)
     Swag.require(first[0].status == .Submitted and first[0].originRevision == 8)
+    Swag.require(first[0].simulationTick.known and first[0].simulationTick.value == 100)
     let received = expect readTarget(gpu, target)
     Swag.require(received.pixels.toSlice() == expected.pixels.toSlice())
     let oldPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
@@ -64,11 +66,36 @@ using Core, Core.Math
     Swag.require(handoff.publishFrame(ref source, [request], 101, originRevision: 9))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 101)
     Swag.require(frame.originRevision() == 9)
-    var second: [1] ViewSubmission
-    expect renderer.renderViews(ref mirror, frame.views(), second)
+    var graph: Threading.TaskGraph
+    var second = first
+    let cancel = graph.addCaller(func(job) { job.graph().cancel() })
+    discard expect renderer.scheduleViews(ref graph, ref mirror, frame.views(), second, [cancel])
+    expect graph.run()
+    Swag.require(second[0].status == .Skipped and
+                 not second[0].serial and
+                 not second[0].originRevision and
+                 not second[0].simulationTick.known)
+    Swag.require(mirror.originRevision == 9 and frame.simulationTick() == 101)
+
+    graph.reset()
+    discard expect renderer.scheduleViews(ref graph, ref mirror, frame.views(), second)
+    expect graph.run()
     Swag.require(second[0].status == .Submitted and second[0].originRevision == 9)
-    Swag.require(first[0].originRevision == 8 and first[0].serial < second[0].serial)
+    Swag.require(second[0].simulationTick.known and second[0].simulationTick.value == 101)
+    Swag.require(first[0].originRevision == 8 and second[0].serial == first[0].serial + 1)
     let newPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
     Swag.require(newPick.instance == reused and Math.abs(newPick.position.z - 1) < 0.001)
     Swag.require(not mirror.contains(oldPick.instance))
+
+    Swag.require(handoff.publishFrame(ref source, [request], 102, originRevision: 10))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 102)
+    Swag.require(frame.originRevision() == 10 and mirror.originRevision == 10)
+    expect second[0].waitForUses(gpu)
+    let state = unwrap renderer.stateOf(view)
+    state.frameProfiler.collect(gpu)
+    let measured = unwrap renderer.frameStats(view)
+    Swag.require(measured.submissionSerial == second[0].serial and measured.originRevision == 9)
+    Swag.require(measured.simulationTick.known and measured.simulationTick.value == 101)
+    Swag.require(measured.tickets == second[0].tickets)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

@@ -202,3 +202,47 @@ func sceneTexels()->Array!{Shading.F32x4}
         Swag.require((kept > OutputWidth * OutputHeight / 2) == (isTemporal and kind != 12 and kind != 10), Format.toString("% texels of kind % have a history", kept, kind))
     }
 }
+
+// A continuous diagonal keeps its uncovered side clear and shares the crossing
+// texels between both sides. A point has no edge to reconstruct in that way.
+#test
+{
+    const Source = 12_u32
+    const Target = Source * 2
+    for kind in 3
+    {
+        var texels: [Source * Source] Shading.F32x4
+        for ref texel, index in texels
+        {
+            let x = cast(u32, index % Source)
+            let y = cast(u32, index / Source)
+            let u = kind == 1 ? Source - 1 - x : x
+            let covered = kind == 2 ? (x == 5 and y == 6) : y > u
+            deref texel = covered ? cast(Shading.F32x4, [4, 2, 0.5, 1]) : [0, 0, 0, 0]
+        }
+
+        var trial: StageTrial
+        trial.addTexture(Source, Source, .Rgba32Float, texels)
+        trial.addImage(Target, Target, Upscaler.OutputFormat)
+        trial.run!{Shading.UpscalePush}(Upscaler.shaders(false), {width: Target, height: Target}, func(push, tables)
+        {
+            push.color       = tables[0]
+            push.destination = tables[1]
+        }, [3, 3, 1])
+
+        let result = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
+        if kind == 2
+        {
+            let near = result[11 * Target + 11].w
+            Swag.require(near > 0.1 and near < 0.35)
+            continue
+        }
+
+        for y in 5 until 20
+        {
+            let x = kind == 1 ? Target - y - 1 : y
+            Swag.require(Swag.vecAll(result[y * Target + x] == cast(Shading.F32x4, [0, 0, 0, 0])))
+            Swag.require(Swag.vecAll(result[(y + 1) * Target + x] == cast(Shading.F32x4, [2, 1, 0.25, 0.5])))
+        }
+    }
+}

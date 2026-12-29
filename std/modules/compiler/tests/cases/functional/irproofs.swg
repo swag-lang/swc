@@ -299,3 +299,27 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     let absent = "func run(p: maybe [*] u32, n: u64)->u32\n{ var t = 0_u32\n for i in n { t ^= p![i] }\n return t }\n#main { Swag.print(run(null, 0))\n    Swag.print(run(null, 1)) }"
     expectTrap(absent, .NullAddress, 3, 21)
 }
+
+// The two decrements fit on entry to the recursive case. Only the sum can overflow.
+#test
+{
+    const Walk = """
+        func run(n: s64)->s64
+        {
+        if n < 2 { return n }
+        return run(n - 1) + run(n - 2)
+        }
+        """
+    let program = optimized(Walk, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .Call) == 8)
+
+    const Large = """
+        func run(n: s64)->s64
+        {
+        if n < 2 { return Swag.S64.Max }
+        return run(n - 1) + run(n - 2)
+        }
+        #main { Swag.print(run(4)) }
+        """
+    expectTrap(Large, .Overflow, 4, 19)
+}

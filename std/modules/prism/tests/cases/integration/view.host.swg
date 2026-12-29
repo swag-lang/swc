@@ -135,3 +135,92 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(result.available and result.inBounds and not result.hit)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedViewFrame
+{
+    let gpu: IDevice = device
+    Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let frame = view.takeBorrowedFrame()
+    Swag.require(frame.lease.isValid() and frame.serial == serial)
+    return frame
+}
+
+// A full presenter can stop the view past a scene change and resize until it returns a slot.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const CopyStride = 16_384_u64
+    let readback = expect gpu.createBuffer({size: 4 * CopyStride, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var lastUse: SubmitTicket
+    scope
+    {
+        let view = expect View.openBorrowed(device)
+        defer View.close(view)
+        view.setProfiling(false)
+        view.setRenderSettings(cpuRenderSettings())
+        var scene = screenCube()
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        view.setScene(#move scene)
+
+        var held: [3] BorrowedViewFrame
+        defer for frame in held where frame.lease.isValid()
+        {
+            Swag.require(view.releaseBorrowedFrame(frame.lease))
+        }
+
+        for ref frame, index in held
+        {
+            let request = view.request(camera, 32, 24, {0, 0, 0, 1})
+            deref frame = takeHostFrame(view, device, request)
+            if index
+            {
+                Swag.require(frame.ready.value > held[index - 1].ready.value)
+            }
+        }
+
+        view.setScene(Scene{})
+        let discarded = view.request(camera, 40, 30, {0, 0, 0, 1})
+        let resized   = view.request(camera, 48, 32, {0, 0, 0, 1})
+        let before = device.graphicsTicket()
+        Swag.require(not (expect view.drawBorrowedRequest()))
+        let blocked = view.status()
+        Swag.require(blocked.requestedFrame == resized and blocked.completedFrame == held[2].serial)
+        Swag.require(blocked.failure.isEmpty() and device.graphicsTicket() == before and not view.takeBorrowedFrame().lease.isValid())
+
+        let middle = held[1]
+        let copied = expect gpu.copyTargetToBuffer(middle.target, readback, 0)
+        Swag.require(copied.value > before.value and view.releaseBorrowedFrame(middle.lease, copied))
+        held[1] = {}
+        expect gpu.wait(copied)
+        held[1] = takeHostFrame(view, device, resized)
+        let replacement = held[1]
+        Swag.require(replacement.serial > discarded and replacement.lease.slot == middle.lease.slot)
+        Swag.require(replacement.lease.generation != middle.lease.generation and not view.releaseBorrowedFrame(middle.lease))
+        Swag.require((expect gpu.targetDesc(replacement.target)).width == 48)
+        Swag.require((expect gpu.targetDesc(held[0].target)).width == 32 and (expect gpu.targetDesc(held[2].target)).width == 32)
+
+        // The presenter can still use both older targets after the new scene and resize.
+        for frame, index in held
+        {
+            lastUse = expect gpu.copyTargetToBuffer(frame.target, readback, (index + 1) * CopyStride)
+            Swag.require(lastUse.value > frame.ready.value)
+        }
+
+        for index in [1, 2, 0]
+        {
+            Swag.require(view.releaseBorrowedFrame(held[index].lease, lastUse))
+            held[index] = {}
+        }
+    }
+
+    Swag.require(gpu.isComplete(lastUse))
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

@@ -109,38 +109,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   owns each transition and the frame lifetime of handles given to an extension.
 - Related: std.prism.frame.005, std.prism.frame.009, std.prism.189
 
-### std.prism.frame.007 — Retire host frames through cancellation, resize and device loss
-
-- Tags: #test #robustness #memory #concurrency #gpu #rendering #3d
-- Next: Exercise ViewTargetExchange with a presenter holding a target over several paints.
-  Exhaust the slots, cancel before recording, fail after one queue submits, resize and
-  switch scenes while the old target is still borrowed. Stop requests before draining.
-- Evidence: The exchange uses a graphics ticket and a lease. An asynchronous frame can
-  finish its CPU work while external readers still hold the output.
-- Progress: A lease from another exchange cannot publish, cancel or release a slot, even when
-  both views use the same device. The native multi-view test holds both old targets across a
-  resize, observes a new target for the resized view and returns every lease before teardown.
-  The borrowed view polls the graphics timeline without blocking and propagates device loss to
-  its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending. On device loss the borrowed view
-  completes queued frame requests with the failure, resolves pending picks as unavailable
-  and retires later requests immediately. The native fixture checks both queued and later
-  requests. A functional worker test verifies that a blocking pick wakes before teardown.
-- Progress: A graph that fails during allocation or submission retires its own pooled resources
-  and the current view's history images. It reports accepted tickets and keeps their upload
-  records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
-  submission failure previously left a write-after-write hazard on retry. The retry now renders
-  with clean storage and passes synchronization validation. A recording test holds the accepted
-  queue and checks that the new frame proceeds without waiting on the CPU.
-- Check: Hold all three exchange slots with distinct graphics tickets. Return completions
-  out of publication order where allowed and verify take selects the newest completed serial.
-  Resize while an old presenter holds a lease. Reject stale generations on release.
-- Done when: Trace reservation, publication, borrowing, final use and release per generation.
-  Unsubmitted work frees its inputs, partial submissions retire against every issued ticket
-  and failed frames publish no partial history. Device loss wakes waiters with an error.
-  A stale lease cannot release a replacement target. Teardown succeeds without another draw.
-- Related: std.prism.057, std.prism.088, std.prism.frame.001, std.prism.frame.005
-
 ### std.prism.frame.008 — Extend early frame preparation to stable streamed inputs
 
 - Tags: #optim #test #memory #concurrency #rendering #3d #streaming

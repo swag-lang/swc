@@ -3,6 +3,7 @@
 //! Not supported: Frames with a single field, which are left out as damaged, and gradual refreshes of field pictures as random access points.
 //! Role: This file tells the picture index where H.264 pictures start and how they relate.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -164,7 +165,8 @@ impl AvcParser
         }
         else
         {
-            order = .probe.computePoc(ref slice.header)
+            var header = slice.header
+            order = .probe.computePoc(ref header)
         }
 
         .sequence    = .probe.ppsSet[setId].spsId
@@ -203,6 +205,16 @@ impl AvcParser
 impl IPictureParser for AvcParser
 {
     mtd impl readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
+        where ends .probe.ppsSet
+        where ends .probe.spsSet
+        where ends .sets
+        where ends .probe.mmcoOps
+        where ends .probe.rbsp
+        where .probe.ppsSet apart from unit
+        where .probe.spsSet apart from unit
+        where .sets apart from unit
+        where .probe.mmcoOps apart from unit
+        where .probe.rbsp apart from unit
     {
         if not unit.size or unit.head[0] & 0x80
         {
@@ -236,6 +248,7 @@ impl IPictureParser for AvcParser
     }
 
     mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+        where ends captions.pairs
     {
         if unit.head.count > 1 and (unit.head[0] & 31) == AvcNalSei
         {
@@ -245,7 +258,11 @@ impl IPictureParser for AvcParser
         }
     }
 
-    mtd impl acceptPicture() { .sets.accept(.sequence) }
+    mtd impl acceptPicture()
+        where ends .sets.opening
+    {
+        .sets.accept(.sequence)
+    }
 
     mtd impl restart()
     {
@@ -261,6 +278,7 @@ impl IPictureParser for AvcParser
     mtd const impl orderStep()->s64 => 2
 
     mtd impl openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
+        where waits
     {
         var sequence, pictures: Array!{u8}
         var count = 0_u8

@@ -15,7 +15,8 @@ choosing how many from the load it measures, and link them with
 [[Core.Threading.TaskGraph.precede]]. A job completes only when every job it spawned has
 completed, so its successors see all of that work done. A graph is built, run, then reset and
 built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same
-size allocates nothing.
+size allocates nothing. Use job handles from the graph's current build for edges, executor
+affinity, priority, cancellation cleanup and waits.
 
 A graph does not have to be waited for at once. [[Core.Threading.TaskGraph.start]] returns
 immediately, and work that spans several frames, such as loading or streaming resources, runs
@@ -242,6 +243,14 @@ impl TaskGraph
         return node.build == .build and target != null and target.graph == me
     }
 
+    #[Swag.Inline]
+    private mtd const checkedNode(node: TaskNode)->*TaskGraphNode
+        where result from node
+    {
+        Swag.assert(.contains(node), "a task graph operation needs a job in its current build")
+        return unwrap node.node
+    }
+
     // Makes `after` start only once `before` has completed.
     //
     // `after` must not have started: it is a job added before the graph started, or one spawned
@@ -252,8 +261,8 @@ impl TaskGraph
         where before.node keeps after
         where ends any TaskGraphNode.successors
     {
-        let first  = unwrap before.node
-        let second = unwrap after.node
+        let first  = .checkedNode(before)
+        let second = .checkedNode(after)
         Swag.assert(second.held, "a job gets predecessors only before it starts")
         Swag.assert(first != second, "a job cannot precede itself")
 
@@ -280,7 +289,7 @@ impl TaskGraph
     mtd pin(node: TaskNode, executor: *Swag.Executor)
         where node.node keeps executor
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "a job is pinned before it starts")
         Swag.assert(not target.onCaller, "a caller job already has a thread")
         target.executor = executor
@@ -289,7 +298,7 @@ impl TaskGraph
     // Sets how urgently `node` runs; a spawned job inherits the priority of its parent.
     mtd setPriority(node: TaskNode, priority: Swag.TaskPriority)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "the priority of a job is set before it starts")
         target.priority = priority
     }
@@ -301,7 +310,7 @@ impl TaskGraph
     // resources whose preparation may have been skipped.
     mtd keepOnCancel(node: TaskNode)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "a cleanup job is marked before it starts")
         target.keepOnCancel = true
     }
@@ -408,7 +417,7 @@ impl TaskGraph
     // jobs must be able to finish on threads independent of the caller.
     mtd waitFor(node: TaskNode, helpPool = true)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(.started, "a graph is started before a thread waits for one of its jobs")
         let graph = me
         if .hasCaller

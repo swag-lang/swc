@@ -3,6 +3,7 @@
 //! Not supported: Conditional access tables and the service information of a broadcast.
 //! Role: This file tells which packets belong to which program and what they carry.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -52,6 +53,9 @@ impl SectionReader
     // Takes one packet and leaves the sections it completes in `sections`.
     mtd accept(packet: *const Packet)
         where ends .sections
+        where ends .bytes
+        where .sections apart from packet
+        where .bytes apart from packet
     {
         .sections.clear()
         if packet.hasError or packet.isScrambled or not packet.payload.count
@@ -229,6 +233,13 @@ impl ProgramTable
 {
     // Takes one packet and reports whether it changed a program.
     mtd accept(packet: *const Packet)->bool
+        where ends .association.sections
+        where ends .maps
+        where ends .programs
+        where ends .association.bytes
+        where .association.sections apart from packet
+        where .association.bytes apart from packet
+        where .maps apart from packet
     {
         if packet.pid == ProgramAssociationPid
         {

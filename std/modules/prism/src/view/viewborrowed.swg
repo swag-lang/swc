@@ -91,8 +91,8 @@ public impl View
     // by polling on a later owner step. This step may also submit a pick from a retained frame, then
     // a later step publishes the result once its copy completes. The presenter can continue using
     // its previous target while the graphics queue renders the new one.
-    // Fails on the wrong thread or when polling the graphics queue reports a device error.
-    // Device loss completes queued frame requests with the failure and wakes pending picks.
+    // Fails on the wrong thread, on a graphics-queue polling error or if rendering discovers
+    // device loss. Device loss completes queued frame requests and wakes pending picks.
     mtd drawBorrowedRequest()->bool fail
     {
         let borrowed = .borrowed
@@ -101,14 +101,15 @@ public impl View
             fail Errors.BadParameterError{"draw a borrowed Prism view on its device owner thread"}
         }
 
+        var failedRequest: u64
         catch
         {
-            return try borrowed.drawRequest(me)
+            return try borrowed.drawRequest(me, ref failedRequest)
         } as error
         {
             if Gpu.isDeviceLoss(error)
             {
-                .failBorrowedDevice(Errors.message(error))
+                .failBorrowedDevice(Errors.message(error), failedRequest)
             }
 
             fail error
@@ -164,7 +165,7 @@ internal impl BorrowedView
         .hudOverlay.release(gpu)
     }
 
-    mtd drawRequest(view: *View)->bool fail
+    mtd drawRequest(view: *View, failedRequest: *u64)->bool fail
     {
         let gpu: Gpu.IDevice = .backend
         let latest = .backend.graphicsTicket()
@@ -375,6 +376,11 @@ internal impl BorrowedView
         } as error
         {
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))
+            if Gpu.isDeviceLoss(error)
+            {
+                deref failedRequest = request.serial
+                fail error
+            }
         }
 
         return published

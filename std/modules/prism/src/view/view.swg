@@ -982,7 +982,7 @@ impl View
 internal impl View
 {
     // Retires queued requests when the owner observes that the borrowed device is lost.
-    mtd failBorrowedDevice(message: #move String)
+    mtd failBorrowedDevice(message: #move String, failedRequest = 0_u64)
     {
         Sync.scopedLock(ref .mutex)
         if .deviceFailed
@@ -990,11 +990,17 @@ internal impl View
             return
         }
 
+        // Keep the result already published for the request that found the loss. A newer
+        // queued request has no render result or timestamps, so retire it here.
+        if not failedRequest or failedRequest != .frameSerial or failedRequest != .serial
+        {
+            .failure         = #move message
+            .frameSerial     = .serial
+            .completedTiming = {}
+        }
+
         .deviceFailed     = true
-        .failure          = #move message
         .requested        = false
-        .frameSerial      = .serial
-        .completedTiming  = {}
         .framePending     = false
         .drawnMeshRegions = 0
 

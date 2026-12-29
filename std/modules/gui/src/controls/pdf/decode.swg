@@ -1685,6 +1685,7 @@ private func simpleType3Glyph(bytes: [..] const u8)->Type3FillKind
 private struct Type3Glyph
 {
     program: [..] const u8 = []     // A colored program lives in the document stream.
+    #[Swag.View]
     stencil: maybe *const Type3Stencil
 }
 

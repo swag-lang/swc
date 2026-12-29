@@ -177,6 +177,7 @@ internal struct PropUndoCommand
 {
     public
     {
+        #[Swag.View]
         late prop:  *Properties        // Grid the edit was made in.
         generation: u64                // Grid content the command was recorded against.
         oldVal:     PropFieldValue     // Value before the edit.

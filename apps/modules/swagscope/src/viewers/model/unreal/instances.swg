@@ -108,8 +108,14 @@ private func readInstanceMatrices(reader: *Archive, count: u32, wide: bool)->Arr
 {
     var result: #returntype
     const Axes = [0_u32, 2, 1, 3]
-    for _ in count
+    result.reserve(count)
+    for index in count
     {
+        if index % 4096 == 0
+        {
+            try checkCancellation()
+        }
+
         var matrix: Matrix4x4
         for row in 4
         {

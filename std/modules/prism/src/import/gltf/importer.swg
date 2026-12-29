@@ -120,39 +120,43 @@ impl ISceneImporter for Importer
     }
 
     mtd impl load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
+        => try decodeMemory(bytes, baseDirectory, options)
+}
+
+internal func decodeMemory(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions, mount: maybe *const SceneImportMount = null)->Scene fail
+{
+    if bytes.count > options.maxInputBytes
     {
-        if bytes.count > options.maxInputBytes
-        {
-            fail limitError("glTF input exceeds the limit of % bytes", options.maxInputBytes)
-        }
-
-        var json = bytes
-        var binary:      GlbRange
-        var binaryChunk: [..] const u8 = ""
-        if isGlb(bytes)
-        {
-            let layout = try readGlbLayout(bytes.count, func|bytes|(offset, destination)->bool
-            {
-                Memory.copy(destination.buffer, bytes.buffer + offset, destination.count)
-                return true
-            })
-            json        = bytes[layout.json.offset until layout.json.offset + layout.json.size]
-            binary      = layout.binary
-            binaryChunk = bytes[binary.offset until binary.offset + binary.size]
-        }
-
-        with var parser: Parser
-        {
-            .options       = options
-            .baseDirectory = baseDirectory
-            .binaryChunk   = binaryChunk
-            .binary        = binary
-            .loadedBytes   = bytes.count
-        }
-
-        parser.document = try readDocument(json)
-        return try parser.run()
+        fail limitError("glTF input exceeds the limit of % bytes", options.maxInputBytes)
     }
+
+    var json = bytes
+    var binary:      GlbRange
+    var binaryChunk: [..] const u8 = ""
+    if isGlb(bytes)
+    {
+        let layout = try readGlbLayout(bytes.count, func|bytes|(offset, destination)->bool
+        {
+            Memory.copy(destination.buffer, bytes.buffer + offset, destination.count)
+            return true
+        })
+        json        = bytes[layout.json.offset until layout.json.offset + layout.json.size]
+        binary      = layout.binary
+        binaryChunk = bytes[binary.offset until binary.offset + binary.size]
+    }
+
+    with var parser: Parser
+    {
+        .options       = options
+        .baseDirectory = baseDirectory
+        .mount         = mount
+        .binaryChunk   = binaryChunk
+        .binary        = binary
+        .loadedBytes   = bytes.count
+    }
+
+    parser.document = try readDocument(json)
+    return try parser.run()
 }
 
 internal func loadGlbFile(stream: *File.FileStream, size: u64, directory: string, options: ImportOptions)->Scene fail

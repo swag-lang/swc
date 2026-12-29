@@ -88,6 +88,7 @@ struct AnimationOptions
         // The scheduler borrows it rather than copying it, so it has to outlive every track it was
         // given to — a curve owned by the animated window, by its theme, or by the application all
         // qualify, and a temporary declared next to the call does not. Leave it `null` to use `easing`.
+        #[Swag.View]
         curve: maybe *const Math.Curve
     }
 }
@@ -131,6 +132,7 @@ private enum AnimationGroupKind
 
 private struct AnimationTrack
 {
+    #[Swag.View]
     late target: *Wnd
     channel:     AnimationChannel
     options:     AnimationOptions
@@ -284,6 +286,7 @@ private struct AnimationRun
 #[Swag.Opaque, Swag.NoCopy]
 struct Animator
 {
+    #[Swag.View]
     app:           maybe *Application
     animations:    ArrayPtr!{AnimationRun}
     nextId:        u64 = 1

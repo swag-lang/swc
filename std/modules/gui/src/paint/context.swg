@@ -5,6 +5,7 @@ public struct PaintContext
 {
     public
     {
+        #[Swag.View]
         painter:    *Painter      // Painter receiving draw commands.
         renderer:   IRenderer     // Renderer that will execute the commands.
         isDisabled: bool          // Whether an ancestor disables the painted window.

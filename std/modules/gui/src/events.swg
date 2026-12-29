@@ -11,6 +11,7 @@ struct Event
 {
     public
     {
+        #[Swag.View]
         target:   maybe *Wnd     // Current routing target; changes while an event bubbles.
         accepted: bool           // Whether propagation has been handled and must stop.
     }
@@ -37,6 +38,7 @@ struct CommandEvent
     {
         using base: Event              // Routing state shared by every GUI event.
         id:         WndId = ""         // Command identifier.
+        #[Swag.View]
         source:     maybe *Wnd         // Window that originated the command, when known.
         arguments:  Array!{String}     // Owned argument tokens, in command-line order.
     }
@@ -139,6 +141,7 @@ struct CommandStateEvent
         using base: Event          // Routing state shared by every GUI event.
         kind:       Kind           // Whether state is being computed or applied.
         id:         WndId = ""     // Command identifier.
+        #[Swag.View]
         source:     maybe *Wnd     // Window that requested the state, when known.
 
         icon:             Icon                     // Command icon when `UpdatedFields.Icon` is set.
@@ -168,6 +171,7 @@ struct TimerEvent
     public
     {
         using base: Event      // Routing state shared by every GUI event.
+        #[Swag.View]
         late timer: *Timer     // Timer that elapsed.
     }
 }
@@ -262,6 +266,7 @@ struct PaintEvent
 
         using base:        Event               // Embedded base state.
         kind:              Kind = .Content     // Painting phase.
+        #[Swag.View]
         late paintContext: *PaintContext       // Active painting context.
     }
 }
@@ -373,6 +378,7 @@ struct FocusEvent
 
         using base: Event          // Routing state shared by every GUI event.
         kind:       Kind           // Focus event kind.
+        #[Swag.View]
         other:      maybe *Wnd     // Window at the other end of the focus transition.
         canChangeFocus = true      // Whether the queried focus transition is allowed.
     }
@@ -438,7 +444,9 @@ struct ThemeEvent
     public
     {
         using base: Event                 // Routing state shared by every GUI event.
+        #[Swag.View]
         late style: *ThemeStyle           // Style being updated.
+        #[Swag.View]
         parent:     maybe *ThemeStyle     // Parent style inherited by `style`, when any.
     }
 }
@@ -451,6 +459,7 @@ struct SerializeStateEvent
     public
     {
         using base: Event     // Routing state shared by every GUI event.
+        #[Swag.View]
         serializer: *Serialization.Serializer     // Serializer that defines the current read/write mode.
     }
 }
@@ -476,6 +485,7 @@ struct NotifyEvent
         }
 
         kind: Kind           // Notification kind.
+        #[Swag.View]
         from: maybe *Wnd     // Control that originated the notification; the framework's own notifications leave it `null`.
     }
 }

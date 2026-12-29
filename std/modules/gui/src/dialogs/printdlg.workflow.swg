@@ -32,10 +32,15 @@ private struct PreviewPages
 
     late
     {
+        #[Swag.View]
         layout:   *Layout
+        #[Swag.View]
         view:     *ImageView
+        #[Swag.View]
         count:    *Label
+        #[Swag.View]
         previous: *IconButton
+        #[Swag.View]
         next:     *IconButton
     }
 }

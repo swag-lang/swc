@@ -5,15 +5,16 @@ using Core, Core.Math, Core.Errors
 
 const EditorPackages = Prism.SceneFormat{name: "Unreal editor packages", extensions: ".umap;.uasset;.uproject"}
 
-private const MaximumSceneNodes     = 65536_u64
-private const MaximumSceneVertices  = 3_000_000_u64
-private const MaximumSceneInstances = 1_000_000_u32
-private const MaximumSceneLevels    = 256_u32
+private const MaximumSceneNodes     = 524288_u64
+private const InlineSceneVertices   = 1_000_000_u64
+private const MaximumSceneInstances = 4_000_000_u32
+private const MaximumSceneLevels    = 2048_u32
 private const MaximumLevelDepth     = 16_u32
 
 struct OpenedScene
 {
     scene:                Prism.Scene
+    files:                SceneFiles
     missing:              u32
     substituteMeshes:     u32
     missingMaterials:     u32
@@ -107,11 +108,6 @@ func load(fileName: string)->OpenedScene fail
     let folder    = Path.directoryName(path) orelse "."
     let extension = Path.lowercaseExtension(path)
     var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject")}
-    if extension != ".uasset"
-    {
-        reader.materialLibrary.sideLimit = 2048
-    }
-
     if extension == ".umap"
     {
         try reader.addMap(path)
@@ -122,7 +118,7 @@ func load(fileName: string)->OpenedScene fail
     }
     else
     {
-        try reader.addProject()
+        try reader.addProject(Path.fileNameWithoutExtension(path) orelse "")
     }
 
     try checkCancellation()
@@ -137,10 +133,29 @@ func load(fileName: string)->OpenedScene fail
         fail UnsupportedFormatError{"The Unreal package has no supported placed geometry."}
     }
 
-    reader.result.missing              = cast(u32, reader.unresolved.count)
-    reader.result.missingMaterials     = cast(u32, reader.materialLibrary.missing.count)
-    reader.result.approximateMaterials = cast(u32, reader.materialLibrary.incomplete.count)
-    reader.result.report.file          = String.from(Path.fileName(path) orelse path)
+    reader.result.missing                  = cast(u32, reader.unresolved.count)
+    reader.result.missingMaterials         = cast(u32, reader.materialLibrary.missing.count)
+    reader.result.approximateMaterials     = cast(u32, reader.materialLibrary.incomplete.count)
+    reader.result.report.file              = String.from(Path.fileName(path) orelse path)
+    reader.result.report.levels            = reader.mapsLoaded
+    reader.result.report.instances         = reader.instances
+    reader.result.report.inlineVertices    = reader.vertices
+    reader.result.report.inlineTextureBytes = reader.materialLibrary.textureBytes
+
+    for file in reader.result.scene.imageFiles where not file.path.isEmpty()
+    {
+        reader.result.report.streamedImages += 1
+        reader.result.report.streamedImageBytes += file.size
+    }
+
+    for ref mesh in reader.result.scene.meshes
+    {
+        for ref primitive in mesh.primitives
+        {
+            reader.result.report.streamedVertices += primitive.deferred.vertexCount
+        }
+    }
+
     reader.result.report.finish(#move reader.materialLibrary.report)
     reader.result.skyIntensity         = reader.lighting.skyIntensity
     if reader.result.skyIntensity > 0
@@ -148,14 +163,31 @@ func load(fileName: string)->OpenedScene fail
         try reader.lighting.addDaylight(ref reader.result.scene)
     }
 
+    reader.result.files = #move reader.materialLibrary.files
     reader.result.scene.generateTangents()
     return #move reader.result
 }
 
 private impl SceneReader
 {
-    mtd addProject() fail
+    mtd addProject(project: string) fail
     {
+        let startup = try projectStartupMap(ref .mounts)
+        if not startup.isEmpty()
+        {
+            try .addMap(startup)
+            return
+        }
+
+        // Template projects often keep the engine's default map and ship
+        // unrelated starter maps alongside the project's own root level.
+        let rootMap = Path.combine(.mounts.game, Format.toString("%.umap", project))
+        if File.exists(rootMap)
+        {
+            try .addMap(rootMap)
+            return
+        }
+
         let maps = try Directory.enumerate(.mounts.game, {matchExtension: ".umap", recurse: true, wantDirectories: false})
         if maps.count == 1
         {
@@ -172,6 +204,12 @@ private impl SceneReader
         for file in files
         {
             try checkCancellation()
+            if .result.scene.nodes.count >= MaximumSceneNodes
+            {
+                .result.report.add(.mounts.game, .Mesh, .Unavailable, "The Unreal gallery reached its node limit.")
+                break
+            }
+
             catch .addAsset(file.fullName, gallery: true) as error
             {
                 .lastAssetError = String.from(Errors.message(error))
@@ -185,6 +223,11 @@ private impl SceneReader
         for object, index in package.exports where package.className(object) == "StaticMesh" or
                                                    package.className(object) == "SkeletalMesh"
         {
+            if .result.scene.nodes.count >= MaximumSceneNodes
+            {
+                fail OverflowError{"The Unreal gallery reached its node limit."}
+            }
+
             let meshIndex = try .addMesh(ref package, index)
             var node      = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: meshIndex}
             if gallery
@@ -346,20 +389,39 @@ private impl SceneReader
             let actors   = Path.combine(Path.combine(content, "__ExternalActors__"), stem)
             if Directory.exists(actors)
             {
-                let files = try Directory.enumerate(actors, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
-                for file in files
+                var pending: Array!{String}
+                pending.add(actors)
+                while not pending.isEmpty()
                 {
                     try checkCancellation()
-                    catch
+                    let folder = pending.popBack()
+                    let files = try Directory.enumerate(folder, {skipAttributes: .Hidden | .ReparsePoint})
+                    for file in files
                     {
-                        let actor = try Package.load(file.fullName)
-                        try .addComponents(ref actor, rootNode, levels)
-                    } as error
-                    {
+                        if file.isDirectory()
+                        {
+                            pending.add(file.fullName)
+                            continue
+                        }
+
+                        if not Path.hasExtension(file.fullName, ".uasset")
+                        {
+                            continue
+                        }
+
+                        .result.report.externalActors += 1
                         try checkCancellation()
-                        .lastAssetError = String.from(Errors.message(error))
-                        .unresolved.add(file.fullName)
-                        .result.report.add(file.fullName, .ExternalActor, .Unavailable, .lastAssetError)
+                        catch
+                        {
+                            let actor = try Package.load(file.fullName)
+                            try .addComponents(ref actor, rootNode, levels)
+                        } as error
+                        {
+                            try checkCancellation()
+                            .lastAssetError = String.from(Errors.message(error))
+                            .unresolved.add(file.fullName)
+                            .result.report.add(file.fullName, .ExternalActor, .Unavailable, .lastAssetError)
+                        }
                     }
                 }
             }
@@ -378,7 +440,14 @@ private impl SceneReader
             let kind = package.className(object)
             if kind == "StaticMeshComponent" or kind == "SkeletalMeshComponent" or lightComponentKind(kind) != .None
             {
-                let node = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
+                let node = catch .addComponent(package, ref nodeIndices, index, rootNode, 0) as error
+                {
+                    try checkCancellation()
+                    .lastAssetError = String.from(Errors.message(error))
+                    .result.scene.skippedPrimitives += 1
+                    .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, .lastAssetError)
+                    continue
+                }
                 let mesh = .result.scene.nodes[cast(u64, node)].mesh
                 if kind == "StaticMeshComponent" and mesh != Prism.NoMesh
                 {
@@ -407,10 +476,10 @@ private impl SceneReader
                     {
                         attachMapCamera(ref .result.scene, cast(u32, node), #move camera)
                     }
-                }
+                } as error
                 {
-                    // A camera with unsupported optics must not discard the placed geometry.
                     try checkCancellation()
+                    .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, Errors.message(error))
                 }
             }
             else if kind == "SkyLightComponent" or
@@ -443,6 +512,7 @@ private impl SceneReader
         {
             try checkCancellation()
             .lastAssetError = String.from(Errors.message(error))
+            .result.report.add(package.path, .Lighting, .Unavailable, .lastAssetError)
         }
 
         try .collectMapLevels(package, ref nodeIndices, rootNode, levels)
@@ -584,6 +654,11 @@ private impl SceneReader
         let mesh   = try .placedMesh(package, object, className, ref component)
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
                                 translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
+        if .result.scene.nodes.count >= MaximumSceneNodes
+        {
+            fail OverflowError{"The Unreal component hierarchy reached its node limit."}
+        }
+
         let nodeIndex = cast(u32, .result.scene.nodes.count)
         .result.scene.nodes.add(#move node)
         if parent < 0
@@ -812,8 +887,15 @@ private impl SceneReader
 
         let mesh = try .recordMesh(#move imported.mesh, imported.slots.toSlice(), imported.lightmapUv)
         let key = asset.count ? asset : package.path.toString()
-        switch imported.geometry
+        switch #complete imported.geometry
         {
+        case .Editor:
+            if not imported.geometryReason.isEmpty()
+            {
+                let detail = Format.toString("Used another editor mesh description. %", imported.geometryReason)
+                .result.report.add(key, .Mesh, .Approximate, detail)
+            }
+
         case .OriginalFbx:
             .result.substituteMeshes += 1
             let detail = Format.toString("Used the original FBX matched against Unreal's recorded checksum. %", imported.geometryReason)
@@ -826,8 +908,6 @@ private impl SceneReader
 
         case .ReferencePose:
             .result.report.add(key, .Mesh, .ReferencePose, "Read the skeletal editor mesh in its saved reference pose.")
-
-        default: break
         }
 
         return mesh
@@ -835,15 +915,20 @@ private impl SceneReader
 
     mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
     {
+        // Keep small meshes available for inspection. Large meshes and those
+        // beyond the inline budget share file ranges across material overrides.
         var count = 0_u64
-        for ref primitive in mesh.primitives
+        for ref primitive in mesh.primitives where primitive.deferred.isEmpty()
         {
-            count += primitive.positions.count
-        }
-
-        if count > MaximumSceneVertices - .vertices
-        {
-            fail OverflowError{"Unreal scene exceeds the preview vertex limit."}
+            let vertices = primitive.positions.count
+            if vertices >= 65536 or vertices > InlineSceneVertices - .vertices - count
+            {
+                try .materialLibrary.files.storeGeometry(primitive, ref .result.scene)
+            }
+            else
+            {
+                count += vertices
+            }
         }
 
         .vertices += count

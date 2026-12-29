@@ -7,6 +7,7 @@ struct HtmlFontFace
 {
     family:      String
     sources:     Array!{String}     // Local paths, URLs and `data:` references, in the author's order.
+    #[Swag.View]
     remote:      maybe *HtmlResourceStore     // Set when the sources are URLs for a host to supply.
     weightFirst: u32 = 400
     weightLast:  u32 = 400
@@ -18,12 +19,14 @@ struct HtmlFontFace
     media = HtmlNoNode
     disabled:      bool
     loadAttempted: bool
+    #[Swag.View]
     typeFace:      maybe *const TypeFace
 }
 
 // The author face that answers one style, and what the painter must synthesize over it.
 struct HtmlFontChoice
 {
+    #[Swag.View]
     typeFace: maybe *const TypeFace
     bold:     bool
     italic:   bool

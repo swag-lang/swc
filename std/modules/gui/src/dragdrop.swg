@@ -315,6 +315,7 @@ struct DragDropEvent
 
         using base: Event                         // Routing state shared by every GUI event.
         kind:       Kind                          // Gesture phase being reported.
+        #[Swag.View]
         late data:  *DragData                     // Payload being dragged, borrowed for this call.
         surfacePos: Math.Point                    // Pointer position in logical surface coordinates.
         modifiers:  Input.KeyModifiers = None     // Modifiers held during the gesture.

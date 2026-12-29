@@ -74,6 +74,7 @@ struct Entry
         checkable:  bool                     // Whether the row is a setting or a choice, which `Ctrl Enter` runs keeping the lens open.
         id:         maybe WndId              // Command identifier, borrowed for the life of the row.
         arguments:  Array!{String}           // Owned argument tokens passed to the command.
+        #[Swag.View]
         target:     maybe *Wnd               // Window receiving the command, defaulting to the owner of the lens.
         run:        maybe func||()           // Action run when the row is chosen, once the lens has left the screen.
         openMenu:   maybe func||(*const Entry, Math.Point)     // Opens a menu at a point in surface coordinates. Read the row before entering a modal loop.

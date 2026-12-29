@@ -12,13 +12,21 @@ enum DockSplitOrientation
 // One leaf in a programmatic dock layout, either a tab stack or a split of two leaves.
 private struct DockNode
 {
+    #[Swag.View]
     late host:        *DockHost
+    #[Swag.View]
     parent:           maybe *DockNode
+    #[Swag.View]
     first:            maybe *DockNode
+    #[Swag.View]
     second:           maybe *DockNode
+    #[Swag.View]
     splitter:         maybe *SplitterCtrl
+    #[Swag.View]
     tab:              maybe *Tab
+    #[Swag.View]
     firstItem:        maybe *SplitterItem
+    #[Swag.View]
     secondItem:       maybe *SplitterItem
     firstItemIndex:   u32
     secondItemIndex:  u32
@@ -32,8 +40,10 @@ private struct DockNode
 private struct DockPane
 {
     late id:     WndId
+    #[Swag.View]
     late view:   *Wnd
     minimumSize: Math.Point
+    #[Swag.View]
     late node:   *DockNode
     tabIndex:    u32
     hidden:      bool
@@ -51,6 +61,7 @@ struct DockHost
 
     private
     {
+        #[Swag.View]
         root:  maybe *DockNode
         nodes: ArrayPtr!{DockNode}
         panes: ArrayPtr!{DockPane}

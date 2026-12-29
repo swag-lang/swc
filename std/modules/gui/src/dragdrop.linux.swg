@@ -24,6 +24,7 @@ namespace LinuxDrag
     struct Source
     {
         window:   u32
+        #[Swag.View]
         data:     maybe *DragData
         target:   u32
         proxy:    u32

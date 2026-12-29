@@ -318,6 +318,7 @@ internal struct ViewPassState
     outputPass:           ToneMapPass
     depthFeedback:        StreamingDepthPass
     depthReadback:        StreamingDepthPass
+    virtualTextureReadback: Streaming.VirtualTextureFeedbackCopy
     virtualMarks:         VirtualPagePass
     virtualAllocation:    VirtualPagePass
     virtualCopy:          VirtualPagePass

@@ -54,12 +54,15 @@ struct UpdateNotice
     internal
     {
         steps:      Env.UpdateSteps
+        #[Swag.View]
         late toast: *Toast
         task:       Swag.Task
         progress:   Env.UpdateProgress
         failure:    Swag.Error
         found:      String
+        #[Swag.View]
         timer:      maybe *Timer
+        #[Swag.View]
         markTarget: maybe *IconButton
         quiet:      bool
         cancelled:  bool

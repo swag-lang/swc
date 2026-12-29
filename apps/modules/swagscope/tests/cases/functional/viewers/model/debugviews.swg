@@ -184,3 +184,11 @@ func debugViewScene()->Prism.Scene
     Swag.require(Viewers.Model.diagnosticNamed("reflection-hits")!.screen == .ReflectionHits)
     Swag.require(Viewers.Model.diagnosticNamed("unknown") == null)
 }
+
+// The inspection budget never trims the source instances handed to Prism.
+#test
+{
+    var scene = debugViewScene()
+    let placed = Viewers.Model.placements(ref scene, 2)
+    Swag.require(placed.count == 2 and Viewers.Model.placements(ref scene).count == 4)
+}

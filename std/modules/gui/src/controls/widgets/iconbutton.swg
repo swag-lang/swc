@@ -90,6 +90,7 @@ struct IconButton
 
     // The popup this button owns while it is open, and the background animation.
     aniBk: BlendColor     // Color animation of the background.
+    #[Swag.View]
     popup: maybe *Wnd     // Popup currently shown by this button.
 }
 

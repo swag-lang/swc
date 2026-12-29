@@ -20,8 +20,11 @@ struct SliderCtrl
 
             late
             {
+                #[Swag.View]
                 label:  *Label       // Descriptive label.
+                #[Swag.View]
                 slider: *Slider      // Interactive value slider.
+                #[Swag.View]
                 edit:   *EditBox     // Validated numeric editor.
             }
         }

@@ -77,6 +77,7 @@ struct View
     // Geometry, in the local coordinates of the sheet.
     body:              Math.Rectangle        // Visible part of the ground, which holds the pages.
     ground:            Math.Rectangle        // Ground of the sheet, which runs past the window edges it covers.
+    #[Swag.View]
     tab:               Math.Rectangle        // Opening button identified beside the body.
     anchorButton:      maybe *IconButton     // Button the sheet is anchored to.
     anchorSurfaceRect: Math.Rectangle        // Bounds of that button, or the opening point, in surface coordinates.
@@ -91,6 +92,7 @@ struct View
     openProgress:   f32 = 1     // Progress of the arrival of a sheet presented over a veil.
     glide:          RowGlide
     slideHandle:    AnimationHandle
+    #[Swag.View]
     heightHandle:   AnimationHandle
     pendingTimer:   maybe *Timer       // Delay that lets a choice show its check before the sheet moves on.
     pendingClose:   bool               // Whether the pending delay closes the sheet rather than going back.

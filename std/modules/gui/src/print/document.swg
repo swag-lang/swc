@@ -98,11 +98,13 @@ struct TextRow
 #[Swag.NoCopy]
 struct Layout
 {
+    #[Swag.View]
     late document: *Document
     sheet:         Sheet
     content:       Rectangle
     placement:     Placement
     rows:          Array!{TextRow}
+    #[Swag.View]
     face:          maybe *const TypeFace
     rowHeight:     f32
     rowsPerPage:   u64

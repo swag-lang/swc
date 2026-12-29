@@ -148,6 +148,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `Application.hookOnEvent`, the font caches), and each caller that holds a view is then refused. The `waits` clauses alone give 11,090 errors, of
   which 509 still say that something waits, mostly closures stored as callbacks in a type that says no clause. None of these clauses is committed.
   Next: the refusals of a view held across a call that ends a list of the application, and what a callback type of `gui` says.
+  A first reading of these refusals (2026-12-29) found no error of the checker that can be reduced. The broad clauses come from calls that run
+  event handlers (`Application.createSurface` and the frame loops end any `Application`) or that release render targets
+  (`PaintLayer.releaseImmediate`). Twelve sampled refusals of the sources as they are, after a container operation, all pass a view that no
+  signature keeps apart from what ends, for example `button` after `evt.name` is assigned in `AppearanceButton.update`. Each needs a copy, an
+  `apart from` clause (which an interface must say for its implementations) or a mark on a field, in `gui` itself. Simple programs with a pointer
+  field to an unrelated struct and a clause `ends any` are accepted. The sample is too small to say that none of the others is wrong.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

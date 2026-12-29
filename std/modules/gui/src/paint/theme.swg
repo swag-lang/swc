@@ -373,19 +373,33 @@ struct ThemeResources
 
         late
         {
+            #[Swag.View]
             defaultTypeFaceR:       *const TypeFace     // Regular face of the interface font.
+            #[Swag.View]
             defaultTypeFaceB:       *const TypeFace     // Bold face of the interface font.
+            #[Swag.View]
             defaultTypeFaceI:       *const TypeFace     // Italic face of the interface font.
+            #[Swag.View]
             defaultTypeFaceBI:      *const TypeFace     // Bold italic face of the interface font.
+            #[Swag.View]
             defaultTypeFaceL:       *const TypeFace     // Light face of the interface font.
+            #[Swag.View]
             defaultTypeFaceSB:      *const TypeFace     // Semibold face of the interface font.
+            #[Swag.View]
             defaultSerifTypeFaceR:  *const TypeFace     // Regular face of the serif document font.
+            #[Swag.View]
             defaultSerifTypeFaceB:  *const TypeFace     // Bold face of the serif document font.
+            #[Swag.View]
             defaultSerifTypeFaceI:  *const TypeFace     // Italic face of the serif document font.
+            #[Swag.View]
             defaultSerifTypeFaceBI: *const TypeFace     // Bold italic face of the serif document font.
+            #[Swag.View]
             defaultFsTypeFaceR:     *const TypeFace     // Regular face of the fixed-width font.
+            #[Swag.View]
             defaultFsTypeFaceB:     *const TypeFace     // Bold face of the fixed-width font.
+            #[Swag.View]
             defaultFsTypeFaceI:     *const TypeFace     // Italic face of the fixed-width font.
+            #[Swag.View]
             defaultFsTypeFaceBI:    *const TypeFace     // Bold italic face of the fixed-width font.
         }
 
@@ -393,6 +407,7 @@ struct ThemeResources
         fontDefaultFs: FontFamily     // Fixed-width font family at the default fixed font size of the metrics.
     }
 
+    #[Swag.View]
     cjkTypeFace:         maybe *const TypeFace     // System face covering CJK text, or `null` when none was found.
     cjkTypeFaceResolved: bool     // Whether the system was already searched for that face.
 }
@@ -419,8 +434,10 @@ struct Theme
 
     // Font storage of the renderer this theme was set up against; borrowed, never owned. Every
     // font the theme hands out therefore lives exactly as long as the renderer that will draw it.
+    #[Swag.View]
     late fonts: *Pixel.FontCache
 
+    #[Swag.View]
     images:      maybe *ThemeImages
     ownedImages: maybe *ThemeImages
 }

@@ -721,6 +721,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with hysteresis. Test opposing mirrors and two visible portals per level to depth four.
 - Evidence: That binary tree has 31 views even when halving both dimensions per level keeps
   total pixels below twice the root. Same-batch consumers can only read earlier outputs.
+- Progress: Batch validation reports the consumer and producer positions for a self-read
+  or forward dependency. A three-view cycle leaves all views skipped and issues no work.
+  The same views can submit in producer order after the dependency is corrected.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

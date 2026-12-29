@@ -166,9 +166,133 @@ private impl PlaceKeeper
         }
     }
 
+    // A second counter often measures a distance in bytes. When it only grows, stores through it
+    // leave the fields before its first element alone, even on a turn that exits early.
+    mtd boundStore(function: *IrFunction, graph: *const FlowGraph, access: *PlaceAccess)->bool
+    {
+        let home  = .finder.homes[function.code[access.at].a]
+        let head  = graph.loops[access.loop].header
+        let from  = graph.predecessorsOf(head)
+        let block = function.blocks[head]
+        if not head or from.count != 2 or home < block.first or home >= block.first + block.count
+        {
+            return false
+        }
+
+        let address = function.code[home]
+        if address.op != .Add or address.a != access.base or address.type != .I64
+        {
+            return false
+        }
+
+        // Every back edge goes through the same test. No other path reaches the latch.
+        let entry = graph.isInLoop(from[0], access.loop) ? from[1] : from[0]
+        let latch = entry == from[0] ? from[1] : from[0]
+        let prev  = graph.predecessorsOf(latch)
+        let last  = function.terminatorOf(latch)
+        if graph.isInLoop(entry, access.loop) or
+           not latch or
+           prev.count != 1 or
+           prev[0] != head or
+           last.op != .Branch or
+           last.a != head or
+           graph.isInLoop(last.b, access.loop)
+        {
+            return false
+        }
+
+        let at   = .finder.homes[last.dst]
+        let back = function.blocks[latch]
+        if at < back.first or at >= back.first + back.count
+        {
+            return false
+        }
+
+        // Fewer than 2^16 steps of less than 2^16 bytes cannot wrap either 64-bit counter.
+        let test = function.code[at]
+        if (test.op != .LtS and test.op != .LtU) or
+           test.type != .I64 or
+           not .isSmall(function, test.b) or
+           .startOf(function, test.a, entry, head, latch, at) == NoValue
+        {
+            return false
+        }
+
+        let start = .startOf(function, address.b, entry, head, latch, at)
+        if start == NoValue
+        {
+            return false
+        }
+
+        access.place.isAbove = true
+        access.place.offset  += #wrap start
+        return true
+    }
+
+    mtd isSmall(function: *IrFunction, value: u32)->bool
+    {
+        let home = .finder.homes[value]
+        return home != NoValue and function.code[home].op == .Const and function.code[home].imm < 65536
+    }
+
+    // Returns the initial value of a small increasing counter, or NoValue.
+    mtd startOf(function: *IrFunction, value, entry, head, latch, test: u32)->u32
+    {
+        var start = NoValue
+        var grows = false
+        for b in [entry, head, latch]
+        {
+            let block = function.blocks[b]
+            for i in block.first until block.first + block.count
+            {
+                let inst = ref function.code[i]
+                if inst.dst != value or not writesValue(inst)
+                {
+                    continue
+                }
+
+                if b == entry and inst.op == .Copy and inst.type == .I64 and .isSmall(function, inst.a)
+                {
+                    start = cast(u32, function.code[.finder.homes[inst.a]].imm)
+                }
+                else if b == latch and
+                        i < test and
+                        not grows and
+                        inst.op == .Add and
+                        inst.type == .I64 and
+                        inst.a == value and
+                        .isSmall(function, inst.b) and
+                        function.code[.finder.homes[inst.b]].imm
+                {
+                    grows = true
+                }
+                else
+                {
+                    return NoValue
+                }
+            }
+        }
+
+        return grows ? start : NoValue
+    }
+
     // Finds the places that `loop` reads.
     mtd findPlaces(function: *IrFunction, graph: *const FlowGraph, loop: u32)
     {
+        // Advancing stores can free both the invariant fields and the accumulators next to them.
+        var limit = MaxPlaces
+        for ref access in .accesses where access.loop == loop and
+                                          access.isStore and
+                                          access.place.object != .Unknown and
+                                          not access.place.isFixed and
+                                          not access.place.isAbove
+        {
+            if .boundStore(function, graph, access)
+            {
+                limit = 2 * MaxPlaces
+            }
+        }
+
         var count = 0_u32
         for i in cast(u32, .accesses.count)
         {
@@ -192,7 +316,7 @@ private impl PlaceKeeper
             }
 
             count += 1
-            if count == MaxPlaces
+            if count == limit
             {
                 return
             }

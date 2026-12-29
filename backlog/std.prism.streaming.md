@@ -971,6 +971,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   from 53.99–64.18 ms to 55.83–71.91 ms, with a median 3.5–4 service calls versus
   three before. Native validation covers the published prefix, withdrawal during
   the copy, and rebasing for a later successful append.
+- Captured replacements of the traced node, triangle and vertex buffers allocate storage
+  without an initial clear. The retained prefix and the new range are both written before
+  publication, and further appends initialize spare capacity before using it. In two pairs
+  of paced llvmpipe replays of the 524,288-triangle proxy, median preparation before
+  submission falls from 3.66–6.94 ms to 45–48 µs. The median longest service call falls
+  from 6.76–7.33 ms to 0.09–0.65 ms and median publication from 58.12–94.12 ms to
+  35.63–52.10 ms. Vulkan validation checks byte-for-byte readback of all three used
+  ranges after appending, and shader reads across vertex descriptor boundaries.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write classic mesh deliveries into mapped buffers from the loader. Size the traced

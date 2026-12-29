@@ -2,6 +2,8 @@
 
 using Core, Core.Math
 
+private var g_OverlayDeclaration: Swag.AtomicValue!{u64}
+
 // What an overlay knows of the frame it draws into.
 struct OverlayContext
 {
@@ -95,9 +97,10 @@ interface IOverlayRecorder
 // Names a pass for the duration of the overlay's call to [[Prism.IRenderOverlay.declare]].
 struct OverlayPass
 {
-    id:     GraphPass
-    output: u32     // One more than the index of an output draw, zero for another pass.
-    screen: u32     // One more than the index of a screen draw, zero for another pass.
+    id:          GraphPass
+    output:      u32     // One more than the index of an output draw, zero for another pass.
+    screen:      u32     // One more than the index of a screen draw, zero for another pass.
+    declaration: u64
 }
 
 // Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
@@ -128,14 +131,15 @@ private enum OverlayAccessFault
     PassOrder
     UndeclaredBuffer
     UndeclaredTexture
+    ForeignPass
 }
 
 // The part of a frame's render graph where overlays declare their passes.
 //
 // The graph lives for one call to [[Prism.IRenderOverlay.declare]] of each overlay. Accesses of a
 // pass are declared right after the pass, before the next pass of any stage. Accesses must
-// name a buffer or texture declared in this graph. An invalid access fails the frame before
-// it records the overlay's commands.
+// name a pass from the current call and a buffer or texture declared in this graph. An invalid
+// access fails the frame before it records the overlay's commands.
 #[Swag.NoCopy]
 struct OverlayGraph
 {
@@ -284,12 +288,25 @@ impl OverlayGraph
 
     private mtd rememberPass(pass: OverlayPass)->OverlayPass
     {
-        .lastPass = pass
-        return pass
+        var declared = pass
+        declared.declaration = .lastPass.declaration
+        if not declared.declaration
+        {
+            declared.declaration = g_OverlayDeclaration.add(1) + 1
+        }
+
+        .lastPass = declared
+        return declared
     }
 
     private mtd useResource(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)
     {
+        if pass.declaration and pass.declaration != .lastPass.declaration
+        {
+            .rejectAccess(pass, .ForeignPass)
+            return
+        }
+
         if not (pass.id.id or pass.output or pass.screen) or
            pass.id.id != .lastPass.id.id or
            pass.output != .lastPass.output or
@@ -336,6 +353,11 @@ impl OverlayGraph
     {
         if .accessFault != .None
         {
+            if .accessFault == .ForeignPass
+            {
+                fail Errors.BadParameterError{"render overlay access uses a pass from another declaration"}
+            }
+
             let pass = .invalidAccess
             var name = "<undeclared>"
             if pass.screen and pass.screen <= .screen.draws.count

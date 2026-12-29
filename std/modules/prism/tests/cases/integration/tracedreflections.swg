@@ -131,7 +131,11 @@ using Core, Core.Math
     Swag.require(vertices.pageShift == 0)
     checkReads(gpu, pipeline, output, destination, ref vertices, [0, 3, 7, 14], values)
 
+    device.setTransferCapture(true)
     expect vertices.write(gpu, values, RangeBytes, kept: 15, growing: true)
+    device.setTransferCapture(false)
+    device.sealStreamBatch()
+    device.drainStreamTransfers()
     Swag.require(vertices.pageShift == 4 and vertices.descriptors.count == 3)
     checkReads(gpu, pipeline, output, destination, ref vertices, [0, 3, 7, 14], values)
     checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values, upper: true)

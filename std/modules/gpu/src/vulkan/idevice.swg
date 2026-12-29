@@ -1331,15 +1331,16 @@ internal impl VulkanDevice
         return handle
     }
 
-    // Allocates a device buffer for an upload that writes its entire contents before any read.
-    public mtd createStreamDestination(desc: BufferDesc)->BufferHandle fail
+    // Allocates an uninitialized device buffer for later uploads. Upload each range before
+    // reading it. Set `concurrentRead` when graphics and compute share the buffer.
+    public mtd createStreamDestination(desc: BufferDesc, concurrentRead: bool = false)->BufferHandle fail
     {
         if not desc.size or desc.memory != .Device
         {
             fail Errors.BadParameterError{"a stream destination needs a nonempty buffer of device memory"}
         }
 
-        return try .allocateBuffer(desc, concurrentRead: false)
+        return try .allocateBuffer(desc, concurrentRead)
     }
 
     private mtd allocateBuffer(desc: BufferDesc, concurrentRead: bool)->BufferHandle fail

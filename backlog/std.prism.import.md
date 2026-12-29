@@ -252,32 +252,25 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.022 — Draw Blender non-mesh geometry and selected modifier output
 
 - Tags: #feature #conformance #3d
-- Evidence: the importer selects stored polygon meshes and skips loose points and edges,
-  curves and other drawable object types. A subdivision test imports 12 cage triangles in place
-  of 192 evaluated triangles without an omission notice. Objects parented to vertices or
-  driven along a curve can also lose their evaluated placement.
-- Next: carry loose geometry into `MarkSet`, tessellate authored curves and surface profiles
-  with bounded resolution, and support a chosen subdivision subset. Use authored vertices
-  and curve samples to recover supported attachment transforms. Distinguish native generated
-  meshes, unloaded simulation caches, hair, volumes and Geometry Nodes from stored source data.
-- Done when: the fixture renders loose marks and curve geometry and matches the supported
-  subdivision result including crease boundaries. A vertex attachment and a path-driven object
-  agree with reference placements. Remaining procedural geometry has a visible notice and a
-  documented bake route.
+- Next: Apply the Mirror modifier first. Then cover subdivision after another modifier, sharp edges
+  and custom normals on subdivided meshes, three-vertex parents, path-follow rotation and animation,
+  curve bevel objects and taper, and filled curves with holes.
+- Done when: A mirrored and subdivided fixture matches Blender, an animated path follower agrees with
+  reference placements, marks and curves are checked in a rendered image, and each remaining
+  procedural type keeps a notice with its bake route.
+- Evidence: Modifiers other than Subdivision Surface and Armature keep the stored mesh, so mirrored
+  models import half their surface with a notice. Surfaces, text, metaballs, hair, point clouds,
+  volumes, grease pencil and Geometry Nodes are only reported.
 
 ### std.prism.import.023 — Resolve Blender scene dependencies and world data
 
 - Tags: #feature #conformance #3d
-- Evidence: the loader opens the saved scene and reports linked libraries as ignored.
-  Blender world lighting and nonstandard cameras have incomplete representation. Three
-  Assimp corpus files from Blender 2.49, 2.50 and 2.76 open in Blender and fail Prism with
-  generic SDNA field or layout errors.
-- Next: document the supported scene/header/schema pairs, and bound resolution of local linked
-  objects and materials. Map an image-backed World to Prism's environment, and compare
-  camera gate and area light shape and intensity against Blender.
-- Done when: linked and nested local scene assets preserve sharing and overrides, unresolved
-  libraries identify a source path, and named cameras plus a textured World match the
-  documented projection and lighting. Validate older supported layouts with authentic files.
+- Next: Import the textures of pre-node materials (`Material.mtex`), legacy face vertex colors
+  (`mcol`) and legacy Auto Smooth. Then decide whether procedural and mirror-ball Worlds need
+  support.
+- Done when: The textured Assimp 2.48 and 2.79 files show their maps and vertex colors as Blender
+  does, and the remaining World kinds are imported or documented as reported only.
+- Evidence: These cases load with a notice and without the data.
 - Related: std.prism.import.004, std.prism.025
 
 ## ZBrush GoZ

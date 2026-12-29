@@ -78,7 +78,7 @@ impl CullScene
                         result.planes.add(m[i].w + sign * m[i][axis])
                     }
 
-                    result.planes.add(-(m[3].w + sign * m[3][axis]) + cast(f32, view))
+                    result.planes.add(-(m[3].w + sign * m[3][axis]) + cast(f32, view) * 0.05)
                 }
             }
         }
@@ -179,7 +179,9 @@ private func wordsOf(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice
 private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run: CullCase, visibility: [..] const u32)->struct {kept: u32, seeds: u32, classic: u32, visibility: Array!{u32}}
 {
     const Views   = 2_u32
-    const Shadows = 128_u32
+    const Levels  = 3_u32
+    const CameraClassicBuckets = 2 * Levels
+    const ClassicBuckets = CameraClassicBuckets + Views * Levels
     let isShadow = run.phase == .ShadowViews
     var push     = Shading.InstanceCullPush{
         slotCount: CullScene.Slots, bucketCount: CullScene.Buckets, phase: run.phase,
@@ -224,8 +226,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     let shadowAt    = cast(u32, #sizeof(Shading.CutFrame) / 4)
     let primitiveAt = shadowAt + Views * cast(u32, #sizeof(Shading.CutShadow) / 4)
     let gateAt      = primitiveAt + CullScene.Primitives * cast(u32, #sizeof(Shading.CutPrimitive) / 4)
-    let bucketAt    = gateAt + cast(u32, #sizeof(Shading.CutGate) / 4) + 3 * 4
-    const ClassicBuckets = 12_u32
+    let bucketAt    = gateAt + cast(u32, #sizeof(Shading.CutGate) / 4) + Levels * cast(u32, #sizeof(Shading.CutLevel) / 4)
     frame.shadows    = shadowAt
     frame.primitives = primitiveAt
     frame.buckets    = bucketAt
@@ -234,13 +235,13 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     addWords(ref cut, frame)
     for view in Views
     {
-        addWords(ref cut, Shading.CutShadow{pixels: 40, classic: 6, classicError: 1.5, levelBit: view})
+        addWords(ref cut, Shading.CutShadow{pixels: 40, classic: CameraClassicBuckets + view * Levels, classicError: 4, levelBit: view})
     }
 
     for primitive in CullScene.Primitives
     {
         let isGated = primitive == 3
-        addWords(ref cut, Shading.CutPrimitive{mesh: 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, 3]})
+        addWords(ref cut, Shading.CutPrimitive{mesh: 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, Levels]})
     }
 
     const HeaderWords = 12_u32
@@ -250,8 +251,8 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     let countsAt   = feedbackAt + 8
     let drawsAt    = countsAt + ClassicBuckets
     const DrawRoom = 300_u32
-    addWords(ref cut, Shading.CutGate{levels: 3, resident: 1, classic: 1, feedback: feedbackAt})
-    for level in 3_u32
+    addWords(ref cut, Shading.CutGate{levels: Levels, resident: 1, feedback: feedbackAt})
+    for level in Levels
     {
         addWords(ref cut, Shading.CutLevel{error: 0.01 + cast(f32, level) * 0.012, indices: 300 - level * 90, first: level * 1000})
     }
@@ -336,6 +337,36 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     for bucket in ClassicBuckets
     {
         classic += seeded[countsAt + bucket]
+    }
+
+    if isShadow
+    {
+        // A regular shadow uses the finest resident level. The virtual view's
+        // error also admits the coarsest level, in that view's own buckets.
+        for view in Views
+        {
+            let first    = CameraClassicBuckets + view * Levels
+            let expected = 1 + view
+            for level in Levels
+            {
+                let bucket = first + level
+                let draws  = seeded[countsAt + bucket]
+                if level == expected
+                {
+                    Swag.require(draws > 0, Format.toString("no classic casters for shadow view % at level %", view, level))
+                    let commands = drawsAt + bucket * DrawRoom * 7
+                    for draw in draws
+                    {
+                        Swag.require(seeded[commands + draw * 5] == 300 - level * 90 and
+                                     seeded[commands + draw * 5 + 2] == level * 1000)
+                    }
+                }
+                else
+                {
+                    Swag.require(draws == 0)
+                }
+            }
+        }
     }
 
     result.kept    = kept

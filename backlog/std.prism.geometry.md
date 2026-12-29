@@ -596,6 +596,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
   pool and frames that do not cull instances on the GPU (picking, the visibility buffer's identifier
   limit).
+- Outcome: when seeded shadow views exhaust their seed room, the classic fallback
+  reads its level from the cut table and its transform from the draw table. The
+  flat and tree shader tests verify that regular shadows draw the finest resident
+  level and virtual shadows can use their coarser allowed level, in separate
+  indirect lists. The old fallback read past the cut descriptor.
 - Evidence: fixed in 16376698b0. A frame that occludes declares `GpuClusterCut.visibility` to its
   graph, and `reserveVisibility` returned without creating the buffer when no view kept a word,
   as in the first frames of a streamed scene drawn with the fallback shaders. The graph imported

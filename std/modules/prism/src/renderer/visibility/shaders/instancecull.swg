@@ -327,8 +327,8 @@ private impl InstanceCullPush
             let shadow = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
             let location = drawRecordLocation(.drawTable, slot)
             let model    = bufferAt!{F32x4}(location.x)
-            let first    = location.y * DrawRecordVectors
-            let scale    = lodStretch(model[first].xyz, model[first + 1].xyz, model[first + 2].xyz)
+            let vector   = location.y * DrawRecordVectors
+            let scale    = lodStretch(model[vector].xyz, model[vector + 1].xyz, model[vector + 2].xyz)
             bucket = shadow.classic + gate.classic
 
             // A level of a virtual shadow map is orthographic. Even here, use its usual tolerance: it then needs no draw of the finest

@@ -1011,6 +1011,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
   reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
+- Tried on 2026-12-29, in `core`, and left unmarked. A file that `sema` accepts can still be refused in the instances of its generics: run the tests of
+  the module. `system/commandarguments.parse.swg` takes trusted blocks around its reads through an address, then `parse!{T}` is refused in its instances,
+  where the arguments and the names are said to show what a write through `st` ends, also with `where st apart from arguments`.
+  `system/commandline.parse.swg`: `appendOptions` cannot add an option whose name received a view of the description of the type, and no `apart from`
+  says so. `text/names.swg`: what `expression.findAll` keeps goes through a pointer that `expressionForUse` returns, which no `keeps` clause names.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 

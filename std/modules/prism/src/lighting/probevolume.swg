@@ -85,9 +85,14 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
         return Math.max(settings.probeSpacing, 0.01)
     }
 
+    return Math.clamp(probeFitSpacing(settings.probeCounts, bounds, 4), 0.01, 1)
+}
+
+private func probeFitSpacing(counts: [3] u32, bounds: Bounds, reserved: u32)->f32
+{
     if bounds.isEmpty()
     {
-        return 1
+        return Swag.F32.Max
     }
 
     let size    = bounds.size()
@@ -95,16 +100,16 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
     var spacing = 0_f32
     for axis in 3
     {
-        let count = Math.clamp(settings.probeCounts[axis], 2, 64)
-        if count <= 4
+        let count = Math.clamp(counts[axis], 2, 64)
+        if count <= reserved
         {
-            return 1
+            return Swag.F32.Max
         }
 
-        spacing = Math.max(spacing, lengths[axis] / cast(f32, count - 4))
+        spacing = Math.max(spacing, lengths[axis] / cast(f32, count - reserved))
     }
 
-    return Math.clamp(spacing, 0.01, 1)
+    return spacing
 }
 
 // Largest probe lists that fit one dispatch of each stage.
@@ -149,6 +154,7 @@ internal struct ProbeVolume
     outerDepth:           f32         // A dolly can leave the focus fixed on the same surface.
     outerRescaled:        bool        // Old cell coordinates no longer represent the same world positions.
     wideGrid:             bool        // Widen the middle grid to reach the sides of an open scene.
+    compactCoverage:      bool    // Whether the refined lone grid keeps scene-wide reach.
     stableFrames:         u32
     stableOuterFrames:    u32
     origins:              [4] [3] s32     // World grid coordinate of the first probe of each cascade.
@@ -225,6 +231,7 @@ internal impl ProbeVolume
         .outerDepth        = 0
         .outerRescaled     = false
         .wideGrid          = false
+        .compactCoverage   = false
         .stableFrames      = 0
         .stableOuterFrames = 0
         for cascade in MaxCascades
@@ -262,7 +269,7 @@ internal impl ProbeVolume
     mtd adapt(focus: ProbeFocus, hasEmitters: bool = false, bounds: Bounds = {})
     {
         .focus = focus
-        .adaptFocus(focus)
+        .adaptFocus(focus, bounds, hasEmitters)
         if .cascadeCount >= 3
         {
             // A focused grid can end below a ceiling fixture. Keep a scene-scale
@@ -296,7 +303,7 @@ internal impl ProbeVolume
         }
     }
 
-    private mtd adaptFocus(focus: ProbeFocus)
+    private mtd adaptFocus(focus: ProbeFocus, bounds: Bounds, hasEmitters: bool)
     {
         if focus.width <= 0 or .counts[0] <= 4
         {
@@ -307,6 +314,23 @@ internal impl ProbeVolume
 
         let vertical = focus.height / cast(f32, Math.max(.counts[1], 3) - 2)
         let wanted   = Math.max(Math.max(0.01, vertical), focus.width * 0.6 / cast(f32, .counts[0] - 4))
+        // A single grid in a compact scene cannot hand the walls outside a
+        // narrowed view to a coarser cascade. Keep the existing focused
+        // sampling around small mesh emitters.
+        if not hasEmitters and .fitsSingleGrid(bounds)
+        {
+            let tighter = Math.max(probeFitSpacing(.counts, bounds, 3), 0.01)
+            let level   = wanted <= tighter * (.level == 0 ? 1 : 1.6) ? 1_u32 : 0
+            if .settled(level, ref .pendingLevel, ref .stableFrames)
+            {
+                .level           = level
+                .compactCoverage = level != 0
+                .spacing[0]      = .compactCoverage ? tighter : .baseSpacing
+            }
+
+            return
+        }
+
         var level    = .level
         var pitch    = .spacing[0]
 
@@ -328,8 +352,9 @@ internal impl ProbeVolume
         // A fluctuating far hit must not postpone refinement of the near grid.
         if .settled(level, ref .pendingLevel, ref .stableFrames)
         {
-            .level      = level
-            .spacing[0] = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
+            .level           = level
+            .compactCoverage = false
+            .spacing[0]      = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
         }
 
         if .cascadeCount >= 3 and .counts[2] > 4
@@ -380,6 +405,12 @@ internal impl ProbeVolume
         }
     }
 
+    private mtd const fitsSingleGrid(bounds: Bounds)->bool
+    {
+        return .automatic and .cascadeCount == 1 and
+               probeFitSpacing(.counts, bounds, 4) <= .baseSpacing
+    }
+
     private mtd settled(level: u32, pending, frames: *u32)->bool
     {
         if level != deref pending
@@ -397,13 +428,14 @@ internal impl ProbeVolume
         return true
     }
 
-    // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
+    // Pins each axis that can cover `bounds`. A refined lone grid may use all of its full cells.
     // Other axes follow the nearest point of the scene to `eye` in whole cells with hysteresis.
     #[Swag.Discardable]
     mtd follow(eye: Vector3, bounds: Bounds = {})->u32
     {
         var result               = 0_u32
         let bounded              = not bounds.isEmpty()
+        let boundsMargin         = .compactCoverage ? 0 : 1_s32
         let low:         [3] f32 = [bounds.min.x, bounds.min.y, bounds.min.z]
         let high:        [3] f32 = [bounds.max.x, bounds.max.y, bounds.max.z]
         let receiver:    [3] f32 = [.focus.center.x, .focus.center.y, .focus.center.z]
@@ -469,8 +501,8 @@ internal impl ProbeVolume
 
                 if bounded
                 {
-                    let first = Math.ceilS32(high[axis] / spacing) - cast(s32, .counts[axis]) + 2
-                    let last  = Math.floorS32(low[axis] / spacing) - 1
+                    let first = Math.ceilS32(high[axis] / spacing) - cast(s32, .counts[axis]) + 1 + boundsMargin
+                    let last  = Math.floorS32(low[axis] / spacing) - boundsMargin
                     if first <= last
                     {
                         origin = first + (last - first) / 2

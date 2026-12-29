@@ -151,6 +151,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   nothing of what its holder owns. An interface without the mark keeps today's refusal. For `pixel` it asks the mark on `Gpu.IDevice` and on
   `IShaderStore`, which `CpuDevice.shaderCache` shows; `VulkanDevice.loader` can come from a caller and needs an answer (own it, or a trusted
   store). It removes the 12 refusals of `.device` in `rendergpu{,.interface,.video}.swg` and 8 trusted blocks; not checked on a prototype.
+  Prototyped on 2026-12-29, not committed. The half that assumes is small: the attribute, a flag on the region that such a field shows, this
+  region left out of what an end reaches (`MemoryChecker.spreadDown`), and the field left out of `judgeUnnamed`. With `Gpu.IDevice` marked,
+  the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
+  An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
+  `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,

@@ -61,7 +61,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
   XCB or Win32 window before opening a logical device. The result carries both headless and
   window requirements. The XCB fixture compares discovery with the adapter selected at startup.
-- Next: Compare available and enabled extension features, and let the host supply optional
+- Progress: Discovery lists each adapter's advertised device extensions and specification
+  revisions. An opened device lists the names enabled at creation. The native fixture compares
+  the advertised facts with the physical query and checks that every enabled name is available.
+- Next: Compare available and enabled extension feature bits, and let the host supply optional
   feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip

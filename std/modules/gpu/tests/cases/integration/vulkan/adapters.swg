@@ -77,6 +77,33 @@ using Core
         Swag.require(discovered.timestampValidBits == family.timestampValidBits)
     }
 
+    let nativeExtensions = expect Gpu.Vulkan.enumerate!{VkExtensionProperties}(
+        func|query = device.vki.vkEnumerateDeviceExtensionProperties, physical = device.physical|
+            (count: *u32, items: maybe [*] VkExtensionProperties)->VkResult => query(physical, null, count, items))
+    Swag.require(adapter.deviceExtensions.count == nativeExtensions.count)
+    var advertised: HashTable!{string, u32}
+    for ref extension in nativeExtensions
+    {
+        discard advertised.add(Gpu.Vulkan.toString(extension.extensionName), extension.specVersion)
+    }
+
+    for ref extension in adapter.deviceExtensions
+    {
+        let version = unwrap advertised.tryFind(Gpu.Vulkan.toString(extension.extensionName))
+        Swag.require(version.value == extension.specVersion)
+    }
+
+    var enabledNames: HashSet!{string}
+    for name in device.enabledDeviceExtensions()
+    {
+        Swag.require(advertised.contains(name) and not enabledNames.contains(name))
+        discard enabledNames.add(name)
+    }
+
+    Swag.require(enabledNames.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME))
+    Swag.require(enabledNames.contains(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == device.memoryBudgets)
+    Swag.require(not enabledNames.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+
     let graphics = device.queueFamily(.Graphics)
     let compute  = device.queueFamily(.Compute)
     let transfer = device.queueFamily(.Transfer)

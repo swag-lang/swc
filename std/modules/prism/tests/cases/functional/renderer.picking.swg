@@ -94,3 +94,45 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(expect earlier.waitFor(5_s))
     Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
 }
+
+// A cached snapshot, a late frame, and a queued pick can all outlive a scene replacement.
+#test
+{
+    var view: View
+    view.wake.init()
+    view.ready.init()
+    var output: ViewOutput
+    let publisher = ref output.published
+    let record    = ref publisher.current
+    record.request.serial = 1
+    publisher.publish(ref view, record)
+    let pending = view.requestPick(2, 2, 1)
+
+    record.request.serial = 2
+    record.picking        = {width: 4, height: 4}
+    publisher.publish(ref view, record)
+    Swag.require(view.pick(4, 4, 2).available)
+
+    var next: Scene
+    view.setScene(#move next)
+    Swag.check(not view.pick(4, 4, 2).available, "the old cached snapshot survived scene replacement")
+    Swag.check(view.takePickingFrame(2).size().width == 0, "the old picking buffer could still be taken")
+
+    record.request.serial = 3
+    record.picking        = {width: 4, height: 4}
+    publisher.publish(ref view, record)
+    Swag.check(not view.pick(4, 4, 3).available, "an old frame published its picking snapshot after scene replacement")
+
+    view.publishPick(pending, {frameRequest: 1, width: 4, height: 4, available: true, inBounds: true})
+    var result: ViewPick
+    let completed = view.takePick(pending, ref result)
+    Swag.check(completed and not result.available, "a late pick returned a result from the replaced scene")
+    Swag.check(not publisher.findPickFrame({frame: 1, sceneRevision: view.sceneRevision}))
+    Swag.check(not publisher.findPickFrame({frame: 3, sceneRevision: view.sceneRevision}))
+
+    record.request = {serial: 4, sceneRevision: view.sceneRevision}
+    record.picking = {width: 4, height: 4}
+    publisher.publish(ref view, record)
+    Swag.require(view.pick(4, 4, 4).available)
+    Swag.require(publisher.findPickFrame({frame: 4, sceneRevision: view.sceneRevision}) != null)
+}

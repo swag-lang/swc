@@ -1073,14 +1073,25 @@ impl RenderGraph
         }
 
         let compiling = .beginJob("compile graph")
+        defer #fail .endJob(compiling)
         try .planHostReturns()
+        let selecting = .beginJob("select graph queues", compiling)
         .selectQueues(device.features())
-        try .cullPasses()
+        .endJob(selecting)
+        scope
+        {
+            let pruning = .beginJob("prune graph passes", compiling)
+            defer .endJob(pruning)
+            try .cullPasses()
+        }
+
         .history.collectResized(device)
         defer #fail .releaseFrameStorage(device)
-        try .compile(device)
+        try .compile(device, compiling)
         .startTicks = Time.monotonicTicks()
+        let arranging = .beginJob("lay out command lists", compiling)
         let listCount = .layoutLists(workers)
+        .endJob(arranging)
         try .reserveProfileQueries(device)
         try .records.begin(device, .passes.toSlice(), listCount)
         .endJob(compiling)
@@ -1260,7 +1271,7 @@ private impl RenderGraph
     // Walks the live passes in order: gives each needed transient target a pooled target at its
     // first use, computes the barriers each pass needs, and returns each transient target to the
     // pool after its last use, with the state it leaves it in, so that later resources reuse it.
-    mtd compile(device: IDevice) fail
+    mtd compile(device: IDevice, compiling: ProfileJob = {}) fail
     {
         for ref pooled in .pool
         {
@@ -1278,8 +1289,10 @@ private impl RenderGraph
             }
         }
 
-        try .layoutMemory(device)
+        try .layoutMemory(device, compiling)
 
+        let binding = .beginJob("bind graph and build barriers", compiling)
+        defer .endJob(binding)
         for ref passEntry, passIndex in .passes
         {
             passEntry.firstBarrier = cast(u32, .barriers.count)
@@ -2086,52 +2099,57 @@ private impl RenderGraph
     // `aliasing`, lays out in a heap of each queue and kind the resources used on that queue
     // alone: larger first, each at the lowest offset that no resource alive at the same time
     // takes. Creates a heap when the active one is too small for the layout.
-    mtd layoutMemory(device: IDevice) fail
+    mtd layoutMemory(device: IDevice, compiling: ProfileJob = {}) fail
     {
-        .stats = {}
-        for ref resource in .resources
+        scope
         {
-            resource.firstLive = 0
-            resource.lastLive  = 0
-            resource.queues    = 0
-            resource.heap      = 0
-            resource.aliased   = false
-        }
-
-        // Add transients at their first use and retire them after their last live pass. Their
-        // memory counts at both endpoints, including when a single pass uses the resource.
-        var alive = 0_u64
-        for passEntry, passIndex in .passes where passEntry.live
-        {
-            let pass = cast(u32, passIndex) + 1
-            for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
+            let finding = .beginJob("find transient lifetimes", compiling)
+            defer .endJob(finding)
+            .stats = {}
+            for ref resource in .resources
             {
-                let resource = ref .resources[.bindings[binding]]
-                if not resource.transient
-                {
-                    continue
-                }
-
-                if not resource.firstLive
-                {
-                    resource.firstLive   = pass
-                    resource.memory      = try .memoryOf(device, resource)
-                    .stats.resources     += 1
-                    .stats.resourceBytes += resource.memory.size
-                    alive                += resource.memory.size
-                }
-
-                resource.queues |= 1_u32 << cast(u32, passEntry.queue)
+                resource.firstLive = 0
+                resource.lastLive  = 0
+                resource.queues    = 0
+                resource.heap      = 0
+                resource.aliased   = false
             }
 
-            .stats.peakBytes = Math.max(.stats.peakBytes, alive)
-            var released = passEntry.firstRelease
-            while released
+            // Add transients at their first use and retire them after their last live pass. Their
+            // memory counts at both endpoints, including when a single pass uses the resource.
+            var alive = 0_u64
+            for passEntry, passIndex in .passes where passEntry.live
             {
-                let resource = ref .resources[released - 1]
-                resource.lastLive = pass
-                alive             -= resource.memory.size
-                released           = resource.nextRelease
+                let pass = cast(u32, passIndex) + 1
+                for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
+                {
+                    let resource = ref .resources[.bindings[binding]]
+                    if not resource.transient
+                    {
+                        continue
+                    }
+
+                    if not resource.firstLive
+                    {
+                        resource.firstLive   = pass
+                        resource.memory      = try .memoryOf(device, resource)
+                        .stats.resources     += 1
+                        .stats.resourceBytes += resource.memory.size
+                        alive                += resource.memory.size
+                    }
+
+                    resource.queues |= 1_u32 << cast(u32, passEntry.queue)
+                }
+
+                .stats.peakBytes = Math.max(.stats.peakBytes, alive)
+                var released = passEntry.firstRelease
+                while released
+                {
+                    let resource = ref .resources[released - 1]
+                    resource.lastLive = pass
+                    alive             -= resource.memory.size
+                    released           = resource.nextRelease
+                }
             }
         }
 
@@ -2140,6 +2158,8 @@ private impl RenderGraph
             return
         }
 
+        let placing = .beginJob("place transient heaps", compiling)
+        defer .endJob(placing)
         let queues: [3] QueueKind = [.Graphics, .Compute, .Transfer]
         let kinds:  [2] HeapKind  = [.Buffers, .Images]
         for queue in queues

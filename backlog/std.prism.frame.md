@@ -255,7 +255,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched at 128, 512 and 2,048 resources for all three layouts. A graph test checks reuse
   at offset zero and two adjacent placements in the gap before a higher live range.
 - Evidence: beginExecution still compiles each execution. Existing pools and memory requirement
-  caches reuse allocations and descriptions.
+  caches reuse allocations and descriptions. The profiler measures six child phases under
+  `compile graph`, including queue selection and pruning separately from binding and barriers.
+  In the 8,192-body host recording replay with three workers, median compilation was 4.60 µs
+  for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
+  Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
+  and pruning each took less than 0.25 µs in the median for either view.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound

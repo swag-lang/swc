@@ -106,6 +106,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   declarations. Define side effects, permitted insertion points and view ownership.
 - Evidence: OverlayGraph exposes buffer imports, draw stages and compute. The renderer's
   graph is internal and the device owner submits its lists.
+- Progress: An invalid read identifies the declaring pass and its input, even when a later
+  pass writes that input. Excess record writes identify the pass, reservation and list before
+  any record flush or GPU submission.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph

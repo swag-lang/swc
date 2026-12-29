@@ -137,6 +137,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
   that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
   decision of the language.
+  The owner decided this rule on 2026-12-29. Only interfaces are concerned, since a pointer, a handle or a slice field is already taken so, and
+  reading through it is checked where it is read. Taking an interface so, without a proof at each store, is wrong: a caller does not catch two
+  functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
+  (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
+  store into an interface has to prove, which no clause says today.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is
@@ -958,8 +963,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
+- `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
+  reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.009 — A closure forgets what the signature says of the parameters it captures
+
+- Tags: #safety #language
+- Problem: a function says `where packets apart from raster`, and the call `lane(part, raster)` inside the closure of a task is refused with
+  `strict_err_shared_argument`: the checker reads no `apart from` clause in the body of a closure. The same call outside the closure passes.
+- Evidence: `encodeFitsBatch` in `std/modules/pixel/src/image/encode/fits/fitswriter.swg` has a trusted block for this call.
+- Next: give the body of a closure what the clauses of its function say of the captured parameters.
+- Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
+- Related: design.safety.004, design.safety.005
 
 ### design.safety.011 — A synchronized object can be moved out while another task uses it
 

@@ -36,6 +36,7 @@ private func surfaceFiles()->string
     result += SwagFrame
     result += swagFile("surface.swg", #include("../shaders/surface.swg"))
     result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))
+    result += swagFile("virtualtexture.swg", #include("../streaming/shaders/virtualtexture.swg"))
     result += swagFile("material.swg", #include("../shaders/material.swg"))
     result += swagFile("volume.swg", #include("../shaders/volume.swg"))
     result += swagFile("forward.swg", #include("../shaders/forward.swg"))

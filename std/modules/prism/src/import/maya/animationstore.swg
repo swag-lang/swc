@@ -20,6 +20,17 @@ enum MotionSlot: u32
     NearPlane
     FarPlane
     LightIntensity
+    LightExposure
+    LightColorR
+    LightColorG
+    LightColorB
+    ConeAngle
+    PenumbraAngle
+    ApertureHorizontal
+    ApertureVertical
+    OrthoWidth
+    FilmOffsetX
+    FilmOffsetY
     Count
 }
 

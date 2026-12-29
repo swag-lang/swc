@@ -775,6 +775,7 @@ impl Document
         let bindings = try .materialGraph.publish(me, ref scene, options, baseDirectory, inputBytes)
         var output:    Array!{u32}
         var areaNodes: Array!{u32}
+        var domes: Array!{u32}
         output.resize(.nodes.count)
         output.fill(Missing)
         var builder = MeshBuilder{options: options, meters: .meters}
@@ -843,8 +844,14 @@ impl Document
                     result.camera = cast(u32, scene.cameras.count)
                     scene.cameras.add(try view.buildCamera(node.name, .meters))
                 }
+                else if view.kind == .Ambient or view.kind == .Dome
+                {
+                    view.publishNotes(ref scene)
+                    domes.add(cast(u32, index))
+                }
                 else
                 {
+                    view.publishNotes(ref scene)
                     result.light = cast(u32, scene.lights.count)
                     scene.lights.add(view.buildLight(node.name, .degrees))
                     if view.kind == .Area
@@ -857,7 +864,8 @@ impl Document
             scene.nodes.add(#move result)
         }
 
-        if scene.meshes.isEmpty() and scene.cameras.isEmpty() and scene.lights.isEmpty()
+        try publishEnvironment(me, ref scene, domes.toSlice(), options, baseDirectory, inputBytes)
+        if scene.meshes.isEmpty() and scene.cameras.isEmpty() and scene.lights.isEmpty() and not scene.environment.isValid()
         {
             fail UnsupportedFormatError{"Maya scene has no supported polygon mesh, camera or light"}
         }

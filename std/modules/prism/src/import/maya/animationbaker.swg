@@ -166,6 +166,12 @@ impl AnimationBaker
                 continue
             }
 
+            // Short names such as `cr` also mean something on shapes that are not views.
+            if not appliesTo(first, document, node)
+            {
+                continue
+            }
+
             // A vector blend connects all three components with one plug.
             let feeder = store.find(connection.source.node)
             if compound and (feeder == Missing or store.items[feeder].kind != .BlendVector)
@@ -617,6 +623,13 @@ impl AnimationBaker
             }
         }
 
+        // Composed samples count against the same budget, so that chains of blends stay bounded.
+        if curve.keys.count > .remainingValues
+        {
+            fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+        }
+
+        .remainingValues -= curve.keys.count
         let result = cast(u32, .curves.count)
         .curves.add(#move curve)
         .read.add(true)
@@ -773,7 +786,22 @@ impl AnimationBaker
             let camera = ref .scene.cameras[node.camera]
             if camera.kind == .Perspective
             {
-                try .bakeScalar(motion.sources[cast(u32, MotionSlot.FocalLength)], node.camera, .VerticalFov, 1, view)
+                try .bakeFilm(view, motion.sources[cast(u32, MotionSlot.FocalLength)],
+                              motion.sources[cast(u32, MotionSlot.ApertureVertical)], node.camera)
+            }
+            else
+            {
+                try .bakeOrtho(view, motion.sources[cast(u32, MotionSlot.OrthoWidth)], node.camera)
+            }
+
+            if motion.sources[cast(u32, MotionSlot.ApertureHorizontal)].curve != Missing
+            {
+                .scene.noteIgnored("Maya animated horizontal film aperture")
+            }
+
+            for axis in 2
+            {
+                try .bakeShift(view, motion.sources[cast(u32, MotionSlot.FilmOffsetX) + axis], node.camera, axis)
             }
 
             try .bakeScalar(motion.sources[cast(u32, MotionSlot.NearPlane)], node.camera, .NearPlane, .document.meters)
@@ -782,7 +810,7 @@ impl AnimationBaker
 
         if node.light != NoLight
         {
-            try .bakeScalar(motion.sources[cast(u32, MotionSlot.LightIntensity)], node.light, .LightIntensity, 1)
+            try .bakeLight(ref .document.views[source.view], motion, node.light)
         }
     }
 
@@ -966,6 +994,144 @@ impl AnimationBaker
         return {values[0], values[1], values[2]}
     }
 
+    // Animated lens and film back give one field of view.
+    private mtd bakeFilm(view: *const ViewNode, focal, aperture: CurveSource, target: u32) fail
+    {
+        if focal.curve == Missing and aperture.curve == Missing
+        {
+            return
+        }
+
+        var sampler = AnimationSampler{components: 1}
+        let times   = try .schedule([focal, aperture], 0, false)
+        for time in times where .addTime(ref sampler, time)
+        {
+            var lens, film: f64
+            if focal.curve != Missing
+            {
+                lens = .curves[focal.curve].sample(time) * focal.factor
+            }
+
+            if aperture.curve != Missing
+            {
+                film = .curves[aperture.curve].sample(time) * aperture.factor
+            }
+
+            let value = view.fovOfFilm(focal.curve != Missing ? ref lens : null, aperture.curve != Missing ? ref film : null)
+            sampler.values.add(try finiteValue(value))
+        }
+
+        try .addChannel(target, .VerticalFov, #move sampler)
+    }
+
+    private mtd bakeOrtho(view: *const ViewNode, width: CurveSource, target: u32) fail
+    {
+        if width.curve == Missing
+        {
+            return
+        }
+
+        let meters = .document.meters
+        let aspect = view.orthoAspect()
+        for path in [AnimationPath.XMagnify, AnimationPath.YMagnify]
+        {
+            var sampler = AnimationSampler{components: 1}
+            let times   = try .schedule([width], 0, false)
+            for time in times where .addTime(ref sampler, time)
+            {
+                let raw   = cast(f32, .curves[width.curve].sample(time) * width.factor)
+                let value = view.orthoMagnify(raw, meters) / (path == .YMagnify ? aspect : 1)
+                sampler.values.add(Math.max(try finiteValue(value), 1e-5_f32))
+            }
+
+            try .addChannel(target, path, #move sampler)
+        }
+    }
+
+    private mtd bakeLight(view: *const ViewNode, motion: *const NodeCurves, target: u32) fail
+    {
+        let intensity = motion.sources[cast(u32, MotionSlot.LightIntensity)]
+        let exposure  = motion.sources[cast(u32, MotionSlot.LightExposure)]
+        if intensity.curve != Missing or exposure.curve != Missing
+        {
+            var sampler = AnimationSampler{components: 1}
+            let times   = try .schedule([intensity, exposure], 0, false)
+            for time in times where .addTime(ref sampler, time)
+            {
+                let level = try .valueAt(intensity, time, view.restIntensity())
+                let stops = try .valueAt(exposure, time, view.restExposure())
+                sampler.values.add(try finiteValue(Math.max(level, 0_f32) * Math.pow(2_f32, stops)))
+            }
+
+            try .addChannel(target, .LightIntensity, #move sampler)
+        }
+
+        let red   = motion.sources[cast(u32, MotionSlot.LightColorR)]
+        let green = motion.sources[cast(u32, MotionSlot.LightColorG)]
+        let blue  = motion.sources[cast(u32, MotionSlot.LightColorB)]
+        if red.curve != Missing or green.curve != Missing or blue.curve != Missing
+        {
+            let rest    = view.restColor()
+            var sampler = AnimationSampler{components: 3}
+            let times   = try .schedule([red, green, blue], 0, false)
+            for time in times where .addTime(ref sampler, time)
+            {
+                sampler.values.add([try .valueAt(red, time, rest.x), try .valueAt(green, time, rest.y), try .valueAt(blue, time, rest.z)])
+            }
+
+            try .addChannel(target, .LightColor, #move sampler)
+        }
+
+        let cone     = motion.sources[cast(u32, MotionSlot.ConeAngle)]
+        let penumbra = motion.sources[cast(u32, MotionSlot.PenumbraAngle)]
+        if view.kind != .Spot or (cone.curve == Missing and penumbra.curve == Missing)
+        {
+            return
+        }
+
+        let degrees = .document.degrees
+        for path in [AnimationPath.InnerConeAngle, AnimationPath.OuterConeAngle]
+        {
+            var sampler = AnimationSampler{components: 1}
+            let times   = try .schedule([cone, penumbra], 0, false)
+            for time in times where .addTime(ref sampler, time)
+            {
+                let angles = coneAngles(try .valueAt(cone, time, view.restCone()), try .valueAt(penumbra, time, view.restPenumbra()), degrees)
+                let angle  = path == .InnerConeAngle ? angles.inner : angles.outer
+                sampler.values.add(Math.toRadians(angle))
+            }
+
+            try .addChannel(target, path, #move sampler)
+        }
+    }
+
+    private mtd const valueAt(source: CurveSource, time: f64, rest: f32)->f32 fail
+    {
+        if source.curve == Missing
+        {
+            return rest
+        }
+
+        return try finiteValue(cast(f32, .curves[source.curve].sample(time) * source.factor))
+    }
+
+    private mtd bakeShift(view: *const ViewNode, offset: CurveSource, target: u32, axis: u32) fail
+    {
+        if offset.curve == Missing
+        {
+            return
+        }
+
+        var sampler = AnimationSampler{components: 1}
+        let times   = try .schedule([offset], 0, false)
+        for time in times where .addTime(ref sampler, time)
+        {
+            sampler.values.add(view.filmShift(try .valueAt(offset, time, 0), axis))
+        }
+
+        try .addChannel(target, axis == 0 ? .XShift : .YShift, #move sampler)
+    }
+
     private mtd bakeScalar(source: CurveSource, target: u32, path: AnimationPath, factor: f64, view: maybe *const ViewNode = null) fail
     {
         if source.curve == Missing
@@ -1122,8 +1288,55 @@ private func slotName(slot: MotionSlot)->string
     case .NearPlane:      return "nearClipPlane"
     case .FarPlane:       return "farClipPlane"
     case .LightIntensity: return "intensity"
+    case .LightExposure:  return "exposure"
+    case .LightColorR:    return "colorR"
+    case .LightColorG:    return "colorG"
+    case .LightColorB:    return "colorB"
+    case .ConeAngle:      return "coneAngle"
+    case .PenumbraAngle:  return "penumbraAngle"
+    case .ApertureHorizontal: return "horizontalFilmAperture"
+    case .ApertureVertical:   return "verticalFilmAperture"
+    case .OrthoWidth:     return "orthographicWidth"
+    case .FilmOffsetX:    return "horizontalFilmOffset"
+    case .FilmOffsetY:    return "verticalFilmOffset"
     default:              return "attribute"
     }
+}
+
+// Whether a node has the property of a slot: views have camera or light ones.
+private func appliesTo(slot: MotionSlot, document: *const Document, node: u32)->bool
+{
+    if slot <= .Visibility
+    {
+        return true
+    }
+
+    let view = document.nodes[node].view
+    if view == Missing
+    {
+        return false
+    }
+
+    let isCamera = document.views[view].kind == .Camera
+    switch slot
+    {
+    case .FocalLength, .NearPlane, .FarPlane, .ApertureHorizontal, .ApertureVertical, .OrthoWidth,
+         .FilmOffsetX, .FilmOffsetY:
+        return isCamera
+
+    default:
+        return not isCamera
+    }
+}
+
+private func finiteValue(value: f32)->f32 fail
+{
+    if not Math.isFinite(value)
+    {
+        fail InvalidFormatError{"Maya animated property exceeds the finite range"}
+    }
+
+    return value
 }
 
 private func hasSources(sources: [..] const CurveSource)->bool
@@ -1198,6 +1411,17 @@ private func slotOf(attribute: string)->MotionSlot
     case "ncp", "nearClipPlane": return .NearPlane
     case "fcp", "farClipPlane":  return .FarPlane
     case "in", "intensity":      return .LightIntensity
+    case "ai_exposure", "aiExposure": return .LightExposure
+    case "cr", "colorR":         return .LightColorR
+    case "cg", "colorG":         return .LightColorG
+    case "cb", "colorB":         return .LightColorB
+    case "ca", "coneAngle":      return .ConeAngle
+    case "pa", "penumbraAngle":  return .PenumbraAngle
+    case "hfa", "horizontalFilmAperture": return .ApertureHorizontal
+    case "vfa", "verticalFilmAperture":   return .ApertureVertical
+    case "ow", "orthographicWidth":       return .OrthoWidth
+    case "hfo", "horizontalFilmOffset":   return .FilmOffsetX
+    case "vfo", "verticalFilmOffset":     return .FilmOffsetY
     default: return .Count
     }
 }

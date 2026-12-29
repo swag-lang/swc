@@ -151,7 +151,8 @@ impl MaterialGraph
             let material = resolver.indices[shader]
             if plug.group != Missing
             {
-                try assignFaces(ref document.shapes[shape], ref result[node], objectGroupKey(plug), material)
+                let faces = document.geometry(shape)
+                try assignFaces(ref document.shapes[shape], faces, ref result[node], objectGroupKey(plug), material)
             }
             else
             {
@@ -163,9 +164,9 @@ impl MaterialGraph
     }
 }
 
-private func assignFaces(shape: *const Shape, binding: *MeshMaterialBindings, group: u64, material: u32) fail
+private func assignFaces(shape, geometry: *const Shape, binding: *MeshMaterialBindings, group: u64, material: u32) fail
 {
-    if shape.faceCount == 0 or shape.intermediate
+    if geometry.faceCount == 0 or shape.intermediate
     {
         return
     }
@@ -178,23 +179,23 @@ private func assignFaces(shape: *const Shape, binding: *MeshMaterialBindings, gr
 
     if binding.faces.isEmpty()
     {
-        if shape.faces.count != shape.faceCount
+        if geometry.faces.count != geometry.faceCount
         {
             fail InvalidFormatError{"Maya mesh is missing polygon faces used by its material assignments"}
         }
 
-        binding.faces.resize(shape.faceCount)
+        binding.faces.resize(geometry.faceCount)
         binding.faces.fill(NoMaterial)
     }
 
     for range in components.value
     {
-        let end = range.last == Missing ? shape.faceCount : range.last + 1
-        if end > shape.faceCount
+        let end = range.last == Missing ? geometry.faceCount : range.last + 1
+        if end > geometry.faceCount
         {
             fail invalidError("Maya face material assignment ends at face %, but the mesh has % faces",
                               range.last,
-                              shape.faceCount)
+                              geometry.faceCount)
         }
 
         for index in range.first until end

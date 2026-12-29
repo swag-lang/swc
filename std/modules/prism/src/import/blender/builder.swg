@@ -21,6 +21,14 @@ private struct PendingSkin
     ownJoint:  bool
 }
 
+// A mesh object whose node exists, and whose mesh and armature are still to be read.
+private struct PendingMesh
+{
+    object: Record
+    data:   u64
+    node:   u32
+}
+
 private struct CollectionInstance
 {
     address, owner: u64
@@ -41,6 +49,7 @@ private struct Placement
     objects:       HashTable!{u64, u32}
     activeObjects: Array!{u64}
     selected:      HashTable!{u64, bool}
+    meshObjects:   Array!{PendingMesh}
     armatures:     HashTable!{u64, u32}
     instances:     Array!{CollectionInstance}
 }
@@ -59,7 +68,7 @@ struct Builder
     private meshes:         HashTable!{String, MeshBinding}
     private rigs:          Array!{ArmatureRig}
     private pendingSkins:  Array!{PendingSkin}
-    private usedVertices, usedIndices, usedMorphOffsets: u64
+    private usedVertices, usedIndices, usedMorphOffsets, deformElements: u64
 }
 
 impl Builder
@@ -368,6 +377,21 @@ impl Builder
             }
         }
 
+        // Meshes come once the hierarchy is known. An armature can then be a child of the mesh it
+        // deforms: the mesh needs the rig, and the rig only needs the node of the mesh. A rig
+        // added here can bring more mesh parents, which join the end of the list.
+        var next = 0_u64
+        while next < placement.meshObjects.count
+        {
+            let pending = placement.meshObjects[next]
+            try .addMeshObject(placement, pending)
+            next += 1
+            if next % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
         for instance in placement.instances
         {
             try .addInstance(instance)
@@ -476,37 +500,16 @@ impl Builder
         node.matrix = try .document.objectTransform(object, adjustment)
         let data = try .document.pointerIf(object, "data")
         let kind = try .document.numberIf(object, "type")
-        var skin = PendingSkin{rig: pending}
         let selected = placement.selected.contains(address)
-        if selected
+        if selected and data
         {
-            if data
+            switch kind
             {
-                switch kind
-                {
-                case MeshObject:
-                    let armature = try .document.armatureModifier(object, ref .scene)
-                    if armature
-                    {
-                        discard try .addObject(placement, armature, depth + 1)
-                        if let entry = placement.armatures.tryFind(armature)
-                        {
-                            skin.rig = entry.value
-                        }
-                    }
+            case CameraObject:
+                node.camera = try .views.camera(data, ref .scene)
 
-                    node.mesh = try .addMesh(data, object, ref skin)
-                    if node.mesh != NoMesh
-                    {
-                        node.weights = .scene.meshes[node.mesh].weights
-                    }
-
-                case CameraObject:
-                    node.camera = try .views.camera(data, ref .scene)
-
-                case LightObject:
-                    node.light = try .views.light(data, ref .scene)
-                }
+            case LightObject:
+                node.light = try .views.light(data, ref .scene)
             }
         }
 
@@ -515,15 +518,6 @@ impl Builder
         if instanced
         {
             nodeLimit = Math.min(nodeLimit, .scene.nodes.count + (MaxInstancedNodes - .instancedNodes))
-            if node.mesh != NoMesh
-            {
-                if .instancedMeshes >= .options.maxInstances
-                {
-                    fail limitError("Blender scene exceeds the additional mesh placement limit")
-                }
-
-                .instancedMeshes += 1
-            }
         }
 
         if .scene.nodes.count >= nodeLimit
@@ -571,6 +565,11 @@ impl Builder
             .instancedNodes += .scene.nodes.count - index
         }
 
+        if selected and data and kind == MeshObject
+        {
+            placement.meshObjects.add({object, data, index})
+        }
+
         if selected
         {
             let collection = try .instanceCollection(object)
@@ -580,13 +579,45 @@ impl Builder
             }
         }
 
-        if skin.rig != pending
+        return index
+    }
+
+    private mtd addMeshObject(placement: *Placement, source: PendingMesh) fail
+    {
+        var skin     = PendingSkin{node: source.node, rig: NoNode}
+        let armature = try .document.armatureModifier(source.object, ref .scene)
+        if armature
         {
-            skin.node = index
-            .pendingSkins.add(skin)
+            discard try .addObject(placement, armature, 0)
+            if let entry = placement.armatures.tryFind(armature)
+            {
+                skin.rig = entry.value
+            }
         }
 
-        return index
+        let mesh = try .addMesh(source.data, source.object, ref skin)
+        if mesh == NoMesh
+        {
+            return
+        }
+
+        if placement.parent != NoNode
+        {
+            if .instancedMeshes >= .options.maxInstances
+            {
+                fail limitError("Blender scene exceeds the additional mesh placement limit")
+            }
+
+            .instancedMeshes += 1
+        }
+
+        let node = ref .scene.nodes[source.node]
+        node.mesh    = mesh
+        node.weights = .scene.meshes[mesh].weights
+        if skin.rig != NoNode
+        {
+            .pendingSkins.add(skin)
+        }
     }
 
     private mtd addMesh(address: u64, object: Record, skin: *PendingSkin)->u32 fail
@@ -630,7 +661,8 @@ impl Builder
         var weights: JointInfluences
         if skin.rig != NoNode
         {
-            weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig])
+            weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig],
+                                               ref .deformElements)
             if weights.influences.isEmpty()
             {
                 skin.rig = NoNode

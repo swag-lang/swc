@@ -97,7 +97,7 @@ using Swag, Core, Core.Math
     image.pixels[0] = 27
     image.pixels[1] = 86
     image.pixels[2] = 162
-    Swag.require(gpu.updateTexture(texture, image.pixels.storage()))
+    Swag.require(gpu.updateTexture(texture, image.pixels.toSlice()))
     let rgba = gpu.readTexturePixels(texture, .RGBA8)
     Swag.require(Slice.equals(rgba.toSlice(), image.pixels.toSlice()))
     let bgra = gpu.readTexturePixels(texture, .BGRA8)

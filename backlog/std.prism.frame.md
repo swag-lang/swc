@@ -319,6 +319,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   animation and physics. Across 230,400 partitions in eight rounds, the changing-allowance mode
   had animation dispatch p95 of 650 µs without held workers and 772 µs with one held worker.
   Animation-to-physics thread changes were 7.8% and 3.8%, respectively.
+- Evidence: The same replay summarizes command recording per view across 33,600 submissions.
+  Hosted modes supplied 28,000 complete timed views and 84,000 timed lists. In the changing
+  mode, recording dispatch p95 was 72.0 µs for the main view and 43.5 µs for the map without
+  held workers. With one held worker, those times were 64.6 and 39.6 µs. The summary counts
+  incomplete captures before computing latency percentiles from complete samples.
 - Progress: An opt-in host graph records the runnable time of each scheduled command-list
   piece. The replay separates the largest dispatch interval from summed recording CPU time for
   each view. Two Release rounds with one of three workers held matched all 7,200 simulation
@@ -533,6 +538,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   later request's frame and result.
   The cancellation call tells the host whether it removed a pending or completed request.
   Cancelling twice or after taking the result returns false.
+- Progress: Pending picks use indexed slots linked in submission order. A removal reuses
+  its slot without moving other requests. Completed replies stay available by serial and
+  no longer pass through pending scans. The refill test cancels its previous boundary
+  and reuses a slot while preserving the original request limit.
+- Evidence: Six paired Release rounds matched the remaining order and results in 2,304
+  removal batches and 576 steady queue windows. With 8,192 requests, scattered cancellation
+  p95 per request fell from 13.58 to 0.039 microseconds and head cancellation fell from
+  27.16 to 0.022 microseconds. Each value is the median run p95 for elapsed batch time
+  divided by requests processed.
+  At eight requests, steady cancel-and-replace p95 stayed near 0.07 microseconds while the
+  combined collect, publish and take p95 rose from 0.048 to 0.063 microseconds in the scattered case.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

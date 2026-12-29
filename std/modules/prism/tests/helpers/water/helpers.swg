@@ -416,6 +416,60 @@ func checkWaterOpticalPaths(gpu: IDevice)
     }
 }
 
+// A perspective ray measures the wet segment even when its entry is clipped.
+func checkWaterPerspectiveExtinction(gpu: IDevice)
+{
+    const Size = 33_u32
+    const Distance = 0.82_f32
+    let extinction = Vector3{1.35, 0.46, 0.19}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    var receiver = primitiveOf(0)
+    addQuad(ref receiver, {-2, -2, -Distance}, {4, 0, 0}, {0, 1.98, 0})
+    var parts: Array!{Primitive}
+    parts.add(#move receiver)
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.8, 0.65, 0.5, 1}, unlit: true})
+    placeMesh(ref scene, #move parts)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: Size, height: Size, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    let pitch = Angle.fromDegrees(25)
+    var camera = OrbitCamera{distance: 2, pitch: pitch, verticalFov: Angle.fromDegrees(30), sceneRadius: 16}
+    let water: [1] WaterSurface = [{halfSize: {4, 4}, waveHeight: 0, rippleStrength: 0, foam: 0,
+                                    reflectionDistance: 0, absorption: extinction, scattering: {}}]
+    var views: [1] RenderView = [{view: renderer.createView(), target: target, settings: cpuRenderSettings()}]
+
+    for samples in [1_u32, 4_u32]
+    {
+        views[0].settings.samples = samples
+        for nearClip in [0.16_f32, 0.32_f32]
+        {
+            camera.nearClip = nearClip
+            for height in [0.03_f32, 0.004_f32, -0.004_f32, -0.25_f32, -0.72_f32]
+            {
+                camera.target = {0, height - camera.distance * pitch.sin(), -camera.distance * pitch.cos()}
+                views[0].camera      = camera
+                views[0].waterBodies = []
+                expect renderer.renderViews(ref world, views)
+                let dry = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+
+                views[0].waterBodies = water
+                expect renderer.renderViews(ref world, views)
+                let transmission = waterOpticalSample(gpu, target, Size / 2, Size / 2) / dry
+                let wetLength    = Distance / pitch.cos() - Math.max(height, 0_f32) / pitch.sin()
+                let expected     = Swag.exp(-vectorOf(extinction) * wetLength)
+                Swag.check(Swag.vecAll(Swag.abs(transmission - expected) < Shading.splat3(0.008)),
+                           Format.toString("Perspective at % m, near % m and % samples: transmission % instead of %",
+                                           height, nearClip, samples, vector3Of(transmission), vector3Of(expected)))
+            }
+        }
+    }
+}
+
 // A simulated wave focuses the same direct light after shifting the whole scene in world Y.
 func checkWaterTranslatedCaustics(gpu: IDevice)
 {

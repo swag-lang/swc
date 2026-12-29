@@ -65,22 +65,14 @@ struct Shape
     binaryMesh:   [..] const u8 = []     // Stored geometry of an intermediate Maya Binary shape.
     faceCount:    u32
     intermediate: bool
+
+    // Undeformed shape whose topology a skinned shape draws, or `Missing` for its own. Many
+    // shapes can name one source, so none of them keeps a copy. See `Document.geometry`.
+    source: u32 = Missing
 }
 
 impl Shape
 {
-    // Copies the undeformed topology without replacing the visible shape's material groups.
-    mtd restoreSkinGeometry(source: *const Shape)
-    {
-        .positions = source.positions
-        .offsets   = source.offsets
-        .edges     = source.edges
-        .uv        = source.uv
-        .colors    = source.colors
-        .faces     = source.faces
-        .faceCount = source.faceCount
-    }
-
     mtd read(name: string, reader: *Reader) fail
     {
         if name == ".io" or name == ".intermediateObject"

@@ -229,7 +229,7 @@ impl IWnd for ColorPicker
 
             if .texture.isValid()
             {
-                if not .app().renderer.updateTexture(.texture, nnPixels(.image.pixels.buffer))
+                if not .app().renderer.updateTexture(.texture, .image.pixels.toSlice())
                 {
                     var texture = .texture
                     .texture = {}

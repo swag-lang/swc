@@ -17,6 +17,8 @@ ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 PARTITIONS = 8
 PARTITION_TIMINGS = ('Animation dispatch', 'Physics dispatch', 'Animation work', 'Physics work')
+RECORDING_VIEWS = ('Main', 'Map')
+MAP_INTERVAL = 6
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
 SPARSE_SLOTS = (131_072, 1_000_000)
@@ -173,6 +175,33 @@ def partition_samples(log, replay):
         animation, physics = workers[key]
         changes[mode] += animation != physics
     return (frequency, timings), changes
+
+
+def recording_samples(log, replay):
+    _, modes = replay
+    recordings = {(mode, view): {} for mode in modes for view in range(len(RECORDING_VIEWS))}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host recording '):
+            continue
+
+        fields = line.split()[2:]
+        mode, tick, view, serial, pieces, dropped = map(int, fields[:6])
+        delay, work = map(float, fields[6:])
+        key = mode, view
+        if key not in recordings or tick in recordings[key]:
+            raise ValueError(f'{log}: invalid command recording view for {(mode, tick, view)}')
+        expected_serial = tick + (tick + MAP_INTERVAL - 1) // MAP_INTERVAL + view + 1
+        if serial != expected_serial or min(pieces, dropped) < 0 or (mode == 0 and pieces):
+            raise ValueError(f'{log}: invalid command recording identity for {(mode, tick, view)}')
+        if any(not math.isfinite(value) or value < 0 for value in (delay, work)) or (not pieces and (delay or work)):
+            raise ValueError(f'{log}: invalid command recording time for {(mode, tick, view)}')
+        recordings[key][tick] = pieces, dropped, delay, work
+
+    for (mode, view), rows in recordings.items():
+        expected = {tick for tick in modes[mode] if view == 0 or tick % MAP_INTERVAL == 0}
+        if rows.keys() != expected:
+            raise ValueError(f'{log}: incomplete command recording trace for mode {mode}, view {view}')
+    return recordings
 
 
 def handoff_samples(log):
@@ -629,6 +658,25 @@ def report_partitions(traces, modes):
         print(f'| {label} | {changes:,} | {count:,} | {100 * changes / count:.1f}% |')
 
 
+def report_recording_trace(replays, modes):
+    print('\nCommand recording by view. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Mode | View | Timed frames | Timed lists | Untimed frames | Incomplete frames | Dispatch | CPU work |')
+    print('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        for view, view_label in enumerate(RECORDING_VIEWS):
+            runs = [replay[(mode, view)].values() for replay in replays]
+            valid = [[row for row in run if row[0] and not row[1]] for run in runs]
+            timed = sum(len(run) for run in valid)
+            pieces = sum(row[0] for run in valid for row in run)
+            incomplete = sum(row[1] > 0 for run in runs for row in run)
+            untimed = sum(len(run) for run in runs) - timed - incomplete
+            measured = [run for run in valid if run]
+            timing = [duration_summary([[row[index] for row in run] for run in measured], (0.5, 0.95, 0.99))
+                      for index in (2, 3)] if measured else ['—', '—']
+            print(f'| {label} | {view_label} | {timed:,} | {pieces:,} | {untimed:,} | {incomplete:,} | '
+                  + ' | '.join(timing) + ' |')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
@@ -677,6 +725,7 @@ def main():
 
     replays = []
     traces = []
+    recordings = []
     counts = set()
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
@@ -706,6 +755,7 @@ def main():
             counts.add(workers)
             if args.trace_views:
                 traces.append(partition_samples(log, replay))
+                recordings.append(recording_samples(log, replay))
 
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
@@ -755,6 +805,7 @@ def main():
         report(replays, modes)
     if traces:
         report_partitions(traces, modes)
+        report_recording_trace(recordings, modes)
 
 
 if __name__ == '__main__':

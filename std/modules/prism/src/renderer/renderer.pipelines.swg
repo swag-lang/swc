@@ -491,6 +491,33 @@ internal impl Renderer
                try .deferredPipelines.materialPipelineReady(cache.handle(index), optional)
     }
 
+    // The alpha passes are optional when their stages are absent from an offline installation.
+    mtd bakedAlphaStagesAvailable(storageBytes: u64)->bool
+    {
+        if .device is VulkanDevice as device
+        {
+            if let store = device.shaderStore()
+            {
+                let clear = store.specializeCompute(AlphaClearShaders.compute.text, storageBytes, false)
+                let resolve = alphaResolveDesc().shaders
+                let stages: [3] ShaderTextSource = [{clear, .Compute, AlphaClearShaders.name, localCacheOnly: true},
+                                                     {resolve.vertex.text, .Vertex, resolve.name, localCacheOnly: true},
+                                                     {resolve.fragment.text, .Fragment, resolve.name, localCacheOnly: true}]
+                for stage in stages
+                {
+                    if store.findStage(stage).origin == .Missing
+                    {
+                        return false
+                    }
+                }
+
+                return true
+            }
+        }
+
+        return false
+    }
+
     mtd createAlphaPipelines() fail
     {
         let clear = try .device.createComputePipeline({shaders: AlphaClearShaders, pushConstantBytes: cast(u32, #sizeof(Shading.AlphaClearPush))})

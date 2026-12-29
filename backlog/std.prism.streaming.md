@@ -935,6 +935,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   at 4.995 ms. The last native batch completed within 20 ms of the streaming milestone in the
   earlier completed captures. The first batch's recording can still dominate this path
   (std.prism.021).
+- CPU proxy compaction: reserve storage from the live spans and copy each geometry block
+  before rebasing its indices. In a paired CPU replay of 1,600 proxies and 1,411,200
+  triangles, retiring half the proxies takes a median 7.17–7.42 ms across two runs, down
+  from 17.27–25.20 ms. The append batches still have spikes when resident arrays grow.
+  The replay isolates CPU array work. Focus queries are checked through a pending Vulkan
+  publication as well as an out-of-order proxy compaction.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

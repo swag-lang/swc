@@ -2480,11 +2480,10 @@ private impl RayScene
 
         // An inner node names its left child, a leaf its first triangle, both from zero.
         let inner = proxy.nodes.count > 1
-        for node in proxy.nodes
+        .blasNodes.add(proxy.nodes.toSlice())
+        for ref node in .blasNodes.toSlice()[firstNode to]
         {
-            var moved: Gpu.BvhNode = node
-            moved.first += (node.count == 0 and inner) ? firstNode : firstTriangle
-            .blasNodes.add(moved)
+            node.first += (node.count == 0 and inner) ? firstNode : firstTriangle
         }
 
         let root = firstNode
@@ -2551,6 +2550,21 @@ private impl RayScene
         let sourceNodes     = .blasNodes.toSlice()
         let sourceVertices  = .vertices.toSlice()
         let sourceTriangles = .triangles.toSlice()
+        var liveNodes     = .baseNodes
+        var liveVertices  = .baseVertices
+        var liveTriangles = .baseTriangles
+        for span, primitive in .spans where span.streamed
+        {
+            liveNodes     += span.nodeCount
+            liveVertices  += span.vertexCount
+            liveTriangles += .primitives[primitive].triangleCount
+        }
+
+        // Reserve once while the old arrays are still available for published focus queries.
+        // Leave room for appends after the compaction.
+        nodes.reserve(liveNodes + liveNodes / 4)
+        vertices.reserve(liveVertices + liveVertices / 4)
+        triangles.reserve(liveTriangles + liveTriangles / 4)
         nodes.add(sourceNodes[0 until .baseNodes])
         vertices.add(sourceVertices[0 until .baseVertices])
         triangles.add(sourceTriangles[0 until .baseTriangles])
@@ -2564,17 +2578,18 @@ private impl RayScene
             vertices.add(sourceVertices[span.firstVertex until span.firstVertex + span.vertexCount])
 
             // An inner node names its left child, a leaf its first triangle.
-            for node in sourceNodes[span.firstNode until span.firstNode + span.nodeCount]
+            nodes.add(sourceNodes[span.firstNode until span.firstNode + span.nodeCount])
+            for ref node in nodes.toSlice()[firstNode to]
             {
-                var moved = deref node
-                moved.first = node.count ? node.first - record.firstTriangle + firstTriangle : node.first - span.firstNode + firstNode
-                nodes.add(moved)
+                node.first = node.count ? node.first - record.firstTriangle + firstTriangle : node.first - span.firstNode + firstNode
             }
 
-            for triangle in sourceTriangles[record.firstTriangle until record.firstTriangle + record.triangleCount]
+            triangles.add(sourceTriangles[record.firstTriangle until record.firstTriangle + record.triangleCount])
+            for ref triangle in triangles.toSlice()[firstTriangle to]
             {
-                triangles.add(TracedTriangle{triangle.a - span.firstVertex + firstVertex, triangle.b - span.firstVertex + firstVertex,
-                                             triangle.c - span.firstVertex + firstVertex, triangle.original})
+                triangle.a = triangle.a - span.firstVertex + firstVertex
+                triangle.b = triangle.b - span.firstVertex + firstVertex
+                triangle.c = triangle.c - span.firstVertex + firstVertex
             }
 
             record.root          = record.root - span.firstNode + firstNode

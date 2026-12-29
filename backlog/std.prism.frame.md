@@ -313,6 +313,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
   Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
   includes the serialized handoff to the second view's shared renderer work.
+- Evidence: The [view-family replay](../bench/render-benchmark/host/README.md#view-families)
+  covers one, two, four and eight views at fixed total and fixed per-view pixel counts.
+  Four Release rounds with three workers kept identical indexed work across independent
+  views, a producer chain and a shared overlay. At eight views and fixed total pixels,
+  99.6% or more of secondary culls ended before the preceding submission. The median of
+  each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
+  with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
+  transient heap held across the sweep.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

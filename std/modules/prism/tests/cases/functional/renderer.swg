@@ -17,6 +17,27 @@ using Core, Core.Math, Gpu.Vulkan
     Swag.require(after.blendKeys.isEmpty() and after.blendKeys.buffer == blend)
 }
 
+// Two disjoint glass groups fit the ray budget even when their full bounds do not.
+#test
+{
+    let left       = TransmissionRegion{16, 32, 128, 144}
+    let right      = TransmissionRegion{448, 24, 560, 136}
+    var horizontal = [right, left]
+    let across     = GlassRefractionPass.chooseRegions(horizontal, left.united(right))
+    Swag.require(across[0] == left and across[1] == right)
+
+    let top      = TransmissionRegion{32, 16, 144, 128}
+    let bottom   = TransmissionRegion{24, 448, 136, 560}
+    var vertical = [top, bottom]
+    let down     = GlassRefractionPass.chooseRegions(vertical, top.united(bottom))
+    Swag.require(down[0] == top and down[1] == bottom)
+
+    let large       = TransmissionRegion{16, 24, 560, 144}
+    var overlapping = [large, right]
+    let fallback    = GlassRefractionPass.chooseRegions(overlapping, large)
+    Swag.require(fallback[0].isEmpty() and fallback[1].isEmpty())
+}
+
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {

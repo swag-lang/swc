@@ -97,6 +97,17 @@ impl FrameConstants
         return mix(around, scene, coverage)
     }
 
+    private func glassExitCoordinate(pixel: S32x2, origin: u32)->S32x2
+    {
+        return pixel - cast(S32x2, cast(U32x2, [origin & 0xFFFF, origin >> 16]))
+    }
+
+    private func glassExitWork(size: S32x2)->u32
+    {
+        let groups = (cast(U32x2, size) + 7) / 8
+        return groups.x * groups.y * 64
+    }
+
     // Returns the light that was traced through the back face of an opaque glass at a pixel, then its weight.
     private mtd const tracedExit(thickness: f32, at: F32x4)->F32x4
     {
@@ -106,20 +117,37 @@ impl FrameConstants
             return splat4(0)
         }
 
-        let texel = cast(S32x2, at.xy) - cast(S32x2, cast(U32x2, [exit.z & 0xFFFF, exit.z >> 16]))
-        if Swag.vecAny(texel < 0) or Swag.vecAny(texel >= Swag.Shader.extent(textureAt(exit.x), 0))
+        let pixel    = cast(S32x2, at.xy)
+        var local    = glassExitCoordinate(pixel, exit.z)
+        var size     = Swag.Shader.extent(textureAt(exit.x), 0)
+        var source   = exit.x
+        var strength = cast #bit (f32, exit.w)
+        if exit.y != 0
+        {
+            let secondSize = Swag.Shader.extent(textureAt(exit.y), 0)
+            let work       = glassExitWork(size) + glassExitWork(secondSize)
+            strength = clamp((cast(f32, GlassExitPixelBudget) - cast(f32, work)) / GlassExitFadePixels, 0.0_f32, 1.0_f32)
+            if Swag.vecAny(local < 0) or Swag.vecAny(local >= size)
+            {
+                local  = glassExitCoordinate(pixel, exit.w)
+                size   = secondSize
+                source = exit.y
+            }
+        }
+
+        if Swag.vecAny(local < 0) or Swag.vecAny(local >= size)
         {
             return splat4(0)
         }
 
-        let light = fetchTexel(exit.x, texel)
+        let light = fetchTexel(source, local)
         let depth = .viewDepth(at)
         if light.w <= 0 or Swag.abs(decodeGuideDepth(light.w) - depth) >= depth * 0.002
         {
             return splat4(0)
         }
 
-        return withAlpha(light.xyz, cast #bit (f32, exit.w))
+        return withAlpha(light.xyz, strength)
     }
 
     // Returns the light refracted through the volume of `surface`, before the Fresnel term, as `getIBLVolumeRefraction` of the Sample

@@ -1631,11 +1631,23 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.047 — Allocate glass exit rays across separated visible volumes
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Sweep projected square bounds of 176, 200 and 201 pixels, then separate two small
-  volumes without changing their area. Compare one rectangle with tiled selection by
-  projected importance and hysteresis. Keep the same dispatch budget including padding.
-- Evidence: glassRefractionRegion unions bounds. At 8 × 8 group alignment, work grows from
-  30,976 to 40,000 to 43,264 pixels. The exit mix falls from full to 11.72% to zero.
+- Evidence: At 8 × 8 group alignment, square bounds of 176, 200 and 201 pixels take
+  30,976, 40,000 and 43,264 dispatch pixels. The exit mix falls from full to 11.72% to zero.
+  The full-strength threshold remains 32,768 pixels and the limit remains 40,960.
+- Evidence: When the enclosing rectangle would reduce exit strength, a sweep of up to
+  64 projected draws looks for a gap along either axis. Two disjoint regions share the
+  existing budget and fade, including dispatch padding. Each region has its own output extent.
+- Evidence: At 608 × 342, two spheres whose enclosing rectangle disables exit tracing
+  now match a higher-budget Prism replay pixel for pixel. At 640 × 360 the same scene is
+  in the fade band after the split, and mean RGB error falls from 2.517 to 0.582 codes.
+- Cost: On lavapipe at 608 x 342, the two-sphere GPU frame median is 31.22 ms with
+  exit tracing disabled by the budget (48 frames), 80.59 ms with the split, and 87.32 ms
+  with the higher-budget reference (112 frames each). The ray pass median is 48.52 ms
+  with the split and 55.56 ms with the reference. For one sphere the render is pixel-
+  identical; the ray pass median is 25.28 to 26.05 ms and the full frame 55.49 to
+  61.69 ms across 112 frames per version.
+- Next: Measure transient brightness during crossings and compare more than two separated
+  regions against the same budget, including padding and descriptor cost.
 - Done when: Record rays, rejected work, p95 GPU cost and frame-to-frame luminance jumps
   against an uncapped reference. Bound changes on a stationary volume as another enters,
   crosses the near plane or leaves. No stale exit texels after reallocation.

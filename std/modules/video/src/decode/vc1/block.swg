@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The coefficients of intra and inter blocks, the prediction of the intra ones, and their four transform sizes.
 //! Not supported: This file does not read the modes of macroblocks.
@@ -21,7 +22,9 @@ struct BlockState
 // A neighbour of an intra block that is one too.
 private struct IntraNeighbour
 {
+    #[Swag.View]
     state: maybe *const BlockState
+    #[Swag.View]
     macro: maybe *const Macroblock
 }
 
@@ -52,6 +55,7 @@ private func rescale(value, from, target: s32)->s32
 impl SliceDecoder
 {
     private mtd const neighbour(left, up: s32, block: u32)->IntraNeighbour
+        where result from .states or .macroblocks
     {
         let column = .column - left
         let row    = .row - up
@@ -70,10 +74,13 @@ impl SliceDecoder
     }
 
     #[Swag.Inline]
-    private mtd state(block: u32)->*BlockState => ref .states[cast(u64, ((.row & 1) * .columns + .column) * 6) + block]
+    private mtd state(block: u32)->*BlockState
+        where result from .states
+        => ref .states[cast(u64, ((.row & 1) * .columns + .column) * 6) + block]
 
     // Returns the neighbours of a block above, above to the left, and to the left.
     private mtd const neighbours(block: u32)->[3] IntraNeighbour
+        where result from .states or .macroblocks
     {
         switch block
         {
@@ -164,28 +171,28 @@ impl SliceDecoder
         let isFromLeft = isAlone or (hasLeft and (not hasAbove or Math.abs(corner - above) <= Math.abs(corner - left)))
         let isDirected = predicts and (not isAlone or .header.coding != .Frame)
         let predictor  = isFromLeft ? left : above
-        Memory.clear(.block.buffer, #sizeof(#typeof(.block)))
+        Slice.clear(.block)
         let state = .state(block)
         state.dc = cast(s16, Math.clamp(predictor + difference, Swag.S16.Min, Swag.S16.Max))
         if isCoded
         {
-            var scan: [*] const u8 = NormalScan.buffer
+            var scan: [..] const u8 = NormalScan
             if .header.coding != .Progressive
             {
-                scan = Interlaced8x8Scan.buffer
+                scan = Interlaced8x8Scan
             }
             else if not .header.isIntra()
             {
-                scan = Inter8x8Scan.buffer
+                scan = Inter8x8Scan
             }
 
             if isDirected and (.header.isIntra() or .header.coding == .Frame)
             {
-                scan = isFromLeft ? VerticalScan.buffer : HorizontalScan.buffer
+                scan = isFromLeft ? VerticalScan : HorizontalScan
             }
             else if .header.isIntra() and .header.coding == .Field
             {
-                scan = NormalScan.buffer
+                scan = NormalScan
             }
 
             let set = block < 4 ? .header.lumaSet : .header.chromaSet
@@ -217,12 +224,12 @@ impl SliceDecoder
         {
             .dequantize()
             .block[0] = cast(s16, Math.clamp(state.dc * step, Swag.S16.Min, Swag.S16.Max))
-            inverse(.block.buffer, 8, 8)
+            inverse(.block, 8, 8)
         }
         else
         {
             .block[0] = cast(s16, Math.clamp(state.dc * step, Swag.S16.Min, Swag.S16.Max))
-            inverseFlat(.block.buffer)
+            inverseFlat(.block)
         }
 
         .placeIntraBlock(block)
@@ -236,17 +243,17 @@ impl SliceDecoder
         let zero  = Math.Simd.splat(0_s16)
         for row in 8_u64
         {
-            let levels = Math.Simd.load(.block.buffer + row * 8)
+            let levels = Slice.loadAt!{Math.Simd.S16x8}(.block, row * 8)
             let values = Math.Simd.packSigned(Math.Simd.widen(levels) * step)
             let above  = Math.Simd.select(levels > zero, extra, zero)
             let below  = Math.Simd.select(levels < zero, extra, zero)
-            Math.Simd.store(.block.buffer + row * 8, Math.Simd.subSaturating(Math.Simd.addSaturating(values, above), below))
+            Slice.storeAt(.block, row * 8, Math.Simd.subSaturating(Math.Simd.addSaturating(values, above), below))
         }
     }
 
     // Reads coefficients in the order of `scan` until the one that states it is the last.
     // `dequantizes` tells to multiply each by its quantizer at once.
-    private mtd readLevels(table: *const CoefficientTable, scan: [*] const u8, first, count: u32, dequantizes: bool, isNarrow = false) fail
+    private mtd readLevels(table: *const CoefficientTable, scan: [..] const u8, first, count: u32, dequantizes: bool, isNarrow = false) fail
     {
         let step  = cast(s32, .macro.step)
         let extra = .header.isUniform ? 0_s32 : cast(s32, .macro.quantizer)
@@ -415,21 +422,21 @@ impl SliceDecoder
 
         let isAdvanced         = .sequence.profile == .Advanced ? 1_u64 : 0_u64
         let isProgressive      = .header.coding == .Progressive
-        var scan: [*] const u8 = isProgressive ? Inter8x8Scan.buffer : Interlaced8x8Scan.buffer
+        var scan: [..] const u8 = isProgressive ? Inter8x8Scan : Interlaced8x8Scan
         var count              = 64_u32
         switch transform
         {
         case Transform8x4:
             count = 32
-            scan  = isProgressive ? cast([*] const u8, Inter8x4Scans.buffer) + isAdvanced * 32 : Interlaced8x4Scan.buffer
+            scan  = isProgressive ? Inter8x4Scans[isAdvanced] : Interlaced8x4Scan
 
         case Transform4x8:
             count = 32
-            scan  = isProgressive ? cast([*] const u8, Inter4x8Scans.buffer) + isAdvanced * 32 : Interlaced4x8Scan.buffer
+            scan  = isProgressive ? Inter4x8Scans[isAdvanced] : Interlaced4x8Scan
 
         case Transform4x4:
             count = 16
-            scan  = isProgressive ? Inter4x4Scan.buffer : Interlaced4x4Scan.buffer
+            scan  = isProgressive ? Inter4x4Scan : Interlaced4x4Scan
 
         default:
             break
@@ -441,12 +448,12 @@ impl SliceDecoder
         let isNarrow = width == 4
         for part in 4_u32 where parts & (1_u32 << part)
         {
-            Memory.clear(.block.buffer, #sizeof(#typeof(.block)))
+            Slice.clear(.block)
             try .readLevels(ref .tables.coefficients[.header.chromaSet], scan, 0, count, true, isNarrow)
-            inverse(.block.buffer, width, height)
+            inverse(.block, width, height)
             let x = isNarrow ? cast(u64, part & 1) * 4 : 0
             let y = transform == Transform4x4 ? cast(u64, part >> 1) * 4 : (transform == Transform8x4 ? cast(u64, part) * 4 : 0)
-            addDifferences(place.at + y * place.stride + x, place.stride, .block.buffer, width, height)
+            addDifferences(.targets[place.plane][place.at + y * place.stride + x to], place.stride, .block, width, height)
         }
 
         // The loop filter asks which quarters have differences.
@@ -478,23 +485,23 @@ impl SliceDecoder
 
     // Returns where the samples of a block stand.
     #[Swag.Inline]
-    private mtd const placeOf(block: u32)->struct {at: [*] u8, stride: u64}
+    private mtd const placeOf(block: u32)->struct {plane, at, stride: u64}
     {
         if block >= 4
         {
             let plane  = cast(u64, block - 3)
             let stride = .strides[plane]
-            return {.targets[plane] + cast(u64, .row) * 8 * stride + cast(u64, .column) * 8, stride}
+            return {plane, cast(u64, .row) * 8 * stride + cast(u64, .column) * 8, stride}
         }
 
         let stride = .strides[0]
-        let start  = .targets[0] + cast(u64, .row) * 16 * stride + cast(u64, .column) * 16 + (block & 1) * 8
+        let start  = cast(u64, .row) * 16 * stride + cast(u64, .column) * 16 + (block & 1) * 8
         if .macro.isFieldTransform
         {
-            return {start + (block >> 1) * stride, stride * 2}
+            return {0, start + (block >> 1) * stride, stride * 2}
         }
 
-        return {start + (block >> 1) * 8 * stride, stride}
+        return {0, start + (block >> 1) * 8 * stride, stride}
     }
 
     private mtd placeIntraBlock(block: u32)
@@ -505,7 +512,7 @@ impl SliceDecoder
             let size    = plane ? 8_u64 : 16_u64
             let isSplit = .macro.isFieldTransform and not plane
             let stride  = .frame.stride(plane)
-            var target  = .differences[plane] + cast(u64, .row) * size * stride + cast(u64, .column) * size
+            var target  = cast(u64, .row) * size * stride + cast(u64, .column) * size
             var step    = stride
             if not plane
             {
@@ -515,7 +522,8 @@ impl SliceDecoder
 
             for row in 8_u64
             {
-                Memory.copy(target + row * step, .block.buffer + row * 8, 16)
+                let at = target + row * step
+                Slice.copy(.differences[plane][at until at + 8], .block[row * 8 until row * 8 + 8])
             }
 
             return
@@ -523,6 +531,6 @@ impl SliceDecoder
 
         let place     = .placeOf(block)
         let isShifted = .header.isIntra() and .sequence.profile != .Advanced
-        storeSamples(place.at, place.stride, .block.buffer, 8, isShifted ? 0 : 128)
+        storeSamples(.targets[place.plane][place.at to], place.stride, .block, 8, isShifted ? 0 : 128)
     }
 }

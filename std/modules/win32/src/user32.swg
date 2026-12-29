@@ -1559,6 +1559,7 @@ internal namespace User32Priv
     }
 
     func CreateIconIndirect(piconinfo: *ICONINFO)->HICON fail
+        where result from nothing
     {
         let h = User32Priv.CreateIconIndirect(piconinfo)
         if not h

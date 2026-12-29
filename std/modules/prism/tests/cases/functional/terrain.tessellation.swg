@@ -285,7 +285,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     Swag.require(not terrain.refinement.ticket.isValid() and terrain.streamingStats().refinedPatches == 1)
     let request = terrain.refinement.wanted[0]
 
-    let finish = func||(failure: string) { Swag.require(failure == "") }
+    let finish = func||(failure: maybe any) { Swag.require(not failure) }
     expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, finish)
     Swag.require(renderer.hasFrameInFlight())
@@ -479,7 +479,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     Swag.require(renderer.primitives[second.primitive].indices == indices and not gpu.isComplete(draw))
 
     renderer.deviceThread = ref executor
-    let finish = func||(failure: string) { Swag.require(failure == "") }
+    let finish = func||(failure: maybe any) { Swag.require(not failure) }
     expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
                                    {camera: camera, target: target, settings: renderer.settings}, finish)
     terrain.refinement.wanted.add(first)

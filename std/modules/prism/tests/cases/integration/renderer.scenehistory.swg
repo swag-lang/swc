@@ -115,9 +115,9 @@ using Core, Core.Math
         try renderer.uploadScene(scene)
     }
 
-    let complete = func||(failure: string)
+    let complete = func||(failure: maybe any)
     {
-        Swag.require(failure == "")
+        Swag.require(not failure)
     }
 
     expect renderer.renderPrepared(ref second,

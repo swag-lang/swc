@@ -25,7 +25,7 @@ struct ViewPick
 {
     public
     {
-        frameRequest:  u64            // Serial of the snapshot offered by the target.
+        frameRequest:  u64            // Frame request serial for this result.
         width, height: u32            // Size of the snapshot in output pixels.
         available:     bool           // Whether the requested snapshot is available.
         inBounds:      bool           // Whether the pixel is inside the snapshot's pickable region.

@@ -56,7 +56,15 @@ public impl SceneFormat
     }
 }
 
-// Controls resource budgets for scene import.
+// Why a polygon was finished as a triangle fan.
+public enum PolygonFallback
+{
+    None          // No fallback.
+    EarTestLimit  // Testing more ear candidates would exceed the work budget.
+    NoEar         // The remaining contour has neither a usable ear nor a flat corner.
+}
+
+// Controls resource budgets and policies for scene import.
 //
 // Defaults allow the full range of byte counts and scene indices. Set smaller budgets
 // before loading untrusted assets. Format validation and device limits still apply.
@@ -99,6 +107,11 @@ public struct ImportOptions
         // files exceed this many bytes, counting each path once. Zero leaves the explicit options
         // in control.
         deferExternalAboveBytes: u64
+
+        // Called synchronously when an OBJ face is finished with an approximate triangle fan.
+        // `face` is the zero-based index among source faces with at least three corners.
+        // A handler can report the fallback or fail to reject the import.
+        onPolygonFallback: maybe func||(face: u32, reason: PolygonFallback) fail
     }
 
     documentPath: string = ""     // File the document was read from, set by `Scene.load`; empty when it was given in memory.

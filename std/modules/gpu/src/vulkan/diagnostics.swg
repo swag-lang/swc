@@ -323,10 +323,13 @@ public func checkEmbeddedSources(device: *VulkanDevice)->struct {tracked: u64, m
     Sync.scopedLock(ref reload.lock)
     reload.place()
     var result: #returntype
-    result.tracked = reload.embedded.count
-    for file in reload.embedded where file.file == Swag.U32.Max or reload.files[file.file].text != file.text
+    for file in reload.embedded where not Utf8.startsWith(file.name, SwagGeneratedFilePrefix)
     {
-        result.mismatches.add(file.name)
+        result.tracked += 1
+        if file.file == Swag.U32.Max or reload.files[file.file].text != file.text
+        {
+            result.mismatches.add(file.name)
+        }
     }
 
     return result

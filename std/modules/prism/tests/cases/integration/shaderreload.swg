@@ -397,31 +397,46 @@ impl ReloadTrial
         }
     }
 
-    let edited = Path.combine(copy, "renderer", "shaders", "tonemap.swg")
-    var text   = expect File.readAllText(edited)
-    text.replace("return withAlpha(behind, push.background.w)", "return [1, 0, 1, 1]")
-    expect File.writeAllText(edited, text)
+    // Reload a shared source first, so every rebuilt stage needs its original variant flags.
+    let surface = Path.combine(copy, "renderer", "shaders", "surface.swg")
+    let originalSurface = expect File.readAllText(surface)
+    expect File.writeAllText(surface, String.join(originalSurface.toString(), "\nconst ReloadSurfaceProbe = true\n").toString())
     read(["rescan: true"])
     Swag.require(status.saves == 1)
-
-    // Each frame publishes what the lanes built since the one before.
-    while status.reloaded == 0
+    Threading.waitUntil("the shared source reloads across its pipelines", func|view, ref camera|()->bool
     {
         discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
-        Swag.require(status.failed == 0, status.message)
-        read([])
-    }
+        let reload = view.shaderReload()
+        Swag.require(reload.failed == 0, reload.message)
+        return reload.reloaded > 1 and reload.pending == 0
+    })
+
+    let edited = Path.combine(copy, "renderer", "shaders", "tonemap.swg")
+    var text   = expect File.readAllText(edited)
+    const Clear = "return withAlpha(format == 3 ? vertex.backgroundLight : behind, push.background.w)"
+    Swag.require(text.contains(Clear), "the tone map no longer uses the expected clear-color branch")
+    text.replace(Clear, "return [1, 0, 1, 1]")
+    expect File.writeAllText(edited, text)
+    read(["rescan: true"])
+    Swag.require(status.saves == 2)
+    Threading.waitUntil("the edited tone map draws magenta", func|view, ref camera|()->bool
+    {
+        let frame  = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        let reload = view.shaderReload()
+        Swag.require(reload.failed == 0, reload.message)
+        return frame.pixelColor(0, 0).argb == Pixel.Argb.Magenta
+    })
 
     // A mistake is shown over the image, which goes on with the former shaders.
     let mended = String.from(text)
     text.replace("return [1, 0, 1, 1]", "return missingColor")
     expect File.writeAllText(edited, text)
     read(["rescan: true"])
-    while status.failed == 0
+    Threading.waitUntil("the broken tone map reports a failure", func|view, ref camera|()->bool
     {
         discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
-        read([])
-    }
+        return view.shaderReload().failed != 0
+    })
 
     discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
     let warnings = view.warnings()
@@ -453,14 +468,11 @@ impl ReloadTrial
     expect catalog.run("main", ViewCommands.StartShaderReload.name, [], receive: null)
     read([])
     Swag.require(status.files > 100 and (Path.fileName(status.folder) orelse "") == "src", status.folder)
-    var color = after.pixelColor(0, 0)
-    while color.argb == Pixel.Argb.Magenta
+    Threading.waitUntil("the original tone map draws black", func|view, ref camera|()->bool
     {
-        let restored = expect view.render(camera, 32, 32, {0, 0, 0, 1})
-        color = restored.pixelColor(0, 0)
-        read([])
-        Swag.require(status.failed == 0, status.message)
-    }
-
-    Swag.require(color.argb == Pixel.Argb.Black)
+        let frame  = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        let reload = view.shaderReload()
+        Swag.require(reload.failed == 0, reload.message)
+        return frame.pixelColor(0, 0).argb == Pixel.Argb.Black
+    })
 }

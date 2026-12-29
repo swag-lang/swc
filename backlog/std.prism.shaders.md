@@ -509,6 +509,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.100 — Publish a coherent shader generation during live editing
 
 - Tags: #feature #test #robustness #concurrency #gpu #rendering
+- Progress: Surface stages keep their draw-record paging, virtual base color and material
+  specialization flags in generated fragments. Traced vertex paging uses the same convention.
+  Reload replaces editable source from disk and carries the generated fragments into each
+  rebuilt stage. The Vulkan view fixture edits the shared surface source, rebuilds three
+  dependent pipelines, then verifies a tone-map edit, a rejected save and the original source.
 - Next: Edit a shared include used by depth, shadow and color. Fail one dependent pipeline, then
   save again while old work and two views are active. Track include dependencies and group
   publication by compatible generation at a frame boundary.

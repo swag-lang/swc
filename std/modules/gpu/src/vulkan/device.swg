@@ -155,7 +155,7 @@ internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProper
     return result
 }
 
-// A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
+// A physical adapter reported by Vulkan device discovery.
 // The Vulkan 1.2 and 1.3 snapshots have empty feature bits below their respective API versions.
 // Compare the physical feature bits with [[Gpu.VulkanDevice.features]] for an opened device.
 struct VulkanAdapter
@@ -174,6 +174,8 @@ struct VulkanAdapter
         coreFeatures:        VkPhysicalDeviceFeatures         // Vulkan 1.0 features available on the physical adapter.
         vulkan12Features:    VkPhysicalDeviceVulkan12Features // Available features promoted to Vulkan 1.2. `pNext` is null.
         vulkan13Features:    VkPhysicalDeviceVulkan13Features // Available features promoted to Vulkan 1.3. `pNext` is null.
+        presentationChecked: bool                      // Whether this report checks a host window.
+        presentationRequirement: String                // First missing window prerequisite when checked, or empty.
     }
 }
 
@@ -1832,12 +1834,16 @@ impl VulkanDevice
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
     // `headlessRequirement` includes the queue and core requirements supplied by the host.
     func adapters(requiredQueues: VulkanQueueRequirements = .None, requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+        => try inspectAdapters(requiredQueues, requiredCoreFeatures, null)
+
+    internal func inspectAdapters(requiredQueues: VulkanQueueRequirements, requiredCoreFeatures: VulkanCoreRequirements,
+                                   presentation: maybe *const void)->Array!{VulkanAdapter} fail
     {
         let probe = allocate()
         defer VulkanDevice.close(probe)
         probe.options.requiredQueues       = requiredQueues
         probe.options.requiredCoreFeatures = requiredCoreFeatures
-        discard try probe.createInstance(null, null, presentation: false)
+        let windowRequirement = try probe.createInstance(null, null, presentation: presentation != null)
         let devices = try probe.physicalDevices()
         var result: #returntype
         result.reserve(devices.count)
@@ -1848,14 +1854,27 @@ impl VulkanDevice
             let features = probe.queryAdapterFeatures(physical, properties.apiVersion)
             let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
             var families    = probe.physicalQueueFamilies(physical)
-            let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" :
-                              try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features)
+            let tooOld = properties.apiVersion < VK_API_VERSION_1_3
+            let headlessRequirement = tooOld ? "Vulkan 1.3" :
+                                      try probe.missingDeviceRequirement(physical, families.toSlice(), null, ref features)
+            var presentationRequirement = ""
+            if presentation
+            {
+                presentationRequirement = tooOld ? "Vulkan 1.3" : windowRequirement
+                if not presentationRequirement.count
+                {
+                    presentationRequirement = try probe.missingDeviceRequirement(physical, families.toSlice(), presentation, ref features)
+                }
+            }
+
             result.add(VulkanAdapter{id: id, name: String.from(toString(properties.deviceName)),
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
-                                     headlessRequirement: String.from(requirement), queueFamilies: #move families,
+                                     headlessRequirement: String.from(headlessRequirement), queueFamilies: #move families,
                                      limits: properties.limits, coreFeatures: features.core,
-                                     vulkan12Features: features.version12, vulkan13Features: features.version13})
+                                     vulkan12Features: features.version12, vulkan13Features: features.version13,
+                                     presentationChecked: presentation != null,
+                                     presentationRequirement: String.from(presentationRequirement)})
         }
 
         return result

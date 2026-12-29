@@ -56,6 +56,10 @@ func swagFile(name: string, source: [..] const u8)->string
     return kept(result)
 }
 
+// Returns a shader fragment that retains the options of its compiled variant during live edits.
+func swagGeneratedFile(name: string, source: [..] const u8)->string
+    => swagFile(String.join(Gpu.SwagGeneratedFilePrefix, name).toString(), source)
+
 // Returns a text in a storage of its own, which belongs to the compiler as for [[Gpu.shaderText]].
 func kept(text: String)->string
 {

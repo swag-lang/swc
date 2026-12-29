@@ -18,6 +18,15 @@ using Core
     Swag.require(presentation.graphics == 4 and presentation.compute == 1 and presentation.transfer == 2)
 }
 
+func readAdvertisedFeature(device: *Gpu.VulkanDevice, advertised: *const HashTable!{string, u32}, name: string, feature: *void)
+{
+    if advertised.contains(name)
+    {
+        var probe = VkPhysicalDeviceFeatures2{pNext: feature}
+        device.vki.vkGetPhysicalDeviceFeatures2(device.physical, ref probe)
+    }
+}
+
 // A discovered adapter can be selected by identity, independent of the process's name filter.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -105,10 +114,43 @@ using Core
     Swag.require(enabledNames.contains(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == device.memoryBudgets)
     Swag.require(not enabledNames.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
 
+    var clip:  VkPhysicalDeviceDepthClipControlFeaturesEXT
+    var mesh:  VkPhysicalDeviceMeshShaderFeaturesEXT
+    var accel: VkPhysicalDeviceAccelerationStructureFeaturesKHR
+    var query: VkPhysicalDeviceRayQueryFeaturesKHR
+    var swap:  VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT
+    readAdvertisedFeature(device, ref advertised, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME, ref clip)
+    readAdvertisedFeature(device, ref advertised, VK_EXT_MESH_SHADER_EXTENSION_NAME, ref mesh)
+    readAdvertisedFeature(device, ref advertised, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, ref accel)
+    readAdvertisedFeature(device, ref advertised, VK_KHR_RAY_QUERY_EXTENSION_NAME, ref query)
+    readAdvertisedFeature(device, ref advertised, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME, ref swap)
+    let available = adapter.extensionFeatures
+    Swag.require(available.depthClipControl == (clip.depthClipControl != 0))
+    Swag.require(available.taskShader == (mesh.taskShader != 0) and available.meshShader == (mesh.meshShader != 0))
+    Swag.require(available.accelerationStructure == (accel.accelerationStructure != 0))
+    Swag.require(available.descriptorBindingAccelerationStructureUpdateAfterBind == (accel.descriptorBindingAccelerationStructureUpdateAfterBind != 0))
+    Swag.require(available.rayQuery == (query.rayQuery != 0) and available.swapchainMaintenance1 == (swap.swapchainMaintenance1 != 0))
+
+    let active  = device.enabledExtensionFeatures()
+    let enabled = device.features()
+    Swag.require(active.depthClipControl and available.depthClipControl and not active.swapchainMaintenance1)
+    Swag.require(active.meshShader == enabled.meshShaders and active.taskShader == active.meshShader)
+    Swag.require(not active.meshShader or (available.meshShader and available.taskShader))
+    Swag.require(active.rayQuery == enabled.rayQuery and
+                 active.accelerationStructure == active.rayQuery and
+                 active.descriptorBindingAccelerationStructureUpdateAfterBind == active.rayQuery)
+    Swag.require(not active.rayQuery or (available.rayQuery and available.accelerationStructure and
+                                        available.descriptorBindingAccelerationStructureUpdateAfterBind))
+
+    let noRay = expect Gpu.VulkanDevice.open({adapterId: adapter.id, compileShaders: false, rayQueries: false})
+    let disabled = noRay.enabledExtensionFeatures()
+    Gpu.VulkanDevice.close(noRay)
+    Swag.require(disabled.depthClipControl and not disabled.rayQuery and not disabled.accelerationStructure and
+                 not disabled.descriptorBindingAccelerationStructureUpdateAfterBind)
+
     let graphics = device.queueFamily(.Graphics)
     let compute  = device.queueFamily(.Compute)
     let transfer = device.queueFamily(.Transfer)
-    let enabled  = device.features()
     Swag.require(enabled.shaderInt64 == (adapter.coreFeatures.shaderInt64 != 0))
     Swag.require(enabled.indirectFirstInstance == (adapter.coreFeatures.drawIndirectFirstInstance != 0))
     Swag.require(enabled.indirectCount == (adapter.vulkan12Features.drawIndirectCount != 0 and

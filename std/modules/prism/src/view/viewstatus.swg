@@ -22,11 +22,12 @@ struct ViewDeviceProfile
 {
     public readonly
     {
-        opened:            bool                 // Whether the view completed startup and captured its device profile.
-        adapterId:         Guid128              // UUID of the selected physical adapter.
-        features:          Gpu.DeviceFeatures   // Capabilities enabled on the logical device.
-        queueFamilies:     [3] u32              // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
-        enabledExtensions: Array!{String}       // Owned names of the extensions enabled at logical device creation.
+        opened:            bool                   // Whether the view completed startup and captured its device profile.
+        adapterId:         Guid128                // UUID of the selected physical adapter.
+        features:          Gpu.DeviceFeatures     // Capabilities enabled on the logical device.
+        queueFamilies:     [3] u32                // Family indices in [[Gpu.QueueKind]] order. Equal indices share a native queue.
+        enabledExtensions: Array!{String}         // Owned names of the extensions enabled at logical device creation.
+        extensionFeatures: Gpu.VulkanExtensionFeatures     // Extension feature bits enabled on this device.
     }
 }
 
@@ -36,7 +37,8 @@ internal impl ViewDeviceProfile
     {
         var result = ViewDeviceProfile{opened: true, adapterId: device.adapterId(), features: device.features(),
                                        queueFamilies: [device.queueFamily(.Graphics), device.queueFamily(.Compute),
-                                                       device.queueFamily(.Transfer)]}
+                                                       device.queueFamily(.Transfer)],
+                                       extensionFeatures: device.enabledExtensionFeatures()}
         for name in device.enabledDeviceExtensions()
         {
             result.enabledExtensions.add(String.from(name))

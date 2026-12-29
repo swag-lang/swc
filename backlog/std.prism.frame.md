@@ -493,6 +493,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
   Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
   includes the serialized handoff to the second view's shared renderer work.
+- Evidence: The same stage trace on headless Vulkan captured 240 two-view ticks. The map finished
+  culling by main submission in every tick. With the automatic host allowance, map cull-to-entry
+  took 2.26 ms at p50 and 6.65 ms at p99. Main submission to map entry took 20.6 µs at p50 and
+  25.7 µs at p99. The figures are medians of two Lavapipe rounds and measure CPU stages.
 - Evidence: The [view-family replay](../bench/render-benchmark/host/README.md#view-families)
   covers one, two, four and eight views at fixed total and fixed per-view pixel counts.
   Four Release rounds with three workers kept identical indexed work across independent

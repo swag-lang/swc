@@ -30,7 +30,7 @@ func storeRow8(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.s
 
 // Writes the low four bytes of a vector at `offset`.
 #[Swag.Inline]
-private func storeRow4(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.storeAt(samples, offset, cast #bit(Simd.U32x4, value)[0])
+func storeRow4(samples: [..] u8, offset: u64, value: Simd.U8x16) => Core.Slice.storeAt(samples, offset, cast #bit(Simd.U32x4, value)[0])
 
 // Clamps one reconstructed sample to the byte range.
 #[Swag.Inline]

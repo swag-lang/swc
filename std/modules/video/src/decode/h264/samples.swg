@@ -187,7 +187,7 @@ func predictLuma!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane: u32, 
 {
     #static if T == u8
     {
-        mcLuma(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
+        mcLuma(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, plane, x, y, fracX, fracY, width, height)
     }
     else
     {
@@ -200,7 +200,7 @@ func predictChromaPlane!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane
 {
     #static if T == u8
     {
-        mcChromaPlane(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
+        mcChromaPlane(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, plane, x, y, fracX, fracY, width, height)
     }
     else
     {
@@ -213,7 +213,7 @@ func predictChromaPair!{T}(dstB, dstR: [*] T, dstStride: u64, reference: *Frame,
 {
     #static if T == u8
     {
-        mcChromaPair(dstB, dstR, dstStride, reference, x, y, fracX, fracY, width, height)
+        mcChromaPair(dstB[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstR[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, reference, x, y, fracX, fracY, width, height)
     }
     else
     {
@@ -228,7 +228,7 @@ func weightOne!{T}(dst: [*] T, dstStride: u64, src: [*] T, srcStride: u64, width
 {
     #static if T == u8
     {
-        weightUni(dst, dstStride, src, srcStride, width, height, logDenom, weight, offset)
+        weightUni(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, src[0 until blockSpan(srcStride, 16, cast(u64, height))], srcStride, width, height, logDenom, weight, offset)
     }
     else
     {
@@ -242,7 +242,7 @@ func weightPair!{T}(dst: [*] T, dstStride: u64, src0, src1: [*] T, srcStride: u6
 {
     #static if T == u8
     {
-        weightBi(dst, dstStride, src0, src1, srcStride, width, height, logDenom, weight0, weight1, offset0, offset1)
+        weightBi(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, src0[0 until blockSpan(srcStride, 16, cast(u64, height))], src1[0 until blockSpan(srcStride, 16, cast(u64, height))], srcStride, width, height, logDenom, weight0, weight1, offset0, offset1)
     }
     else
     {
@@ -256,7 +256,7 @@ func averagePair!{T}(dst: [*] T, dstStride: u64, a: [*] T, aStride: u64, b: [*] 
 {
     #static if T == u8
     {
-        averagePlanes(dst, dstStride, a, aStride, b, bStride, width, height)
+        averagePlanes(dst[0 until blockSpan(dstStride, cast(u64, width), cast(u64, height))], dstStride, a[0 until blockSpan(aStride, cast(u64, width), cast(u64, height))], aStride, b[0 until blockSpan(bStride, cast(u64, width), cast(u64, height))], bStride, width, height)
     }
     else
     {

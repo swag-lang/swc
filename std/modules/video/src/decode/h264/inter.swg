@@ -1,3 +1,4 @@
+﻿#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -6,14 +7,14 @@
 //! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns motion compensation, interpolation, and weighted prediction.
 //
-
 using Core, Core.Math
 
 // Inter prediction, section 8.4.2.2: quarter-sample luma interpolation with the six-tap
 // half-sample filter, eighth-sample bilinear chroma interpolation, and the weighted sample
 // prediction of section 8.4.2.3.
 //
-// Every routine reads one reference plane through a base pointer and stride. Motion vectors
+// Every routine reads one reference plane as a slice and a stride. A block that a filter reads
+// starts its slice at the first sample the filter reaches. Motion vectors
 // staying within the replicated padding read the plane directly; longer excursions first copy
 // a clamped window, so any vector the entropy decoder can produce is safe.
 
@@ -78,32 +79,32 @@ private func tap6Byte8(pixels: Simd.U8x16)->Simd.S16x8
 
 // Sixteen horizontal outputs read exactly the twenty-one bytes their taps use.
 #[Swag.Inline]
-private func tap6Row16(line: [*] const u8)->Simd.U8x16
+private func tap6Row16(samples: [..] const u8, offset: u64)->Simd.U8x16
 {
-    let first = Simd.load(line)
-    let last  = Simd.load(line + 5)
+    let first = Core.Slice.loadAt!{Simd.U8x16}(samples, offset)
+    let last  = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 5)
     return Simd.packUnsigned(tap6Byte8(first), tap6Byte8(Simd.align(last, last, 3)))
 }
 
 // Eight six-tap half-samples in the low lanes: one sixteen-byte load per tap
 // covers the thirteen bytes the shifted lanes read.
 #[Swag.Inline]
-private func tap6Row8(line: [*] const u8, stride: u64)->Simd.U8x16
+private func tap6Row8(samples: [..] const u8, offset, step: u64)->Simd.U8x16
 {
-    let r0 = Simd.load(line)
-    let r1 = Simd.load(line + stride)
-    let r2 = Simd.load(line + 2 * stride)
-    let r3 = Simd.load(line + 3 * stride)
-    let r4 = Simd.load(line + 4 * stride)
-    let r5 = Simd.load(line + 5 * stride)
+    let r0 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset)
+    let r1 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + step)
+    let r2 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 2 * step)
+    let r3 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 3 * step)
+    let r4 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 4 * step)
+    let r5 = Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 5 * step)
 
     let lo = tap6Half16(Simd.widenLow(r2) + Simd.widenLow(r3), Simd.widenLow(r1) + Simd.widenLow(r4), Simd.widenLow(r0) + Simd.widenLow(r5))
     return Simd.packUnsigned(lo, lo)
 }
 
 // Copies the `width` by `height` window at `x`, `y` with edge clamping, including the two
-// extra samples each side the six-tap filter reads. The plane holds rows `firstRow` until `endRow`.
-private func copyClamped(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, x, y, width, height, planeWidth, firstRow, endRow: s32)
+// extra samples each side the six-tap filter reads. `src` holds the padded rows from `firstRow` until `endRow`.
+private func copyClamped(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, x, y, width, height, planeWidth, firstRow, endRow: s32)
 {
     for row in cast(u64, height)
     {
@@ -111,19 +112,27 @@ private func copyClamped(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u6
         for column in cast(u64, width)
         {
             let srcX = Math.clamp(x + cast(s32, column), -FramePadding, planeWidth + FramePadding - 1)
-            dst[row * dstStride + column] = src[cast(u64, (srcY + FramePadding)) * srcStride + cast(u64, (srcX + FramePadding))]
+            dst[row * dstStride + column] = src[cast(u64, (srcY - firstRow)) * srcStride + cast(u64, (srcX + FramePadding))]
         }
     }
 }
 
-// Produces the clipped horizontal half-sample plane at integer rows.
-private func halfHorizontal(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32)
+// The clipped six-tap half-sample of the taps that start at `offset`, `step` samples apart.
+#[Swag.Inline]
+private func halfSample(samples: [..] const u8, offset, step: u64)->u8
+{
+    let sum = tap6(cast(s32, samples[offset]), cast(s32, samples[offset + step]), cast(s32, samples[offset + 2 * step]), cast(s32, samples[offset + 3 * step]), cast(s32, samples[offset + 4 * step]), cast(s32, samples[offset + 5 * step]))
+    return clampPixel((sum + 16) >> 5)
+}
+
+// Produces the clipped horizontal half-sample plane at integer rows. `src` starts two samples left of the block.
+private func halfHorizontal(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32)
 {
     if width == 16
     {
         for row in cast(u64, height)
         {
-            Simd.store(dst + row * dstStride, tap6Row16(src + row * srcStride - 2))
+            Core.Slice.storeAt(dst, row * dstStride, tap6Row16(src, row * srcStride))
         }
 
         return
@@ -133,14 +142,14 @@ private func halfHorizontal(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride:
     {
         for row in cast(u64, height)
         {
-            let half = tap6Row8(src + row * srcStride - 2, 1)
+            let half = tap6Row8(src, row * srcStride, 1)
             if width == 8
             {
-                Simd.storeLow8(dst + row * dstStride, half)
+                storeRow8(dst, row * dstStride, half)
             }
             else
             {
-                Simd.storeLow4(dst + row * dstStride, half)
+                storeRow4(dst, row * dstStride, half)
             }
         }
 
@@ -149,26 +158,25 @@ private func halfHorizontal(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride:
 
     for row in cast(u64, height)
     {
-        let line = src + row * srcStride - 2
-        let out  = dst + row * dstStride
+        let line = row * srcStride
+        let out  = row * dstStride
         for column in cast(u64, width)
         {
-            let sum = tap6(cast(s32, line[column]), cast(s32, line[column + 1]), cast(s32, line[column + 2]), cast(s32, line[column + 3]), cast(s32, line[column + 4]), cast(s32, line[column + 5]))
-            out[column] = clampPixel((sum + 16) >> 5)
+            dst[out + column] = halfSample(src, line + column, 1)
         }
     }
 }
 
-// Produces the horizontal half-samples averaged with `anchor`, in one pass.
-private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, anchor: [*] u8, anchorStride: u64, width, height: s32)
+// Produces the horizontal half-samples averaged with `anchor`, in one pass. `src` starts two samples left of the block.
+private func halfHorizontalAvg(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, anchor: [..] const u8, anchorStride: u64, width, height: s32)
 {
     if width == 16
     {
         for row in cast(u64, height)
         {
-            let half  = tap6Row16(src + row * srcStride - 2)
-            let other = Simd.load(anchor + row * anchorStride)
-            Simd.store(dst + row * dstStride, Simd.average(half, other))
+            let half  = tap6Row16(src, row * srcStride)
+            let other = Core.Slice.loadAt!{Simd.U8x16}(anchor, row * anchorStride)
+            Core.Slice.storeAt(dst, row * dstStride, Simd.average(half, other))
         }
 
         return
@@ -178,16 +186,16 @@ private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
     {
         for row in cast(u64, height)
         {
-            let half  = tap6Row8(src + row * srcStride - 2, 1)
-            let other = Simd.load(anchor + row * anchorStride)
+            let half  = tap6Row8(src, row * srcStride, 1)
+            let other = Core.Slice.loadAt!{Simd.U8x16}(anchor, row * anchorStride)
             let mixed = Simd.average(half, other)
             if width == 8
             {
-                Simd.storeLow8(dst + row * dstStride, mixed)
+                storeRow8(dst, row * dstStride, mixed)
             }
             else
             {
-                Simd.storeLow4(dst + row * dstStride, mixed)
+                storeRow4(dst, row * dstStride, mixed)
             }
         }
 
@@ -196,14 +204,13 @@ private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
 
     for row in cast(u64, height)
     {
-        let line  = src + row * srcStride - 2
-        let out   = dst + row * dstStride
-        let other = anchor + row * anchorStride
+        let line  = row * srcStride
+        let out   = row * dstStride
+        let other = row * anchorStride
         for column in cast(u64, width)
         {
-            let sum  = tap6(cast(s32, line[column]), cast(s32, line[column + 1]), cast(s32, line[column + 2]), cast(s32, line[column + 3]), cast(s32, line[column + 4]), cast(s32, line[column + 5]))
-            let half = cast(s32, clampPixel((sum + 16) >> 5))
-            out[column] = cast(u8, ((half + cast(s32, other[column]) + 1) >> 1))
+            let half = cast(s32, halfSample(src, line + column, 1))
+            dst[out + column] = cast(u8, ((half + cast(s32, anchor[other + column]) + 1) >> 1))
         }
     }
 }
@@ -213,18 +220,18 @@ private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
 // registers, so each output row loads and widens one new source row instead of
 // all six.
 #[Swag.Inline]
-private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, srcStride: u64, anchor: [*] const u8, anchorStride: u64, averaged: bool, width, height: s32)
+private func halfVerticalRows(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, anchor: [..] const u8, anchorStride: u64, averaged: bool, width, height: s32)
 {
-    var line  = src - 2 * srcStride
-    var out   = dst
-    var other = anchor
+    var line  = 0_u64
+    var out   = 0_u64
+    var other = 0_u64
     if width == 16
     {
-        let b0 = Simd.load(line)
-        let b1 = Simd.load(line + srcStride)
-        let b2 = Simd.load(line + 2 * srcStride)
-        let b3 = Simd.load(line + 3 * srcStride)
-        let b4 = Simd.load(line + 4 * srcStride)
+        let b0 = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+        let b1 = Core.Slice.loadAt!{Simd.U8x16}(src, line + srcStride)
+        let b2 = Core.Slice.loadAt!{Simd.U8x16}(src, line + 2 * srcStride)
+        let b3 = Core.Slice.loadAt!{Simd.U8x16}(src, line + 3 * srcStride)
+        let b4 = Core.Slice.loadAt!{Simd.U8x16}(src, line + 4 * srcStride)
         var l0 = Simd.widenLow(b0)
         var l1 = Simd.widenLow(b1)
         var l2 = Simd.widenLow(b2)
@@ -238,16 +245,16 @@ private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, sr
         line += 5 * srcStride
         for _ in cast(u64, height)
         {
-            let b5   = Simd.load(line)
+            let b5   = Core.Slice.loadAt!{Simd.U8x16}(src, line)
             let l5   = Simd.widenLow(b5)
             let h5   = Simd.widenHigh(b5)
             var half = Simd.packUnsigned(tap6Half16(l2 + l3, l1 + l4, l0 + l5), tap6Half16(h2 + h3, h1 + h4, h0 + h5))
             if averaged
             {
-                half = Simd.average(half, Simd.load(other))
+                half = Simd.average(half, Core.Slice.loadAt!{Simd.U8x16}(anchor, other))
             }
 
-            Simd.store(out, half)
+            Core.Slice.storeAt(dst, out, half)
             l0    = l1
             l1    = l2
             l2    = l3
@@ -266,29 +273,29 @@ private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, sr
         return
     }
 
-    var r0 = Simd.widenLow(Simd.load(line))
-    var r1 = Simd.widenLow(Simd.load(line + srcStride))
-    var r2 = Simd.widenLow(Simd.load(line + 2 * srcStride))
-    var r3 = Simd.widenLow(Simd.load(line + 3 * srcStride))
-    var r4 = Simd.widenLow(Simd.load(line + 4 * srcStride))
+    var r0 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line))
+    var r1 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + srcStride))
+    var r2 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 2 * srcStride))
+    var r3 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 3 * srcStride))
+    var r4 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line + 4 * srcStride))
     line += 5 * srcStride
     for _ in cast(u64, height)
     {
-        let r5   = Simd.widenLow(Simd.load(line))
+        let r5   = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(src, line))
         let sum  = tap6Half16(r2 + r3, r1 + r4, r0 + r5)
         var half = Simd.packUnsigned(sum, sum)
         if averaged
         {
-            half = Simd.average(half, Simd.load(other))
+            half = Simd.average(half, Core.Slice.loadAt!{Simd.U8x16}(anchor, other))
         }
 
         if width == 8
         {
-            Simd.storeLow8(out, half)
+            storeRow8(dst, out, half)
         }
         else
         {
-            Simd.storeLow4(out, half)
+            storeRow4(dst, out, half)
         }
 
         r0    = r1
@@ -302,8 +309,8 @@ private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, sr
     }
 }
 
-// Produces the clipped vertical half-sample plane at integer columns.
-private func halfVertical(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32)
+// Produces the clipped vertical half-sample plane at integer columns. `src` starts two rows above the block.
+private func halfVertical(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32)
 {
     if width == 16 or width == 8 or width == 4
     {
@@ -313,18 +320,17 @@ private func halfVertical(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u
 
     for row in cast(u64, height)
     {
-        let line = src + row * srcStride - 2 * srcStride
-        let out  = dst + row * dstStride
+        let line = row * srcStride
+        let out  = row * dstStride
         for column in cast(u64, width)
         {
-            let sum = tap6(cast(s32, line[column]), cast(s32, line[column + srcStride]), cast(s32, line[column + 2 * srcStride]), cast(s32, line[column + 3 * srcStride]), cast(s32, line[column + 4 * srcStride]), cast(s32, line[column + 5 * srcStride]))
-            out[column] = clampPixel((sum + 16) >> 5)
+            dst[out + column] = halfSample(src, line + column, srcStride)
         }
     }
 }
 
-// Produces the vertical half-samples averaged with `anchor`, in one pass.
-private func halfVerticalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, anchor: [*] u8, anchorStride: u64, width, height: s32)
+// Produces the vertical half-samples averaged with `anchor`, in one pass. `src` starts two rows above the block.
+private func halfVerticalAvg(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, anchor: [..] const u8, anchorStride: u64, width, height: s32)
 {
     if width == 16 or width == 8 or width == 4
     {
@@ -334,27 +340,26 @@ private func halfVerticalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
 
     for row in cast(u64, height)
     {
-        let line  = src + row * srcStride - 2 * srcStride
-        let out   = dst + row * dstStride
-        let other = anchor + row * anchorStride
+        let line  = row * srcStride
+        let out   = row * dstStride
+        let other = row * anchorStride
         for column in cast(u64, width)
         {
-            let sum  = tap6(cast(s32, line[column]), cast(s32, line[column + srcStride]), cast(s32, line[column + 2 * srcStride]), cast(s32, line[column + 3 * srcStride]), cast(s32, line[column + 4 * srcStride]), cast(s32, line[column + 5 * srcStride]))
-            let half = cast(s32, clampPixel((sum + 16) >> 5))
-            out[column] = cast(u8, ((half + cast(s32, other[column]) + 1) >> 1))
+            let half = cast(s32, halfSample(src, line + column, srcStride))
+            dst[out + column] = cast(u8, ((half + cast(s32, anchor[other + column]) + 1) >> 1))
         }
     }
 }
 
 // Produces the clipped center half-sample plane, filtering the unclipped horizontal sums
-// vertically.
-private func halfCenter(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32)
+// vertically. `src` starts two rows above the block and two samples left of it.
+private func halfCenter(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32)
 {
     // A sixteen-wide block is two strips of eight, as FFmpeg's kernel walks it.
     if width == 16
     {
         halfCenterStrip(dst, dstStride, src, srcStride, 8, height)
-        halfCenterStrip(dst + 8, dstStride, src + 8, srcStride, 8, height)
+        halfCenterStrip(dst[8 until], dstStride, src[8 until], srcStride, 8, height)
         return
     }
 
@@ -369,21 +374,21 @@ private func halfCenter(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64
     let sumStride = cast(u64, width)
     for row in cast(u64, (height + 5))
     {
-        let line = src + row * srcStride - 2 * srcStride - 2
+        let line = row * srcStride
         for column in cast(u64, width)
         {
-            sums[row * sumStride + column] = tap6(cast(s32, line[column]), cast(s32, line[column + 1]), cast(s32, line[column + 2]), cast(s32, line[column + 3]), cast(s32, line[column + 4]), cast(s32, line[column + 5]))
+            sums[row * sumStride + column] = tap6(cast(s32, src[line + column]), cast(s32, src[line + column + 1]), cast(s32, src[line + column + 2]), cast(s32, src[line + column + 3]), cast(s32, src[line + column + 4]), cast(s32, src[line + column + 5]))
         }
     }
 
     for row in cast(u64, height)
     {
         let base = (row + 2) * sumStride
-        let out  = dst + row * dstStride
+        let out  = row * dstStride
         for column in cast(u64, width)
         {
             let sum = tap6(sums[base - 2 * sumStride + column], sums[base - sumStride + column], sums[base + column], sums[base + sumStride + column], sums[base + 2 * sumStride + column], sums[base + 3 * sumStride + column])
-            out[column] = clampPixel((sum + 512) >> 10)
+            dst[out + column] = clampPixel((sum + 512) >> 10)
         }
     }
 }
@@ -391,44 +396,43 @@ private func halfCenter(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64
 // Eight unclipped horizontal six-tap sums of one row, in the low lanes of the widened
 // bytes: the sixteen-byte loads cover the thirteen bytes the shifted lanes read.
 #[Swag.Inline]
-private func centerSums8(line: [*] const u8)->Simd.S16x8
+private func centerSums8(samples: [..] const u8, offset: u64)->Simd.S16x8
 {
-    let r0 = Simd.widenLow(Simd.load(line))
-    let r1 = Simd.widenLow(Simd.load(line + 1))
-    let r2 = Simd.widenLow(Simd.load(line + 2))
-    let r3 = Simd.widenLow(Simd.load(line + 3))
-    let r4 = Simd.widenLow(Simd.load(line + 4))
-    let r5 = Simd.widenLow(Simd.load(line + 5))
+    let r0 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset))
+    let r1 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 1))
+    let r2 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 2))
+    let r3 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 3))
+    let r4 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 4))
+    let r5 = Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, offset + 5))
     return tap6Raw16(r2 + r3, r1 + r4, r0 + r5)
 }
 
 // Center half-samples down one strip of up to eight columns. The horizontal sums of the six
 // rows the vertical filter reads slide down the strip in registers: each output row filters
 // one new source row horizontally, and no row of sums is stored or reloaded.
-private func halfCenterStrip(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32)
+private func halfCenterStrip(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32)
 {
-    var line = src - 2 * srcStride - 2
-    var s0   = centerSums8(line)
-    var s1   = centerSums8(line + srcStride)
-    var s2   = centerSums8(line + 2 * srcStride)
-    var s3   = centerSums8(line + 3 * srcStride)
-    var s4   = centerSums8(line + 4 * srcStride)
-    line += 5 * srcStride
+    var s0   = centerSums8(src, 0)
+    var s1   = centerSums8(src, srcStride)
+    var s2   = centerSums8(src, 2 * srcStride)
+    var s3   = centerSums8(src, 3 * srcStride)
+    var s4   = centerSums8(src, 4 * srcStride)
+    var line = 5 * srcStride
 
     let bias = Simd.splat(CenterBias)
-    var out  = dst
+    var out  = 0_u64
     for _ in cast(u64, height)
     {
-        let s5     = centerSums8(line)
+        let s5     = centerSums8(src, line)
         let half   = tap6Center16(s2 + s3, s1 + s4, s0 + s5 + bias)
         let packed = Simd.packUnsigned(half, half)
         if width == 4
         {
-            Simd.storeLow4(out, packed)
+            storeRow4(dst, out, packed)
         }
         else
         {
-            Simd.storeLow8(out, packed)
+            storeRow8(dst, out, packed)
         }
 
         s0   = s1
@@ -445,19 +449,19 @@ private func halfCenterStrip(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
 //
 // Each packed average rounds upward independently on its byte lanes. Narrow rows
 // load only the bytes they own, then keep the low four or eight result lanes.
-func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] u8, bStride: u64, width, height: s32)
+func averagePlanes(dst: [..] u8, dstStride: u64, a: [..] const u8, aStride: u64, b: [..] const u8, bStride: u64, width, height: s32)
 {
-    var pd = dst
-    var pa = a
-    var pb = b
+    var pd = 0_u64
+    var pa = 0_u64
+    var pb = 0_u64
     switch width
     {
     case 16:
         for _ in cast(u64, height)
         {
-            let va = Simd.load(pa)
-            let vb = Simd.load(pb)
-            Simd.store(pd, Simd.average(va, vb))
+            let va = Core.Slice.loadAt!{Simd.U8x16}(a, pa)
+            let vb = Core.Slice.loadAt!{Simd.U8x16}(b, pb)
+            Core.Slice.storeAt(dst, pd, Simd.average(va, vb))
             pd += dstStride
             pa += aStride
             pb += bStride
@@ -466,11 +470,9 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
     case 8:
         for _ in cast(u64, height)
         {
-            let a0 = cast([*] const u64, pa)[0]
-            let b0 = cast([*] const u64, pb)[0]
-            let av = cast #bit(Simd.U8x16, Simd.splat(a0))
-            let bv = cast #bit(Simd.U8x16, Simd.splat(b0))
-            cast([*] u64, pd)[0] = cast #bit(Simd.U64x2, Simd.average(av, bv))[0]
+            let av = cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u64}(a, pa)))
+            let bv = cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u64}(b, pb)))
+            storeRow8(dst, pd, Simd.average(av, bv))
             pd += dstStride
             pa += aStride
             pb += bStride
@@ -479,11 +481,9 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
     case 4:
         for _ in cast(u64, height)
         {
-            let a0 = cast([*] const u32, pa)[0]
-            let b0 = cast([*] const u32, pb)[0]
-            let av = cast #bit(Simd.U8x16, Simd.splat(a0))
-            let bv = cast #bit(Simd.U8x16, Simd.splat(b0))
-            cast([*] u32, pd)[0] = cast #bit(Simd.U32x4, Simd.average(av, bv))[0]
+            let av = cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u32}(a, pa)))
+            let bv = cast #bit(Simd.U8x16, Simd.splat(Core.Slice.loadAt!{u32}(b, pb)))
+            storeRow4(dst, pd, Simd.average(av, bv))
             pd += dstStride
             pa += aStride
             pb += bStride
@@ -494,7 +494,7 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
         {
             for column in cast(u64, width)
             {
-                pd[column] = cast(u8, ((cast(s32, pa[column]) + cast(s32, pb[column]) + 1) >> 1))
+                dst[pd + column] = cast(u8, ((cast(s32, a[pa + column]) + cast(s32, b[pb + column]) + 1) >> 1))
             }
 
             pd += dstStride
@@ -511,19 +511,10 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
 // luma, over a plane of the same size. `x`, `y` is the full-sample position in the reference
 // frame, `fracX`, `fracY` the quarter-sample phase, already split from the motion vector by the
 // caller.
-func mcLuma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+func mcLuma(dst: [..] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth = reference.mbWidth * 16
-    var planeBase  = unwrap reference.crTarget
-    if plane == 0
-    {
-        planeBase = unwrap reference.lumaTarget
-    }
-    else if plane == 1
-    {
-        planeBase = unwrap reference.cbTarget
-    }
-
+    let rows       = reference.lumaRows!{u8}(plane)
     let planePitch = reference.planeStride(plane)
 
     // A window outside the replicated padding goes through a clamped copy first. The
@@ -537,21 +528,26 @@ func mcLuma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fr
        y + height + 3 > reference.lumaEndRow
     {
         var window: [21 * 24] u8
-        copyClamped(window.buffer, 21, planeBase, planePitch, x - 2, y - 2, width + 5, height + 5, planeWidth, reference.firstRow, reference.lumaEndRow)
-        interpolateLuma(dst, dstStride, window.buffer + 2 * 21 + 2, 21, fracX, fracY, width, height)
+        copyClamped(window, 21, rows, planePitch, x - 2, y - 2, width + 5, height + 5, planeWidth, reference.firstRow, reference.lumaEndRow)
+        interpolateLuma(dst, dstStride, window, 21, fracX, fracY, width, height)
         return
     }
 
-    interpolateLuma(dst, dstStride, planeBase + cast(u64, (y + FramePadding)) * planePitch + cast(u64, (x + FramePadding)), planePitch, fracX, fracY, width, height)
+    let start = cast(u64, (y - 2 - reference.firstRow)) * planePitch + cast(u64, (x - 2 + FramePadding))
+    interpolateLuma(dst, dstStride, rows[start until start + cast(u64, height + 4) * planePitch + 21], planePitch, fracX, fracY, width, height)
 }
 
-// Interpolates one block from the full-sample position `src` at quarter-sample phase
-// `fracX`, `fracY`, section 8.4.2.2.1.
-private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, fracX, fracY, width, height: s32)
+// Interpolates one block at quarter-sample phase `fracX`, `fracY`, section 8.4.2.2.1. `area`
+// starts two rows above the block's full-sample position and two samples left of it.
+private func interpolateLuma(dst: [..] u8, dstStride: u64, area: [..] const u8, srcStride: u64, fracX, fracY, width, height: s32)
 {
+    // The full-sample position, then where the horizontal, vertical and center filters start for it.
+    let full   = area[2 * srcStride + 2 until]
+    let across = area[2 * srcStride until]
+    let down   = area[2 until]
     if fracX == 0 and fracY == 0
     {
-        copyPlane(dst, dstStride, src, srcStride, width, height)
+        copyPlane(dst, dstStride, full, srcStride, width, height)
         return
     }
 
@@ -562,11 +558,11 @@ private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
     {
         if fracX == 2
         {
-            halfHorizontal(dst, dstStride, src, srcStride, width, height)
+            halfHorizontal(dst, dstStride, across, srcStride, width, height)
         }
         else
         {
-            halfHorizontalAvg(dst, dstStride, src, srcStride, fracX == 1 ? src : src + 1, srcStride, width, height)
+            halfHorizontalAvg(dst, dstStride, across, srcStride, fracX == 1 ? full : full[1 until], srcStride, width, height)
         }
 
         return
@@ -576,11 +572,11 @@ private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
     {
         if fracY == 2
         {
-            halfVertical(dst, dstStride, src, srcStride, width, height)
+            halfVertical(dst, dstStride, down, srcStride, width, height)
         }
         else
         {
-            halfVerticalAvg(dst, dstStride, src, srcStride, fracY == 1 ? src : src + srcStride, srcStride, width, height)
+            halfVerticalAvg(dst, dstStride, down, srcStride, fracY == 1 ? full : full[srcStride until], srcStride, width, height)
         }
 
         return
@@ -588,23 +584,26 @@ private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
 
     if fracX == 2 and fracY == 2
     {
-        halfCenter(dst, dstStride, src, srcStride, width, height)
+        halfCenter(dst, dstStride, area, srcStride, width, height)
         return
     }
 
+    // The horizontal half row and the vertical half column nearest to the position.
+    let nearRow    = fracY == 1 ? across : across[srcStride until]
+    let nearColumn = fracX == 1 ? down : down[1 until]
     if fracX == 2
     {
         // Positions f and q: the center half against the nearest horizontal half row.
         if width == 16
         {
-            halfCenter(dst, dstStride, src, srcStride, width, height)
-            halfHorizontalAvg(dst, dstStride, fracY == 1 ? src : src + srcStride, srcStride, dst, dstStride, width, height)
+            halfCenter(dst, dstStride, area, srcStride, width, height)
+            halfHorizontalAvg(dst, dstStride, nearRow, srcStride, dst, dstStride, width, height)
             return
         }
 
         var planeA: [16 * 16] u8
-        halfCenter(planeA.buffer, 16, src, srcStride, width, height)
-        halfHorizontalAvg(dst, dstStride, fracY == 1 ? src : src + srcStride, srcStride, planeA.buffer, 16, width, height)
+        halfCenter(planeA, 16, area, srcStride, width, height)
+        halfHorizontalAvg(dst, dstStride, nearRow, srcStride, planeA, 16, width, height)
         return
     }
 
@@ -613,14 +612,14 @@ private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
         // Positions i and k: the center half against the nearest vertical half column.
         if width == 16
         {
-            halfCenter(dst, dstStride, src, srcStride, width, height)
-            halfVerticalAvg(dst, dstStride, fracX == 1 ? src : src + 1, srcStride, dst, dstStride, width, height)
+            halfCenter(dst, dstStride, area, srcStride, width, height)
+            halfVerticalAvg(dst, dstStride, nearColumn, srcStride, dst, dstStride, width, height)
             return
         }
 
         var planeA: [16 * 16] u8
-        halfCenter(planeA.buffer, 16, src, srcStride, width, height)
-        halfVerticalAvg(dst, dstStride, fracX == 1 ? src : src + 1, srcStride, planeA.buffer, 16, width, height)
+        halfCenter(planeA, 16, area, srcStride, width, height)
+        halfVerticalAvg(dst, dstStride, nearColumn, srcStride, planeA, 16, width, height)
         return
     }
 
@@ -628,28 +627,28 @@ private func interpolateLuma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
     // vertical half. Full-width rows can hold the first half until the second is averaged in.
     if width == 16
     {
-        halfHorizontal(dst, dstStride, fracY == 1 ? src : src + srcStride, srcStride, width, height)
-        halfVerticalAvg(dst, dstStride, fracX == 1 ? src : src + 1, srcStride, dst, dstStride, width, height)
+        halfHorizontal(dst, dstStride, nearRow, srcStride, width, height)
+        halfVerticalAvg(dst, dstStride, nearColumn, srcStride, dst, dstStride, width, height)
         return
     }
 
     var planeA: [16 * 16] u8
-    halfHorizontal(planeA.buffer, 16, fracY == 1 ? src : src + srcStride, srcStride, width, height)
-    halfVerticalAvg(dst, dstStride, fracX == 1 ? src : src + 1, srcStride, planeA.buffer, 16, width, height)
+    halfHorizontal(planeA, 16, nearRow, srcStride, width, height)
+    halfVerticalAvg(dst, dstStride, nearColumn, srcStride, planeA, 16, width, height)
 }
 
 // Copies one byte plane. Block widths are 4, 8, or 16, so whole rows move as words;
 // x86-64 reads and writes them unaligned.
-func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32)
+func copyPlane(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32)
 {
-    var d = dst
-    var s = src
+    var d = 0_u64
+    var s = 0_u64
     switch width
     {
     case 16:
         for _ in cast(u64, height)
         {
-            Simd.store(d, Simd.load(s))
+            Core.Slice.storeAt(dst, d, Core.Slice.loadAt!{Simd.U8x16}(src, s))
             d += dstStride
             s += srcStride
         }
@@ -657,7 +656,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     case 8:
         for _ in cast(u64, height)
         {
-            cast([*] u64, d)[0] = cast([*] const u64, s)[0]
+            Core.Slice.storeAt(dst, d, Core.Slice.loadAt!{u64}(src, s))
             d += dstStride
             s += srcStride
         }
@@ -665,7 +664,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     case 4:
         for _ in cast(u64, height)
         {
-            cast([*] u32, d)[0] = cast([*] const u32, s)[0]
+            Core.Slice.storeAt(dst, d, Core.Slice.loadAt!{u32}(src, s))
             d += dstStride
             s += srcStride
         }
@@ -675,7 +674,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
         {
             for column in cast(u64, width)
             {
-                d[column] = s[column]
+                dst[d + column] = src[s + column]
             }
 
             d += dstStride
@@ -688,16 +687,16 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
 //
 // `x`, `y` is the full-sample chroma position, `fracX`, `fracY` the eighth-sample phase.
 #[Swag.NoInline]
-func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+func mcChroma(dst: [..] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     mcChromaPlane(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
 }
 
 #[Swag.Inline]
-func mcChromaPlane(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+func mcChromaPlane(dst: [..] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth = reference.mbWidth * 8
-    let base       = plane == 0 ? unwrap reference.cbTarget : unwrap reference.crTarget
+    let rows       = reference.chromaRows!{u8}(plane)
 
     // The right bound uses the sixteen-byte span of the packed row loads whatever the
     // block width, so the narrow blends may read wide.
@@ -706,26 +705,27 @@ func mcChromaPlane(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x
        x + 17 > planeWidth + FramePadding or
        y + height + 1 > reference.chromaEndRow
     {
-        interpolateChromaClamped(dst, dstStride, base, reference, x, y, fracX, fracY, width, height)
+        interpolateChromaClamped(dst, dstStride, rows, reference, x, y, fracX, fracY, width, height)
         return
     }
 
-    interpolateChroma(dst, dstStride, base + cast(u64, (y + FramePadding)) * reference.strideChroma + cast(u64, (x + FramePadding)), reference.strideChroma, fracX, fracY, width, height)
+    let start = cast(u64, (y - reference.firstRow)) * reference.strideChroma + cast(u64, (x + FramePadding))
+    interpolateChroma(dst, dstStride, rows[start until start + cast(u64, height) * reference.strideChroma + 17], reference.strideChroma, fracX, fracY, width, height)
 }
 
 // Builds the padded source window only for vectors that reach past the frame padding.
 #[Swag.NoInline]
-private func interpolateChromaClamped(dst: [*] u8, dstStride: u64, base: [*] u8, reference: *Frame, x, y, fracX, fracY, width, height: s32)
+private func interpolateChromaClamped(dst: [..] u8, dstStride: u64, rows: [..] const u8, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
     var window: [9 * 19] u8
-    copyClamped(window.buffer, 9, base, reference.strideChroma, x, y, width + 1, height + 1, reference.mbWidth * 8, reference.firstRow, reference.chromaEndRow)
-    interpolateChroma(dst, dstStride, window.buffer, 9, fracX, fracY, width, height)
+    copyClamped(window, 9, rows, reference.strideChroma, x, y, width + 1, height + 1, reference.mbWidth * 8, reference.firstRow, reference.chromaEndRow)
+    interpolateChroma(dst, dstStride, window, 9, fracX, fracY, width, height)
 }
 
 // Motion-compensates the same chroma block of both planes, `dstB` from Cb and `dstR` from Cr.
 // The two planes share their geometry, so the window test and the source offset are taken once,
 // and a whole-sample vector of a two-, four- or eight-wide block copies both planes in one loop.
-func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
+func mcChromaPair(dstB, dstR: [..] u8, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth = reference.mbWidth * 8
     if x < -FramePadding or
@@ -738,26 +738,23 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
         return
     }
 
-    let offset = cast(u64, (y + FramePadding)) * reference.strideChroma + cast(u64, (x + FramePadding))
-    let srcB   = unwrap reference.cbTarget + offset
-    let srcR   = unwrap reference.crTarget + offset
+    let srcStride = reference.strideChroma
+    let start     = cast(u64, (y - reference.firstRow)) * srcStride + cast(u64, (x + FramePadding))
+    let end       = start + cast(u64, height) * srcStride + 17
+    let srcB      = reference.chromaRows!{u8}(0)[start until end]
+    let srcR      = reference.chromaRows!{u8}(1)[start until end]
     if fracX == 0 and fracY == 0
     {
+        var input  = 0_u64
+        var output = 0_u64
         if width == 8
         {
-            let srcStride = reference.strideChroma
-            var inB       = srcB
-            var inR       = srcR
-            var outB      = dstB
-            var outR      = dstR
             for _ in cast(u64, height)
             {
-                cast([*] u64, outB)[0] = cast([*] const u64, inB)[0]
-                cast([*] u64, outR)[0] = cast([*] const u64, inR)[0]
-                inB                    += srcStride
-                inR                    += srcStride
-                outB                   += dstStride
-                outR                   += dstStride
+                Core.Slice.storeAt(dstB, output, Core.Slice.loadAt!{u64}(srcB, input))
+                Core.Slice.storeAt(dstR, output, Core.Slice.loadAt!{u64}(srcR, input))
+                input  += srcStride
+                output += dstStride
             }
 
             return
@@ -765,19 +762,12 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
 
         if width == 4
         {
-            let srcStride = reference.strideChroma
-            var inB       = srcB
-            var inR       = srcR
-            var outB      = dstB
-            var outR      = dstR
             for _ in cast(u64, height)
             {
-                cast([*] u32, outB)[0] = cast([*] const u32, inB)[0]
-                cast([*] u32, outR)[0] = cast([*] const u32, inR)[0]
-                inB                    += srcStride
-                inR                    += srcStride
-                outB                   += dstStride
-                outR                   += dstStride
+                Core.Slice.storeAt(dstB, output, Core.Slice.loadAt!{u32}(srcB, input))
+                Core.Slice.storeAt(dstR, output, Core.Slice.loadAt!{u32}(srcR, input))
+                input  += srcStride
+                output += dstStride
             }
 
             return
@@ -785,32 +775,25 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
 
         if width == 2
         {
-            let srcStride = reference.strideChroma
-            var inB       = srcB
-            var inR       = srcR
-            var outB      = dstB
-            var outR      = dstR
             for _ in cast(u64, height)
             {
-                cast([*] u16, outB)[0] = cast([*] const u16, inB)[0]
-                cast([*] u16, outR)[0] = cast([*] const u16, inR)[0]
-                inB                    += srcStride
-                inR                    += srcStride
-                outB                   += dstStride
-                outR                   += dstStride
+                Core.Slice.storeAt(dstB, output, Core.Slice.loadAt!{u16}(srcB, input))
+                Core.Slice.storeAt(dstR, output, Core.Slice.loadAt!{u16}(srcR, input))
+                input  += srcStride
+                output += dstStride
             }
 
             return
         }
     }
 
-    interpolateChroma(dstB, dstStride, srcB, reference.strideChroma, fracX, fracY, width, height)
-    interpolateChroma(dstR, dstStride, srcR, reference.strideChroma, fracX, fracY, width, height)
+    interpolateChroma(dstB, dstStride, srcB, srcStride, fracX, fracY, width, height)
+    interpolateChroma(dstR, dstStride, srcR, srcStride, fracX, fracY, width, height)
 }
 
 // Blends one chroma block from the full-sample position `src` at eighth-sample phase
 // `fracX`, `fracY`, section 8.4.2.2.2.
-private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, fracX, fracY, width, height: s32)
+private func interpolateChroma(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, fracX, fracY, width, height: s32)
 {
     // A zero phase on both axes is a plain copy, and a zero phase on one axis collapses the
     // bilinear blend to a two-tap filter; the skipped macroblocks of a still scene all take
@@ -827,8 +810,8 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         return
     }
 
-    var out  = dst
-    var line = src
+    var out  = 0_u64
+    var line = 0_u64
     if fracY == 0
     {
         let wl = (8 - fracX) * 8
@@ -838,7 +821,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
             let weights = chromaWeights(wl, wr)
             for _ in cast(u64, height)
             {
-                storeChromaBlend(out, width, chromaPairs(Simd.load(line), Simd.load(line + 1), weights))
+                storeChromaBlend(dst, out, width, chromaPairs(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1), weights))
                 out  += dstStride
                 line += srcStride
             }
@@ -850,7 +833,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         {
             for column in cast(u64, width)
             {
-                out[column] = cast(u8, ((wl * cast(s32, line[column]) + wr * cast(s32, line[column + 1]) + 32) >> 6))
+                dst[out + column] = cast(u8, ((wl * cast(s32, src[line + column]) + wr * cast(s32, src[line + column + 1]) + 32) >> 6))
             }
 
             out  += dstStride
@@ -869,12 +852,12 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
             // Each source row is the lower row of one output and the upper row of the next,
             // so it is loaded once.
             let weights = chromaWeights(wt, wb)
-            var upper   = Simd.load(line)
+            var upper   = Core.Slice.loadAt!{Simd.U8x16}(src, line)
             for _ in cast(u64, height)
             {
                 line += srcStride
-                let lower = Simd.load(line)
-                storeChromaBlend(out, width, chromaPairs(upper, lower, weights))
+                let lower = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+                storeChromaBlend(dst, out, width, chromaPairs(upper, lower, weights))
                 upper = lower
                 out   += dstStride
             }
@@ -886,7 +869,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         {
             for column in cast(u64, width)
             {
-                out[column] = cast(u8, ((wt * cast(s32, line[column]) + wb * cast(s32, line[column + srcStride]) + 32) >> 6))
+                dst[out + column] = cast(u8, ((wt * cast(s32, src[line + column]) + wb * cast(s32, src[line + column + srcStride]) + 32) >> 6))
             }
 
             out  += dstStride
@@ -908,12 +891,12 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         // row of the next, so each row is loaded and interleaved once, as FFmpeg's kernel does.
         let topWeights    = chromaWeights(wlt, wrt)
         let bottomWeights = chromaWeights(wlb, wrb)
-        var upper         = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
+        var upper         = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
         for _ in cast(u64, height)
         {
             line += srcStride
-            let lower = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
-            storeChromaBlend(out, width, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
+            let lower = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+            storeChromaBlend(dst, out, width, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
             upper = lower
             out   += dstStride
         }
@@ -926,8 +909,8 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         let below = line + srcStride
         for column in cast(u64, width)
         {
-            let value = wlt * cast(s32, line[column]) + wrt * cast(s32, line[column + 1]) + wlb * cast(s32, below[column]) + wrb * cast(s32, below[column + 1])
-            out[column] = cast(u8, ((value + 32) >> 6))
+            let value = wlt * cast(s32, src[line + column]) + wrt * cast(s32, src[line + column + 1]) + wlb * cast(s32, src[below + column]) + wrb * cast(s32, src[below + column + 1])
+            dst[out + column] = cast(u8, ((value + 32) >> 6))
         }
 
         out  += dstStride
@@ -938,16 +921,16 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
 // Fractional chroma for two-pixel rows; source windows provide the wider loads,
 // but only the two low bytes are written.
 #[Swag.NoInline]
-private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, fracX, fracY, height: s32)
+private func interpolateChroma2(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, fracX, fracY, height: s32)
 {
-    var out  = dst
-    var line = src
+    var out  = 0_u64
+    var line = 0_u64
     if fracY == 0
     {
         let weights = chromaWeights((8 - fracX) * 8, fracX * 8)
         for _ in cast(u64, height)
         {
-            storeChromaBlend2(out, chromaPairs(Simd.load(line), Simd.load(line + 1), weights))
+            storeChromaBlend2(dst, out, chromaPairs(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1), weights))
             out  += dstStride
             line += srcStride
         }
@@ -958,12 +941,12 @@ private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStr
     if fracX == 0
     {
         let weights = chromaWeights((8 - fracY) * 8, fracY * 8)
-        var upper   = Simd.load(line)
+        var upper   = Core.Slice.loadAt!{Simd.U8x16}(src, line)
         for _ in cast(u64, height)
         {
             line += srcStride
-            let lower = Simd.load(line)
-            storeChromaBlend2(out, chromaPairs(upper, lower, weights))
+            let lower = Core.Slice.loadAt!{Simd.U8x16}(src, line)
+            storeChromaBlend2(dst, out, chromaPairs(upper, lower, weights))
             upper = lower
             out   += dstStride
         }
@@ -973,12 +956,12 @@ private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStr
 
     let topWeights    = chromaWeights((8 - fracX) * (8 - fracY), fracX * (8 - fracY))
     let bottomWeights = chromaWeights((8 - fracX) * fracY, fracX * fracY)
-    var upper         = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
+    var upper         = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
     for _ in cast(u64, height)
     {
         line += srcStride
-        let lower = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
-        storeChromaBlend2(out, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
+        let lower = Simd.interleaveLow(Core.Slice.loadAt!{Simd.U8x16}(src, line), Core.Slice.loadAt!{Simd.U8x16}(src, line + 1))
+        storeChromaBlend2(dst, out, Simd.mulAddPairs(upper, topWeights) + Simd.mulAddPairs(lower, bottomWeights))
         upper = lower
         out   += dstStride
     }
@@ -1002,56 +985,56 @@ private func chromaPairs(low, high: Simd.U8x16, weights: Simd.S8x16)->Simd.S16x8
 // one blend sum to 64, so the accumulators peak at 64 * 255 + 32, well inside
 // the lanes, and the shifted lanes are plain bytes.
 #[Swag.Inline]
-private func storeChromaBlend(out: [*] u8, width: s32, value: Simd.S16x8)
+private func storeChromaBlend(samples: [..] u8, offset: u64, width: s32, value: Simd.S16x8)
 {
     let packed = Simd.packUnsigned((value + 32) >> 6, (value + 32) >> 6)
     if width == 8
     {
-        Simd.storeLow8(out, packed)
+        storeRow8(samples, offset, packed)
     }
     else
     {
-        Simd.storeLow4(out, packed)
+        storeRow4(samples, offset, packed)
     }
 }
 
 // Two-pixel blocks write only their low two result bytes.
 #[Swag.Inline]
-private func storeChromaBlend2(out: [*] u8, value: Simd.S16x8)
+private func storeChromaBlend2(samples: [..] u8, offset: u64, value: Simd.S16x8)
 {
     let packed = Simd.packUnsigned((value + 32) >> 6, (value + 32) >> 6)
-    cast([*] u16, out)[0] = cast #bit(Simd.U16x8, packed)[0]
+    Core.Slice.storeAt(samples, offset, cast #bit(Simd.U16x8, packed)[0])
 }
 
 // Applies one explicit weight to a predicted block, section 8.4.2.3.2.
 #[Swag.Inline]
-private func storeWeightedRow(dst: [*] u8, width: s32, value: Simd.U8x16)
+private func storeWeightedRow(samples: [..] u8, offset: u64, width: s32, value: Simd.U8x16)
 {
     switch width
     {
-    case 16: Simd.store(dst, value)
-    case 8:  Simd.storeLow8(dst, value)
-    case 4:  Simd.storeLow4(dst, value)
-    case 2:  deref cast(*u16, dst) = cast #bit(Simd.U16x8, value)[0]
+    case 16: Core.Slice.storeAt(samples, offset, value)
+    case 8:  storeRow8(samples, offset, value)
+    case 4:  storeRow4(samples, offset, value)
+    case 2:  Core.Slice.storeAt(samples, offset, cast #bit(Simd.U16x8, value)[0])
     default: Swag.assert(false)
     }
 }
 
-func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32, logDenom, weight, offset: s32)
+func weightUni(dst: [..] u8, dstStride: u64, src: [..] const u8, srcStride: u64, width, height: s32, logDenom, weight, offset: s32)
 {
     #[Swag.Inline]
-    func weightRows!{Width: s32}(dst: [*] u8, src: [*] const u8, dstStride, srcStride: u64, height, logDenom, weight, offset: s32)
+    func weightRows!{Width: s32}(dst: [..] u8, src: [..] const u8, dstStride, srcStride: u64, height, logDenom, weight, offset: s32)
     {
         let shift    = cast(u32, logDenom)
         let rounding = logDenom > 0 ? 1_s16 << (shift - 1) : 0_s16
         let weights  = Simd.splat(cast(s16, weight))
         let bias     = Simd.splat(rounding)
         let offsets  = Simd.splat(cast(s16, offset))
-        var out      = dst
-        var line     = src
+        var out      = 0_u64
+        var line     = 0_u64
         for _ in height
         {
-            let pixels = Simd.load(line)
+            let pixels = Core.Slice.loadAt!{Simd.U8x16}(src, line)
             let low    = ((cast #bit(Simd.S16x8, Simd.widenLow(pixels)) * weights + bias) >> shift) + offsets
             var high   = low
             if Width == 16
@@ -1059,7 +1042,7 @@ func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
                 high = ((cast #bit(Simd.S16x8, Simd.widenHigh(pixels)) * weights + bias) >> shift) + offsets
             }
 
-            storeWeightedRow(out, Width, Simd.packUnsigned(low, high))
+            storeWeightedRow(dst, out, Width, Simd.packUnsigned(low, high))
             out  += dstStride
             line += srcStride
         }
@@ -1081,13 +1064,13 @@ func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     // A zero denominator shifts by nothing with no rounding term, so one expression serves
     // both spellings of section 8.4.2.3.2.
     let rounding = logDenom > 0 ? 1_s32 << cast(u32, (logDenom - 1)) : 0_s32
-    var out      = dst
-    var line     = src
+    var out      = 0_u64
+    var line     = 0_u64
     for _ in cast(u64, height)
     {
         for column in cast(u64, width)
         {
-            out[column] = clampPixel(((cast(s32, line[column]) * weight + rounding) >> cast(u32, logDenom)) + offset)
+            dst[out + column] = clampPixel(((cast(s32, src[line + column]) * weight + rounding) >> cast(u32, logDenom)) + offset)
         }
 
         out  += dstStride
@@ -1140,18 +1123,18 @@ private func weightBiRow8(pixels0, pixels1: Simd.U8x16, logDenom, weight0, weigh
     return Simd.packUnsigned(cast #bit(Simd.S16x8, low), cast #bit(Simd.S16x8, low))
 }
 
-func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, width, height: s32, logDenom, weight0, weight1, offset0, offset1: s32)
+func weightBi(dst: [..] u8, dstStride: u64, src0, src1: [..] const u8, srcStride: u64, width, height: s32, logDenom, weight0, weight1, offset0, offset1: s32)
 {
     if srcStride >= 16 and (width == 2 or width == 4 or width == 8 or width == 16)
     {
         if width != 16
         {
-            var out   = dst
-            var line0 = src0
-            var line1 = src1
+            var out   = 0_u64
+            var line0 = 0_u64
+            var line1 = 0_u64
             for _ in cast(u64, height)
             {
-                storeWeightedRow(out, width, weightBiRow8(Simd.load(line0), Simd.load(line1), logDenom, weight0, weight1, offset0, offset1))
+                storeWeightedRow(dst, out, width, weightBiRow8(Core.Slice.loadAt!{Simd.U8x16}(src0, line0), Core.Slice.loadAt!{Simd.U8x16}(src1, line1), logDenom, weight0, weight1, offset0, offset1))
                 out   += dstStride
                 line0 += srcStride
                 line1 += srcStride
@@ -1160,12 +1143,12 @@ func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, w
             return
         }
 
-        var out   = dst
-        var line0 = src0
-        var line1 = src1
+        var out   = 0_u64
+        var line0 = 0_u64
+        var line1 = 0_u64
         for _ in cast(u64, height)
         {
-            storeWeightedRow(out, width, weightBiRow(Simd.load(line0), Simd.load(line1), logDenom, weight0, weight1, offset0, offset1))
+            storeWeightedRow(dst, out, width, weightBiRow(Core.Slice.loadAt!{Simd.U8x16}(src0, line0), Core.Slice.loadAt!{Simd.U8x16}(src1, line1), logDenom, weight0, weight1, offset0, offset1))
             out   += dstStride
             line0 += srcStride
             line1 += srcStride
@@ -1176,14 +1159,14 @@ func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, w
 
     let rounding = 1_s32 << cast(u32, logDenom)
     let offset   = (offset0 + offset1 + 1) >> 1
-    var out      = dst
-    var line0    = src0
-    var line1    = src1
+    var out      = 0_u64
+    var line0    = 0_u64
+    var line1    = 0_u64
     for _ in cast(u64, height)
     {
         for column in cast(u64, width)
         {
-            out[column] = clampPixel(((cast(s32, line0[column]) * weight0 + cast(s32, line1[column]) * weight1 + rounding) >> cast(u32, (logDenom + 1))) + offset)
+            dst[out + column] = clampPixel(((cast(s32, src0[line0 + column]) * weight0 + cast(s32, src1[line1 + column]) * weight1 + rounding) >> cast(u32, (logDenom + 1))) + offset)
         }
 
         out   += dstStride

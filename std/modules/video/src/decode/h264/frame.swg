@@ -514,6 +514,30 @@ impl Frame
         return .chromaAt!{T}(plane - 1, x, y)
     }
 
+    // The padded rows of one plane of the size of luma, luma being plane zero, from the first sample
+    // of row `firstRow`: what motion compensation reads of a reference.
+    #[Swag.Inline]
+    mtd const lumaRows!{T}(plane: u32)->[..] const T
+    {
+        let target = plane == 0 ? unwrap .lumaTarget : plane == 1 ? unwrap .cbTarget : unwrap .crTarget
+        return .paddedRows!{T}(target, .planeStride(plane), .mbWidth * 16, .lumaEndRow)
+    }
+
+    // The same rows of a subsampled colour plane; `plane` selects Cb or Cr.
+    #[Swag.Inline]
+    mtd const chromaRows!{T}(plane: u32)->[..] const T
+    {
+        let target = plane == 0 ? unwrap .cbTarget : unwrap .crTarget
+        return .paddedRows!{T}(target, .strideChroma, .mbWidth * 8, .chromaEndRow)
+    }
+
+    #[Swag.Inline]
+    private mtd const paddedRows!{T}(target: [*] u8, stride: u64, width, endRow: s32)->[..] const T
+    {
+        let first = cast([*] const T, target) + cast(u64, (.firstRow + FramePadding)) * stride
+        return first[0 until cast(u64, (endRow - .firstRow - 1)) * stride + cast(u64, (width + FramePadding * 2))]
+    }
+
     // Returns the row pitch of one colour plane, luma being plane zero.
     #[Swag.Inline]
     mtd const planeStride(plane: u32)->u64 => plane == 0 ? .strideLuma : .strideChroma

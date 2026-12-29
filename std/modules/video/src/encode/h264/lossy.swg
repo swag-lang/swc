@@ -358,9 +358,9 @@ impl LossyCoder
         for mbX in -1 to cast(s32, .mbWidth)
         {
             let at = lossyPlaneOffset(mbX * 16, mbY * 16, stride)
-            mcLuma(.halfPlanes[0].storage() + at, stride, frame, 0, mbX * 16, mbY * 16, 2, 0, 16, 16)
-            mcLuma(.halfPlanes[1].storage() + at, stride, frame, 0, mbX * 16, mbY * 16, 0, 2, 16, 16)
-            mcLuma(.halfPlanes[2].storage() + at, stride, frame, 0, mbX * 16, mbY * 16, 2, 2, 16, 16)
+            mcLuma((.halfPlanes[0].storage() + at)[0 until blockSpan(stride, 16, 16)], stride, frame, 0, mbX * 16, mbY * 16, 2, 0, 16, 16)
+            mcLuma((.halfPlanes[1].storage() + at)[0 until blockSpan(stride, 16, 16)], stride, frame, 0, mbX * 16, mbY * 16, 0, 2, 16, 16)
+            mcLuma((.halfPlanes[2].storage() + at)[0 until blockSpan(stride, 16, 16)], stride, frame, 0, mbX * 16, mbY * 16, 2, 2, 16, 16)
         }
     }
 
@@ -421,7 +421,7 @@ impl LossyCoder
             second = lines + right
         }
 
-        averagePlanes(samples, 16, first, pitch, second, pitch, width, height)
+        averagePlanes(samples[0 until blockSpan(16, cast(u64, width), cast(u64, height))], 16, first[0 until blockSpan(pitch, cast(u64, width), cast(u64, height))], pitch, second[0 until blockSpan(pitch, cast(u64, width), cast(u64, height))], pitch, width, height)
         deref stride = 16
         return samples
     }
@@ -2903,10 +2903,10 @@ impl LossyCoder
             let y      = cast(s32, mbY) * 16 + part.y * 8
             var stride: u64
             let pixels = .predictedLuma(x, y, vector, part.width * 8, part.height * 8, samples, ref stride)
-            copyPlane(frame.pixLuma(x, y), frame.strideLuma, pixels, stride, part.width * 8, part.height * 8)
+            copyPlane(frame.pixLuma(x, y)[0 until blockSpan(frame.strideLuma, cast(u64, part.width) * 8, cast(u64, part.height) * 8)], frame.strideLuma, pixels[0 until blockSpan(stride, cast(u64, part.width) * 8, cast(u64, part.height) * 8)], stride, part.width * 8, part.height * 8)
             for plane in 2_u32
             {
-                mcChroma(frame.pixChroma(plane, x / 2, y / 2), frame.strideChroma, reference, plane, x / 2 + (vector.x >> 3), y / 2 + (vector.y >> 3), vector.x & 7, vector.y & 7, part.width * 4, part.height * 4)
+                mcChroma(frame.pixChroma(plane, x / 2, y / 2)[0 until blockSpan(frame.strideChroma, cast(u64, part.width) * 4, cast(u64, part.height) * 4)], frame.strideChroma, reference, plane, x / 2 + (vector.x >> 3), y / 2 + (vector.y >> 3), vector.x & 7, vector.y & 7, part.width * 4, part.height * 4)
             }
         }
     }

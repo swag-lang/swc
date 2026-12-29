@@ -27,6 +27,7 @@ impl VolumeChanges
     mtd apply(records: *Array!{VolumeName}, checkpoint: maybe Checkpoint)->bool
         where ends records
         where ends .updated
+        where records apart from me
     {
         if not .updated.count and .deleted.isEmpty()
         {

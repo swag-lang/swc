@@ -3260,7 +3260,8 @@ impl MemoryChecker
                    not .isTreeOwner(info, i)
                 {
                     let size = isOne and .types.sizeOf(target) != 0 ? .types.sizeOf(target) : WholeSize
-                    if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size)
+                    let need = .needsApart(ref event, i)
+                    if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size, need == .Views or need == .Address)
                     {
                         .canAssume = .canAssume or event.hasLost
                         let clause = .apartText(.graph.find(.regionOf[args[at]]), ref event)
@@ -3276,7 +3277,7 @@ impl MemoryChecker
                         break
                     }
 
-                    if .needsApart(ref event, i) and .canLeadToEnded(ref event, .shiftOf[args[at]], size)
+                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i)
                     {
                         .canAssume = true
                         let name = .program.names.get(.program.params[info.firstParam + i].name)
@@ -3606,7 +3607,8 @@ impl MemoryChecker
     //
     // A closure reads its captures again at each call: what a captured owner has can end between two calls, and what a captured view
     // shows cannot. The capture that the event itself ends does not count.
-    private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
+    // With `isKept`, the object that has the place does not count: it knows its storage after the end.
+    private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64, isKept = false)->bool
     {
         // What ends every object of a type has no place.
         let goal = event.place.region != NoValue ? .graph.find(event.place.region) : NoValue
@@ -3628,6 +3630,12 @@ impl MemoryChecker
                           region == goal and
                           (at != 0 or meets(first, size, event.place.first, event.place.size))
             let isOther = goal != NoValue and .canBeSame(region, goal)
+            if isKept and (region == goal or isOther) and not .endedSeen.contains(region)
+            {
+                at += 1
+                continue
+            }
+
             if not isInside and (isPlace or isOther or .endedSeen.contains(region))
             {
                 return true

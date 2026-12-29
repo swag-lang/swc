@@ -330,19 +330,24 @@ private impl ClauseCheck
     {
         let info      = ref .program.functions[function]
         let signature = .signatures.of(function)
-        var texts: Array!{String}
+        var said, texts: Array!{String}
+        for ref clause in signature.clauses where clause.kind == .Apart and .keepsSame(clause, need.source.index)
+        {
+            .addWrittenText(info, ref clause.subject, need.place.index, ref said)
+        }
+
+        // What a clause already names needs no other reason, and its module can name it.
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            let fact = StrictFact{kind: .Ends, place: placeOf(.program, info, ref .program.clausePlaces[clause.firstPlace])}
-            .addEndText(info, ref fact, need.place.index, ref texts)
+            .addWrittenText(info, ref .program.clausePlaces[clause.firstPlace], need.place.index, ref texts)
         }
 
         for ref fact in signature.found where fact.kind == .Ends
         {
-            .addEndText(info, fact, need.place.index, ref texts)
+            .addEndText(info, fact, need.place.index, ref texts, true)
         }
 
-        for ref text in texts
+        for ref text in texts where not said.contains(text)
         {
             text.append(" apart from ")
             text.append(.nameOf(info, need.source.index))
@@ -350,14 +355,24 @@ private impl ClauseCheck
         }
     }
 
-    // Adds the name of a part that ends, when it is one of a parameter.
-    mtd addEndText(info: *const FunctionInfo, fact: *const StrictFact, param: u32, texts: *Array!{String})
+    mtd addWrittenText(info: *const FunctionInfo, written: *const ClausePlace, param: u32, texts: *Array!{String})
+        where ends texts
+    {
+        let fact     = StrictFact{kind: .Ends, place: placeOf(.program, info, written)}
+        let namesAll = .namesAll
+        .namesAll = true
+        .addEndText(info, ref fact, param, texts, false)
+        .namesAll = namesAll
+    }
+
+    // Adds the name of a part that ends, when it is one of a parameter. A clause that is written needs no other reason with `isFound` false.
+    mtd addEndText(info: *const FunctionInfo, fact: *const StrictFact, param: u32, texts: *Array!{String}, isFound: bool)
         where ends texts
     {
         var text: String
         if fact.place.root == .Param and
            fact.place.index == param and
-           .writePlace(info, ref fact.place, ref text, true) and
+           .writePlace(info, ref fact.place, ref text, isFound) and
            not texts.contains(text)
         {
             texts.add(text)

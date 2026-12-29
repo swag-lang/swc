@@ -715,6 +715,7 @@ impl Catalog
     // Applies one item snapshot and durably appends it before changing the lookup indexes.
     mtd upsert(entry: *const CatalogEntry) fail
         where ends me
+        where me apart from entry
     {
         if not .initialized or entry.info.id.isNull()
         {

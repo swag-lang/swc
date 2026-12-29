@@ -235,6 +235,9 @@ impl TweakFile
         where ends .assigned
         where ends .texts.firstBucket
         where ends .folders
+        where .assigned apart from lines
+        where .folders apart from lines
+        where .texts.firstBucket apart from lines
     {
         Swag.assert(not .folders.isEmpty())
 

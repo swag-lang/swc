@@ -218,6 +218,11 @@ mtd const at(index: u64)->*const T
 The places are parameters, their fields and globals. They replace the names of lifetimes: `result from source.text`
 says more than `'a`, and there is nothing to declare or to pass along.
 
+A list needs no `apart from` for what it receives. A function that says `ends .items` and `.items keeps value`, where the type of `value` is an
+argument of the generic, a pointer to it or a slice of it, keeps the views of this value after the end. Each call proves that they do not lead
+to the storage that ends: by the views that the caller knows, or by the types. A `Line` cannot lead to a list of `*Line`, and a structure
+with a view of its own type can show an element of the list, so that the call is refused or says `apart from`.
+
 A private function needs no clause. The compiler reads what its body does, the functions that it calls before it, inside
 its file only. When private functions call each other in a circle, one of them has its clauses written. What was found
 is in the table of the signatures like the rest, for the code of the file that is copied elsewhere. A clause that is

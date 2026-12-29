@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -475,6 +476,7 @@ impl StackLayoutCtrl
     // Creates an empty stack using `mode`.
     func create(parent: *Wnd, mode: StackLayoutMode = .Top, position: Math.Rectangle = {})->*StackLayoutCtrl
         where ends parent.children
+        where result keeps parent
     {
         let res = Wnd.create!{StackLayoutCtrl}(parent, position)
         res.mode = mode

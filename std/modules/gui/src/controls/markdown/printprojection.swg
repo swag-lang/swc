@@ -242,6 +242,7 @@ private func appendPrintBlock(out: *String, block: *const Block) fail
 // Input is limited to 1 MiB, 8,192 lines and 16 KiB per line, and the HTML to 8 MiB.
 // Exceeding these bounds fails with [[Core.Errors.OverflowError]].
 public func projectForPrint(source: string)->String fail
+    where ends any HtmlDocument.nodes
 {
     if source.count > MaxPrintSource
     {

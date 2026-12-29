@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Markdown
 
@@ -65,6 +66,7 @@ private func appendPlainTableCell(result: *String, document: *const HtmlDocument
 // div elements and stylesheets carry no information into the result. The output
 // contains table syntax and escaped cell text. Unsupported fragments return an empty string.
 func tableFromHtml(source: string)->String
+    where ends any HtmlDocument.nodes
 {
     const MaxRows    = 128_u64
     const MaxColumns = 32_u64

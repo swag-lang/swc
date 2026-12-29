@@ -245,6 +245,27 @@ const OneFace:  [3] u16     = [0, 1, 2]
                  isNear(world[1].transformPoint({0, 1, 0}), {0, 0, -1}))
 }
 
+// A face of half a millimetre keeps its area and its normals, flat or smoothed.
+#test
+{
+    const Corner: [4] Vector3 = [{0, 0, 0}, {0.0005, 0, 0}, {0, 0.0005, 0}, {0, 0, 0.0005}]
+    const Faces:  [6] u16     = [0, 1, 2, 0, 3, 1]
+    let smooth = expect load(fileOf(object("Corner", meshOf(Corner, Faces, [1, 3]))))
+    let flat   = expect load(fileOf(object("Corner", meshOf(Corner, Faces, []))))
+    Swag.require(smooth.triangleCount() == 2 and flat.triangleCount() == 2)
+    let part = ref smooth.meshes[0].primitives[0]
+    Swag.require(part.positions.count == 4)
+    for position, index in part.positions where position.x > 0
+    {
+        Swag.require(isNear(part.normals[index], Vector3{0, 1, 1}.normalized()))
+    }
+
+    for normal in flat.meshes[0].primitives[0].normals
+    {
+        Swag.require(Math.abs(normal.length() - 1) < 1e-4)
+    }
+}
+
 // Colors, highlights, transparency and maps become those of a scene material.
 #test
 {
@@ -445,6 +466,28 @@ func valueAt(scene: *const Scene, path: AnimationPath, time: f32)->Array!{f32}
     Swag.require(valueAt(scene, .Visibility, 0)[0] == 1 and
                  valueAt(scene, .Visibility, 0.5)[0] == 0 and
                  valueAt(scene, .Visibility, 1)[0] == 1)
+}
+
+// A clip starts on the pose of the first frame of its segment, whatever keys come before, and a
+// frame before zero is a negative number.
+#test
+{
+    var span, segment: Writer
+    discard span.put(100_u32).put(200_u32)
+    discard segment.chunk(0xB008, span)
+    let moves = join([track(0xB020, [KeyValue{0, [0, 0, 0]}, KeyValue{200, [20, 0, 0]}]), track(0xB029, [KeyValue{50, []}, KeyValue{150, []}])])
+    let mesh  = object("Part", meshOf(Triangle, OneFace, []))
+    let scene = expect load(fileOf(mesh, join([segment, nodeOf(0xB002, 0, "Part", 0xFFFF, moves)])))
+    let start = valueAt(scene, .Translation, 0)
+    Swag.require(Math.abs(scene.animations[0].duration() - 100.0 / 30) < 1e-4)
+    Swag.require(Math.abs(start[0] - 10) < 1e-3 and Math.abs(valueAt(scene, .Translation, 100.0 / 30)[0] - 20) < 1e-3)
+    Swag.require(valueAt(scene, .Visibility, 0)[0] == 0 and valueAt(scene, .Visibility, 50.0 / 30)[0] == 1)
+    Swag.require(Math.abs(scene.nodes[1].translation.x - start[0]) < 1e-5 and not scene.nodes[1].visible)
+
+    // Frame -30, which a node takes at no time of the clip, does not hide the keys after it.
+    let early = track(0xB020, [KeyValue{0xFFFFFFE2, [0, 0, 0]}, KeyValue{0, [5, 0, 0]}, KeyValue{30, [10, 0, 0]}])
+    let kept  = expect load(fileOf(mesh, nodeOf(0xB002, 0, "Part", 0xFFFF, early)))
+    Swag.require(Math.abs(valueAt(kept, .Translation, 0)[0] - 5) < 1e-4 and Math.abs(valueAt(kept, .Translation, 1)[0] - 10) < 1e-4)
 }
 
 // Cameras and spots look at their target, still or moving.

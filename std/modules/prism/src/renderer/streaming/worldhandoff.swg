@@ -544,6 +544,11 @@ internal impl RenderWorld
 // The first hand-off and any hand-off that can no longer follow that log carry a whole copy.
 // A delta carries light and fog tables when their revision changes, along with animated material state.
 //
+// Each hand-off has one producer and one reader. To publish from the same world to readers
+// at different cadences, give each reader its own hand-off. The producer can publish to the
+// other readers while one queue is full. After that reader drains its queue, retry with the
+// current world and its matching view inputs and origin.
+//
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
 // publish collects the changes still needed by the mirror. Edit and query node placements on

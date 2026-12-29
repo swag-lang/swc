@@ -502,6 +502,27 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
                  single.materials[0].texture(.BaseColor).isPresent())
 }
 
+// A name that differs from its file in case finds it, unless two files do.
+#test
+{
+    let folder = makeTestPath("plycase")
+    expect Directory.create(Path.combine(folder, "maps"), recurse: true)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let red = Pixel.Image.create(1, 1, .RGBA8, [255_u8, 0_u8, 0_u8, 255_u8])
+    expect red.save(Path.combine(folder, "maps", "scan.png"))
+    let head = "ply\nformat ascii 1.0\ncomment TextureFile "
+    let body = Format.toString("\n%property list uchar float texcoord\n%3 0 1 2 6 0 0 1 0 1 1\n3 0 2 3 6 0 0 1 1 0 1\n", Square, SquareCorners)
+    let text = join(head, "Maps\\Scan.PNG", body)
+    Swag.require((expect Scene.decode(text, "scan.ply", folder)).images.count == 1)
+
+    #static if #os != Swag.TargetOs.Windows
+    {
+        expect red.save(Path.combine(folder, "maps", "SCAN.png"))
+        Swag.require((expect Scene.decode(text, "scan.ply", folder)).images.isEmpty())
+        Swag.require((expect Scene.decode(join(head, "maps/SCAN.png", body), "scan.ply", folder)).images.count == 1)
+    }
+}
+
 // The samples of a range scan make a surface: cells of three samples give one triangle, and none
 // joins two depths. The grid can come before the vertices.
 #test

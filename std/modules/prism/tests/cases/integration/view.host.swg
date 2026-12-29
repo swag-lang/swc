@@ -240,6 +240,69 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     return frame
 }
 
+// Fast and slow views consume independent queues from the same simulation world.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var fastHandoff, slowHandoff: WorldHandoff
+    let fast = expect View.openBorrowed(device)
+    defer View.close(fast)
+    let slow = expect View.openBorrowed(device)
+    defer View.close(slow)
+
+    var scene = screenCube()
+    var source: RenderWorld
+    source.extract(ref scene)
+    let instance = source.instanceOf(0)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for view in [fast, slow]
+    {
+        view.setProfiling(false)
+        view.setRenderSettings(cpuRenderSettings())
+    }
+
+    fast.setScene(#move scene)
+    slow.setScene(screenCube())
+    fast.attachWorld(ref fastHandoff)
+    slow.attachWorld(ref slowHandoff)
+
+    Swag.require(slowHandoff.publishFrame(ref source, [], 0, originRevision: 40))
+    let held = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    defer Swag.require(slow.releaseBorrowedFrame(held.lease))
+    slow.setPresentedFrame(held.serial)
+
+    for tick in 1_u64 until 4
+    {
+        source.setTransform(instance, Core.Math.Matrix4x4.createTranslation({cast(f32, tick), 0, 0}))
+        Swag.require(fastHandoff.publishFrame(ref source, [], tick, originRevision: 40 + tick))
+        let accepted = slowHandoff.publishFrame(ref source, [], tick, originRevision: 40 + tick)
+        Swag.require(accepted == (tick < 3))
+        let frame = takeHostFrame(fast, device, fast.request(camera, 32, 24, {0, 0, 0, 1}))
+        Swag.require(frame.originRevision == 40 + tick and frame.simulationTick.known and frame.simulationTick.value == tick)
+        Swag.require(fast.releaseBorrowedFrame(frame.lease))
+    }
+
+    let lagged = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    Swag.require(lagged.originRevision == 42 and lagged.simulationTick.known and lagged.simulationTick.value == 2)
+    Swag.require(slow.releaseBorrowedFrame(lagged.lease))
+    let laggedStatus = slow.status()
+    Swag.require(laggedStatus.completedFrame == lagged.serial and laggedStatus.completedOriginRevision == 42)
+    Swag.require(laggedStatus.completedSimulationTick.known and laggedStatus.completedSimulationTick.value == 2)
+    Swag.require(laggedStatus.presentedFrame == held.serial)
+    Swag.require(fast.status().completedOriginRevision == 43 and fast.status().worldHandoffs == 3)
+    Swag.require(laggedStatus.worldHandoffs == 3)
+
+    Swag.require(slowHandoff.publishFrame(ref source, [], 3, originRevision: 43))
+    let caughtUp = takeHostFrame(slow, device, slow.request(camera, 24, 16, {0, 0, 0, 1}))
+    Swag.require(caughtUp.originRevision == 43 and caughtUp.simulationTick.known and caughtUp.simulationTick.value == 3)
+    Swag.require(held.originRevision == 40 and held.simulationTick.known and held.simulationTick.value == 0)
+    Swag.require(slow.releaseBorrowedFrame(caughtUp.lease) and slow.status().worldHandoffs == 4)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A full presenter can stop the view past a scene change and resize until it returns a slot.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

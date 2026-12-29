@@ -314,6 +314,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched 28,800 samples on a three-worker pool. Whole-tick p99 for the changing mode was
   5.76 ms without held workers and 3.73 ms with one held worker. The fixed allowance of two
   recorded 3.47 and 2.33 ms under those conditions.
+- Evidence: The [host partition trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  measures ready-to-start delay, the sum of partition work intervals and thread changes between
+  animation and physics. Across 230,400 partitions in eight rounds, the changing-allowance mode
+  had animation dispatch p95 of 650 µs without held workers and 772 µs with one held worker.
+  Animation-to-physics thread changes were 7.8% and 3.8%, respectively.
 - Progress: An opt-in host graph records the runnable time of each scheduled command-list
   piece. The replay separates the largest dispatch interval from summed recording CPU time for
   each view. Two Release rounds with one of three workers held matched all 7,200 simulation
@@ -715,6 +720,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed serial, and `View.takeFrame` can return the revision and serial of the same image.
   The owned fixture publishes a revision-only change and checks the replacement image and
   the earlier pick against their respective revisions.
+- Evidence: Two views on one Vulkan device consume independent hand-offs from one source.
+  The main view reaches tick three while the slow view's full queue rejects it. A draw of
+  the slow view reports tick two and its matching origin. Retrying reaches tick three
+  while the presenter still holds the frame tagged with tick zero.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

@@ -598,20 +598,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
 - Related: std.prism.import.003, std.pixel.image.036
 
-### std.prism.import.057 — Remove unbounded quadratic work from Blender and Maya parsing
-
-- Tags: #bug #security #memory #3d
-- Next: Limit Blender SDNA name lengths, bound the total of deform weights before reading them, stop
-  storing full Maya node paths per node, share Maya skin source geometry, and recheck `maxVertices`
-  after Maya tangent generation.
-- Done when: Crafted small files for each case fail with a limit error in bounded time and memory, and a Maya
-  import never returns more vertices than the budget.
-- Evidence: Read in the code: `blender/schema.swg` copies a long name once per field, shared `MDeformWeight`
-  blocks multiply in `blender/rigweights.swg`, `maya/document.swg` stores every full path,
-  `maya/skinstore.swg` copies the source geometry per mesh, and `maya/importer.swg` does not
-  recheck the budget after tangents.
-- Related: std.prism.import.003
-
 ### std.prism.import.060 — Skin USD curves, points, patches and solids
 
 - Tags: #feature #conformance #3d #animation
@@ -684,22 +670,11 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Such a primitive never draws its points in storage order.
 - Evidence: `gltf/parser.swg` keeps decoded indices only when the primitive declares some. Read in the code.
 
-### std.prism.import.072 — Match Blender spot intensity and scene unit scale
+### std.prism.import.075 — Index Maya partial-path lookups
 
-- Tags: #bug #validate #conformance #3d
-- Next: Render a spot beside a point light of equal power in Blender and Prism, then do the same with a
-  centimetre scene, and settle whether power follows `scale_length`.
-- Done when: Both comparisons agree within a documented tolerance and the functional case checks intensity.
-- Evidence: `setPower` spreads spot flux over the cone, about 26 times Blender's `P / 4π` at 45 degrees.
-  Positions are scaled and power is not, which a current test expects for an area light. Read in
-  the code.
-- Related: std.prism.import.013, std.prism.import.023
-
-### std.prism.import.073 — Accept a Blender armature parented to the mesh it deforms
-
-- Tags: #bug #conformance #3d
-- Next: Separate the mesh transform dependency from its armature modifier while adding objects.
-- Done when: Such a file imports, and a real parent cycle is still rejected.
-- Evidence: `blender/builder.swg` re-enters the pending mesh through the armature's parent and reports an
-  object hierarchy cycle. Read in the code.
-- Related: std.prism.import.021
+- Tags: #optim #security #3d
+- Next: Index partial names so a connection does not scan every node sharing its leaf name
+  (`findPlacement` in `maya/document.swg`).
+- Done when: A file with many namesakes and many partial references loads in time proportional to
+  its size.
+- Related: std.prism.import.003

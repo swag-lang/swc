@@ -275,7 +275,7 @@ private func sharedSegmentCount()->u64 fail
     let fresh  = expect source.grabInto(ref image)
     Swag.require(fresh)
     let captureTime = source.lastFrameCaptureMicroseconds()
-    let native      = source.sources[0]
+    let native      = ref source.sources[0]
     let connection  = native.capture.nativeConnection()
     let originalX   = native.options.x
     native.options.x = cast(s32, native.capture.desktopWidth())

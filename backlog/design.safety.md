@@ -1116,6 +1116,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (2026-12-29, 10,584 errors): `itf` alone gives 10,501, and `itf`, `renderer`, `painter`, `returnFocus`, `focusDelegate`, `id`, `app` and `native`
   together give 10,259, since the next view field of the same value is reported instead. These fields are not the first root of the count: neither
   the mark nor handles in their place are worth their price for it. The mark is not written, and the choice goes back to the owner.
+- Read on 2026-12-29, the 1485 refusals "shared argument" of `gui` with every file marked (10584 errors): 1411 are "this argument cannot show what
+  'x' ends", led by `drawSubRect` 105, `add` 66, `String.opSet` 45, `create` 37, `paint` and `drawString` 32. `Theme.drawSubRect` stays refused at
+  its calls when its `ends painter` is narrowed to the four lists that `Painter.fillRect` ends, and when the region is copied first: the theme, got
+  from the widget, is what is said to show ended storage, after an earlier call of the same function. Small programs with the same calls are accepted.
+  Next: reduce one paint function of `gui` (`controls/composite/popupanchor.swg` has this error alone) until the refusal goes, which names the fact
+  that is missing.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

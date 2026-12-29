@@ -123,12 +123,12 @@ impl GlassReflectionPass
     const SpatialShaders = ShaderSources{compute: #run screenShader("filterGlassReflections", "spatial.swg", #include("shaders/glassreflections.spatial.swg")), name: "glassreflections.spatial.comp"}
 
     // Starts building the pipelines of both filters on the shared task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        device.prepareComputePipeline({shaders: HistoryShaders})
-        device.prepareComputePipeline({shaders: SpatialShaders})
+        device.prepareCompute({shaders: HistoryShaders})
+        device.prepareCompute({shaders: SpatialShaders})
     }
 
     private func filterPipeline(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail

@@ -555,13 +555,13 @@ impl ClusterCutTables
 
     // The first resident page can arrive mid-frame. Start its three compute
     // stages with instance culling to avoid compiling on that draw.
-    func queuePipelines(device: *VulkanDevice)
+    func queuePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
         for index in ModeCount
         {
-            device.prepareComputePipeline({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
+            device.prepareCompute({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
         }
     }
 

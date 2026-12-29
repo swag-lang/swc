@@ -518,25 +518,24 @@ impl VirtualShadowMaps
 
     // Starts building the pipelines of the passes on the shared task pool of `device`, so that the
     // first frame that shadows through the pages compiles nothing on its thread.
-    func queuePipelines(device: *VulkanDevice)
+    func queuePipelines(device: Gpu.IPipelinePreparation, features: DeviceFeatures)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.features()
         if not features.compute or not features.sampledDepth
         {
             return
         }
 
-        device.prepareComputePipeline(markDesc())
+        device.prepareCompute(markDesc())
         for mode in PageModeCount
         {
-            device.prepareComputePipeline(pageDesc(mode))
+            device.prepareCompute(pageDesc(mode))
         }
 
         for filters in [false, true]
         {
-            device.preparePipeline(copyDesc(filters))
+            device.prepareGraphics(copyDesc(filters))
         }
     }
 

@@ -445,6 +445,7 @@ impl View
             if meter.shadowRange > 0
             {
                 .wanted.settings.autoExposure.shadowRange = meter.shadowRange
+                .wanted.settings.autoExposure.shadowSaturation = meter.shadowSaturation * .settings.autoExposure.shadowSaturation
                 .wanted.settings.autoExposure.shadowGain  = meter.shadowGain * .settings.autoExposure.colorGain
                 .wanted.settings.autoExposure.shadowPower = meter.shadowPower * .settings.autoExposure.colorPower
             }
@@ -2010,6 +2011,7 @@ private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, 
     }
 
     meter.shadowRange += (local.shadowRange - meter.shadowRange) * weight
+    meter.shadowSaturation += (local.shadowSaturation - meter.shadowSaturation) * weight
     meter.shadowGain  += (local.shadowGain - meter.shadowGain) * weight
     meter.shadowPower += (local.shadowPower - meter.shadowPower) * weight
     if local.filmCurve.x > 0

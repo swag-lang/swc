@@ -14,5 +14,8 @@ func paintBackground(push: ForwardPush)->F32x4
     // camera all see the same one.
     let direction = frame.isOrthographic() ? -normalize(frame.towardCamera(splat3(0))) : normalize(far.xyz - frame.cameraPosition.xyz * far.w)
     let radiance  = frame.environment.specular(frame.environment.toLocal(direction), 0)
-    return withAlpha(Swag.min(radiance * (frame.environment.params.x * frame.exposure.x), splat3(65504)), 1)
+    let rg        = Swag.Shader.unpackHalf2x16(frame.environment.samplers.z)
+    let blue      = Swag.Shader.unpackHalf2x16(frame.environment.samplers.w).x
+    let tint: F32x3 = [rg.x, rg.y, blue]
+    return withAlpha(Swag.min(radiance * tint * (frame.environment.params.w * frame.exposure.x), splat3(65504)), 1)
 }

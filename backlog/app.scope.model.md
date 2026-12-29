@@ -504,7 +504,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   coverage beyond this path.
   The generated preview for a visible SkyAtmosphere follows the selected directional light's
   color and intensity relative to the default 10 lux. Tormented Shrine uses 0.36 lux.
-  Authored atmosphere scattering and cloud profiles still need translation.
+  The atmospheric background retains its authored luminance tint independently of SkyLight
+  intensity, which scales image-based lighting. Unbound post-process volumes blend supported
+  color saturation, gamma, gain, shadow gamma and saturation, bloom and vignette in priority order.
+  The preview reports visible volumetric cloud layers. Authored atmospheric scattering, cloud
+  materials, per-channel saturation and independent highlight grading still need translation.
   [Scene lighting reader](../apps/modules/swagscope/src/viewers/model/unreal/lighting.swg)
 - Next: create an IES spot, a specified cubemap skylight and two overlapping bounded and unbound
   exposure volumes. Sample light units, exposure and sky orientation across a reference camera

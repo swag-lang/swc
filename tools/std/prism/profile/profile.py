@@ -465,6 +465,7 @@ def presentation_summary(events):
     """Match one view's notifications to its request, replacement chain and submission timestamps."""
     requests, submissions, replacements = {}, {}, {}
     original_requests = {}
+    publications = {}
     notifications = []
     retirements = {}
     for event in events:
@@ -489,6 +490,8 @@ def presentation_summary(events):
             last = args.get("last_frame_request")
             if type(request) is int and type(last) is int and 0 < request <= last:
                 retirements.setdefault(kind[0], (request, last))
+        elif kind == ("publication", "I"):
+            publications.setdefault(request, event["ts"])
         elif kind == ("presentation", "I"):
             notifications.append((request, event["ts"]))
 
@@ -500,6 +503,8 @@ def presentation_summary(events):
     notified = {request for request, _ in notifications}
     measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
     requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
+    published, missing_start_request, before_start_request, publication_timings = notification_timing(publications.items(), requests)
+    presented, missing_publication, before_publication, presentation_timings = notification_timing(notifications, publications)
     # Each link advances the serial. Carry the first request's time through the chain,
     # including a missing time when the chain began outside the capture.
     chain_starts = {}
@@ -530,6 +535,16 @@ def presentation_summary(events):
         "presentations_before_host_request": before_request,
         "presentations_timed_from_request": requested,
         "request_to_host_notification": request_timings,
+        "publication_events": len(publications),
+        "published_requests_without_presentation": len(publications.keys() - notified),
+        "publications_without_host_request": missing_start_request,
+        "publications_before_host_request": before_start_request,
+        "publications_timed_from_request": published,
+        "request_to_publication": publication_timings,
+        "presentations_without_publication": missing_publication,
+        "presentations_before_publication": before_publication,
+        "presentations_timed_from_publication": presented,
+        "publication_to_host_notification": presentation_timings,
         "presentations_timed_from_replacement_chain": chained,
         "replacement_chain_presentations_without_start": missing_start,
         "presentations_before_replacement_chain_start": before_start,

@@ -53,6 +53,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   that order draws on the same thread as its pinned host predecessor.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  Repeated host predecessors share an edge when they link the same batch again. The batch
+  still waits for each distinct producer and its children. The host fixture rejects a stale
+  handle even when valid handles repeat around it.
+- Evidence: Eight paired Release rounds measured 179,200 scheduled batches per version.
+  With 512 predecessor entries from four producers, median build p95 fell from 8.04 to
+  5.01 µs and run p95 fell from 4.00 to 0.14 µs per batch. Successor capacity across 16
+  batches fell from 8,192 to 64 pointers. With four distinct predecessors, build p95 rose
+  from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
+  At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
   dependent cleanup jobs run after cancellation without touching renderer state.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports

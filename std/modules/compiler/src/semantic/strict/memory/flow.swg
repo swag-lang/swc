@@ -51,6 +51,8 @@ struct MemoryFlow
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
     wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
+    owned:       RegionVisits     // The regions that something owns
+    gone:        RegionVisits     // Those of the objects that the event at hand ends
     outlined:    MarkTable       // The same as `told`, for the words that a region has in its outline
 }
 
@@ -436,6 +438,12 @@ impl MemoryChecker
             flow.next[event.at] += 1
         }
 
+        flow.owned.start(.graph.regions.count)
+        for ref word in .graph.words where word.use == .Owned
+        {
+            discard flow.owned.add(.graph.find(word.target))
+        }
+
         flow.indexed.start(.graph.regions.count)
         for value in .indexed
         {
@@ -564,6 +572,9 @@ impl MemoryChecker
             }
 
             let endsContent = .endsContent(event)
+            let endsObjects = event.kind == .Class and not endsContent
+            var isGoneRead  = false     // `flow.gone` has the regions of this event
+
             for r in event.firstRegion until event.firstRegion + event.regionCount
             {
                 let region = .ended[r]
@@ -574,7 +585,8 @@ impl MemoryChecker
                        not .isOlder(event, holder) and
                        not .flow.fresh.isFresh(holder) and
                        not (endsContent and .flow.fresh.isPlaced(holder)) and
-                       not .isRenewed(event, holder)
+                       not .isRenewed(event, holder) and
+                       not (endsObjects and holder >= .flow.firstWord and .isGoneWithOwner(event, cast(u32, holder - .flow.firstWord), ref isGoneRead))
                     {
                         .flow.set(holder)
                     }
@@ -586,6 +598,45 @@ impl MemoryChecker
                 .flow.set(.flow.inner[k])
             }
         }
+    }
+
+    // Returns whether a word is in an object that the event at hand ends, and that only views show. Each way to the word goes through one of them,
+    // which the event marks, so that the word needs no mark: an object that the function has afterwards is another one.
+    private mtd isGoneWithOwner(event: *const MemoryEvent, word: u32, isGoneRead: *bool)->bool
+    {
+        .readWordOwners()
+        let owner = .flow.wordOwner[word]
+        if owner == NoValue or
+           .graph.regions[owner].flags != .Zero or
+           .flow.owned.contains(owner)
+        {
+            return false
+        }
+
+        var at = .graph.regions[owner].firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            if link.kind == .Inside or link.kind == .Same
+            {
+                return false
+            }
+
+            at = link.next
+        }
+
+        // Most events have no such word: the set of their regions is made for the first one.
+        if not deref isGoneRead
+        {
+            deref isGoneRead = true
+            .flow.gone.start(.graph.regions.count)
+            for region in .endedBy(event)
+            {
+                discard .flow.gone.add(region)
+            }
+        }
+
+        return .flow.gone.contains(owner)
     }
 
     // Keeps the calls that run once, and whose new objects have a region of their own.
@@ -652,7 +703,7 @@ impl MemoryChecker
             .flow.fresh.pass(at)
         }
 
-        if isLast and not .isTrusted[at]
+        if isLast
         {
             .readOperands(at, inst)
         }
@@ -835,13 +886,21 @@ impl MemoryChecker
         while use < .uses.count and .uses[use].last == at
         {
             let mark = .uses[use]
-            discard .readValue(at, mark.first, mark.position)
-            if mark.what != 0
+            if not .isTrusted[at] or .openUses[use]
             {
-                .readPlace(at, mark.first, mark.what - 1, 1, mark.position, .canReadAddress(mark.first))
+                discard .readValue(at, mark.first, mark.position)
+                if mark.what != 0
+                {
+                    .readPlace(at, mark.first, mark.what - 1, 1, mark.position, .canReadAddress(mark.first))
+                }
             }
 
             use += 1
+        }
+
+        if .isTrusted[at]
+        {
+            return
         }
 
         switch inst.op

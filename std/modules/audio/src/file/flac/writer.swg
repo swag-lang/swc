@@ -87,6 +87,7 @@ impl Writer
     // [[Audio.SoundFileEncoding.Pcm24]].
     // A newly created file has no audio frame; add samples and flush or end it to make it playable.
     func create(fileName: string, channels: u16, sampleRate: u32, encoding: SoundFileEncoding = .Pcm16)->Writer fail
+        where result from nothing
     {
         if encoding != .Pcm16 and encoding != .Pcm24
         {
@@ -119,6 +120,7 @@ impl Writer
     // unflushed tail is discarded. Resuming scans and decodes the committed prefix once so the
     // streaming checksum can continue; an I/O failure after truncation may leave that prefix.
     func resume(fileName: string)->Writer fail
+        where result from nothing
     {
         var source       = try ByteSource.openFile(fileName)
         let originalSize = source.size()

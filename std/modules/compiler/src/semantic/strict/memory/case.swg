@@ -271,7 +271,7 @@ impl MemoryChecker
         return .flow.wordOwner[word]
     }
 
-    private mtd readWordOwners()
+    mtd readWordOwners()
     {
         if .flow.wordOwner.count == .graph.words.count
         {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -70,7 +71,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
         samples[2 * frame + 1] = cast #bit(s16, cast(u16, state >> 16))
     }
 
-    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
+    let pcm    = samples[until samples.count]
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     expect writer.addFrames(pcm)
     expect writer.flush()
@@ -91,7 +92,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
         samples[index] = (index & 1) ? magnitude : -magnitude
     }
 
-    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
+    let pcm    = samples[until samples.count]
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     expect writer.addFrames(pcm)
     expect writer.end()
@@ -125,7 +126,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
         samples[index] = cast(s16, Math.sin(radians) * 20_000)
     }
 
-    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
+    let pcm    = samples[until samples.count]
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     expect writer.addFrames(pcm)
     expect writer.end()
@@ -149,7 +150,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
         samples[2 * index + 1] = index < Duplicated ? value : -value
     }
 
-    let pcm = Swag.makeSlice(ref samples[0], samples.count)
+    let pcm = samples[until samples.count]
     scope
     {
         var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
@@ -214,12 +215,12 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [Swag.S16.Min, 0, Swag.S16.Max]
-    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 3)), BadParameterError)
+    requireError(try writer.addFrames(Partial[0 until 3]), BadParameterError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 58)
-    expect writer.addFrames(Swag.makeSlice(ref Partial[0], 2))
+    expect writer.addFrames(Partial[0 until 2])
     expect writer.end()
-    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 2)), BadParameterError)
-    assertFlacWriterSamples(path.toString(), Swag.makeSlice(ref Partial[0], 2), 2, 48_000)
+    requireError(try writer.addFrames(Partial[0 until 2]), BadParameterError)
+    assertFlacWriterSamples(path.toString(), Partial[0 until 2], 2, 48_000)
 }
 
 // STREAMINFO's 20-bit sample-rate field accepts and stores its largest representable value.
@@ -299,16 +300,16 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     defer discard catch File.delete(single)
     var one = expect Flac.Writer.create(single.toString(), 1, 48_000)
     const Last: [1] s16 = [Swag.S16.Min]
-    expect one.addFrames(Swag.makeSlice(ref Last[0], 1))
+    expect one.addFrames(Last[0 until 1])
     expect one.end()
-    assertFlacWriterSamples(single.toString(), Swag.makeSlice(ref Last[0], 1), 1, 48_000)
+    assertFlacWriterSamples(single.toString(), Last[0 until 1], 1, 48_000)
 }
 
 // Short flushed prefixes keep legal STREAMINFO bounds and resume with their exact frame sizes.
 #test
 {
     const Samples: [19] s16 = [7, 15, 6, -4, 3, -5, 8, 9, -42, 7, 3, 4, 5, 8, 2, 10, 9, -8, 0]
-    let pcm = Swag.makeSlice(ref Samples[0], Samples.count)
+    let pcm = Samples[until Samples.count]
     for legacy in [false, true]
     {
         let path = audioTempPath("flac-short-prefix", "flac")
@@ -388,7 +389,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Samples: [4] s16 = [4, 5, 6, 7]
-    expect writer.addFrames(Swag.makeSlice(ref Samples[0], Samples.count))
+    expect writer.addFrames(Samples[until Samples.count])
     expect writer.end()
     let original = expect File.readAllBytes(path)
     var changed  = original
@@ -423,19 +424,18 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Sample: [1] s16 = [7]
-    expect writer.addFrames(Swag.makeSlice(ref Sample[0], Sample.count))
+    expect writer.addFrames(Sample[until Sample.count])
     expect writer.end()
 
     var tail = expect ByteSink.openAppendFile(path.toString())
     var zeros: [65_536] u8
-    Memory.set(ref zeros[0], 0, #sizeof(zeros))
     for _ in 4
     {
-        expect tail.write(Swag.makeSlice(ref zeros[0], zeros.count))
+        expect tail.write(zeros[until zeros.count])
     }
 
-    let checkpoint = Math.nativeToBigEndian(tail.position())
-    expect tail.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), #sizeof(checkpoint)))
+    var checkpoint = Math.nativeToBigEndian(tail.position())
+    expect tail.patch(50, Slice.asBytes(Slice.ofValue(ref checkpoint)))
     expect tail.close()
 
     requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError, "FLAC frame exceeds its maximum size before the next frame boundary")
@@ -455,9 +455,9 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     var resumed = expect Flac.Writer.resume(path.toString())
     Swag.require(resumed.sampleFrameCount() == 0 and resumed.writtenByteCount() == 58)
     const OneFrame: [2] s16 = [100, -100]
-    expect resumed.addFrames(Swag.makeSlice(ref OneFrame[0], 2))
+    expect resumed.addFrames(OneFrame[0 until 2])
     expect resumed.end()
-    assertFlacWriterSamples(path.toString(), Swag.makeSlice(ref OneFrame[0], 2), 2, 48_000)
+    assertFlacWriterSamples(path.toString(), OneFrame[0 until 2], 2, 48_000)
 }
 
 // A channel with common low zero bits uses its actual width and remains resumable.

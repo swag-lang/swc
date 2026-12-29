@@ -436,6 +436,8 @@ struct MemoryChecker
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
     uses:         Array!{StrictMark}     // What statements read without an instruction, in the order of the code
+    openUses:     Array!{bool}           // Beside each one: it is before the trusted block that starts at its instruction
+    useMarks:     Array!{u64}            // Beside each one: its place among the marks
     nextUse:      u64
     threads:      Array!{StrictMark}     // Addresses of the variables `tls`
 
@@ -698,6 +700,8 @@ impl MemoryChecker
         .leaves = 0
         .blockViews = 0
         .uses.clear()
+        .openUses.clear()
+        .useMarks.clear()
         .threads.clear()
         .kept.clear()
         .hidden.clear()
@@ -766,10 +770,12 @@ impl MemoryChecker
             .constants[inst.dst] = inst.imm
         }
 
-        for mark in .marks.strict where mark.kind == .Use
+        for mark, i in .marks.strict where mark.kind == .Use
         {
             .uses.add(mark)
             .uses.backPtr().first = .valueAt(mark.first, mark.last)
+            .openUses.add(false)
+            .useMarks.add(i)
         }
 
         for mark in .marks.strict where mark.kind == .Thread
@@ -782,6 +788,12 @@ impl MemoryChecker
             for i in mark.first until mark.last
             {
                 .isTrusted[i] = true
+            }
+
+            // A statement without an instruction, just before the block, reads at the first instruction of the block: it is not trusted.
+            for ref use, i in .uses where use.last == mark.first and .useMarks[i] < mark.what
+            {
+                .openUses[i] = true
             }
         }
     }

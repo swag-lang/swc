@@ -446,6 +446,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
     }
 
     let first = body.builder.target.code.count
+    let marks = body.builder.isStrict ? body.builder.marks.strict.count : 0
     let uses  = body.localUses
     let trust = body.isTrusted
     body.isTrusted = trust or read.flags & .Trusted != .Zero
@@ -460,7 +461,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     if body.builder.isStrict and read.flags & .Trusted
     {
-        body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), 0, 0})
+        body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), cast(u32, marks), 0})
     }
 
     body.checks        = checks

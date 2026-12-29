@@ -783,6 +783,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   Transparency Mask and Transparency Intersection replays also saved four High images each.
   Native stage fixtures compare the masked unlit trace with the general shader on both
   traversals and verify selection falls back after a material becomes lit.
+- Evidence: On Lavapipe 25.0.7 at `0c76c9ed2c`, Medium `foggySky` submits its first frame
+  in 5.9 seconds and waits 73.0 seconds on readback with an empty Mesa cache. A separate process
+  with the populated Mesa cache completes both views in 4.6 seconds. With the cache disabled,
+  serial pass replay spends 43.7–43.9 seconds in the first ordered alpha capture and 2 ms in the
+  second. The timed baseline peaks at 1.07 GiB RSS. A trial sharing the two visibility sampling
+  sites in the fragment preserves both image checksums and takes 42.4 seconds in the cold capture.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

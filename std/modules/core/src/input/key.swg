@@ -294,7 +294,11 @@ public func formatKeyShortcut(modifiers: KeyModifiers, key: Key)->String
     case .PageUp:      result += "Page Up"
     case .PageDown:    result += "Page Down"
     case .PrintScreen: result += "Print Screen"
-    default:           result += Reflection.enumName(Input.Key, ref k, fullyQualified: false)
+    default:
+        #[Swag.Trusted("'k' is a value of 'Input.Key', the enum that the description states")]
+        {
+            result += Reflection.enumName(Input.Key, ref k, fullyQualified: false)
+        }
     }
 
     return result

@@ -669,7 +669,8 @@ impl MemoryChecker
             }
         }
 
-        if first == AnyOffset or not .isAlone(region)
+        let isWhole = .isWholeVariable(region, first, size)
+        if first == AnyOffset or not isWhole and not .isAlone(region)
         {
             return
         }
@@ -678,13 +679,24 @@ impl MemoryChecker
         while word != NoValue
         {
             let item = ref .graph.words[word]
-            if item.offset != AnyOffset and item.offset >= first and item.offset < first + #wrap size
+            if isWhole or item.offset != AnyOffset and item.offset >= first and item.offset < first + #wrap size
             {
                 .flow.clear(.flow.firstWord + word)
             }
 
             word = item.next
         }
+    }
+
+    // Returns whether a write covers all that a variable of the function has, so that it writes each element, known by its number or not.
+    private mtd const isWholeVariable(region: u32, first, size: u64)->bool
+    {
+        let item = ref .graph.regions[region]
+        return first == 0 and
+               item.flags == .Local and
+               item.type != Native.Invalid and
+               .graph.isOne(region) and
+               size >= .program!.types.sizeOf(item.type)
     }
 
     // ------------------------------------------------------------------------------------------------

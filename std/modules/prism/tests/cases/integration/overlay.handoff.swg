@@ -143,27 +143,26 @@ impl Gpu.ISubmissionTicketPolling for HostPollingDevice
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
-const HostTextureFragment = #run testStage("sampleHostTexture", """
-    struct HostTexturePush
-    {
-        texture, sampler: u32
-    }
+struct HostTexturePush
+{
+    texture, sampler: u32
+}
 
-    #[Swag.Shader.Fragment]
-    func sampleHostTexture(push: HostTexturePush)->F32x4
-    {
-        let base = sampleTexture(push.texture, push.sampler, [0.5, 0.5], 0)
-        let mip  = sampleTexture(push.texture, push.sampler, [0.5, 0.5], 1)
-        return [base.x, mip.y, 0, 1]
-    }
-    """)
+#[Swag.Shader.Fragment]
+func sampleHostTexture(push: HostTexturePush)->Shading.F32x4
+{
+    let base = Shading.sampleTexture(push.texture, push.sampler, [0.5, 0.5], 0)
+    let mip  = Shading.sampleTexture(push.texture, push.sampler, [0.5, 0.5], 1)
+    return [base.x, mip.y, 0, 1]
+}
 
 struct SampleHostTexture
 {
     texture:  TextureHandle
+    sampled:  Descriptor
     ready:    SubmitTicket
     pipeline: PipelineHandle
-    entries:  [2] u32
+    entries:  HostTexturePush
 }
 
 impl IRenderOverlay for SampleHostTexture
@@ -173,6 +172,9 @@ impl IRenderOverlay for SampleHostTexture
         let input = graph.importTextureAfter("host texture", .texture, .ready, .CopyDest, returnToProducer: true)
         let pass  = graph.addScreenDraw("sample host texture", me)
         graph.sample(pass, input)
+        let binding = OverlayShaderBinding.forTexture(input, .sampled)
+        try graph.validateShaderAccess(pass, Swag.Shader.of(Shading.coverScreen), ref .entries, [])
+        try graph.validateShaderAccess(pass, Swag.Shader.of(sampleHostTexture), ref .entries, [binding])
     }
 
     mtd impl release(_: IDevice) {}
@@ -212,7 +214,7 @@ impl IOverlayRecorder for SampleHostTexture
     let second = expect gpu.createTarget({width: 16, height: 12})
     defer gpu.destroyTarget(second)
     defer gpu.destroyTarget(target)
-    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, HostTextureFragment, name: "test.sampleHostTexture"},
+    let pipeline = expect gpu.createPipeline({shaders: {Swag.Shader.of(Shading.coverScreen), Swag.Shader.of(sampleHostTexture), name: "test.sampleHostTexture"},
                                               cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: 8,
                                               attachments: {color: .Rgba8, samples: 1}})
     defer gpu.destroyPipeline(pipeline)
@@ -243,7 +245,7 @@ impl IOverlayRecorder for SampleHostTexture
     let lists: [1] *const CommandList = [ref copy]
     let ready = expect gpu.submit({queue: .Transfer, lists: lists, waits: [available]})
 
-    var overlay = SampleHostTexture{texture, ready, pipeline, [sampled.index, samplerEntry.index]}
+    var overlay = SampleHostTexture{texture, sampled, ready, pipeline, {sampled.index, samplerEntry.index}}
     let overlays: [1] IRenderOverlay = [ref overlay]
     var views: [1] RenderView = [{view: renderer.createView(), camera, target, settings: renderer.settings,
                                  background: {0, 0, 0, 1}, overlays}]

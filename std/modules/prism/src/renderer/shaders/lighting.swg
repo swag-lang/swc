@@ -656,12 +656,13 @@ func mirrorDirection(normal, view: F32x3, roughness, metallic: f32)->F32x3
 // What the passes in the space of the screen found at a pixel.
 struct ScreenLight
 {
-    reflection:   F32x4     // Light that a lobe gathers from the screen, and the share of the lobe that it covers.
-    indirect:     F32x4     // Diffuse light gathered from the screen, and the share of the hemisphere that it covers.
-    hasDiffuse:   bool
-    isGathered:   bool     // The final gather computes it: its share covers the whole hemisphere.
-    uncertainty:  f32      // How much the probes can support a gather whose history cannot stand alone.
-    needsDiffuse: bool
+    reflection:        F32x4    // Light that a lobe gathers from the screen, and the share of the lobe that it covers.
+    indirect:          F32x4    // Diffuse light gathered from the screen, and the share of the hemisphere that it covers.
+    hasDiffuse:        bool
+    isGathered:        bool     // The final gather computes it: its share covers the whole hemisphere.
+    uncertainty:      f32      // How much the probes can support a gather whose history cannot stand alone.
+    cornerUncertainty: f32      // Support from the probes while a newly visible corner builds up its gather.
+    needsDiffuse:     bool
 
     // For a blended surface, what the blended surfaces near it leave of the diffuse light and of the reflections, then the light of
     // those that shine, and the share of the lobe that they fill.
@@ -874,6 +875,11 @@ impl LitSurface
                 {
                     // A diffuse probe can see the sky past a crease even where the mirrored lobe sees none.
                     weight *= 1 - smoothstep(0.30, 0.55, deficit) * smoothstep(0.25, 0.75, screen.indirect.w)
+
+                    // The environment can support a new corner while the gather has only a few samples.
+                    // Keep the larger deficits that can mark occlusion the probes do not resolve.
+                    let corner = screen.cornerUncertainty * smoothstep(0.025, 0.18, deficit) * (1 - smoothstep(0.28, 0.50, deficit))
+                    weight = Swag.max(weight, 0.7 * corner * smoothstep(0.25, 0.75, probes.coverage))
                 }
 
                 diffuse = mix(diffuse, open, weight)

@@ -129,6 +129,180 @@ func exchanges(program: *const Program, signatures: *StrictSignatures, function:
     return true
 }
 
+// Where an address or a number of a function that moves a value into place comes from.
+private enum SelfOrigin: u8
+{
+    None      // Not written yet
+    Itself    // An address in the object
+    Read      // Read in the object
+    Local     // A variable of the function
+    Number    // A constant
+    Other
+}
+
+// Returns whether a function of one object only writes in it, and only addresses of its own parts, what it read in it or constants. Such a
+// hook leaves the value that moved as it was, except where it shows itself. `returns` tells whether what it returns is in the object.
+private func adjustsItself(program: *const Program, signatures: *const StrictSignatures, function: u32, depth: u32, returns: *bool)->bool
+{
+    let info = ref program.functions[function]
+    if depth > 4 or
+       info.bodyState != .Done or
+       info.shared != 0 or
+       info.target >= program.module.functions.count or
+       program.rareOf(ref info.attributes).foreign != 0
+    {
+        return false
+    }
+
+    let code = ref program.module.functions[info.target]
+    // A generated hook has no declared parameter: its code tells.
+    if code.paramCount != 1 or code.code.isEmpty()
+    {
+        return false
+    }
+
+    var origins: Array!{SelfOrigin}
+    origins.resize(code.values.count)
+    origins[0] = .Itself
+    deref returns = true
+    for ref block, b in code.blocks
+    {
+        for at in block.first until block.first + block.count
+        {
+            let inst = ref code.code[at]
+            var origin = SelfOrigin.Other
+            switch inst.op
+            {
+            case .Nop, .Eq, .Ne, .LtU, .LeU, .LtS, .LeS:
+                if inst.op == .Nop
+                {
+                    continue
+                }
+
+            case .Jump:
+                if inst.a <= b
+                {
+                    return false
+                }
+
+                continue
+
+            case .Branch:
+                if inst.a <= b or inst.b <= b
+                {
+                    return false
+                }
+
+                continue
+
+            case .Return:
+                if inst.type != .Void and origins[inst.a] != .Itself
+                {
+                    deref returns = false
+                }
+
+                continue
+
+            case .Const:
+                origin = .Number
+
+            case .GlobalAddress:
+                origin = .Other
+
+            case .SlotAddress:
+                origin = .Local
+
+            case .Copy, .ExtendS, .ExtendU, .Truncate:
+                origin = origins[inst.a]
+
+            case .Add, .Sub, .And:
+                if origins[inst.a] == .Itself and origins[inst.b] == .Number
+                {
+                    origin = .Itself
+                }
+                else if origins[inst.a] == .Number and origins[inst.b] == .Number
+                {
+                    origin = .Number
+                }
+
+            case .Load:
+                origin = origins[inst.a] == .Itself ? SelfOrigin.Read : .Other
+
+            case .Store:
+                if origins[inst.a] != .Itself or origins[inst.b] == .Other or origins[inst.b] == .Local
+                {
+                    return false
+                }
+
+                continue
+
+            case .Call:
+                let callee = signatures.namedBy(inst)
+                if callee == NoValue
+                {
+                    return false
+                }
+
+                let known = ref program.functions[callee]
+                if signatures.of(callee).isRuntime
+                {
+                    if not Utf8.startsWith(program.names.get(program.symbols[known.symbol].name), "__guard")
+                    {
+                        return false
+                    }
+
+                    continue
+                }
+
+                var inside: bool
+                if inst.imm != 1 or
+                   origins[code.arguments[inst.b]] != .Itself or
+                   not adjustsItself(program, signatures, callee, depth + 1, ref inside)
+                {
+                    return false
+                }
+
+                origin = inside ? SelfOrigin.Itself : .Other
+
+            default:
+                return false
+            }
+
+            if inst.dst != NoValue
+            {
+                origins[inst.dst] = origins[inst.dst] == .None or origins[inst.dst] == origin ? origin : .Other
+            }
+        }
+    }
+
+    return true
+}
+
+// Returns whether the clauses say that each of the two values keeps what the other shows, whole, and that values end.
+func saysExchange(program: *const Program, clauses: [..] const Clause)->bool
+{
+    var kept: [2] bool
+    var drops: bool
+    for ref clause in clauses
+    {
+        drops = drops or clause.kind == .Drops
+        if clause.kind != .Keeps or clause.subject.root != .Param or clause.subject.index > 1 or clause.subject.fieldCount != 0
+        {
+            continue
+        }
+
+        for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+        {
+            if written.root == .Param and written.index == 1 - clause.subject.index and written.fieldCount == 0
+            {
+                kept[clause.subject.index] = true
+            }
+        }
+    }
+
+    return kept[0] and kept[1] and drops
+}
+
 // Returns whether a value of a type has cases, whose views the exchange of two values would leave on another case.
 private func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
 {
@@ -347,6 +521,16 @@ impl ExchangeWalk
         }
 
         let info = ref .program.functions[callee]
+        // The hook that the compiler makes has the flag, and the one of a source has the name.
+        if info.hook & .PostMove or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opPostMove"
+        {
+            // The value that moved gives its own address to the parts that show it.
+            var returns: bool
+            return inst.imm == 1 and
+                   state.values[.code.arguments[inst.b]].place != NoValue and
+                   adjustsItself(.program, .signatures, callee, 0, ref returns)
+        }
+
         if .signatures.of(callee).isRuntime
         {
             return Utf8.startsWith(.program.names.get(.program.symbols[info.symbol].name), "__guard")

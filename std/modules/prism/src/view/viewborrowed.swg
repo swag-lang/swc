@@ -79,6 +79,7 @@ public impl View
         result.hudOverlay.addEmitter(ref result.hud)
         result.hudOverlay.clear()
         result.setShaderDevice(device)
+        result.recordDeviceProfile(device)
         result.snapshot.recordStartup(.RendererReady)
         result.ready.signal()
         return result

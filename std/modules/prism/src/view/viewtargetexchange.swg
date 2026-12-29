@@ -50,6 +50,14 @@ private struct ViewTargetSlot
     retirement: Gpu.SubmitTicket     // Last graphics submission that can reference this slot.
 }
 
+internal struct ViewTargetQueueStatus
+{
+    offered:           u32
+    held:              u32
+    skipped:           u64
+    lastSkippedSerial: u64
+}
+
 // Passes the newest completed same-device target between a view and its presenter.
 //
 // One device owner allocates, transitions, submits and destroys the actual targets. The view and
@@ -164,11 +172,24 @@ impl ViewTargetExchange
         return newest.frame
     }
 
-    // Counts offers superseded before the presenter took them.
-    internal mtd skippedFrames()->struct {count: u64, lastSerial: u64}
+    // Counts published offers and leases without polling the GPU.
+    internal mtd queueStatus()->ViewTargetQueueStatus
     {
         Sync.scopedLock(ref .lock)
-        return {.skipped, .lastSkippedSerial}
+        var result = ViewTargetQueueStatus{skipped: .skipped, lastSkippedSerial: .lastSkippedSerial}
+        for ref slot in .slots
+        {
+            if slot.state == .Ready
+            {
+                result.offered += 1
+            }
+            else if slot.state == .Held
+            {
+                result.held += 1
+            }
+        }
+
+        return result
     }
 
     private mtd recordSkipped(serial: u64)

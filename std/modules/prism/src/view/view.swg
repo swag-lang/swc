@@ -114,6 +114,7 @@ struct View
     mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
+    negotiatedDevice: ViewDeviceProfile
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
     sceneRevision:    u64                 // Changes when the owner replaces the scene.
     variant:          u32 = NoVariant     // Material variant of the following frames.
@@ -884,14 +885,25 @@ impl View
         return result
     }
 
+    // Returns the negotiated Vulkan device profile of this view.
+    //
+    // The returned snapshot owns its data. A background startup reports `opened` as false
+    // until the device and renderer are ready. The profile remains available after device loss.
+    mtd deviceProfile()->ViewDeviceProfile
+    {
+        Sync.scopedLock(ref .mutex)
+        return .negotiatedDevice
+    }
+
     // Returns the worker's request serials and failure state in one snapshot.
     //
     // A completed request can be waiting for presentation in the host.
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
-        let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
-        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
+        let queue = .borrowed ? .borrowed.exchange.queueStatus() : ViewTargetQueueStatus{}
+        return {requestedFrame: .serial, pendingFrame: .requested ? .wanted.serial : 0,
+                completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
                 completedSimulationTick: .completedSimulationTick,
@@ -900,7 +912,8 @@ impl View
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
-                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial,
+                borrowedFrameOffers: queue.offered, heldBorrowedFrames: queue.held,
+                skippedBorrowedFrames: queue.skipped, lastSkippedBorrowedFrame: queue.lastSkippedSerial,
                 presentedFrame: .presentedFrame, presentedAt: .presentedAt}
     }
 
@@ -1242,6 +1255,7 @@ internal impl View
             }
         }
 
+        view.recordDeviceProfile(vulkan)
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it, or
@@ -1801,6 +1815,13 @@ internal impl View
 // last call, which keeps the count of pipelines it swapped in `swapped`.
 internal impl View
 {
+    mtd recordDeviceProfile(device: *const VulkanDevice)
+    {
+        var profile = ViewDeviceProfile.capture(device)
+        Sync.scopedLock(ref .mutex)
+        .negotiatedDevice = #move profile
+    }
+
     // Remembers the device whose shaders the view can follow, or forgets it before it closes.
     mtd setShaderDevice(device: maybe *VulkanDevice)
         where .shaderDevice keeps device

@@ -78,7 +78,7 @@ struct ParticleTrailSettings
     {
         capacity:       u32 = 96     // Maximum number of points, from 2 to 1024.
         lifetime:       f32 = 0.5    // Time for each point to fade out, in seconds, positive.
-        spacing:        f32 = 0.03   // Minimum distance between stored points, in meters, positive.
+        spacing:        f32 = 0.03   // Minimum distance between stored points on straight runs, in meters, positive.
         tailWidthScale: f32 = 0.15   // Width multiplier at the oldest age, from 0 to 1.
         emission:       f32          // Emitted linear radiance as a multiplier of the albedo.
         softDistance:   f32          // Meters over which intersections with opaque surfaces fade.
@@ -134,7 +134,8 @@ impl ParticleTrail
     // Ages the history and optionally samples an updated head.
     //
     // Omit `head` to let a trail fade after motion stops. The newest point follows the head between
-    // stored samples. Call [[Prism.ParticleTrail.clear]] before resuming at a disconnected position.
+    // stored samples. Significant bends also retain the preceding head as a sample.
+    // Call [[Prism.ParticleTrail.clear]] before resuming at a disconnected position.
     // Fails without changing the trail for an invalid point, invalid time step or uncreated trail.
     mtd advance(seconds: f32, head: ParticleTrailPoint) fail
     {
@@ -195,10 +196,16 @@ impl ParticleTrail
     private mtd sample(point: ParticleTrailPoint)
     {
         let sample = ParticleTrailSample{point, .time}
-        .hasPending = false
         if .count
         {
-            let last = (.first + .count - 1) % .settings.capacity
+            var last = (.first + .count - 1) % .settings.capacity
+            if .hasPending and .keepsTurn(.samples[last].point.position, point.position)
+            {
+                .appendSample(.pending)
+                last = (last + 1) % .settings.capacity
+            }
+
+            .hasPending = false
             let distance = (point.position - .samples[last].point.position).length()
             if distance < .settings.spacing
             {
@@ -216,6 +223,43 @@ impl ParticleTrail
             }
         }
 
+        .hasPending = false
+        .appendSample(sample)
+    }
+
+    // Keep an observed corner where replacing the pending point would straighten a visible
+    // bend. Require motion on both sides to avoid consuming history on a stationary head.
+    private mtd const keepsTurn(last, head: Vector3)->bool
+    {
+        let corner         = .pending.point
+        let incoming       = corner.position - last
+        let outgoing       = head - corner.position
+        let incomingSquare = incoming.lengthSquared()
+        let outgoingSquare = outgoing.lengthSquared()
+        let tolerance      = Math.max(.settings.spacing * 0.125, corner.radius * 0.5)
+        let limit          = tolerance * tolerance
+        if incomingSquare <= limit or outgoingSquare <= limit * (1.0_f32 / 64)
+        {
+            return false
+        }
+
+        let along       = incoming.dot(outgoing)
+        let lengths     = incomingSquare * outgoingSquare
+        let alongSquare = along * along
+
+        // Save sharp corners as soon as the head leaves them. For a shallower turn,
+        // compare the pending point's perpendicular distance to the replacement chord.
+        if along <= 0 or 4 * alongSquare <= lengths
+        {
+            return true
+        }
+
+        let chordSquare = incomingSquare + 2 * along + outgoingSquare
+        return lengths - alongSquare > limit * chordSquare
+    }
+
+    private mtd appendSample(sample: ParticleTrailSample)
+    {
         .samples[(.first + .count) % .settings.capacity] = sample
         if .count == .settings.capacity
         {

@@ -609,3 +609,6 @@ applications is refused.
 
 **A view that shows one of two storages, and a variable that is filled again (C44).** Same command and unit, before / after: `core` 3,954.5 / 3,955.5,
 the compiler 12,240.1 / 12,240.5, `gui` 18,492.9 / 18,492.8, `swagvault` 10,539.9 / 10,542.1.
+
+**The container rule.** Same command and unit, before / after: `core` 3,955.6 / 3,958.7, the compiler 12,248.9 / 12,249.7, `gui` 18,494.4 /
+18,504.6, `swagvault` 10,540.7 / 10,545.3.

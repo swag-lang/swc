@@ -98,6 +98,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
+- Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
+  value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
 - Open: an element of each of two lists is refused, since both lists can show the same one (`memory.two_lists.swg`).
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a

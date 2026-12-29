@@ -99,39 +99,47 @@ impl PlaybackApi
     // callbacks at once. Both links are disabled when the host installed no playback callbacks.
     mtd const addOptionRows(page: *OptionSheet.Page, view: *Wnd, showSlideDuration = false)
     {
-        let state    = .settings(view)
-        let texts    = appStrings()
-        let disabled = not .isAvailable()
-        let api      = deref me
-        let iconSize = themeRowIconSize(view.themeMetrics())
-        page.addLink(texts.ui_PlayMode,
+        let state = .settings(view)
+        let api   = deref me
+        let size  = themeRowIconSize(view.themeMetrics())
+        page.addLink(appStrings().ui_PlayMode,
                      playModeText(state.mode),
-                     func|api, view|(modes)
-                     {
-                         let current = api.settings(view).mode
-                         for index in 4
-                         {
-                             let mode = PlayModeValues[index]
-                             modes.addChoice(playModeText(mode),
-                                             mode == current,
-                                             func|api, view, mode|()
-                                             {
-                                                 var state = api.settings(view)
-                                                 state.mode = mode
-                                                 api.writeSettings!(view, state)
-                                             },
-                                             icon: view.theme().icon(playModeIcon(mode), themeRowIconSize(view.themeMetrics())))
-                         }
-                     },
-                     icon: view.theme().icon(playModeIcon(state.mode), iconSize),
-                     disabled: disabled)
+                     func|api, view|(modes) { api.describePlayModes(modes, view) },
+                     icon: view.theme().icon(playModeIcon(state.mode), size),
+                     disabled: not .isAvailable())
 
-        if not showSlideDuration
+        if showSlideDuration
         {
-            return
+            .addSlideDurationLink(page, view)
         }
+    }
 
-        page.addLink(texts.ui_PlaySlide,
+    internal mtd const describePlayModes(page: *OptionSheet.Page, view: *Wnd)
+    {
+        let api     = deref me
+        let current = .settings(view).mode
+        let size    = themeRowIconSize(view.themeMetrics())
+        for mode in PlayModeValues
+        {
+            page.addChoice(playModeText(mode),
+                           mode == current,
+                           func|api, view, mode|()
+                           {
+                               var state = api.settings(view)
+                               state.mode = mode
+                               api.writeSettings!(view, state)
+                           },
+                           icon: view.theme().icon(playModeIcon(mode), size),
+                           disabled: not .isAvailable())
+        }
+    }
+
+    internal mtd const addSlideDurationLink(page: *OptionSheet.Page, view: *Wnd)
+    {
+        let api      = deref me
+        let state    = .settings(view)
+        let iconSize = themeRowIconSize(view.themeMetrics())
+        page.addLink(appStrings().ui_PlaySlide,
                      slideText(state.slideSeconds),
                      func|api, view|(durations)
                      {
@@ -147,7 +155,7 @@ impl PlaybackApi
                          }
                      },
                      icon: view.theme().icon(.HourGlass, iconSize),
-                     disabled: disabled)
+                     disabled: not .isAvailable())
     }
 }
 

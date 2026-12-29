@@ -46,7 +46,7 @@ struct WaterPush
     repeatSampler:      SamplerSlot
     detailMap:          Sampled
     simulation:         Sampled
-    gridCells:          u32
+    gridCells:          U32x2
     velocity:           Sampled
     waterlineMask:      Sampled
 }
@@ -169,28 +169,28 @@ func placeWaterlineMask(push: WaterPush)->WaterVertex
 
 private func waterGridVertex(push: WaterPush)->WaterVertex
 {
-    let Cells       = cast(s32, push.gridCells)
-    let Half        = Cells / 2
+    let cells       = cast(S32x2, push.gridCells)
+    let half        = cells / 2
     let body        = push.constants.items()
     let id          = cast(s32, Swag.Shader.vertexIndex())
-    var grid: S32x2 = [id % (Cells + 1) - Half, id / (Cells + 1) - Half]
+    var grid: S32x2 = [id % (cells.x + 1) - half.x, id / (cells.x + 1) - half.y]
     let level       = push.firstLevel + Swag.Shader.instanceIndex()
     var spacing     = body.origin.w * cast(f32, 1_u32 << level)
-    var p           = cast(F32x2, grid) * body.bounds.xy / Half
+    var p           = cast(F32x2, grid) * body.bounds.xy / cast(F32x2, half)
     if body.origin.w > 0
     {
         if level < push.lastLevel
         {
             // Collapse alternate outer vertices onto the next ring's inner edge.
-            grid.x -= Swag.abs(grid.y) == Half ? grid.x & 1 : 0
-            grid.y -= Swag.abs(grid.x) == Half ? grid.y & 1 : 0
+            grid.x -= Swag.abs(grid.y) == half.y ? grid.x & 1 : 0
+            grid.y -= Swag.abs(grid.x) == half.x ? grid.y & 1 : 0
         }
 
         p = cast(F32x2, grid) * spacing
     }
     else
     {
-        spacing = Swag.max(body.bounds.x, body.bounds.y) / Half
+        spacing = 2 * Swag.vecReduceMax(body.bounds.xy / cast(F32x2, push.gridCells))
     }
 
     let radius = Swag.max(Swag.abs(p.x), Swag.abs(p.y))
@@ -425,7 +425,7 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
         return {[2, 2, 2, 1], [0, 0, 0, 0]}
     }
 
-    let pixel = body.origin.w > 0 ? body.origin.w : 2 * Swag.max(body.bounds.x, body.bounds.y) / cast(f32, push.gridCells)
+    let pixel = body.origin.w > 0 ? body.origin.w : 2 * Swag.vecReduceMax(body.bounds.xy / cast(F32x2, push.gridCells))
     let guess = waterVertexAt(body, push, at, pixel)
 
     // The surface is parametric. Undo its horizontal chop near the eye before

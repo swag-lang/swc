@@ -718,10 +718,10 @@ impl Panel
 
         page.addAction(strings.cmd_GoToTime, func|view = me|() { view.sendCommandEvent("scope.video.goToTime") }, disabled: not .hasFrame, closesSheet: true, icon: theme.icon(.GoTo, iconSize))
         page.addAction(strings.cmd_GoToFrame, func|view = me|() { view.sendCommandEvent("scope.video.goToFrame") }, disabled: not .canGoToFrame(), closesSheet: true, icon: theme.icon(.GoTo, iconSize))
-        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.sendCommandEvent("scope.video.undoSeek") }, disabled: not .seekHistory.canGoBack(), icon: theme.icon(.ChevronLeft, iconSize))
+        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.sendCommandEvent("scope.video.undoSeek") }, disabled: not .seekHistory.canGoBack(), icon: theme.icon(.Undo, iconSize))
         if .seekHistory.canGoForward()
         {
-            page.addAction(strings.cmd_RedoSeek, func|view = me|() { view.sendCommandEvent(FilmCommands.RedoSeek) }, icon: theme.icon(.ChevronRight, iconSize))
+            page.addAction(strings.cmd_RedoSeek, func|view = me|() { view.sendCommandEvent(FilmCommands.RedoSeek) }, icon: theme.icon(.Redo, iconSize))
         }
 
         page.addAction(strings.cmd_PlaybackHelp, func|view = me|() { view.sendCommandEvent("scope.video.playbackHelp") }, closesSheet: true, icon: theme.icon(.Information, iconSize))
@@ -730,18 +730,14 @@ impl Panel
     // Describes the available sound track and subtitle choices.
     mtd describeTracks(page: *OptionSheet.Page)
     {
-        let strings  = texts()
-        let theme    = .theme()
-        let iconSize = themeRowIconSize(.themeMetrics())
-
-        let audioCount = .video.audioTrackCount()
-        if audioCount and .audio
+        if .video.audioTrackCount() > 1 and .audio
         {
             let current = audioTrackName(.audioTrackIndex, .audio)
-            page.addLink(strings.ui_OptionAudio, current, func|view = me|(tracks) { view.describeAudioTracks(tracks) }, theme.icon(.AudioTracks, iconSize), disabled: audioCount < 2)
+            let icon    = .theme().icon(.AudioTracks, themeRowIconSize(.themeMetrics()))
+            page.addLink(texts().ui_OptionAudio, current, func|view = me|(tracks) { view.describeAudioTracks(tracks) }, icon)
         }
 
-        page.addLink(strings.ui_OptionSubtitles, .subtitleText(), func|view = me|(subtitles) { view.describeSubtitles(subtitles) }, theme.icon(.Wrap, iconSize))
+        .describeSubtitles(page)
     }
 
     mtd describeSpeeds(page: *OptionSheet.Page)
@@ -768,28 +764,12 @@ impl Panel
         }
     }
 
-    // Names the subtitles in force, as the first page of the options shows them.
-    mtd subtitleText()->String
-    {
-        if let track = .subtitleTrack()
-        {
-            return subtitleTrackName(.subtitleTrackIndex, track.displayName(), track.languageTag())
-        }
-
-        if let track = .pictureSubtitleTrack()
-        {
-            return subtitleTrackName(.subtitleTrackIndex, track.displayName(), track.languageTag())
-        }
-
-        return String.from(texts().ui_SubtitleOff)
-    }
-
     // Describes the subtitles: the tracks to choose from, then how they are drawn and when.
     mtd describeSubtitles(page: *OptionSheet.Page)
     {
         let strings = texts()
+        page.addHeading(strings.ui_OptionSubtitles)
         page.addAction(strings.cmd_LoadSubtitles, func|view = me|() { view.sendCommandEvent("scope.video.loadSubtitles") }, disabled: .subtitleLoad.started, closesSheet: true, icon: .theme().icon(.OpenFile, themeRowIconSize(.themeMetrics())))
-        page.addHeading(strings.ui_SubtitleTrack)
         page.addChoice(strings.ui_SubtitleOff, .subtitleSource == .Off, func|view = me|() { view.sendCommand!{SubtitleOptions}(FilmCommands.Subtitle, {source: "Off"}) })
         for index in .embeddedSubtitleCount()
         {
@@ -847,7 +827,7 @@ impl Panel
                              fonts.addChoice(subtitleFontText(font), g_SubtitleSettings.font == font, func|view, font|() { view.sendCommand!{SubtitleStyleOptions}(FilmCommands.SubtitleStyle, {font: font}) })
                          }
                      },
-                     icon: .theme().icon(.Edit, themeRowIconSize(.themeMetrics())))
+                     icon: .theme().icon(.MatchCase, themeRowIconSize(.themeMetrics())))
 
         page.addLink(strings.ui_SubtitleSize,
                      subtitleSizeText(style.size),
@@ -880,7 +860,7 @@ impl Panel
                              positions.addChoice(subtitlePositionText(position), g_SubtitleSettings.position == position, func|view, position|() { view.sendCommand!{SubtitleStyleOptions}(FilmCommands.SubtitleStyle, {position: position}) })
                          }
                      },
-                     icon: .theme().icon(.GoTo, themeRowIconSize(.themeMetrics())))
+                     icon: .theme().icon(.Rows, themeRowIconSize(.themeMetrics())))
 
         page.addLink(strings.ui_SubtitleColor,
                      subtitleColorText(style.color),

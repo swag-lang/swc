@@ -47,9 +47,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Tags: #feature #design #concurrency #api #3d
 - Progress: `Renderer.scheduleViews` accepts host prerequisites, priority, a worker allowance
   and a device executor. It adds preparation, culling, recording and submission to the
-  host graph. A completion job restores the view on success, failure and cancellation.
-  The synchronous entry point uses the same jobs. Cancelling during recording drops
-  the unsubmitted virtual shadow-page capture and keeps already issued tickets.
+  host graph. The synchronous entry point uses the same jobs. Cancelling during
+  recording drops the unsubmitted virtual shadow-page capture and keeps already issued
+  tickets. A view returns its state in the successful submission job, so late cancellation
+  preserves its history and skips the next view. Batch completion restores incomplete views.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -382,18 +383,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   red/green atlas fixture renders the same pixels after incremental transfer and full extraction.
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
-- Related: std.prism.frame.002, std.prism.frame.020
-
-### std.prism.frame.020 — Scope game entity references to a world lifetime
-
-- Tags: #feature #test #robustness #api #3d
-- Progress: InstanceReference pairs the handle with a world lifetime that survives hand-off
-  relays and change-ring resets. Independent worlds, copies and re-extraction reject the old
-  reference even when the slot and generation match. Picking records the reference at capture,
-  and reusing a view for another world restarts its histories.
-- Next: Run the same delayed references through a host command queue and presented-frame picks.
-  Exercise CullRecord's 24-bit generation field at wrap.
-- Related: std.prism.frame.002, std.prism.frame.017, std.prism.import.033
+- Related: std.prism.frame.002
 
 ### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
 
@@ -406,7 +396,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A two-thread fixture checks the final tick, camera and placement after draining two older
   packets. Cancelling the producer's wait leaves an already published final tick readable.
 - Next: Measure receipt, rendering and presentation separately in a slow host minimap while
-  the simulation is stopped.
+  the simulation is stopped. Include replacement of the render mirror during the final delivery,
+  when the producer must resend a full snapshot before the new reader can acknowledge it.
 - Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
 
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs
@@ -432,7 +423,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.020, std.prism.frame.025, std.prism.frame.026
+- Related: std.prism.frame.025, std.prism.frame.026
 
 ### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
 

@@ -545,10 +545,19 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     expect host.app.setLanguage(ReferenceLanguage)
     host.notify(.LanguageChanged)
     view.selectSubtitle(.Sidecar, 0)
-    let trackName    = Film.subtitleTrackName(0, view.subtitleOverlay.sidecars[0].displayName(), view.subtitleOverlay.sidecars[0].languageTag())
-    let languageText = Format.toString(Film.texts().ui_SubtitleTrackLang, "fr")
-    Swag.require(languageText == "(fr)")
-    Swag.require(view.subtitleText() == trackName)
+    var tracks: OptionSheet.Page
+    view.describeTracks(ref tracks)
+    let track = view.subtitleOverlay.sidecars[0]
+    var name  = Film.subtitleTrackTitle(0, track.displayName())
+    name += Film.subtitleTrackLanguage(track.languageTag())
+    var selected = false
+    for ref row in tracks.rows where row.kind == .Choice and row.checked
+    {
+        Swag.require(row.label.text == name)
+        selected = true
+    }
+
+    Swag.require(selected)
     let opening = view.subtitleOverlay.sidecars[0].cueContent(0)
     Swag.require(opening == "Opening caption")
     Swag.require(view.subtitleOverlay.text == "Opening caption")
@@ -561,24 +570,20 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     view.subtitleSettingsChanged()
     Swag.require(view.subtitleOverlay.text == "Opening caption")
 
-    // The track menu reaches every subtitle setting: a style two pages deep, the delay stepped in
-    // place, and the track.
+    // The track sheet shows the delay and tracks directly and opens the appearance settings.
     let strings = Film.texts()
-    host.activateOptionRowWhenShown(strings.ui_OptionSubtitles)
-    host.thenActivateOptionRow(strings.ui_SubtitleAppearance)
+    host.activateOptionRowWhenShown(strings.ui_SubtitleAppearance)
     host.thenActivateOptionRow(strings.ui_SubtitleSize)
     host.thenActivateOptionRow(strings.ui_SubtitleSizeLarge)
     view.showTracks()
     Swag.require(host.autoHandled)
     Swag.require(Film.g_SubtitleSettings.size == .Large)
 
-    host.activateOptionRowWhenShown(strings.ui_OptionSubtitles)
-    host.thenActivateOptionRow(strings.ui_SubtitleDelay, step: 10)
+    host.activateOptionRowWhenShown(strings.ui_SubtitleDelay, step: 10)
     view.showTracks()
     Swag.require(Math.isEqualEpsilon(view.subtitleDelay, 0, 0.0001))
     view.subtitleDelay = 0.25
-    host.activateOptionRowWhenShown(strings.ui_OptionSubtitles)
-    host.thenActivateOptionRow(strings.ui_SubtitleDelayReset)
+    host.activateOptionRowWhenShown(strings.ui_SubtitleDelayReset)
     host.thenActivateOptionRow(strings.ui_SubtitleOff)
     view.showTracks()
     Swag.require(view.subtitleDelay == 0)

@@ -92,6 +92,7 @@ impl MeshCook
             result.addParameter("encoding", Swag.makeSlice(cast([*] const u8, ref numbers), #sizeof(numbers)))
             result.addParameter("mode", range.encoding.mode.toSlice())
             result.addParameter("filter", range.encoding.filter.toSlice())
+            range.encoding.decoder.addTo(ref result, "buffer view decoder")
         }
 
         // The pack of a paged primitive holds its cluster hierarchy alone (std.prism.097), its
@@ -110,6 +111,7 @@ impl MeshCook
 
         result.addNumber("simplifier", MeshSimplifier.CookVersion)
         result.addNumber("recipe", file.decodeIdentity(0))
+        file.recipe.dracoDecoder.addTo(ref result, "primitive decoder")
         result.addNumber("vertices", file.vertexCount)
         result.addNumber("indices", file.indexCount)
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
@@ -165,7 +167,7 @@ impl MeshCook
         let indices = Math.max(file.indexCount, file.vertexCount)
         let splits  = not file.hlod and file.recipe.tangentSet != Gltf.Missing
         let vertices = splits ? indices : file.vertexCount
-        var codec = file.recipe.dracoDecoder != null
+        var codec = file.recipe.dracoDecoder.type != null
         var bytes = 8 * 1024 * 1024_u64
         for range in file.ranges
         {

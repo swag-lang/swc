@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! JPEG 2000 code block contexts and bypass bit input.
 #global namespace Jp2Tier1
 
@@ -24,7 +25,7 @@ internal impl Coder
     mtd resetContexts()
     {
         #assert(#sizeof(Mq.Context) == #sizeof(u8))
-        Memory.copy(.contexts.buffer, InitialMqContexts.buffer, InitialMqContexts.count)
+        Slice.copy(Slice.asMutableBytes(.contexts), InitialMqContexts)
     }
 
     mtd start(bytes: [..] const u8, raw: bool)
@@ -52,7 +53,7 @@ internal impl Coder
     private mtd const peek(offset: u64)->u32 => offset < .bytes.count ? cast(u32, .bytes[offset]) : 255_u32
 
     #[Swag.Inline]
-    mtd read(context: u32)->u32 => .decoder.read(ref .contexts.buffer[context])
+    mtd read(context: u32)->u32 => .decoder.read(ref .contexts[context])
 
     #[Swag.Inline]
     mtd readRaw()->u32

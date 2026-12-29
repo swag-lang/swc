@@ -25,7 +25,7 @@ impl GeometryRange
 {
     // Returns whether the bytes read must go through [[Prism.GeometryRange.decode]] before the
     // primitive reads them.
-    mtd const isEncoded()->bool => .encoding.decoder != null
+    mtd const isEncoded()->bool => .encoding.decoder.type != null
 
     // Decodes the bytes read from an encoded range into the bytes the primitive reads.
     //
@@ -41,7 +41,7 @@ impl GeometryRange
         description.add(Swag.makeSlice(cast([*] const u8, ref numbers), #sizeof(numbers)))
         description.add(.encoding.mode.toSlice())
         description.add(.encoding.filter.toSlice())
-        let result = Hash.xxHash64(description.toSlice())
+        let result = .encoding.decoder.identity(Hash.xxHash64(description.toSlice()))
         return result ? result : 1
     }
 }

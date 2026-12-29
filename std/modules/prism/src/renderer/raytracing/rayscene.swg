@@ -57,6 +57,10 @@ struct TracedTriangle
     original: u32
 }
 
+// Packs the revision in ascending word order for shaders that use 32-bit arithmetic.
+func proxyPublicationWords(revision: u64)->Shading.U32x2
+    => [cast(u32, revision & 0xFFFF_FFFF_u64), cast(u32, revision >> 32)]
+
 // One primitive: the root of its hierarchy and its material.
 struct TracedPrimitive
 {
@@ -65,7 +69,8 @@ struct TracedPrimitive
     material:      u32
     extraOffset:   u32     // Vertex displacement to the optional attributes, or zero.
     triangleCount: u32
-    padding:       [3] u32
+    publication:   Shading.U32x2     // Revision of the proxy in the published geometry tables.
+    padding:       u32
 }
 
 #assert(#sizeof(TracedPrimitive) == 2 * #sizeof(Vector4))
@@ -2499,6 +2504,7 @@ private impl RayScene
         record.firstTriangle = firstTriangle
         record.triangleCount = cast(u32, triangleCount)
         record.extraOffset   = proxy.extraOffset
+        record.publication   = proxyPublicationWords(.revision + 1)
         .emission[primitive].clear()
         if .emits[record.material]
         {

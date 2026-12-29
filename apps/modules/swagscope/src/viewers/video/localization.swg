@@ -96,7 +96,6 @@ struct Texts
     ui_SubtitleTrackLang:      string = "(%)"                      // A subtitle-track language, written after its name.
     ui_SubtitleEmbedded:       string = "Embedded"                 // Where a subtitle track comes from: the film itself.
     ui_SubtitleSidecar:        string = "External File"            // Where a subtitle track comes from: a file beside the film.
-    ui_SubtitleTrack:          string = "Track"                    // Heading of the subtitle tracks.
     ui_SubtitleAppearance:     string = "Appearance"               // Heading of the subtitle style options.
     ui_SubtitleFont:           string = "Font"                     // Subtitle font option.
     ui_SubtitleFontSans:       string = "System Sans Serif"        // Proportional subtitle font.
@@ -216,14 +215,6 @@ func obstacleText(obstacle: Video.TrackObstacle)->string
 
 // Describes a sound track on its row among the choices: its encoding, channels and rate.
 func audioDetailsText(sound: *const Audio.SoundFile)->String => Format.toString(texts().ui_AudioDetails, Sound.encodingText(sound.sampleEncoding()), sound.numChannels(), cast(f64, sound.sampleRateHz()) / 1_000.0)
-
-// Names one embedded or sidecar subtitle track, with its language when it declares one.
-func subtitleTrackName(index: u32, name, language: string)->String
-{
-    var result = subtitleTrackTitle(index, name)
-    result += subtitleTrackLanguage(language)
-    return result
-}
 
 // Returns the name of a subtitle track without its language: the one it carries, or its number.
 func subtitleTrackTitle(index: u32, name: string)->String

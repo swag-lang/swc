@@ -2116,10 +2116,10 @@ impl Panel
 
         for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts or entries.collectingCommands
         {
-            entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .Whitespace, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
+            entries.add(Viewer.tabWidthRowText(strings.ui_TabWidth, width), .FitWidth, func|view = me, width|() { view.setTabWidth(width) }, checked: .tabWidth == width, bindId: Format.toString("scope.text.tabWidth.%", width))
         }
 
-        entries.add(strings.ui_Monospace, .Appearance, func|view = me|() { view.setMonospace(not view.monospace) }, checked: .monospace, bindId: "scope.text.monospace")
+        entries.add(strings.ui_Monospace, .MatchCase, func|view = me|() { view.setMonospace(not view.monospace) }, checked: .monospace, bindId: "scope.text.monospace")
         describeEncodingCommands(me, entries, "scope.text")
 
         entries.addZoom(.In, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { view.setZoom(percent) })
@@ -2142,7 +2142,7 @@ impl Panel
     mtd describeOptions(page: *OptionSheet.Page)
     {
         describeReadingOptions(me, page, "scope.text")
-        let icon = .theme().icon(.Appearance, themeRowIconSize(.themeMetrics()))
+        let icon = .theme().icon(.MatchCase, themeRowIconSize(.themeMetrics()))
         page.addToggle(texts().ui_Monospace, .monospace, func|view = me|(_) { view.sendCommandEvent("scope.text.monospace") }, icon: icon)
     }
 
@@ -2426,7 +2426,7 @@ func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page, bindPrefix: s
         }
     }
 
-    page.addLink(strings.ui_TabWidth, Format.toString("%", view.tabWidth), tabWidths, icon: theme.icon(.Whitespace, size))
+    page.addLink(strings.ui_TabWidth, Format.toString("%", view.tabWidth), tabWidths, icon: theme.icon(.FitWidth, size))
 
     let encodings = func|view, bindPrefix|(choices: *OptionSheet.Page)
     {

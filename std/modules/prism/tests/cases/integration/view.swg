@@ -631,15 +631,19 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         world.setTransform(front, Matrix4x4.createTranslation({10, 0, 0}))
         Swag.require(handoff.publish(ref world))
         let second = display(view, camera, borrowed)
-        Swag.require(pick(view, second, borrowed).surface.instance == rear)
+        let selection = pick(view, second, borrowed).surface
+        Swag.require(selection.instance == rear and world.resolveInstance(selection.reference) == rear)
 
         let retained = pick(view, first, borrowed)
         Swag.require(retained.frameRequest == first and retained.hit and retained.surface.instance == front,
                      "the retained pick used the moved placements")
+        Swag.require(world.resolveInstance(retained.surface.reference) == front)
         view.detachWorld()
         Swag.require(pick(view, first, borrowed).surface.instance == front, "detaching changed the presented placements")
         let detached = display(view, camera, borrowed)
-        Swag.require(pick(view, detached, borrowed).surface.instance == rear)
+        let detachedSelection = pick(view, detached, borrowed).surface
+        Swag.require(detachedSelection.instance == rear and detachedSelection.reference.isValid())
+        Swag.require(not world.resolveInstance(detachedSelection.reference).isValid())
         let expired = pick(view, first, borrowed)
         Swag.require(expired.frameRequest == first and not expired.available and not expired.hit)
 
@@ -656,9 +660,26 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
             var delayed: ViewPick
             Swag.require(not view.takePick(request, ref delayed))
 
+            var edits: Threading.TaskGraph
+            discard edits.addCaller(func|ref world, reference = selection.reference|(_)
+            {
+                let instance = world.resolveInstance(reference)
+                if instance.isValid()
+                {
+                    world.setTransform(instance, Matrix4x4.createTranslation({10, 0, 0}))
+                }
+            })
+
+            // A wrapped cull generation can match while the host handle still names the old instance.
+            const GenerationPeriod = 1_u32 << (32_u32 - CullRecord.GenerationShift)
+            let packedGeneration = CullRecord.of(ref world, rear.slot).flags >> CullRecord.GenerationShift
             world.remove(rear)
+            world.generations[rear.slot] = rear.generation + GenerationPeriod - 1
             let recycled = world.add(0, Matrix4x4.createTranslation({0, 0, -0.5}))
-            Swag.require(recycled.slot == rear.slot and recycled.generation != rear.generation)
+            Swag.require(recycled.slot == rear.slot and recycled.generation == rear.generation + GenerationPeriod)
+            Swag.require(CullRecord.of(ref world, recycled.slot).flags >> CullRecord.GenerationShift == packedGeneration)
+            expect edits.run()
+            Swag.require(world.transforms[recycled.slot].m[3, 0] == 0)
             Swag.require(handoff.publish(ref world))
             view.attachWorld(ref handoff)
             let resized = display(view, camera, true, width: 64, height: 48)
@@ -680,6 +701,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
             })
 
             Swag.require(replacement.hit and replacement.surface.instance == recycled)
+            Swag.require(world.resolveInstance(replacement.surface.reference) == recycled)
         }
     }
 }

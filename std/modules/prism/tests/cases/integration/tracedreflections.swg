@@ -1031,3 +1031,103 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
     discard expect Prism.readTarget(gpu, target)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+func meanReflectionRegion(gpu: IDevice, renderer: *const Renderer, name: string, pixel: struct {x: s32, y: s32})->Vector4
+{
+    for resource in renderer.graph.resources where resource.name == name and not resource.previous and resource.texture.isValid()
+    {
+        let image = expect readTexture(gpu, {resource.texture})
+        var sum: Vector4
+        for y in -1_s32 to 1
+        {
+            for x in -1_s32 to 1
+            {
+                sum += texelAt(image, pixel.x + x, image.height - 1 - pixel.y - y)
+            }
+        }
+
+        return sum / 9
+    }
+
+    Swag.require(false, name)
+    return {}
+}
+
+// A nearer proxy changes the traced hit above the camera. The receiver,
+// the lights and a neighboring lobe seeing the blue ceiling stay fixed.
+#[Swag.TestTag("integration.renderer.vulkan.streamedproxyreflection")]
+#test
+{
+    let device = openTestDevice({validation: true, shaderFallbacks: false, rayQueries: false})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{metallic: 1, roughness: 0.27})
+    scene.materials.add(Material{baseColor: {0, 0, 1, 1}, unlit: true, doubleSided: true})
+    scene.materials.add(Material{baseColor: {0.34, 0, 0, 1}, unlit: true, doubleSided: true})
+    addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref scene, {-10, 4, -10}, {10, 4.1, 4}, 1)
+    addTracedBox(ref scene, {-4, 3.2, -8}, {-0.25, 3.3, 0}, 2)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.environmentIntensity        = 0
+    renderer.settings.screenSpace.enabled          = true
+    renderer.settings.tracedReflections            = {enabled: true, resolution: .Full, maxRoughness: 0.35, samples: 8, frontLayer: false}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    // Begin with the proxy withdrawn, inside its unchanged catalog bounds.
+    let proxy: [4] Vertex = [{position: {-4, 3.2, -8}, normal: {0, -1, 0}},
+                             {position: {-0.25, 3.2, -8}, normal: {0, -1, 0}},
+                             {position: {-0.25, 3.2, 0}, normal: {0, -1, 0}},
+                             {position: {-4, 3.2, 0}, normal: {0, -1, 0}}]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    renderer.rayScene.stage(2, {vertices: proxy, indices: indices}, 0)
+    renderer.rayScene.awaitStaged()
+    Swag.require(expect renderer.rayScene.update(gpu))
+    renderer.rayScene.withdraw(2)
+    Swag.require(expect renderer.rayScene.update(gpu))
+
+    const Width  = 64_u32
+    const Height = 48_u32
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 4, pitch: Angle.fromDegrees(45), sceneRadius: 9}
+    let affected = tracedPixelOf(camera, {-0.85, 0, 0}, Width, Height)
+    let control  = tracedPixelOf(camera, {0.85, 0, 0}, Width, Height)
+    for _ in 28
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let before = meanReflectionRegion(gpu, ref renderer, "traced reflections", affected)
+    let beforeAge = meanReflectionRegion(gpu, ref renderer, "traced reflections history length", affected).x
+    let controlAge = meanReflectionRegion(gpu, ref renderer, "traced reflections history length", control).x
+    Console.printf("before proxy: affected % at age %, control age %\n", before, beforeAge, controlAge)
+    Swag.require(before.z > 0.7 and beforeAge > 12 and controlAge > 12)
+
+    renderer.rayScene.stage(2, {vertices: proxy, indices: indices}, 0)
+    renderer.rayScene.awaitStaged()
+    Swag.require(expect renderer.rayScene.update(gpu))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    let raw = meanReflectionRegion(gpu, ref renderer, "traced reflection resolve", affected)
+    let after = meanReflectionRegion(gpu, ref renderer, "traced reflections", affected)
+    let afterAge = meanReflectionRegion(gpu, ref renderer, "traced reflections history length", affected).x
+    let stable = meanReflectionRegion(gpu, ref renderer, "traced reflections", control)
+    let stableAge = meanReflectionRegion(gpu, ref renderer, "traced reflections history length", control).x
+    Console.printf("after proxy: raw %, affected % at age %, control % at age %\n", raw, after, afterAge, stable, stableAge)
+    Swag.require(raw.x > 0.28 and raw.z < 0.1, "the current rays see the nearer red proxy")
+    Swag.require(after.x > 0.27 and after.z < 0.12 and afterAge < 3, "the changed traced reflection releases stale radiance")
+    Swag.require(stable.z > 0.7 and stableAge > controlAge, "the unrelated lobe keeps its accumulation")
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

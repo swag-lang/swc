@@ -112,16 +112,32 @@ interface IPrimitiveDecoder
 // decoder registered later for the same extension replaces the earlier one.
 func registerDecoder!{T}()
 {
+    registerDecoder!{T}(0)
+}
+
+// Registers a decoder with a geometry output compatibility version.
+//
+// Keep the version stable when the same fully scoped decoder type produces compatible geometry.
+// Change it when its output changes. A zero version limits reuse of derived geometry to this
+// registration. Each registration already in use by a deferred primitive keeps its own identity.
+func registerDecoder!{T}(compatibilityVersion: u64)
+{
     #assert(Reflection.hasInterface(#typeof(T), IBufferViewDecoder) or
             Reflection.hasInterface(#typeof(T), IImageDecoder) or
             Reflection.hasInterface(#typeof(T), IPrimitiveDecoder))
-    registerDecoder(#typeof(T))
+    registerDecoder(#typeof(T), compatibilityVersion)
 }
 
 // Registers the decoder type described by reflection, as [[Prism.Gltf.registerDecoder]] does.
 func registerDecoder(type: *const Swag.TypeInfoStruct)
 {
-    DecoderRegistry.register(type)
+    registerDecoder(type, 0)
+}
+
+// Registers the reflected decoder with the same version contract as [[Prism.Gltf.registerDecoder]].
+func registerDecoder(type: *const Swag.TypeInfoStruct, compatibilityVersion: u64)
+{
+    DecoderRegistry.register(type, compatibilityVersion)
 }
 
 // Removes every registration of the decoder type `T`.
@@ -162,10 +178,56 @@ internal impl IBufferViewDecoder for MeshoptViewDecoder
     }
 }
 
+// Actual implementation and compatibility selected at import, including for delayed decoding.
+internal struct DecoderSelection
+{
+    type:          maybe *const Swag.TypeInfoStruct
+    version:       u64
+    registration:  Guid128    // Unique per registration with no declared compatibility.
+}
+
+internal impl DecoderSelection
+{
+    mtd const implementation()->string => .type?.fullname orelse ""
+
+    // A compact identity for in-process range and primitive sharing.
+    mtd const identity(seed: u64)->u64
+    {
+        if not .type
+        {
+            return seed
+        }
+
+        let name = .implementation()
+        let version: [1] u64 = [.version]
+        let named = Hash.xxHash64(cast([..] const u8, name), seed)
+        let bytes = Swag.makeSlice(cast([*] const u8, version.buffer), #sizeof(version))
+        let versioned = Hash.xxHash64(bytes, named)
+        return .version ? versioned : Hash.xxHash64(.registration.bytes, versioned)
+    }
+
+    // Write named parameters for a cook. The session-specific contribution prevents another
+    // registration or process from restoring an unversioned decoder's pack.
+    mtd const addTo(recipe: *Cook.Recipe, label: string)
+    {
+        if not .type
+        {
+            return
+        }
+
+        recipe.addParameter(label, cast([..] const u8, .implementation()))
+        recipe.addNumber("decoder compatibility", .version)
+        if not .version
+        {
+            recipe.addParameter("decoder registration", .registration.bytes)
+        }
+    }
+}
+
 internal struct DecoderEntry
 {
     extension: string
-    type:      *const Swag.TypeInfoStruct
+    selected:  DecoderSelection
 }
 
 internal struct DecoderRegistry {}
@@ -184,35 +246,41 @@ internal impl DecoderRegistry
     #[Swag.GuardedBy("lock")]
     var primitives: Array!{DecoderEntry}
 
-    func register(type: *const Swag.TypeInfoStruct)
+    func register(type: *const Swag.TypeInfoStruct, compatibilityVersion: u64)
     {
-        func store(entries: *Array!{DecoderEntry}, extension: string, names: [..] const string, type: *const Swag.TypeInfoStruct)
+        func store(entries: *Array!{DecoderEntry}, extension: string, names: [..] const string, selected: DecoderSelection)
         {
             Swag.assert(Slice.contains(names, extension), "the decoder's extension is not one the importer reads")
             Sync.scopedLock(ref lock)
             Memory.useProcessAllocator()
             for ref entry in deref entries where entry.extension == extension
             {
-                entry.type = type
+                entry.selected = selected
                 return
             }
 
-            entries.add({extension, type})
+            entries.add({extension, selected})
+        }
+
+        var selected = DecoderSelection{type: type, version: compatibilityVersion}
+        if not compatibilityVersion
+        {
+            selected.registration = Guid128.random()
         }
 
         if let decoder = Swag.makeInterface(null, type, IBufferViewDecoder)
         {
-            store(ref bufferViews, decoder.extension(), BufferViewExtensionNames, type)
+            store(ref bufferViews, decoder.extension(), BufferViewExtensionNames, selected)
         }
 
         if let decoder = Swag.makeInterface(null, type, IImageDecoder)
         {
-            store(ref images, decoder.extension(), ImageExtensionNames, type)
+            store(ref images, decoder.extension(), ImageExtensionNames, selected)
         }
 
         if let decoder = Swag.makeInterface(null, type, IPrimitiveDecoder)
         {
-            store(ref primitives, decoder.extension(), PrimitiveExtensionNames, type)
+            store(ref primitives, decoder.extension(), PrimitiveExtensionNames, selected)
         }
     }
 
@@ -223,7 +291,7 @@ internal impl DecoderRegistry
             var index = 0_u64
             while index < entries.count
             {
-                if entries[index].type == type
+                if entries[index].selected.type == type
                 {
                     entries.removeAt(index)
                 }
@@ -240,46 +308,37 @@ internal impl DecoderRegistry
         remove(ref primitives, type)
     }
 
-    func find(entries: *const Array!{DecoderEntry}, extension: string)->maybe *const Swag.TypeInfoStruct
+    func find(entries: *const Array!{DecoderEntry}, extension: string)->DecoderSelection
     {
         Sync.scopedLock(ref lock)
-        for entry in deref entries where entry.extension == extension
+        for ref entry in deref entries where entry.extension == extension
         {
-            return entry.type
+            return entry.selected
         }
 
-        return null
+        return {}
     }
 
-    func bufferViewDecoder(extension: string)->maybe IBufferViewDecoder
+    // Returns the registered buffer view implementation or the built-in decoder for the extension.
+    func bufferViewSelection(extension: string)->DecoderSelection
     {
-        if let type = bufferViewDecoderType(extension)
+        let selected = find(ref bufferViews, extension)
+        if selected.type
         {
-            return Swag.makeInterface(null, type, IBufferViewDecoder)
-        }
-
-        return null
-    }
-
-    // Returns the type that decodes the buffer views of `extension`, or null.
-    func bufferViewDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
-    {
-        if let type = find(ref bufferViews, extension)
-        {
-            return type
+            return selected
         }
 
         if Slice.contains(BufferViewExtensionNames, extension)
         {
-            return #typeof(MeshoptViewDecoder)
+            return {type: #typeof(MeshoptViewDecoder), version: 1}
         }
 
-        return null
+        return {}
     }
 
     func imageDecoder(extension: string)->maybe IImageDecoder
     {
-        if let type = find(ref images, extension)
+        if let type = find(ref images, extension).type
         {
             return Swag.makeInterface(null, type, IImageDecoder)
         }
@@ -287,38 +346,29 @@ internal impl DecoderRegistry
         return null
     }
 
-    func primitiveDecoder(extension: string)->maybe IPrimitiveDecoder
+    // Returns the registered primitive implementation or the built-in decoder for the extension.
+    func primitiveSelection(extension: string)->DecoderSelection
     {
-        if let type = primitiveDecoderType(extension)
+        let selected = find(ref primitives, extension)
+        if selected.type
         {
-            return Swag.makeInterface(null, type, IPrimitiveDecoder)
-        }
-
-        return null
-    }
-
-    // Returns the type that decodes the primitives of `extension`, or null.
-    func primitiveDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
-    {
-        if let type = find(ref primitives, extension)
-        {
-            return type
+            return selected
         }
 
         if Slice.contains(PrimitiveExtensionNames, extension)
         {
-            return #typeof(Draco.GltfDecoder)
+            return {type: #typeof(Draco.GltfDecoder), version: 1}
         }
 
-        return null
+        return {}
     }
 
     // Reports whether an extension of one of the families can be read.
     func canRead(extension: string)->bool
     {
-        return find(ref bufferViews, extension) != null or
-               find(ref images, extension) != null or
-               find(ref primitives, extension) != null or
+        return find(ref bufferViews, extension).type != null or
+               find(ref images, extension).type != null or
+               find(ref primitives, extension).type != null or
                Slice.contains(BufferViewExtensionNames, extension) or
                Slice.contains(PrimitiveExtensionNames, extension) or
                Slice.contains(BuiltinImageExtensionNames, extension)

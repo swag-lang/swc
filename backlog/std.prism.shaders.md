@@ -680,6 +680,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   separate probe light pass now uses the same material specialization and went from 121.5 to
   2.9 seconds in this replay. A deterministic fixture compares ray output byte for byte for both
   traversals and after deferred lighting. Adaptive gather still incurs separate cold driver work.
+- Progress: The adaptive gather and its cell refresh also use the factor-only material path when
+  eligible. In the cold Uplink Gold replay, gather and refresh went from 192.5 and 137.5 seconds
+  to 15.9 and 12.4 seconds. The deterministic stage fixture checks that the gather atlas and the
+  refreshed cells match with both traversals. The reflection trace and forward pass still
+  dominate the remaining first-frame work in this replay.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

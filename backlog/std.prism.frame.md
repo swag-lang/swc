@@ -91,7 +91,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   changes one mip while the following view still reads the other.
   A device that forwards fallible ticket polling can validate a pending producer without the
   separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
-  propagates other polling errors before submitting any work.
+  propagates other polling errors before submitting any work. The graph reuses its last
+  successful check per queue during compilation when several imports name the same ticket.
+  Each resource still receives its acquire, and a different producer or a later compilation
+  validates the ticket again.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

@@ -259,3 +259,97 @@ struct SortKeyed
         }
     }
 }
+
+struct SortRow
+{
+    cells: [5] u32
+}
+
+struct SortNames
+{
+    key:   u32
+    names: [5] Core.String
+}
+
+struct SortGrid
+{
+    key:   u32
+    names: [2] [2] Core.String
+}
+
+// An element that is an array, or holds one, is moved whole by the sort, at lengths that take the insertion pass alone and the partitions
+// too. An element of more than four values is a long array, whose own values the strict checker does not tell apart.
+#test
+{
+    for length in [12_u64, 100]
+    {
+        var rows:   Core.Array!{[5] u32}
+        var bytes:  Core.Array!{[32] u8}
+        var grids:  Core.Array!{[2] [5] u64}
+        var boxed:  Core.Array!{SortRow}
+        var owners: Core.Array!{[5] Core.String}
+        var named:  Core.Array!{SortNames}
+        var tables: Core.Array!{SortGrid}
+        for i in length
+        {
+            let key = cast(u32, (i * 37) % length)
+
+            var row: [5] u32 = [0, 1, 2, key, 4]
+            rows.add(row)
+
+            var buffer: [32] u8
+            buffer[31] = cast(u8, key)
+            bytes.add(buffer)
+
+            var grid: [2] [5] u64
+            grid[1][4] = key
+            grids.add(grid)
+
+            boxed.add(SortRow{cells: row})
+
+            var texts: [5] Core.String
+            for _ in key
+            {
+                texts[4].append("a")
+            }
+            owners.add(#move texts)
+
+            var item: SortNames
+            item.key = key
+            for _ in key
+            {
+                item.names[4].append("a")
+            }
+            named.add(#move item)
+
+            var table: SortGrid
+            table.key = key
+            for _ in key
+            {
+                table.names[1][1].append("a")
+            }
+
+            tables.add(#move table)
+        }
+
+        Slice.sort(rows.toSlice(), func(a, b: [5] u32)->s32 => a[3] <=> b[3])
+        bytes.sort(func(a, b: [32] u8)->s32 => a[31] <=> b[31])
+        Slice.sort(grids.toSlice(), func(a, b: [2] [5] u64)->s32 => a[1][4] <=> b[1][4])
+        Slice.sort(boxed.toSlice(), func(a, b: SortRow)->s32 => a.cells[3] <=> b.cells[3])
+        Slice.sort(owners.toSlice(), func(a, b: [5] Core.String)->s32 => a[4].count <=> b[4].count)
+        named.sort(func(a, b: SortNames)->s32 => a.key <=> b.key)
+        Slice.sort(tables.toSlice(), func(a, b: SortGrid)->s32 => a.key <=> b.key)
+
+        Swag.require(Slice.isSorted(rows.toSlice(), func(a, b: [5] u32)->s32 => a[3] <=> b[3]))
+        for i in length
+        {
+            Swag.require(rows[i][3] == cast(u32, i) and rows[i][4] == 4)
+            Swag.require(bytes[i][31] == cast(u8, i))
+            Swag.require(grids[i][1][4] == i)
+            Swag.require(boxed[i].cells[3] == cast(u32, i))
+            Swag.require(owners[i][4].count == i)
+            Swag.require(named[i].key == cast(u32, i) and named[i].names[4].count == i)
+            Swag.require(tables[i].key == cast(u32, i) and tables[i].names[1][1].count == i)
+        }
+    }
+}

@@ -32,6 +32,12 @@ private const InterchangePhongShader = """
     """
 
 
+struct MaterialCollectionUse
+{
+    material:   u32
+    binding:    MaterialCollectionBinding
+}
+
 struct MaterialLibrary
 {
     materials:    HashTable!{String, u32}
@@ -39,6 +45,7 @@ struct MaterialLibrary
     incomplete:   HashSet!{String}
     missingMaterials: HashSet!{String}
     missingTextures:  HashSet!{String}
+    collectionUses:   Array!{MaterialCollectionUse}
     report:       ImportReport
     textureBytes: u64
     files:        SceneFiles
@@ -256,6 +263,7 @@ impl MaterialLibrary
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
         let shader = ref input.shader
+        var boundGraph = false
         if not shader.source.isEmpty()
         {
             var bound = true
@@ -277,6 +285,7 @@ impl MaterialLibrary
                 material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
                 material.materialShaderParameters = shader.parameters
                 approximate = approximate or shader.collectionDefaults
+                boundGraph = true
             }
             else
             {
@@ -395,6 +404,13 @@ impl MaterialLibrary
         }
 
         let index = cast(u32, scene.materials.count)
+        if boundGraph
+        {
+            for ref binding in shader.collections
+            {
+                .collectionUses.add({material: index, binding: deref binding})
+            }
+        }
         scene.materials.add(#move material)
         return index
     }

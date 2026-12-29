@@ -372,3 +372,29 @@ func carriedScene()->Scene
     pose.evaluate(ref world)
     Swag.require(world.materialRevision != revision and world.materials[0].value.baseColor.w == 1)
 }
+
+#test
+{
+    var scene: Scene
+    scene.materials.add({materialShaderParameters: {1, 2, 3, 4}})
+    var clip: Animation
+    for lane in [0_u8, 2_u8]
+    {
+        var sampler = AnimationSampler{components: 1}
+        sampler.times.add([0_f32, 1_f32])
+        sampler.values.add([0_f32, lane ? -2_f32 : 4_f32])
+        clip.channels.add({target: 0, path: .MaterialShaderParameter, sampler: cast(u32, clip.samplers.count), parameterIndex: lane})
+        clip.samplers.add(#move sampler)
+    }
+    scene.animations.add(#move clip)
+
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.players.add({clip: 0, time: 0.5, looping: false})
+    pose.evaluateNodes()
+    let animated = unwrap pose.material(0)
+    Swag.require(animated.materialShaderParameters == Vector4{2, 2, -1, 4})
+    pose.players.clear()
+    pose.evaluateNodes()
+    Swag.require(animated.materialShaderParameters == Vector4{1, 2, 3, 4})
+}

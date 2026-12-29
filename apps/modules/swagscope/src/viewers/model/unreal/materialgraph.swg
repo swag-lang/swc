@@ -42,10 +42,8 @@ struct MaterialColorGraph
     code:       String
     textures:   Array!{MaterialShaderTexture}
     blockedNode: String
-    collectionDefaults: bool
     count:      u32
-    uniforms:   [4] f32
-    uniformCount: u32
+    uniforms:   Array!{MaterialCollectionParameter}
     visits:     u32
     specialized: bool
 }
@@ -119,35 +117,27 @@ impl MaterialColorGraph
         return .emit(center, variation, width, format)
     }
 
-    mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue
-    {
-        let text = Format.toString("[cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32)]",
-                                   cast #bit (u32, value.x), cast #bit (u32, value.y), cast #bit (u32, value.z), cast #bit (u32, value.w))
-        return .emit(text, components: components)
-    }
+    mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue => .emit(materialConstant(value), components: components)
 
-    // Keep authored values in the material record when they fit. Instances that
-    // only change these parameters can share the same compiled source.
+    // Keep shader expressions independent of where the material record places a parameter.
     mtd authoredValue(value: Vector4, components: u32)->MaterialGraphValue
     {
-        let first = .uniformCount
-        if first + components > .uniforms.count
+        let index = .uniforms.count
+        .uniforms.add({value: value, components: components})
+        return .emit(Format.toString("materialParameter%", index), components: components)
+    }
+
+    mtd collectionValue(parameter: #move MaterialCollectionParameter)->MaterialGraphValue
+    {
+        for ref current, index in .uniforms where current.key == parameter.key
         {
-            return .constant(value, components)
+            return .emit(Format.toString("materialParameter%", index), components: current.components)
         }
-        let lanes = [value.x, value.y, value.z, value.w]
-        for i in components
-        {
-            .uniforms[first + i] = lanes[i]
-        }
-        .uniformCount += components
-        switch components
-        {
-        case 1: return .emit(Format.toString("splat4(input.parameters[%])", first), components: 1)
-        case 2: return .emit(Format.toString("[input.parameters[%], input.parameters[%], 0, 0]", first, first + 1), components: 2)
-        case 3: return .emit(Format.toString("withAlpha(input.parameters.%, 0)", "xyzw"[first until first + 3]), components: 3)
-        default: return .emit("input.parameters")
-        }
+
+        let index = .uniforms.count
+        let components = parameter.components
+        .uniforms.add(#move parameter)
+        return .emit(Format.toString("materialParameter%", index), components: components)
     }
 
     mtd operand(frame: *MaterialGraphScope, object: ObjectExport, field, fallback: string,
@@ -260,12 +250,11 @@ impl MaterialColorGraph
             return try lowerCustomMaterial(me, frame, object, depth)
 
         case "MaterialExpressionCollectionParameter":
-            let value = try readMaterialCollectionDefault(.mounts, package, object)
+            var value = try readMaterialCollectionDefault(.mounts, package, object)
             if value.components
             {
                 .specialized = true
-                .collectionDefaults = true
-                return .constant(value.value, value.components)
+                return .collectionValue(#move value)
             }
 
         case "MaterialExpressionConstant", "MaterialExpressionConstant2Vector", "MaterialExpressionConstant3Vector",
@@ -736,8 +725,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         let codeSize = graph.code.count
         let textures = graph.textures.count
         let values = graph.count
-        let uniforms = graph.uniformCount
-        let collectionDefaults = graph.collectionDefaults
+        let uniforms = graph.uniforms.count
         graph.blockedNode.clear()
         graph.specialized = false
         var frame = MaterialGraphScope{package: package}
@@ -760,8 +748,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
             graph.code.truncate(codeSize)
             graph.textures.resize(textures)
             graph.count = values
-            graph.uniformCount = uniforms
-            graph.collectionDefaults = collectionDefaults
+            graph.uniforms.resize(uniforms)
             continue
         }
 
@@ -774,12 +761,76 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
     if result.outputs
     {
         result.source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
+        writeMaterialUniforms(graph.uniforms.toSlice(), ref result)
         result.source += graph.code
         result.source += writes
         result.source += "}\n"
         result.textures = #move graph.textures
-        result.parameters = {graph.uniforms[0], graph.uniforms[1], graph.uniforms[2], graph.uniforms[3]}
-        result.collectionDefaults = graph.collectionDefaults
     }
     return #move result
+}
+
+private func materialConstant(value: Vector4)->String
+{
+    return Format.toString("[cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32), cast #bit (f32, %_u32)]",
+                           cast #bit (u32, value.x), cast #bit (u32, value.y), cast #bit (u32, value.z), cast #bit (u32, value.w))
+}
+
+private func writeMaterialUniforms(uniforms: [..] const MaterialCollectionParameter, result: *MaterialShaderSource)
+{
+    var locations: Array!{s32}
+    locations.resize(uniforms.count)
+    Slice.fill(locations.toSlice(), -1)
+
+    var lanes: [4] f32
+    var next = 0_u32
+    // Collection values can change through Sequencer. Admit them before constants that can
+    // always live in the source, preserving the four-component Prism material shader ABI.
+    for collections in [true, false]
+    {
+        for uniform, index in uniforms where collections == not uniform.key.isEmpty()
+        {
+            if next + uniform.components > lanes.count
+            {
+                result.collectionDefaults = result.collectionDefaults or collections
+                continue
+            }
+
+            let values = [uniform.value.x, uniform.value.y, uniform.value.z, uniform.value.w]
+            for i in uniform.components
+            {
+                lanes[next + i] = values[i]
+            }
+
+            locations[index] = cast(s32, next)
+            if collections
+            {
+                result.collections.add({key: uniform.key, first: cast(u8, next), components: cast(u8, uniform.components)})
+            }
+            next += uniform.components
+        }
+    }
+
+    for uniform, index in uniforms
+    {
+        let first = locations[index]
+        var code: String
+        if first < 0
+        {
+            code = materialConstant(uniform.value)
+        }
+        else
+        {
+            switch uniform.components
+            {
+            case 1: code = Format.toString("splat4(input.parameters[%])", first)
+            case 2: code = Format.toString("[input.parameters[%], input.parameters[%], 0, 0]", first, first + 1)
+            case 3: code = Format.toString("withAlpha(input.parameters.%, 0)", "xyzw"[first until first + 3])
+            default: code = "input.parameters"
+            }
+        }
+        result.source += Format.toString("    let materialParameter%: F32x4 = %\n", index, code)
+    }
+
+    result.parameters = {lanes[0], lanes[1], lanes[2], lanes[3]}
 }

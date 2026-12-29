@@ -328,6 +328,9 @@ These rules make a call safe without its body:
   parameter or of a local, such as a slice, a pointer or an `any`.
 - A value moved with `#move` is not read again, whatever its type, unless the language gives it its default value, or its type is
   empty after a move, as `Array` and `String`.
+- A `#relocate` from an element of the block of a parameter to another element of it, to a local variable or back, ends nothing,
+  as in an insertion sort: the block still owns the value. The local must only put its value back in this block, and it must
+  be empty wherever it is released. A place that is left without a value is refused as after any move.
 - `drops T` ends, at a call, what the values of type `T` own in what the arguments have, and never the places of these values. It ends
   nothing when `T` owns nothing.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.

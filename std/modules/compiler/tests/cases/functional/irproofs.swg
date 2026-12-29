@@ -368,3 +368,19 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     requireStops(Walk, 1)
     expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
 }
+
+// A checked scale and offset have a common boundary, with two distinct failure positions.
+#test
+{
+    const Scale = "func run(x: u64)->u64 => x * 5 + 2"
+    let program = optimized(Scale, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .LeU) == 1)
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Scale), "18446744073709551612")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5)) }", Scale), .Overflow, 1, 32)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 1)) }", Scale), .Overflow, 1, 28)
+
+    // The sum can fail even before the last product that fits.
+    const Earlier = "func run(x: u64)->u64 => x * 5 + 6"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Earlier), .Overflow, 1, 32)
+}

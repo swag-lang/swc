@@ -19,7 +19,6 @@ struct OpenedScene
     substituteMeshes:     u32
     missingMaterials:     u32
     approximateMaterials: u32
-    skyIntensity:         f32 = -1
     skyAppearance:         SkyAppearance
     colorGrade:           ColorGrade
     report:               ImportReport
@@ -163,10 +162,15 @@ func load(fileName: string)->OpenedScene fail
     }
 
     reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
+    if reader.lighting.skyLights > 1
+    {
+        removeAmbiguousSkyTracks(ref reader.result.scene, ref reader.result.report)
+    }
     reader.result.report.finish(#move reader.materialLibrary.report)
-    reader.result.skyIntensity  = reader.lighting.skyIntensity
+
+    var skyIntensity = reader.lighting.skyIntensity
     let hasBakedSky = reader.lighting.bakedSky.isValid()
-    if reader.result.skyIntensity > 0 or reader.lighting.atmosphere.present or hasBakedSky
+    if skyIntensity > 0 or reader.lighting.atmosphere.present or hasBakedSky
     {
         try reader.lighting.addDaylight(ref reader.result.scene)
     }
@@ -183,8 +187,13 @@ func load(fileName: string)->OpenedScene fail
 
         if reader.result.skyAppearance.present
         {
-            reader.result.skyIntensity = Math.max(0, reader.result.skyIntensity)
+            skyIntensity = Math.max(0, skyIntensity)
         }
+    }
+
+    if skyIntensity >= 0
+    {
+        reader.result.scene.environmentIntensity = skyIntensity
     }
 
     reader.result.files = #move reader.materialLibrary.files

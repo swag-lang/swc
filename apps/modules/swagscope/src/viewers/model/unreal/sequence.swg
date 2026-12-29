@@ -41,6 +41,7 @@ private struct SequenceReader
     bindings: HashTable!{Guid128, SequenceBinding}
     components: HashTable!{String, s32}
     actors:     HashTable!{String, s32}
+    skyLights:  HashTable!{String, s32}
 }
 
 func readMapSequences(scene: *Prism.Scene, lighting: *LightingReader, mounts: *ProjectMounts,
@@ -141,6 +142,15 @@ private impl SequenceReader
                 {
                     let key = levelComponentKey(.map, cast(s32, index + 1))
                     .actors[key] = .actors.contains(key) ? -1 : cast(s32, index)
+                }
+            }
+
+            for object, index in .map.exports where .map.className(object) == "SkyLightComponent" and not (object.flags & 0x30)
+            {
+                let key = levelComponentKey(.map, cast(s32, index + 1))
+                if not key.isEmpty()
+                {
+                    .skyLights[key] = .skyLights.contains(key) ? -1 : cast(s32, index)
                 }
             }
 
@@ -434,6 +444,18 @@ private impl SequenceReader
         }
 
         let key = String.toLower(Format.toString("%:%", binding.value.object, owner.value.object), .Unicode)
+        if let sky = .skyLights.tryFind(key)
+        {
+            if kind != "MovieSceneFloatTrack" or sky.value < 0 or
+               (try skyLightIntensity(.map, .map.exports[cast(u64, sky.value)])) < 0
+            {
+                fail UnsupportedFormatError{"The SkyLight track needs one visible environment and a scalar intensity."}
+            }
+
+            try .addSkyTrack(clip, track)
+            return
+        }
+
         let entry = .components.tryFind(key)
         if not entry or entry.value < 0
         {
@@ -482,7 +504,21 @@ private impl SequenceReader
         clip.samplers.add(#move sampler)
     }
 
-    mtd lightSampler(section: ObjectExport, path: Prism.AnimationPath, source: *const LightSource)->Prism.AnimationSampler fail
+    mtd addSkyTrack(clip: *Prism.Animation, track: ObjectExport) fail
+    {
+        let path = Prism.AnimationPath.EnvironmentIntensity
+        for channel in clip.channels where channel.path == path
+        {
+            fail UnsupportedFormatError{"Multiple tracks animate the environment intensity."}
+        }
+
+        let section = try sequenceTrackSection(.asset, track, "MovieSceneFloatSection", "Intensity")
+        var sampler = try .lightSampler(section, path)
+        clip.channels.add({target: 0, path: path, sampler: cast(u32, clip.samplers.count)})
+        clip.samplers.add(#move sampler)
+    }
+
+    mtd lightSampler(section: ObjectExport, path: Prism.AnimationPath, source: maybe *const LightSource = null)->Prism.AnimationSampler fail
     {
         var reader = try .asset.objectData(section)
         try .asset.beginObjectProperties(ref reader)
@@ -515,9 +551,9 @@ private impl SequenceReader
             fail UnsupportedFormatError{"The keyed section does not provide a curve over the playback range."}
         }
 
-        if path == .LightIntensity
+        if path != .LightColor
         {
-            if not linearLightIntensity(source)
+            if source and not linearLightIntensity(source)
             {
                 fail UnsupportedFormatError{"The light uses logarithmic exposure units."}
             }
@@ -528,7 +564,10 @@ private impl SequenceReader
                 {
                     fail UnsupportedFormatError{"The light intensity curve contains a negative key."}
                 }
-                deref value = try lightIntensity(source, deref value)
+                if source
+                {
+                    deref value = try lightIntensity(source, deref value)
+                }
             }
 
             return #move curves[0]
@@ -550,6 +589,36 @@ private impl SequenceReader
 
         result.times = #move curves[0].times
         return #move result
+    }
+}
+
+// A Prism scene has one environment. Multiple visible Unreal SkyLights need their own capture
+// selection before an individual component can drive that environment.
+func removeAmbiguousSkyTracks(scene: *Prism.Scene, report: *ImportReport)
+{
+    var index = scene.animations.count
+    while index
+    {
+        index -= 1
+        let clip = ref scene.animations[index]
+        for channel, channelIndex in clip.channels where channel.path == .EnvironmentIntensity
+        {
+            let sampler = channel.sampler
+            clip.channels.removeAtOrdered(channelIndex)
+            clip.samplers.removeAtOrdered(sampler)
+            for ref kept in clip.channels where kept.sampler > sampler
+            {
+                kept.sampler -= 1
+            }
+
+            report.add(clip.name, .Animation, .Approximate, "Cannot select a capture for an animated SkyLight among multiple visible SkyLights.")
+            break
+        }
+
+        if clip.channels.isEmpty()
+        {
+            scene.animations.removeAtOrdered(index)
+        }
     }
 }
 

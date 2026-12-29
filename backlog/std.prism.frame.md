@@ -458,6 +458,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   held 0, 2 or 3 of four pool workers and matched 36,000 sampled ticks across five modes.
   Every view submission serial arrived once, and simulation and indexed draw totals matched.
   It reports CPU p50/p95/p99 after 120 warm-up ticks and 600 measured ticks per mode.
+- Progress: `ViewStatus` counts requests replaced before rendering and reports the latest
+  replaced serial. The borrowed-view fixture checks the count while the owner holds all frame
+  slots and after a rendered request fails.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -526,6 +529,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
   6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
   1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
+- Progress: The CPU hand-off reads a dense scattered delta in slot order, then emits its
+  records, pose payload and journal in the original sequence. In four paired Release replays
+  with 8,192 edited slots and 32,768 log entries, capture p95 fell from 6.09 to 3.51 ms at
+  one million slots and from 5.13 to 4.35 ms at 131,072 slots. A 128-slot sparse edit at
+  one million slots took 43.54 to 43.70 µs at p50 and 81.47 to 95.12 µs at p95 across 1,584
+  warm observations per mode. The packet carried identical slot data.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

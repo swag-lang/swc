@@ -1871,6 +1871,36 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
 }
 
+// The host can count pending replacements separately from started requests and terminal failures.
+#test
+{
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    let first = view.request({}, 20, 12, {})
+    let initial = view.status()
+    Swag.require(initial.requestedFrame == first and not initial.replacedRequests and not initial.lastReplacedFrame)
+
+    let second = view.request({}, 24, 16, {})
+    let third  = view.request({}, 32, 24, {}, picking: true)
+    let coalesced = view.status()
+    Swag.require(coalesced.requestedFrame == third and coalesced.replacedRequests == 2 and coalesced.lastReplacedFrame == second)
+
+    // The rendering worker takes the newest pending request before the host submits another one.
+    view.requested = false
+    let fourth = view.request({}, 48, 36, {})
+    let queued = view.status()
+    Swag.require(queued.requestedFrame == fourth and queued.replacedRequests == 2 and queued.lastReplacedFrame == second)
+    let fifth = view.request({}, 64, 48, {})
+    let latest = view.status()
+    Swag.require(latest.requestedFrame == fifth and latest.replacedRequests == 3 and latest.lastReplacedFrame == fourth)
+
+    view.failDevice(String.from("device lost"))
+    let later = view.request({}, 64, 48, {})
+    let retired = view.status()
+    Swag.require(retired.completedFrame == later and retired.deviceLost and retired.replacedRequests == 3 and retired.lastReplacedFrame == fourth)
+}
+
 // A lost device retires the newest owned view request and stops accepting work for that device.
 #test
 {

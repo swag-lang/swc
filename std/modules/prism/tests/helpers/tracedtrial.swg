@@ -57,7 +57,7 @@ impl TracedTrial
     }
 
     // Prepares the scene. The rays go through acceleration structures when the device has ray queries.
-    func create(device: *CpuDevice, layers: TracedLayers = .None, materialFactors = false)->TracedTrial
+    func create(device: *CpuDevice, layers: TracedLayers = .None, materialFactors = false, studio = false)->TracedTrial
     {
         let gpu: IDevice = device
         var result       = TracedTrial{device: device, renderer: expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})}
@@ -72,7 +72,7 @@ impl TracedTrial
         settings.emissiveLights                  = true
         if materialFactors
         {
-            settings.environmentIntensity = 0
+            settings.environmentIntensity = studio ? 1 : 0
         }
 
         // A renderer without an environment bakes its studio at its first frame, which the CPU device interprets for most

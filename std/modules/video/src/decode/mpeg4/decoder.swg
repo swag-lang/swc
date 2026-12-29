@@ -1536,7 +1536,7 @@ impl Decoder
 
     // Reads the coefficients of one block with the codes its plane uses.
     #[Swag.Inline]
-    private mtd const readLevels(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s16, step, bias: s32, partitioned: bool) fail
+    private mtd const readLevels(reader: *BitReader, inter: bool, scan: [..] const u8, first: u64, levels: [..] s16, step, bias: s32, partitioned: bool) fail
     {
         if partitioned and .layer.reversibleCodes
         {
@@ -1637,7 +1637,7 @@ impl Decoder
             let scan: [..] const u8 = header.alternateScan ? ScanAlternateVerticalPaired
                                       : (not acPred ? ScanZigzagPaired
                                          : (fromAbove ? ScanAlternateHorizontalPaired : ScanAlternateVerticalPaired))
-            try .readLevels(reader, false, scan.buffer, separateDc ? 1_u64 : 0_u64, levels.buffer, 1, 0, partitionedDc != null)
+            try .readLevels(reader, false, scan, separateDc ? 1_u64 : 0_u64, levels, 1, 0, partitionedDc != null)
         }
 
         // Intra texture codes already fit the coefficient range. Bound the sums from DC
@@ -1703,13 +1703,13 @@ impl Decoder
         var levels:  [64] s16
         if .layer.quantType
         {
-            try .readLevels(reader, true, scan.buffer, 0, levels.buffer, 1, 0, partitioned)
+            try .readLevels(reader, true, scan, 0, levels, 1, 0, partitioned)
             dequantiseWeightedPaired(ref levels, ref .layer.interPairs, .quant, false)
         }
         else
         {
             let quant = cast(s32, .quant)
-            try .readLevels(reader, true, scan.buffer, 0, levels.buffer, quant * 2, quant - (quant & 1 ? 0 : 1), partitioned)
+            try .readLevels(reader, true, scan, 0, levels, quant * 2, quant - (quant & 1 ? 0 : 1), partitioned)
         }
 
         inverseTransformPaired(ref levels, ref samples)

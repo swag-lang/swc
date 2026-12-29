@@ -204,7 +204,7 @@ func mpeg4PutBits(bytes: [..] u8, position: *u64, value: u32, count: u32)
             var levels: [64] s32
             var reader = Mpeg4.BitReader.create(bytes[until size])
             reader.bitPos = offset
-            expect Mpeg4.readCoefficients(ref reader, inter, scan.buffer, 0, levels.buffer, 1, 0)
+            expect Mpeg4.readCoefficients(ref reader, inter, scan, 0, levels[0 until 64], 1, 0)
             Swag.require(reader.bitPos == end)
             for index in 64_u64
             {

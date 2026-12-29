@@ -69,7 +69,9 @@ public enum PolygonFallback
 // Defaults allow the full range of byte counts and scene indices. Set smaller budgets
 // before loading untrusted assets. Format validation and device limits still apply.
 // Whatever the budgets, a glTF import builds no more decompressed or zero-filled data than the
-// bytes it reads justify: 256 MiB, plus 1024 bytes for each byte of input.
+// bytes it reads justify: 256 MiB, plus 1024 bytes for each byte of input. Its decoded images,
+// morph targets and keyframes have a total of their own with the same bound, so that a document
+// cannot multiply the bytes it names again and again.
 public struct ImportOptions
 {
     public

@@ -73,6 +73,19 @@ private struct GlossinessImage
     factor: f32
 }
 
+// Returns the bytes that `inputBytes` bytes of input justify building.
+private func justifiedBytes(inputBytes: u64)->u64
+{
+    return inputBytes > (Swag.U64.Max - DecodedBytesFloor) / DecodedBytesPerInputByte
+        ? Swag.U64.Max
+        : DecodedBytesFloor + inputBytes * DecodedBytesPerInputByte
+}
+
+func copyLimitError(limit: u64)->Errors.OverflowError
+{
+    return limitError("glTF images, morph targets and keyframes exceed the limit of % bytes", limit)
+}
+
 // Converts a decoded glTF document into a scene, validating every reference on the way.
 struct Parser
 {
@@ -413,10 +426,19 @@ impl Parser
     // [[Prism.ImportOptions.maxInputBytes]] allows, and never more than the input justifies.
     mtd const decodedByteLimit(inputBytes: u64)->u64
     {
-        let justified = inputBytes > (Swag.U64.Max - DecodedBytesFloor) / DecodedBytesPerInputByte
-            ? Swag.U64.Max
-            : DecodedBytesFloor + inputBytes * DecodedBytesPerInputByte
-        return Math.min(.options.maxInputBytes, justified)
+        return Math.min(.options.maxInputBytes, justifiedBytes(inputBytes))
+    }
+
+    // Counts `count` bytes that the scene holds for an image, a morph target or keyframes. The
+    // bytes read justify their total, whatever `maxInputBytes` is: images decode to far more
+    // than they weigh.
+    mtd countCopiedBytes(count: u64) fail
+    {
+        let limit = justifiedBytes(.loadedBytes)
+        if not .imageDecodes.total.charge(count, limit)
+        {
+            fail copyLimitError(limit)
+        }
     }
 
     // Counts `count` bytes produced by the importer or a decoder against [[decodedByteLimit]], so
@@ -961,6 +983,9 @@ impl Parser
 
         .imageDecodes.setup(.document.images.count, imageOptions, me.options.textureCompression)
         .imageFiles.resize(.document.images.count)
+        // The image that decodes each URI and each range of a buffer: the others copy it.
+        var uris:   HashTable!{string, u32}
+        var ranges: HashTable!{String, u32}
         var glbModified: Time.DateTime
         if stampImages and .options.deferImageFiles and .glbRead
         {
@@ -978,6 +1003,46 @@ impl Parser
             let canDefer = .options.deferImageFiles and
                            .imageDecodings[index] != .Decoder and
                            not .texelImages[index]
+
+            // The URI or the range the image comes from, empty for a source checked below.
+            var range: String
+            if image.uri.isEmpty() and image.bufferView < .document.bufferViews.count
+            {
+                let view = ref .document.bufferViews[image.bufferView]
+                range = compressedView(view)
+                    ? Format.toString("view %", image.bufferView)
+                    : Format.toString("% % %", view.buffer, view.byteOffset, view.byteLength)
+            }
+
+            // An image the renderer may stream is left alone; one whose source is already
+            // decoded the same way copies it, without reading it again.
+            if not canDefer
+            {
+                var source = Missing
+                if not image.uri.isEmpty()
+                {
+                    if let known = uris.tryFind(image.uri)
+                    {
+                        source = known.value
+                    }
+                }
+                else if not range.isEmpty()
+                {
+                    if let known = ranges.tryFind(range)
+                    {
+                        source = known.value
+                    }
+                }
+
+                if source != Missing and
+                   .imageDecodings[source] == .imageDecodings[index] and
+                   .imageExtensions[source] == .imageExtensions[index] and
+                   .document.images[source].mimeType == image.mimeType
+                {
+                    .imageDecodes.aliases.add({index, source})
+                    continue
+                }
+            }
 
             // An image file is read by its decoding job; its size counts against the input
             // limit before any job starts, unless the file is left to the renderer.
@@ -1051,8 +1116,17 @@ impl Parser
             }
 
             .imageDecodes.assign(index, image.uri, bytes, file, fileSize, decoder, image.mimeType)
+            if not image.uri.isEmpty()
+            {
+                uris[image.uri] = cast(u32, index)
+            }
+            else if not range.isEmpty()
+            {
+                ranges[#move range] = cast(u32, index)
+            }
         }
 
+        .imageDecodes.byteLimit = justifiedBytes(.loadedBytes)
         .imageDecodes.start()
     }
 

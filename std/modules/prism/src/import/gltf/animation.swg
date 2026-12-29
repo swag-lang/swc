@@ -50,18 +50,21 @@ impl Parser
             if attributes.position != Missing
             {
                 let data = try .vertexAccessor(attributes.position, "POSITION", "float VEC3", 3, .Float | quantizedPositions, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.positions)
             }
 
             if attributes.normal != Missing
             {
                 let data = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.normals)
             }
 
             if attributes.tangent != Missing
             {
                 let data = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
+                try .countCopiedBytes(data.count * #sizeof(Vector3))
                 data.appendVectors(ref target.tangents)
             }
 
@@ -404,6 +407,7 @@ impl Parser
         }
 
         // Times never go back. Equal times are accepted: the later keyframe wins from that time.
+        try .countCopiedBytes(input.count * #sizeof(f32))
         result.times.reserve(input.count)
         for key in input.count
         {
@@ -453,6 +457,7 @@ impl Parser
             fail invalidError("glTF accessor % holds animated values of the wrong type", entry.output)
         }
 
+        try .countCopiedBytes(output.count * shape * #sizeof(f32))
         result.values.reserve(output.count * shape)
         output.readFloats(result.values.storage())
         result.values.count = output.count * shape

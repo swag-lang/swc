@@ -3,8 +3,6 @@
 
 # Moves inside one parameter that the check cannot tell from true ones: design.safety.004.
 core | Core.Slice.sort | values keeps values.value | 'values keeps values' says it
-core | Core.swap | x keeps x.table | the content of 'x' goes to 'y', which 'y keeps x' says
-core | Core.swap | y keeps y.table | the content of 'y' goes to 'x', which 'x keeps y' says
 pixel | Pixel.MathExpression.measure | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawMath | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.drawMathCenter | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache

@@ -576,9 +576,13 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.102 — Validate game-provided shader passes against graph declarations
 
 - Tags: #feature #test #gpu #rendering #api #compiler
-- Next: Attach a game compute pass and a raster material extension to the host frame graph.
-  Compare declared reads, writes, atomics and unknown accesses against the specialized entry's
-  compiler metadata. Specify layout, capability, fallback and invalidation requirements.
+- Progress: An overlay can check a specialized shader and its actual push arguments against
+  the pass's declared storage-buffer and sampled-texture accesses before recording. Buffer writes
+  and atomics require a graph write. A test reproduces an omitted compute pass under a read-only
+  declaration and checks rejection and retry. The Vulkan texture handoff exercises the same check
+  on a fragment stage with a caller-owned sampled texture.
+- Next: Add explicit conservative scopes for indirect descriptor accesses. Extend the check to
+  raster material extensions and specify layout, capability, fallback and invalidation requirements.
 - Evidence: Custom passes can introduce resource dependencies that the built-in shader set never
   exercises.
 - Done when: An undeclared write is diagnosed before recording. Unknown indirect access requires

@@ -1110,8 +1110,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Interchange materials share one shader asset with per-material Phong inputs. Following its
   diffuse pins increased the scene from 19 to 27 images. The conversion remains approximate while the Interchange function is
   unavailable and traced surfaces retain the fallback material.
-- Next: give shader assets independent texture and sampler bindings that participate in streaming,
-  with coordinate sets and sample transforms selected by the shader. Extend Unreal translation
+- Progress: lit raster material shaders can sample two color textures and one linear data
+  texture at shader-selected coordinates. Each material instance binds its own image and sampler
+  through the regular texture residency path. The shader receives world and UV gradients for
+  forward and visibility-resolved sampling. The cook test switches texels on a draw using one
+  shader asset and verifies ordinary cache reuse.
+- Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.
 - Next: extend the shader interface to normals, emission, opacity and deformation. Share

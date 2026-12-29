@@ -40,10 +40,13 @@ enum TextureSlot: u32
     DiffuseTransmissionColor     // sRGB diffuse transmission color in RGB.
     Opacity                      // Opacity in R, multiplied with base color alpha in raster passes.
     Reflection                   // sRGB radiance in RGB, read by world-space reflection direction with the panorama convention of Prism environments.
+    ShaderColor0                 // First sRGB texture sampled by the material shader.
+    ShaderColor1                 // Second sRGB texture sampled by the material shader.
+    ShaderData0                  // Linear texture sampled by the material shader.
 }
 
 // Number of values of [[Prism.TextureSlot]], the length of [[Prism.Material.textures]].
-const TextureSlotCount = 21_u32
+const TextureSlotCount = 24_u32
 
 // Shading features beyond the metallic-roughness core that change a [[Prism.Material]]'s look.
 //

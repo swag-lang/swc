@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -21,6 +22,7 @@ impl Decoder
 {
     // Decodes one coding tree unit, clause 7.3.8.2.
     mtd codingTreeUnit() fail
+        where waits
     {
         let sps  = unwrap .activeSps
         let xCtb = cast(s32, ((.ctbAddrRs % sps.widthInCtbs) << sps.ctbLog2Size))
@@ -36,6 +38,7 @@ impl Decoder
 
     // Walks the coding quadtree of one coding tree block, clause 7.3.8.4.
     mtd codingQuadtree(x0, y0: s32, log2CbSize, depth: u32) fail
+        where waits
     {
         let sps  = unwrap .activeSps
         let pps  = unwrap .activePps
@@ -99,6 +102,7 @@ impl Decoder
 
     // Decodes one coding unit, clause 7.3.8.5.
     mtd codingUnit(x0, y0: s32, log2CbSize, depth: u32) fail
+        where waits
     {
         let sps    = unwrap .activeSps
         let pps    = unwrap .activePps
@@ -135,8 +139,8 @@ impl Decoder
             .markExactBlocks(x0, y0, nCbS)
         }
 
-        .fillBlocks(.ctDepth.buffer, x0, y0, nCbS, cast(u8, depth))
-        .fillBlocks(.skipFlag.buffer, x0, y0, nCbS, skip ? 1_u8 : 0_u8)
+        .fillBlocks(.ctDepth, x0, y0, nCbS, cast(u8, depth))
+        .fillBlocks(.skipFlag, x0, y0, nCbS, skip ? 1_u8 : 0_u8)
 
         // A coding block boundary is a transform block boundary and a prediction block boundary
         // whatever the unit turns out to hold, clauses 8.7.2.2 and 8.7.2.3. A unit that codes no
@@ -145,8 +149,8 @@ impl Decoder
 
         if skip
         {
-            .fillBlocks(.predMode.buffer, x0, y0, nCbS, ModeSkip)
-            .fillBlocks(.intraModeY.buffer, x0, y0, nCbS, IntraDc)
+            .fillBlocks(.predMode, x0, y0, nCbS, ModeSkip)
+            .fillBlocks(.intraModeY, x0, y0, nCbS, IntraDc)
             var mergeIdx = 0_u32
             if header.maxNumMergeCand > 1
             {
@@ -172,7 +176,7 @@ impl Decoder
             partMode = .readPartMode(isIntra, log2CbSize, sps)
         }
 
-        .fillBlocks(.predMode.buffer, x0, y0, nCbS, isIntra ? ModeIntra : ModeInter)
+        .fillBlocks(.predMode, x0, y0, nCbS, isIntra ? ModeIntra : ModeInter)
         if isIntra and
            partMode == Part2Nx2N and
            sps.pcmEnabled and
@@ -201,7 +205,7 @@ impl Decoder
     private mtd markExactBlocks(x0, y0, size: s32)
     {
         let blocks = cast(u64, size) >> MinBlockLog2
-        let origin = .edgeFlags.buffer + .blockIndex(x0, y0)
+        let origin = .edgeFlags[.blockIndex(x0, y0) until]
         for row in blocks
         {
             for column in blocks
@@ -238,7 +242,10 @@ impl Decoder
 
             let shift   = (component ? sps.bitDepthChroma : sps.bitDepthLuma) - codedBits
             let stride  = component ? frame.strideChroma : frame.strideLuma
-            let samples = component ? frame.chromaAtMutable(component - 1, x0 / cast(s32, scaleX), y0 / cast(s32, scaleY)) : frame.lumaAtMutable(x0, y0)
+            let left    = cast(u64, (x0 / cast(s32, scaleX)) + cast(s32, FramePadding))
+            let top     = cast(u64, (y0 / cast(s32, scaleY)) + cast(s32, FramePadding))
+            let plane   = component == 0 ? frame.luma.toSlice() : component == 1 ? frame.chromaB.toSlice() : frame.chromaR.toSlice()
+            let samples = plane[top * stride + left until]
             for row in cast(u64, height)
             {
                 for column in cast(u64, width)
@@ -259,7 +266,7 @@ impl Decoder
             .markExactBlocks(x0, y0, size)
         }
 
-        .fillBlocks(.intraModeY.buffer, x0, y0, size, IntraDc)
+        .fillBlocks(.intraModeY, x0, y0, size, IntraDc)
         .finishCodingUnit(x0, y0, size)
     }
 
@@ -320,7 +327,7 @@ impl Decoder
                 let x    = x0 + cast(s32, i) * pbSize
                 let y    = y0 + cast(s32, j) * pbSize
                 modes[slot] = .deriveIntraLumaMode(x, y, candidate[slot])
-                .fillBlocks(.intraModeY.buffer, x, y, pbSize, modes[slot])
+                .fillBlocks(.intraModeY, x, y, pbSize, modes[slot])
             }
         }
 
@@ -456,7 +463,7 @@ impl Decoder
         let half    = nCbS >> 1
         let quarter = nCbS >> 2
 
-        .fillBlocks(.intraModeY.buffer, x0, y0, nCbS, IntraDc)
+        .fillBlocks(.intraModeY, x0, y0, nCbS, IntraDc)
 
         var merge2Nx2N = false
         switch partMode
@@ -760,7 +767,7 @@ impl Decoder
     // Records the quantization parameter of a finished coding unit over the blocks it covers.
     private mtd finishCodingUnit(x0, y0, nCbS: s32)
     {
-        .fillBlocks(cast([*] u8, .qpY.buffer), x0, y0, nCbS, cast #bit(u8, cast(s8, .currentQp)))
+        .fillBlocks(.qpY, x0, y0, nCbS, cast #bit(u8, cast(s8, .currentQp)))
         .qpYPrev = .currentQp
     }
 
@@ -903,7 +910,7 @@ impl Decoder
                                (not isIntra or cast(u32, chromaMode) == lumaMode)
         if isCrossPredicted
         {
-            Memory.copy(ref .lumaResidual, ref .residual, cast(u64, block.size) * block.size * #sizeof(s32))
+            Slice.copy(.lumaResidual[until cast(u64, block.size) * block.size], .residual[until cast(u64, block.size) * block.size])
         }
 
         if isIntra
@@ -1091,36 +1098,36 @@ impl Decoder
     // Records whether one transform block held luma coefficients, which the loop filter reads.
     private mtd cbfLumaAt(x0, y0, size: s32, coded: bool)
     {
-        .fillBlocks(.cbfLuma.buffer, x0, y0, size, coded ? 1_u8 : 0_u8)
+        .fillBlocks(.cbfLuma, x0, y0, size, coded ? 1_u8 : 0_u8)
     }
 
     // Writes one value over every four-sample block a square region covers.
     //
     // A region is a power of two blocks wide, so a row is one store of that width up to eight
     // blocks and whole words past it.
-    private mtd fillBlocks(grid: [*] u8, x0, y0, size: s32, value: u8)
+    private mtd fillBlocks!{T}(grid: [..] T, x0, y0, size: s32, value: u8)
     {
         let blocks  = cast(u32, size) >> MinBlockLog2
         let stride  = cast(u64, .gridWidth)
         let pattern = cast(u64, value) * 0x0101010101010101
-        var line    = grid + .blockIndex(x0, y0)
+        var at      = .blockIndex(x0, y0)
         switch blocks
         {
         case 1:
-            line[0] = value
+            grid[at] = cast #bit(T, value)
 
         case 2:
             for _ in 2
             {
-                cast([*] u16, line)[0] = cast #wrap(u16, pattern)
-                line += stride
+                Slice.storeAt(grid, at, cast #wrap(u16, pattern))
+                at += stride
             }
 
         case 4:
             for _ in 4
             {
-                cast([*] u32, line)[0] = cast #wrap(u32, pattern)
-                line += stride
+                Slice.storeAt(grid, at, cast #wrap(u32, pattern))
+                at += stride
             }
 
         default:
@@ -1128,10 +1135,10 @@ impl Decoder
             {
                 for word in cast(u64, blocks >> 3)
                 {
-                    cast([*] u64, line)[word] = pattern
+                    Slice.storeAt(grid, at + word * 8, pattern)
                 }
 
-                line += stride
+                at += stride
             }
         }
     }

@@ -10,7 +10,6 @@
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /THIRDPARTY.md#gifdec
 
-#global #[Swag.StrictSafety]
 #global namespace Gif
 
 using Swag, Core, Core.Errors

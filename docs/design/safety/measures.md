@@ -673,3 +673,6 @@ was only refused where the closure runs. Same command and unit as above, before 
 **An exchange of two values that the checker cannot tell apart.** The code of each function of two pointers of one type that returns nothing is
 followed once, and a finding on it stops at the first operation that an exchange cannot have. `sema`, before / after: `core` 4,000.2 / 4,001.6,
 `gui` 38,076 / 38,099.
+
+**Exchanges of values with a move hook, and `core` `swap` made strict.** A hook that only writes its own object no
+longer stops the exchange from being read. `sema`, before / after: `core` 4,001.6 / 4,002.9, `gui` 38,099 / 38,070.

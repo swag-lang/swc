@@ -848,6 +848,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: The headless frame-timings command returns the identity of the measured request,
   including the simulation tick, origin revision and hosted submission serial when available.
   The command catalog and MCP tests query delayed measurements after a newer view completes.
+  The device-profile command exposes the negotiated Vulkan adapter and capabilities through
+  the same catalog, including whether startup has completed.
 - Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
   canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
   kind (switch, exclusive choice, step, action), its values, its availability on the current
@@ -1017,8 +1019,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   notification leave that pair intact. The timestamp measures the notification made by the
   presenter, which can occur while painting before hardware display.
 - Progress: The [offline presentation report](../tools/std/prism/profile/README.md#summarize-host-presentation-latency)
-  joins per-view trace events by request. It reports median, p95 and p99 from CPU submission to
-  the host notification along with counts of missing frame timings and missing notifications.
+  joins per-view trace events by request. It reports median, p95 and p99 separately from the
+  request and CPU submission to the host notification. Each distribution counts missing events
+  independently. A completed draw can provide its request time even when its GPU timing is pending.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

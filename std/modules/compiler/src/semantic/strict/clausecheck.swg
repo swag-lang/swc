@@ -272,6 +272,13 @@ private impl ClauseCheck
 
     mtd compare(function: u32)
     {
+        // Values that only change places owe nothing beside saying so. What the hook of a moved value makes it show of itself goes
+        // with it.
+        if .signatures.of(function).isExchange and saysExchange(.program, .signatures.of(function).clauses)
+        {
+            return
+        }
+
         let info      = ref .program.functions[function]
         let signature = .signatures.of(function)
         if not signature.isFound

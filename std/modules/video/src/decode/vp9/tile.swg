@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VP9 tile partitions.
 //! Role: Walks the partition tree of a tile and reads the coding choices of each block.
 //
@@ -62,6 +63,7 @@ impl Tile
     // Decodes the superblocks of one tile.
     mtd decode(bytes: [..] const u8, firstColumn, endColumn, firstRow, endRow: u32) fail
         where .reader.bytes keeps bytes
+        where .reader keeps bytes
     {
         .reader = try startRangeReader(bytes)
         .search.firstColumn = firstColumn * 8
@@ -69,7 +71,10 @@ impl Tile
         for row in firstRow until endRow
         {
             Slice.fill(.leftPartitions, 6)
-            Memory.clear(ref .leftResiduals[0, 0], #sizeof(.leftResiduals))
+            for plane in 3
+            {
+                Slice.clear(.leftResiduals[plane])
+            }
             for column in firstColumn until endColumn
             {
                 try .readPartitions(column * 8, row * 8, 3)
@@ -79,6 +84,8 @@ impl Tile
 
     // Reads a square of `level`, zero for 8x8 through three for 64x64.
     private mtd readPartitions(column, row, level: u32) fail
+        where .above keeps me
+        where .left keeps .state.previousGrid
     {
         let state = .state
         if column >= state.columns or row >= state.rows
@@ -317,8 +324,7 @@ impl Tile
         leftSize  = left ? leftSize : aboveSize
 
         let context       = cast(u32, aboveSize + leftSize > largest)
-        let probabilities = cast([*] const u8, ref .state.context.transform[largest - 1, context, 0])
-        while block.transform < largest and try .reader.read(probabilities[block.transform])
+        while block.transform < largest and try .reader.read(.state.context.transform[largest - 1, context, block.transform])
         {
             block.transform += 1
         }

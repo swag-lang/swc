@@ -709,15 +709,22 @@ impl StrictWorker
         .memory.check(ref function, findings)
         if signatures.of(index).isExchange
         {
-            // Its values only change places: none of them ends, even while one of them is in a variable.
-            var kept = first
-            for i in first until findings.count where findings[i].id != .StrictErrEndedView
+            // Its values only change places: none of them ends, even while one of them is in a variable. One that says that each
+            // keeps the other, and that values end, says all that a caller of two places has to know: no other clause is owed.
+            let isSaid = saysExchange(program, signatures.of(index).clauses)
+            var kept   = first
+            for i in first until findings.count
+                where findings[i].id != .StrictErrEndedView and (not isSaid or findings[i].id != .StrictErrMissingClause)
             {
                 findings[kept] = findings[i]
                 kept += 1
             }
 
             findings.resize(kept)
+            if isSaid
+            {
+                .memory.silentFindings.resize(silent)
+            }
         }
 
         .threads.check(ref function, findings)

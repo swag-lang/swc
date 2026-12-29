@@ -176,6 +176,12 @@ impl ViewCommands
         title: "View Status",
         description: "Read request progress, presentation notifications, regional mesh draws and the latest failure."}
 
+    // Reads the selected Vulkan adapter and enabled capabilities as a [[Prism.ViewDeviceProfile]].
+    const DeviceProfile = Commands.Spec{
+        name: "prism.view.deviceProfile",
+        title: "Device Profile",
+        description: "Read whether the view opened its device, its adapter UUID, queue families, and enabled features and extensions."}
+
     // Reads the current scene's [[Prism.ViewCookStats]].
     const CookStats = Commands.Spec{
         name: "prism.view.cookStats",
@@ -340,6 +346,14 @@ impl ViewCommands
                     if receive
                     {
                         try receive(provider.view.status())
+                    }
+                }},
+            {spec: DeviceProfile, invoke: func|provider = me|(name, arguments, receive) fail
+                {
+                    try requireNoArguments(name, arguments)
+                    if receive
+                    {
+                        try receive(provider.view.deviceProfile())
                     }
                 }},
             {spec: CookStats, invoke: func|provider = me|(name, arguments, receive) fail

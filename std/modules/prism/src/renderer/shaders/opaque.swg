@@ -35,6 +35,10 @@ func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
             let losing = smoothstep(0.1, 0.55, -state.z)
             let short  = 1 - smoothstep(ShortHistory, LongHistory, state.x)
             result.uncertainty  = Swag.max(0.55 * short, recent * mix(0.24_f32, 0.45, losing))
+            // A corner clips the gather's support along both screen edges.
+            let room = Swag.min(at.xy, frame.viewport.xy - at.xy)
+            let corner = 1 - smoothstep(12, 56, Swag.max(room.x, room.y))
+            result.cornerUncertainty = corner * short * recent
             result.needsDiffuse = result.uncertainty > 0 or result.indirect.w < 0.998     // A half float rounds a full history below one.
         }
     }

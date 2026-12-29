@@ -1171,7 +1171,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: `sort.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
 
-### design.safety.023 — A list that ends can end an object with no type that it cannot own
+### design.safety.024 — A list that ends can end an object with no type that it cannot own
 
 - Tags: #safety #compiler
 - Problem: in the sources of `gui`, most of the views that `create` ends are refused through an object that has no type, such as the one behind an

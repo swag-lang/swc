@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if Core.WINDOWS
 
 using Core, Win32
@@ -25,23 +26,32 @@ namespace WinFsp
     {
         let keyName   = Utf16.toZeroTerminated("Software\\WinFsp")
         var key: HKEY = null
-        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyName.buffer, 0, KEY_READ | KEY_WOW64_32KEY, ref key) != 0
+        #[Swag.Trusted("The name ends with a zero, and the system writes the handle in the variable")]
         {
-            return ""
+            if RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyName.buffer, 0, KEY_READ | KEY_WOW64_32KEY, ref key) != 0
+            {
+                return ""
+            }
         }
 
+        #[Swag.Trusted("This closes the key that was just opened, once")]
         defer discard RegCloseKey(key)
 
         let valueName = Utf16.toZeroTerminated("InstallDir")
         var directory: [MAX_PATH + 1] u16
         var size      = cast(u32, (MAX_PATH * #sizeof(u16)))
         var kind:      u32
-        if RegQueryValueExW(key, valueName.buffer, null, ref kind, cast(*u8, directory.buffer), ref size) != 0 or kind != REG_SZ
+        var root: String
+        #[Swag.Trusted("The system writes at most 'size' bytes, which leave the last element of the zeroed buffer as the end of the text")]
         {
-            return ""
+            if RegQueryValueExW(key, valueName.buffer, null, ref kind, cast(*u8, directory.buffer), ref size) != 0 or kind != REG_SZ
+            {
+                return ""
+            }
+
+            root = stringFromWide(directory.buffer)
         }
 
-        let root = stringFromWide(directory.buffer)
         if not Path.isRooted(root)
         {
             return ""
@@ -73,8 +83,13 @@ namespace WinFsp
         }
 
         var system: [MAX_PATH] u16
-        try SHGetSpecialFolderPathW(null, system.buffer, CSIDL_SYSTEM, FALSE)
-        let installer = Path.combine(stringFromWide(system.buffer), "msiexec.exe")
+        var installer: String
+        #[Swag.Trusted("The system writes a path of at most 'MAX_PATH' elements with its final zero")]
+        {
+            try SHGetSpecialFolderPathW(null, system.buffer, CSIDL_SYSTEM, FALSE)
+            installer = Path.combine(stringFromWide(system.buffer), "msiexec.exe")
+        }
+
         var process   = try Env.startProcess({fileName: installer, arguments: ["/i", package, "/norestart"],
                                               workingDirectory: directory, consoleWindow: false})
         let status = try process.waitForExit()

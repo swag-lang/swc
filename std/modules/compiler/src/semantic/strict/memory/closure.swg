@@ -392,6 +392,29 @@ impl MemoryChecker
         return true
     }
 
+    // Refuses a closure that keeps what a parameter shows in what it captured, or in a variable of the program. The type of a closure does not
+    // say this, so that who calls it through its type would not know that the argument stays. The body tells it where the closure is made.
+    private mtd judgeKeeper(at, function: u32)
+    {
+        let program = unwrap .program
+        let info    = ref program.functions[function]
+        for ref fact in .signatures!.of(function).found where fact.kind == .Keeps and
+                                                              fact.source.root == .Param and
+                                                              fact.source.index < info.paramCount
+        {
+            let isCaptured = fact.place.root == .Param and fact.place.index == info.paramCount
+            if not isCaptured and fact.place.root != .Global
+            {
+                continue
+            }
+
+            let name  = program.names.get(program.params[info.firstParam + fact.source.index].name)
+            let holder = isCaptured ? "what it captured" : "a variable of the program"
+            .report(.StrictErrEscapingView, at, {"param", String.from(name)}, {"what", String.from(holder)})
+            return
+        }
+    }
+
     // Proves what each closure that the function makes says of the values that it captures. The graph has all the stores of the function, those
     // that come after the closure is made too.
     private mtd judgeCreations()

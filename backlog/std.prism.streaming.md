@@ -941,6 +941,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   from 17.27–25.20 ms. The append batches still have spikes when resident arrays grow.
   The replay isolates CPU array work. Focus queries are checked through a pending Vulkan
   publication as well as an out-of-order proxy compaction.
+- CPU proxy array growth: Vulkan reserves larger arrays on the renderer and copies the
+  resident prefix on a worker during the batch's coalescing interval. The old geometry
+  stays available until the new storage is ready. Retirement still runs if its staged
+  proxy is withdrawn. In a paired llvmpipe replay of a 24 MiB vertex-array growth, the
+  longest service call at a 16 ms interval falls from a median 15.93–26.98 ms to
+  8.14–9.46 ms. Both paths publish in a median of three calls. Elapsed publication is
+  43.99–45.56 ms against 50.36–61.38 ms before. An unpaced drain control reduced peak
+  service time while increasing elapsed publication. Native validation covers retained
+  geometry, withdrawal, teardown and subsequent publication.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source
@@ -1146,21 +1155,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 
 - Tags: #feature #optim #memory #gpu #image #archive #3d #streaming
-- Next: Lend mapped upload ranges to `Streaming.Loader.requestInto` for the
-  upload-ready cluster resources. Validate the pages in place and record Vulkan
-  buffer copies into `ClusterPagePool`. Keep each range alive through transfer
-  completion and account for it in the staging budget.
-  Compare raw mapped reads with CPU Zstd and ordinary staged copies at equal
-  page coverage. Count storage amplification, CPU bytes copied, mapped padding and
-  p99 submission delay. Delay a transfer while reusing its source pack and test
-  misalignment, truncation and fallback without exposing an incomplete destination.
+- Next: Compare raw mapped reads, ordinary raw staging and CPU Zstd at equal
+  page coverage on physical storage. Count storage amplification, CPU bytes copied,
+  mapped padding and p99 submission delay with cold and warm caches. Replace the
+  source pack while a transfer is pending and exercise misaligned reads and fallback.
 - Done when: eligible cluster pages reach the pool with identical bytes and
   draw results, with no CPU decompression or intermediate CPU copy into
   upload memory. Compare time to the first drawable cut, CPU streaming time
   and bytes read against the Zstd path with cold and warm file caches.
-- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index
-  pages as independently verified raw chunks under a separate recipe key.
-  The mapped texture path already borrows upload memory for reads.
+- Evidence: `CookOptions.rawMeshPages` stores the pool's final 16-bit-index pages
+  as raw chunks under a separate recipe key. Vulkan can read into a mapped upload
+  buffer, verify the chunk and page in place, and copy directly to the pool. The
+  shared staging budget charges the mapped range until the last read or transfer releases it.
 - Related: std.prism.streaming.040, std.prism.streaming.083
 
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory

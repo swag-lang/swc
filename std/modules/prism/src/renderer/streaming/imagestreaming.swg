@@ -207,7 +207,7 @@ internal struct StreamedImage
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
     recovering:   bool                             // Whether it is paused but reads its tail again, which a refused allocation took.
     requests:     Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
-    mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
+    mapped:       Array!{maybe *MappedUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
     cookFile:     File.FileInfo                    // What the file at `cookPath` was when its header was requested.
@@ -294,7 +294,7 @@ internal struct ImageStreaming
     keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
-    uploads:           ImageUploadPool
+    uploads:           MappedUploadPool
     untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     updateMicros:      u64
     headerMicros:      u64

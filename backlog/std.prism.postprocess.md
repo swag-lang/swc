@@ -234,9 +234,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
 
 - Tags: #feature #gpu #rendering #3d
-- Next: Pulse a local light, move an occluder, reverse the noise wind and cut the camera
-  independently. Compare previousCell against fresh radiance and extinction. Evaluate time-based
-  filter weights, local rejection and motion compensation for advected noise.
+- Next: Reverse the noise wind and cut the camera independently. Compare previousCell against
+  fresh radiance and extinction. Evaluate motion compensation for advected noise and compare
+  reopening a local shadow and moving a directional shadow against fresh radiance.
 - Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
   different speeds. The blend floor uses a per-frame weight.
 - Progress: An edit to the direct lights temporarily speeds up the scattering history where
@@ -253,6 +253,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   In four alternating lavapipe runs per scene at 960 × 540, median injection time was 47.88 to
   48.02 ms during the sweep and 39.38 to 38.22 ms at rest. Whole-frame medians were 108.12 to
   109.15 ms and 103.44 to 102.70 ms. These differences are within the spread between runs.
+- Progress: A moved occluder also speeds up darkening where the existing local shadow sample
+  accounts for the lost light. Other cells keep their normal blend. The shader uses the shadow
+  sample it already reads and the same history volume.
+- Evidence: In a 45-frame Vulkan replay at 720 × 405 and 60 Hz, mean absolute linear luminance
+  error against current-frame fog in the amber beam's shadow fell from 1.835 to 0.073 points
+  while the panel was closed and from 1.453 to 0.859 points over the full replay. The disjoint
+  blue beam and a separate stationary replay match pixel for pixel.
+  In a separate native test the residual glow at 67 ms fell from 81% to 12% of the initial
+  drop. Four paired lavapipe runs per scene at 720 × 405 swapped the assigned CPU cores and
+  measured 45 frames per run. Median paired changes for injection and the whole frame were
+  −0.6% and +1.7% in motion, and −2.3% and +1.2% at rest. The motion injection pairs ranged
+  from −5.3% to +25.2%.
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.

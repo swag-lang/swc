@@ -3,6 +3,7 @@
 //! Not supported: A track of several channels that holds more than one group, and positions that WAVE has no name for.
 //! Role: This file tells which tracks make one sound, and where its channels go.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mxf
 #global internal
 
@@ -12,6 +13,7 @@ using Core, Audio
 #[Swag.NoCopy]
 struct SoundPart
 {
+    #[Swag.View]
     track:    maybe *const EssenceTrack
     sound:    TimedSound
     listed:   u64            // Its place in the list of tracks.
@@ -92,6 +94,8 @@ private func orderOf(positions: [..] const u32)->Array!{u8}
 
 // Takes what the labels of the track state about its channels.
 func readChannels(packets: *const Index, part: *SoundPart)
+    where ends part.sound.channelOrder
+    where ends part.sound.language
 {
     let description = part.track!.description
     if not description
@@ -207,6 +211,7 @@ func placeTogether(parts: [..] const SoundPart, members: [..] const u64, layout:
     where ends layout.marks
     where ends sound.anchors
     where ends sound.packets
+    where ends sound.config
 {
     const PieceFrames = 65_536_u64
     let sampleSize = cast(u64, Audio.pcmSampleBits(sound.encoding) / 8)

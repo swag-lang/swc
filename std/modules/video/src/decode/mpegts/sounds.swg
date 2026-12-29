@@ -3,6 +3,7 @@
 //! Not supported: MPEG Layer I, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
 //! Role: This file builds the packet table of one sound track while the stream is read once.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -70,6 +71,18 @@ impl SoundIndex
         where ends .layout.checkpoints
         where ends .times
         where ends clock.epochs
+        where ends .anchors
+        where ends .held
+        where ends .config
+        where ends .packets
+        where ends .undescribed
+        where .layout.checkpoints apart from span
+        where .times apart from span
+        where .anchors apart from span
+        where .held apart from span
+        where .config apart from span
+        where .packets apart from span
+        where .undescribed apart from span
     {
         if not span.follows
         {
@@ -98,7 +111,17 @@ impl SoundIndex
     }
 
     // Reads the frames whose successor will not come to confirm them.
-    mtd finish(clock: *ProgramClock) fail => try .readFrames(clock, isLast: true)
+    mtd finish(clock: *ProgramClock) fail
+        where ends .anchors
+        where ends .config
+        where ends .held
+        where ends .packets
+        where ends .times
+        where ends .undescribed
+        where ends clock.epochs
+    {
+        try .readFrames(clock, isLast: true)
+    }
 
     // Reports whether the stream really is what its type says. The start of a frame is only two
     // bytes, which other data shows by accident.

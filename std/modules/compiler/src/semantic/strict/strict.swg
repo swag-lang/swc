@@ -219,6 +219,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
+    resolveExecutors(program)
     let size = sizeOf(program)
     defer Swag.assert(sizeOf(program) == size, "a checker changed the program that it reads")
     var copies: DebugCopies

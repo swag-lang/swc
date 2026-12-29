@@ -384,6 +384,7 @@ struct RequestDesc
     profileAsset: string = ""
     profileStage: string = "Decode streamed asset"
     profileType:  ProfileAssetType = .Unspecified
+    verifyBorrowedChunks: bool
     cookMemory:   Shared!{Cook.MemoryCharge}
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
@@ -763,12 +764,16 @@ impl Loader
     // The callback must neither block nor call the loader.
     mtd requestInto(desc: RequestDesc, destination: [..] u8, released: func||())->Request
     {
-        Swag.assert(desc.size != 0 and
-                    desc.size <= destination.count and
-                    desc.codec == .None and
-                    not desc.key and
-                    not desc.decode,
-                    "a read into caller memory needs an unshared byte range")
+        Swag.assert(not desc.key, "a read into caller memory needs an unshared byte range")
+        return .requestIntoOrJoin(desc, destination, released)
+    }
+
+    // Borrows the destination for a new load. If the key already has a load,
+    // joins it and returns the unused destination before the call ends.
+    internal mtd requestIntoOrJoin(desc: RequestDesc, destination: [..] u8, released: func||())->Request
+    {
+        Swag.assert(desc.size != 0 and desc.size <= destination.count and desc.codec == .None and not desc.decode,
+                    "a read into caller memory needs a nonempty byte range")
         return .startRequest(desc, destination, released)
     }
 
@@ -1341,6 +1346,11 @@ private impl Loader
                 }
                 else
                 {
+                    if let release = released
+                    {
+                        release()
+                    }
+
                     return .joinEntry(entry, desc.priority)
                 }
             }
@@ -1372,6 +1382,7 @@ private impl Loader
         entry.read.outputSize          = desc.codec == .None ? desc.size : desc.outputSize
         entry.read.destination         = destination
         entry.read.borrowedDestination = destination.count != 0
+        entry.read.verifyBorrowedChunks = desc.verifyBorrowedChunks
         entry.releaseDestination       = released
         entry.skipped                  = desc.skipped
         entry.parameters.add(desc.parameters)

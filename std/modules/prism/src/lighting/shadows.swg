@@ -5,8 +5,8 @@ using Core, Core.Math, Core.Threading
 // How a [[Prism.Renderer]] draws the shadows of its lights.
 //
 // Every shadow is drawn into one square depth atlas, within a fixed budget. Each directional light
-// gets `cascadeCount` cascades of `cascadeSize` texels. Point and spot lights then get tiles by
-// how much of the screen they may light, the largest first, from `localMaxSize` down to
+// gets `cascadeCount` cascades of `cascadeSize` texels. Local lights then get tiles by peak
+// intensity weighted by their coverage of the viewport, from `localMaxSize` down to
 // `localMinSize` texels, until `localViews` views are drawn or the atlas is full; a spot light
 // takes one view, every other local light six, one per cube face around its center, but for the
 // faces wholly behind a one-sided rect or disk light, which lights nothing they see. Lights left
@@ -1089,13 +1089,44 @@ private impl ShadowMaps
         }
     }
 
+    // Measures the overlap of a local light's projected sphere with one axis of the viewport.
+    func localCoverageAxis(center, depth, radius, tangent, shift, near, far: f32, orthographic: bool)->f32
+    {
+        var low  = center - radius
+        var high = center + radius
+        if not orthographic
+        {
+            if depth - radius >= near
+            {
+                // In the plane of this axis and depth, the two view rays tangent to the circle
+                // give the projection's extremes. This also accounts for off-axis perspective.
+                let base   = (depth - radius) * (depth + radius)
+                let middle = center * depth / base
+                let half   = radius * Math.sqrt(base + center * center) / base
+                low  = middle - half
+                high = middle + half
+            }
+            else
+            {
+                // Across the near plane, project the depth-clipped box around the sphere.
+                // Its interval stays conservative even when the light wraps around the eye.
+                let end = Math.min(depth + radius, far)
+                low  /= low < 0 ? near : end
+                high /= high > 0 ? near : end
+            }
+        }
+
+        return Math.clamp(high / tangent - shift, -1.0, 1.0) - Math.clamp(low / tangent - shift, -1.0, 1.0)
+    }
+
     // Gives views to local lights, the most important first, within the budget.
     mtd planLocalLights(grid: *LightGrid, settings: ShadowSettings)
     {
         .requests.clear()
         .requests.reserve(grid.bounds.count)
-        let width  = cast(f32, grid.view.width)
-        let height = cast(f32, grid.view.height)
+        let height   = cast(f32, grid.view.height)
+        let near     = grid.view.nearPlane
+        let far      = grid.view.farPlane
         let centered = grid.shift.isZero()
         for bound, index in grid.bounds where bound.visible and (centered or bound.onScreen)
         {
@@ -1111,13 +1142,16 @@ private impl ShadowMaps
                 }
             }
 
-            // The pixels its sphere spans, the whole screen once the camera is inside it.
+            let widthOnScreen  = localCoverageAxis(c.x, c.z, bound.radius, grid.tanX, grid.shift.x, near, far, grid.orthographic)
+            let heightOnScreen = localCoverageAxis(c.y, c.z, bound.radius, grid.tanY, grid.shift.y, near, far, grid.orthographic)
+            let intensity      = grid.locals[index].peakIntensity()
+
+            // Keep tile resolution tied to the unclipped footprint so a lamp keeps the same
+            // shadow texel density as its influence enters or leaves the edge of the view.
             let distance = c.length()
             let pixels   = grid.orthographic ? bound.radius / grid.tanY * height :
                            distance > bound.radius ? bound.radius / distance / grid.tanY * height : height * 4
-            let area      = Math.min(pixels, width) * Math.min(pixels, height)
-            let intensity = grid.locals[index].peakIntensity()
-            .requests.add(ShadowRequest{cast(u32, index), pixels, cast(f64, intensity) * area})
+            .requests.add(ShadowRequest{cast(u32, index), pixels, cast(f64, intensity) * widthOnScreen * heightOnScreen})
         }
 
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :

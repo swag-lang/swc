@@ -64,6 +64,7 @@ impl IImageSignatureProbe for ImageReaderSpecificSignatureDecoder
 }
 
 struct ImageReaderMixedDepthDecoder {}
+var g_ExpectedProbeBytes: maybe [*] const u8
 
 impl IImageDecoder for ImageReaderMixedDepthDecoder
 {
@@ -73,8 +74,14 @@ impl IImageDecoder for ImageReaderMixedDepthDecoder
 
 impl IImageSetDecoder for ImageReaderMixedDepthDecoder
 {
-    mtd impl open(_: [..] const u8, _: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(bytes: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
+        if g_ExpectedProbeBytes
+        {
+            Swag.require(bytes.buffer == g_ExpectedProbeBytes)
+            Swag.require(not options.decodePixels and not options.decodeMetadata)
+        }
+
         var result: #returntype
         result.canvasWidth  = 1
         result.canvasHeight = 1
@@ -382,6 +389,16 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         let inputError = inputErrorOutcome.value()
         Swag.require(inputError != null)
         let bytes = expect File.readAllBytes(getTestFixturePath(name))
+        let header = expect ImageReader.probe(name, bytes.toSlice())
+        Swag.require(header.representativeIndex == probe.info.representativeIndex)
+        Swag.require(header.canvasWidth == probe.info.canvasWidth and header.canvasHeight == probe.info.canvasHeight)
+        Swag.require(header.frames.count == probe.info.frames.count)
+        for ref frame, index in header.frames
+        {
+            let expected = ref probe.info.frames[index]
+            Swag.require(frame.width == expected.width and frame.height == expected.height and frame.pixelFormat == expected.pixelFormat)
+        }
+
         for length in [0_u64, 4, 12]
         {
             var truncatedErrorOutcome: Swag.Error
@@ -614,4 +631,19 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
             Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
         }
     }
+}
+
+// A metadata probe gives a multi-image decoder the caller's original bytes and uses the same limits.
+#test
+{
+    Image.registerDecoder!{ImageReaderMixedDepthDecoder}()
+
+    let bytes: [4] u8 = [2, 0, 0, 0]
+    g_ExpectedProbeBytes = bytes.buffer
+    defer g_ExpectedProbeBytes = null
+    let info = expect ImageReader.probe("sample.mixeddepthanimation", bytes)
+    Swag.require(info.frames.count == 2 and info.frames[1].pixelFormat == .RGBA16)
+    requireError(try ImageReader.probe("sample.mixeddepthanimation", bytes, {maxFrames: 1}), UnsupportedFormatError)
+    requireError(try ImageReader.probe("sample.mixeddepthanimation", bytes, {maxInputBytes: 3}), UnsupportedFormatError)
+    requireError(try ImageReader.probe("sample.mixeddepthanimation", bytes, {maxRetainedBytes: #sizeof(ImageFrameInfo)}), UnsupportedFormatError)
 }

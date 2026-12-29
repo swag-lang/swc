@@ -281,6 +281,47 @@ func requireConflict(source: string)
     }
 }
 
+// A fixed copy or clear must account for its entire range. The last byte
+// can reach a borrowed field even when the first one is free.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        struct Row { first: Item, middle: Item, last: Item }
+        var source = Item{7, 9}
+        #[Swag.NoInline]
+        func update(first: Item, target: *Item, last: Item)->u64
+        {
+            %
+            return first.a + last.b
+        }
+        #main
+        {
+            var row = Row{first: {11, 12}, middle: {1, 2}, last: {13, 14}}
+            Swag.print(update(row.first, %, row.last), row.middle.b)
+        }
+
+        """
+    for operation, i in ["Swag.memcpy(target, ref source, 16)", "Swag.memset(target, 0, 16)"]
+    {
+        let apart   = Format.toString(Source, operation, "ref row.middle")
+        let parsed  = ParsedSources.from([apart.toString()])
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+        requireCall(ref lowered.module, "update", false)
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        Swag.require(process.exitCode() == 0 and process.standardOutput() == (i == 0 ? "259" : "250"))
+        for address in ["ref row.first", "cast(*Item, cast(u64, ref row.middle) + 1)"]
+        {
+            let overlap = Format.toString(Source, operation, address)
+            requireConflict(overlap.toString())
+        }
+    }
+}
+
 // The temporary's two writes need no protection after the read is proved harmless. Passing
 // its address to another function that saves it must keep both checks.
 #test

@@ -926,7 +926,7 @@ private impl BorrowReview
             case .Load:
                 continue
 
-            case .Call where inst.a == .guard:
+            case .Call where inst.a == .guard or inst.a == .range:
                 continue
 
             // The input addresses of a memory vector operation are only read.
@@ -960,15 +960,18 @@ private impl BorrowReview
             case .Copy, .Add where from.paramOf(inst.dst) == param:
                 continue
 
-            case .Store where inst.a == param and from.paramOf(inst.b) != param:
-                if inst.imm > bytes - offset
+            // The immediate is a displacement for a store, but the
+            // number of bytes for a fixed copy or clear.
+            case .Store, .MemZero, .MemCopy where inst.a == param and (inst.op != .Store or from.paramOf(inst.b) != param):
+                let distance = inst.op == .Store ? inst.imm : 0_u64
+                if distance > bytes - offset
                 {
                     return false
                 }
 
-                let start = offset + inst.imm
-                let limit = start + sizeOfWrite(inst)
-                if limit > bytes or start < end and first < limit
+                let start = offset + distance
+                let size  = sizeOfWrite(inst)
+                if size > bytes - start or start < end and first < start + size
                 {
                     return false
                 }

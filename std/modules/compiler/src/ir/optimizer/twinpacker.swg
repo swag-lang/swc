@@ -97,12 +97,14 @@ impl TwinPacker
             let block = function.blocks[number]
             let first = cast(u32, .code.count)
             let end   = block.first + block.count
+            let last  = function.terminatorOf(number)
+            let loops = last.op == .Branch and (last.a == number or last.b == number)
             var at    = block.first
             while at < end
             {
                 .findPart(function, at, end)
                 let next = .first + .count
-                if .count >= MinPart and .findTwins(function)
+                if .count >= MinPart and .findTwins(function, loops and at == block.first and next + 1 == end)
                 {
                     .writePart(function)
                     isChanged = true
@@ -352,7 +354,7 @@ private impl TwinPacker
 private impl TwinPacker
 {
     // Finds the twins of the part that make it faster, and tells whether there are some.
-    mtd findTwins(function: *IrFunction)->bool
+    mtd findTwins(function: *IrFunction, isLoop: bool)->bool
     {
         var stores = 0_u32
         for k in .count
@@ -381,7 +383,8 @@ private impl TwinPacker
             }
         }
 
-        let isFound = .twins.count != 0 and .breakCycles(function) and .leaveLosses(function)
+        let isFound = .twins.count != 0 and .breakCycles(function) and .leaveLosses(function) and
+                      (not isLoop or not .hasWholePairs(function))
         for k in .count
         {
             let dst = function.code[.first + k].dst
@@ -392,6 +395,44 @@ private impl TwinPacker
         }
 
         return isFound
+    }
+
+    // When the two fields follow the same operations throughout the loop, let the backend
+    // process several pairs at once. A vector of two here would prevent loop vectorization.
+    mtd hasWholePairs(function: *IrFunction)->bool
+    {
+        for k in .access where .steps[k].twins == NoValue
+        {
+            return false
+        }
+
+        for ref pair, i in .twins
+        {
+            if pair.isLeft or pair.isCrossed
+            {
+                return false
+            }
+
+            for k in pair.steps
+            {
+                let inst = ref function.code[.first + k]
+                if inst.op != .Store and .reads[inst.dst] != .used[inst.dst]
+                {
+                    return false
+                }
+            }
+
+            for k in 3_u32
+            {
+                let lanes = .operandOf(function, cast(u32, i), k)
+                if lanes[0] != lanes[1] and .sourceOf(lanes) == NoValue
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
     // Finds the next store that writes the number after the one of store `k`, or before.

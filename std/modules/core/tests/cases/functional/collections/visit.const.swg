@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Every collection can be visited through a constant borrow, in the order it promises.

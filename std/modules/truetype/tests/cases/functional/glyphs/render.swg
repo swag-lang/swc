@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -334,7 +335,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
     var points: [8] Vector = [{0, 0}, {256, 0}, {256, 1088}, {0, 1088},
                               {64, 64}, {64, 576}, {192, 576}, {192, 64}]
     var tags: [8] u8
-    Memory.set(ref tags[0], CURVE_TAG_ON, tags.count)
+    Slice.fill(tags, CURVE_TAG_ON)
     var contours: [2] s16 = [3, 7]
     face.glyph.beginLoad(0)
     face.glyph.outline = testOutline(points, tags, contours)

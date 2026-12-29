@@ -160,6 +160,10 @@ private impl Emitter
                 .clearVector(dst)
             }
 
+        case .ByteTable:
+            let high = op.imm + repeatLane(.I8, op.offset)
+            asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(.poolVector([op.imm, high, op.imm, high])))
+
         case .Broadcast:
             if not op.isPooled
             {
@@ -250,6 +254,32 @@ private impl Emitter
         return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
     }
 
+    // A running minimum or maximum tends to change fewer lanes on each pass. Testing the
+    // mask avoids a memory transaction even when the processor would issue an empty store.
+    mtd updatesExtreme(op: *const VectorOp)->bool
+    {
+        let ops  = .body.vectorOps.storage()
+        let test = ref ops[op.c]
+        if test.shape != .Binary or test.code.opcode != vectorCodeOf(.LtS, op.type).opcode
+        {
+            return false
+        }
+
+        let other = test.a == op.a ? test.b : test.b == op.a ? test.a : NoValue
+        if other == NoValue or ops[other].shape != .Load or ops[other].address == NoValue
+        {
+            return false
+        }
+
+        let a = .body.addresses[op.address]
+        let b = .body.addresses[ops[other].address]
+        return a.kind == b.kind and
+               a.base == b.base and
+               a.index == b.index and
+               a.scale == b.scale and
+               a.disp == b.disp
+    }
+
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -278,13 +308,30 @@ private impl Emitter
             return
         }
 
+        // When the first half changes, issue both masked stores without a second test.
+        var empty = 0_u32
+        if registers == 2 and
+           op.shape == .Store and
+           op.c != NoValue and
+           not op.imm and
+           .updatesExtreme(op)
+        {
+            let first  = ops[op.c].register(0)
+            let second = ops[op.c].register(1)
+            asm.vex(true, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
+            let active = asm.skipIf(.NotEqual)
+            asm.vex(true, .P66, .Op0F38, 0x17, second, NoReg, regOperand(second))
+            empty = asm.skipIf(.Equal)
+            asm.bind(active)
+        }
+
         for c in registers
         {
             let dst = op.regs[c]
             let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
             switch op.shape
             {
-            case .Constant, .Broadcast, .Accumulator, .Index:
+            case .Constant, .ByteTable, .Broadcast, .Accumulator, .Index:
                 return
 
             case .Widen:
@@ -341,7 +388,10 @@ private impl Emitter
                     .emitFetch(op, c, op.registers(copies), mem)
                 }
 
-                .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+                if sizeLog2(op.from) < 3
+                {
+                    .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+                }
 
             case .Fetch:
                 .emitFetch(op, c, op.registers(copies), mem)
@@ -358,6 +408,10 @@ private impl Emitter
                 {
                     let mask = ops[op.c].register(c)
                     asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                    if empty and c == 1
+                    {
+                        asm.bind(empty)
+                    }
                 }
                 else
                 {
@@ -546,6 +600,20 @@ private impl Emitter
         var low, high = mem
         low.disp  += cast(s32, first * count * stride)
         high.disp += cast(s32, (first + group) * count * stride)
+        if sizeLog2(op.from) == 3
+        {
+            // Read two pairs from each vector, ending the second read at the last requested quadword.
+            // VSHUFPD selects the even lanes of the first and odd lanes of the second, then VPERMQ
+            // puts the middle two quadwords in order.
+            high.disp -= 8
+            asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+            asm.vex(true, .P66, .Op0F, 0xC6, dst, dst, memOperand(high))
+            asm.byte(0x0A)
+            asm.vex(true, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
+            asm.byte(0xD8)
+            return
+        }
+
         if first + group == registers * 2 - 1
         {
             high.disp -= cast(s32, spareBytes(op, op.shape == .Fetch ? op.offset : 0))

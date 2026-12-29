@@ -241,6 +241,24 @@ private impl Vectorizer
 
         if least
         {
+            // `128 <= x` tests the sign bit of a byte and `x <= 127` tests its opposite.
+            let high      = greatestSigned(type) + 1
+            let left      = ref .body().vectorOps[a]
+            let right     = ref .body().vectorOps[b]
+            let testsHigh = left.shape == .Constant and left.imm == repeatLane(type, high)
+            let testsLow  = right.shape == .Constant and right.imm == repeatLane(type, high - 1)
+            if testsHigh or testsLow
+            {
+                let value = testsHigh ? b : a
+                let zero  = .constantOp(type, 0)
+                if not testsHigh
+                {
+                    deref isOpposite = not deref isOpposite
+                }
+
+                return .addOp(VectorOp{shape: .Binary, type: lanes, isMask: true, code: vectorCodeOf(.LtS, type), a: zero, b: value})
+            }
+
             // `a <= b` when `a` is the least of them.
             let minimum = extremumCodeOf(type, false, false)
             if minimum.opcode

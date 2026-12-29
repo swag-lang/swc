@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag
 
 #assert(Hash.xxHash64("") == 0xEF46_DB37_51D8_E999_u64)
@@ -40,7 +41,7 @@ using Swag
                 storage[offset + byteIndex] = cast(u8, (byteIndex * 37 + 11) & 0xFF)
             }
 
-            let input = Swag.makeSlice(cast([*] const u8, storage.buffer) + offset, Lengths[index])
+            let input = storage[offset until offset + Lengths[index]]
             Swag.require(Hash.xxHash64(input) == Hashes[index])
             Swag.require(Hash.xxHash64(input, 0x9E37_79B1_85EB_CA87_u64) == SeededHashes[index])
         }

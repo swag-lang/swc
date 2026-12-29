@@ -23,7 +23,7 @@ struct LoopUnroller
         vanishes:    Array!{bool}        // The value is a constant in the copies
         sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
         hasCalls:    Array!{bool}
-        isBranched:  Array!{bool}     // The loop has more branches than the one that ends it
+        limits:      Array!{u32}      // Budget left by the branches inside each loop
         isSearch:    Array!{bool}     // One of them leaves it: most turns may never run
         firstInner:  Array!{u32}      // Loops directly inside each one, as linked lists
         nextInner:   Array!{u32}
@@ -41,6 +41,7 @@ struct LoopUnroller
 
 private const MaxTurns        = 16_u32
 private const MaxSize         = 384_u32      // Instructions that replace a loop
+private const MaxCheckedSize  = 144_u32      // An overflow branch stays in every copy and can prevent inlining
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxOpenSize     = 160_u32      // The same, when these stay in the copies
@@ -105,7 +106,7 @@ impl LoopUnroller
 
             var turns: u32
             var size  = .measure(function, graph, loop, ref turns)
-            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .limits[loop]
             if size > limit and
                .firstInner[loop] != NoValue and
                not .isForDevice and
@@ -136,6 +137,17 @@ impl LoopUnroller
     }
 }
 
+private func branchLimit(function: *IrFunction, block: u32)->u32
+{
+    if function.blocks[block].count != 1 or not isStop(function, block)
+    {
+        return MaxBranchedSize
+    }
+
+    let reason = function.terminatorOf(block).imm
+    return reason == cast(u8, IrTrap.Bounds) ? MaxSize : reason == cast(u8, IrTrap.Overflow) ? MaxCheckedSize : MaxBranchedSize
+}
+
 // Turns.
 private impl LoopUnroller
 {
@@ -145,7 +157,7 @@ private impl LoopUnroller
         .definitions = graph.describeValues(function)
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
-        reset(ref .isBranched, count, false)
+        reset(ref .limits, count, MaxSize)
         reset(ref .isSearch, count, false)
         reset(ref .hasCalls, count, false)
         reset(ref .firstInner, count, NoValue)
@@ -190,13 +202,12 @@ private impl LoopUnroller
 
                 if inst.op == .Branch and .counters[loop].latch != i
                 {
-                    // An index check has no second path through the loop.
-                    // Keep the check in each copy so later turns can reuse
-                    // the first one when the index did not change.
-                    .isBranched[loop] = .isBranched[loop] or not (isIndexStop(function, inst.a) or isIndexStop(function, inst.b))
-                    .isSearch[loop]   = .isSearch[loop] or
-                                        not graph.isInLoop(inst.a, loop) or
-                                        not graph.isInLoop(inst.b, loop)
+                    // A trap has no second path through a turn. Repeated index checks can also disappear.
+                    let limit = Math.max(branchLimit(function, inst.a), branchLimit(function, inst.b))
+                    .limits[loop]   = Math.min(.limits[loop], limit)
+                    .isSearch[loop] = .isSearch[loop] or
+                                      not graph.isInLoop(inst.a, loop) or
+                                      not graph.isInLoop(inst.b, loop)
                 }
             }
         }
@@ -274,6 +285,18 @@ private impl LoopUnroller
             latch = block
         }
 
+        // A two-block loop can prepare the next turn after the test. Only the header may enter that block.
+        if function.terminatorOf(latch).op == .Jump
+        {
+            let from = graph.predecessorsOf(latch)
+            if from.count != 1 or from[0] != header or latch == header or graph.loopOf[latch] != loop
+            {
+                return Counter{}
+            }
+
+            latch = header
+        }
+
         let last = function.terminatorOf(latch)
         if last.op != .Branch or
            graph.loopOf[latch] != loop or
@@ -335,7 +358,7 @@ private impl LoopUnroller
             let isSum = sum != at and inst.a == compared
             if isSum or inst.dst == compared and at < test and .definitions!.block[last.dst] == latch
             {
-                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == graph.loops[loop].header, isSwapped: isSwapped}
+                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: graph.isInLoop(last.a, loop), isSwapped: isSwapped}
                 return .findStart(function, graph, ref result, loop) ? result : Counter{}
             }
         }
@@ -863,8 +886,19 @@ private impl LoopUnroller
             // The number of turns tells where the last instruction goes.
             let header = graph.loops[loop].header
             let isLast = turn + 1 == .turns[loop]
-            let target = isLast ? .targetOf(last.a == header ? last.b : last.a, loop, turn) : .targetOf(header, loop, turn + 1)
+            let next   = isLast == .counters[loop].stays ? last.b : last.a
+            let target = .targetOf(next, loop, next == header ? turn + 1 : turn)
             deref last = IrInst{op: .Jump, dst: NoValue, a: target, position: last.position}
+            return
+        }
+
+        // The block after the test belongs to this turn, but jumps to the next. Its last copy is unreachable.
+        if loop != NoValue and
+           last.op == .Jump and
+           last.a == graph.loops[loop].header and
+           turn + 1 < .turns[loop]
+        {
+            last.a = .targetOf(last.a, loop, turn + 1)
             return
         }
 

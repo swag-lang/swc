@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -19,7 +20,7 @@ using Swag, Core
         desktop[frame * 2 + 1] = -desktop[frame * 2]
     }
 
-    expect microphonePackets.pushFloat32(Swag.makeSlice(ref voice[0], voice.count), 0)
+    expect microphonePackets.pushFloat32(voice[to], 0)
     for index in 4
     {
         let tick = cast(u64, Math.round(cast(f64, index) * 1_024 * 10_000_000.0 / 48_000.0))
@@ -29,13 +30,13 @@ using Swag, Core
         }
         else
         {
-            expect systemPackets.pushFloat32(Swag.makeSlice(ref desktop[0], desktop.count), tick)
+            expect systemPackets.pushFloat32(desktop[to], tick)
         }
     }
 
     expect microphone.markLost(213_333)
     let resumedTick = cast(u64, Math.round(3.0_f64 * 1_024 * 10_000_000.0 / 48_000.0))
-    expect microphonePackets.pushFloat32(Swag.makeSlice(ref voice[0], voice.count), resumedTick)
+    expect microphonePackets.pushFloat32(voice[to], resumedTick)
 
     var microphoneTrack = expect CaptureAacTrack.create(ref microphone)
     var systemTrack     = expect CaptureAacTrack.create(ref systemOutput)
@@ -75,7 +76,7 @@ using Swag, Core
         signal[index] = cast(s16, index % 200)
     }
 
-    expect feeder.pushPcm16(Swag.makeSlice(ref signal[0], signal.count), 0)
+    expect feeder.pushPcm16(signal[to], 0)
     Swag.require(expect output.markSilentUntil(3 * 1_024) == 2 * 1_024)
     Swag.require(output.silentGapEnd() == 0)
     var track = expect CaptureAacTrack.create(ref output)
@@ -91,7 +92,7 @@ using Swag, Core
 
     Swag.require(not expect track.nextPacket(ref packet, ref info))
 
-    let placement = expect output.push(Swag.makeSlice(ref signal[0], signal.count),
+    let placement = expect output.push(signal[to],
                                        2 * 1_024 + 512)
     Swag.require(placement.discardedFrames == 512 and placement.acceptedFrames == 512)
     Swag.require(not expect track.nextPacket(ref packet, ref info))
@@ -99,7 +100,7 @@ using Swag, Core
     Swag.require(expect track.nextPacket(ref packet, ref info))
     Swag.require(info.startSample == 3 * 1_024 and info.syntheticFrames == 512)
     Swag.require(not info.sourceInterrupted and track.inputFrameCount() == 4 * 1_024)
-    let stale = expect output.push(Swag.makeSlice(ref signal[0], signal.count), 0)
+    let stale = expect output.push(signal[to], 0)
     Swag.require(stale.discardedFrames == 1_024 and stale.acceptedFrames == 0)
     Swag.require(output.pendingBlocks() == 0 and output.sampleEnd() == 4 * 1_024)
     Swag.require(expect output.markSilentUntil(3 * 1_024) == 0)
@@ -112,7 +113,7 @@ using Swag, Core
     var feeder = CapturePcmFeeder.create(ref queue)
     Swag.require(expect queue.markSilentUntil(10) == 10)
     const Late: [4] s16 = [11, 22, 33, 44]
-    expect feeder.pushPcm16(Swag.makeSlice(ref Late[0], Late.count), 8, true)
+    expect feeder.pushPcm16(Late[to], 8, true)
     var copied: Array!{s16}
     var info:   CaptureBlock
     Swag.require(queue.pop(ref copied, ref info))

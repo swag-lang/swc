@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func assertAesVector(keyText, expectedText: string)
@@ -45,7 +46,7 @@ func assertAesVector(keyText, expectedText: string)
     let expected  = hexBytes("69c4e0d86a7b0430d8cdb78070b4c55a")
     var aes       = expect Crypto.Aes.create(key.toSlice())
     var inPlace: [16] u8
-    Swag.memcpy(ref inPlace[0], ref plaintext[0], inPlace.count)
+    Slice.copy(inPlace[to], plaintext.toSlice())
     expect aes.encryptBlock(inPlace, inPlace)
     Swag.require(Crypto.constantTimeEqual(inPlace, expected.toSlice()))
     expect aes.decryptBlock(inPlace, inPlace)

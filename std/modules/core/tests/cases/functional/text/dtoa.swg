@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.

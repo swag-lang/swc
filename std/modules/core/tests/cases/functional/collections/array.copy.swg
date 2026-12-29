@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // An empty retained allocation copies as an independent empty array, including owning elements.

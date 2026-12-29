@@ -335,7 +335,84 @@ impl MemoryChecker
     // another one, the closure says that the two are apart, and the function that makes it proves this. Returns whether it is said.
     //
     // The closure must not give a view of anything of others to an object that outlives it: its function does not see this.
-    private mtd leaveToCreator(event: *const MemoryEvent, args: [..] const IrValue, shown: IrValue)->bool
+    private mtd leaveToCreator(event: *const MemoryEvent, args: [..] const IrValue, shown: IrValue)->bool =>
+        .leaveCaptureToCreator(event, args, .capturedValue(shown))
+
+    // The same for a view that the body reads after a call, when nothing but a variable that the closure captured by value shows it, such as
+    // the object behind a captured interface.
+    private mtd leaveViewToCreator(event: *const MemoryEvent, region: u32)->bool
+    {
+        if event.callee == NoValue or event.innerCount != 0 or .isEnd[event.at] or .isTrusted[event.at]
+        {
+            return false
+        }
+
+        let inst = ref (unwrap .code).code[event.at]
+        if inst.op != .Call and inst.op != .CallHost
+        {
+            return false
+        }
+
+        return .leaveCaptureToCreator(event, rangeOf(ref .code.arguments, inst.b, inst.imm), .captureShowing(region))
+    }
+
+    // Returns where the only variable captured by value that shows a region is among the captures, or `AnyOffset`. Nothing else leads to it.
+    private mtd captureShowing(region: u32)->u64
+    {
+        let goal = .graph.find(region)
+        let item = ref .graph.regions[goal]
+        if .captures == NoValue or item.firstAlias != NoValue or item.isMixed or item.flags != .Zero
+        {
+            return AnyOffset
+        }
+
+        let captures = .graph.find(.captures)
+        var at       = item.firstLink
+        while at != NoValue
+        {
+            let link = ref .graph.links[at]
+            if link.kind != .Shown or .graph.find(link.region) != captures
+            {
+                return AnyOffset
+            }
+
+            at = link.next
+        }
+
+        var result: u64 = AnyOffset
+        for ref other, i in .graph.regions where .graph.ups[i] == i
+        {
+            var word = other.firstWord
+            while word != NoValue
+            {
+                let shows = ref .graph.words[word]
+                word = shows.next
+                if .graph.find(shows.target) != goal
+                {
+                    continue
+                }
+
+                if i != captures
+                {
+                    return AnyOffset
+                }
+
+                let capture = .captureRange(.index, shows.offset).first
+                if capture == AnyOffset or
+                   result != AnyOffset and result != capture or
+                   .captureAtStart(.index, capture).isAddress
+                {
+                    return AnyOffset
+                }
+
+                result = capture
+            }
+        }
+
+        return result
+    }
+
+    private mtd leaveCaptureToCreator(event: *const MemoryEvent, args: [..] const IrValue, other: u64)->bool
     {
         // A closure in a circle of calls tells nothing to the function that makes it.
         let info = unwrap .info
@@ -366,7 +443,6 @@ impl MemoryChecker
         }
 
         let ended = .capturedValue(args[at], true)
-        let other = .capturedValue(shown)
         if ended == AnyOffset or other == AnyOffset or ended == other
         {
             return false

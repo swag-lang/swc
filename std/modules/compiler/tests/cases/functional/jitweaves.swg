@@ -296,3 +296,147 @@ private const Bytes = 1024
     buildWeave(ref module, .Reread, .I8, 3, 3, 0, 0)
     Swag.require(countLoops(ref module) == 0)
 }
+
+private enum TransferKind
+{
+    WriteBytes
+    ReadBytes
+    Swap
+}
+
+// Transfer each integer by taking it apart, assembling the bytes or swapping a whole load.
+private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: TransferKind, isSwap: bool)
+{
+    var b     = IrWriter.start(module, "transfer", .Void, [.I64, .I64, .I64, .I64])
+    let index = b.value(.I64)
+    b.copy(index, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let offset = b.op(.Mul, .I64, index, b.integer(.I64, size))
+    let from   = b.op(.Add, .I64, 0, offset)
+    let into   = b.op(.Add, .I64, 1, offset)
+    switch kind
+    {
+    case .WriteBytes:
+        let value = b.op(.Load, type, from)
+        for i in size
+        {
+            let shift = (isSwap ? size - 1 - i : i) * 8
+            let part  = shift ? b.op(.ShrU, type, value, b.integer(type, shift)) : value
+            b.store(.I8, b.op(.Add, .I64, into, b.integer(.I64, i)), b.op(.Truncate, .I8, part))
+        }
+
+    case .ReadBytes:
+        var value = NoValue
+        for i in size
+        {
+            let at    = b.op(.Add, .I64, from, b.integer(.I64, isSwap ? size - 1 - i : i))
+            let part  = b.op(.ExtendU, type, b.op(.Load, .I8, at))
+            let moved = i ? b.op(.Shl, type, part, b.integer(type, i * 8)) : part
+            value = i ? b.op(.Or, type, value, moved) : moved
+        }
+
+        b.store(type, into, value)
+
+    case .Swap:
+        b.store(type, into, b.op(.SwapBytes, type, b.op(.Load, type, from)))
+    }
+
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
+    b.begin(done)
+    b.ret(NoValue)
+}
+
+#test
+{
+    for type in [IrType.I16, .I32, .I64]
+    {
+        let size = type == .I16 ? 2_u32 : type == .I32 ? 4 : 8
+        for isSwap in [false, true]
+        {
+            for kind in [TransferKind.WriteBytes, .ReadBytes, .Swap] where kind != .Swap or (type != .I16 and isSwap)
+            {
+                var module: IrModule
+                buildTransfer(ref module, type, size, kind, isSwap)
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(countLoops(ref module) == 1)
+                let program = expect JitProgram.compile(ref module)
+                for count in [1_u64, 7, 8, 15, 16, 17, 61]
+                {
+                    for distance in [0_u64, 1, 7, 23, 512]
+                    {
+                        var bytes, wanted: [Bytes] u8
+                        for i in Bytes
+                        {
+                            bytes[i] = cast #wrap(u8, i * 167 + (i >> 5))
+                        }
+
+                        wanted = bytes
+                        for i in count
+                        {
+                            var lane: [8] u8
+                            for k in size { lane[k] = wanted[i * size + k] }
+                            for k in size { wanted[distance + i * size + k] = lane[isSwap ? size - 1 - k : k] }
+                        }
+
+                        discard cast(Loop, program.address(0))(ref bytes[0], ref bytes[distance], 0, count)
+                        Swag.require(bytes == wanted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Read either quadword of a pair, in order, even when the output overlaps the pairs.
+#test
+{
+    for type in [IrType.I64, .F64]
+    {
+        for field in [0_u64, 1]
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "take", .Void, [.I64, .I64, .I64, .I64])
+            let index = b.value(.I64)
+            b.copy(index, b.integer(.I64, 0))
+            let loop = b.addBlock()
+            let done = b.addBlock()
+            b.jump(loop)
+            b.begin(loop)
+            let from  = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 16)))
+            let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
+            let place = b.op(.Add, .I64, from, b.integer(.I64, field * 8))
+            b.store(type, into, b.op(.Load, type, place))
+            b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+            b.branch(b.op(.LtU, .I64, index, 3), loop, done)
+            b.begin(done)
+            b.ret(NoValue)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countLoops(ref module) == 1)
+            let program = expect JitProgram.compile(ref module)
+            for count in 1_u64 to 61
+            {
+                for distance in [0_u64, 1, 2, 3, 5, 13, 128]
+                {
+                    var values, wanted: [192] u64
+                    for i in values.count
+                    {
+                        values[i] = cast(u64, i) * #wrap 0x9E37_79B9_7F4A_7C15
+                    }
+
+                    wanted = values
+                    for i in count
+                    {
+                        wanted[distance + i] = wanted[i * 2 + field]
+                    }
+
+                    discard cast(Loop, program.address(0))(ref values[0], ref values[distance], 0, count)
+                    Swag.require(values == wanted)
+                }
+            }
+        }
+    }
+}

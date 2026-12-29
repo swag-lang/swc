@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Both transports share the standard FLAC quad layout. The explicit 4.0 comment
@@ -5,7 +6,7 @@ using Core
 #test
 {
     let pcm     = expect File.readAllBytes(audioGetTestFixturePath("flac-quad-20bit-250000.pcm"))
-    let samples = Swag.makeSlice(cast([*] const s16, pcm.storage()), pcm.count / #sizeof(s16))
+    let samples = audioPcm16Samples(pcm.toSlice())
     for extension in [".flac", ".oga"]
     {
         let untagged = Format.toString("flac-quad-20bit-250000%", extension)
@@ -13,7 +14,8 @@ using Core
         for index in 2
         {
             let name  = index ? tagged.toString() : untagged.toString()
-            let sound = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
+            let soundPath = audioGetTestFixturePath(name)
+            let sound = expect SoundFile.load(soundPath, preloadData: false)
             let mask  = index ? 0x0107_u32 : 0x0033_u32
             Swag.require(sound.numChannels() == 4 and sound.speakerChannelMask() == mask, name)
             var decoded: Array!{s16}
@@ -22,7 +24,7 @@ using Core
                 decoded.add(part)
                 return true
             })
-            Swag.require(Slice.equals(decoded.toSlice(), samples), name)
+            Swag.require(Slice.equals(decoded.toSlice(), samples.toSlice()), name)
         }
     }
 }

@@ -72,6 +72,10 @@ using Core
                         let first  = Swag.memcmp(ref a[1], ref b[1], size)
                         let second = Swag.memcmp(ref b[1], ref a[1], size)
                         if first >= 0 or second <= 0 { bad += 1 }
+                        if Swag.memcmp(ref a[1], ref b[1], size) == 0 { bad += 1 }
+                        if 0 == (Swag.memcmp(ref b[1], ref a[1], size)) { bad += 1 }
+                        if Swag.memcmp(ref a[1], ref b[1], size) != first { bad += 1 }
+                        if (Swag.memcmp(ref a[1], ref b[1], size) - first) != 0 { bad += 1 }
                         b[1 + at] = 0x80
                         if at + 1 < size { b[2 + at] = 0x80 }
                     }
@@ -80,6 +84,36 @@ using Core
             }
             """
     expectOutput(source, "0")
+}
+
+// Only a comparison that needs the order calls the routine that finds the first difference.
+#test
+{
+    let source =
+        """
+            func same(a, b: *u8, n: u64)->bool => (Swag.memcmp(a, b, n)) == 0
+            func other(a, b: *u8, n: u64)->bool => 0 != Swag.memcmp(a, b, n)
+            func less(a, b: *u8, n: u64)->bool => Swag.memcmp(a, b, n) < 0
+            func shifted(a, b: *u8, n: u64)->bool => Swag.memcmp(a, b, n) + 2 == 0
+            """
+    let file = SourceFile.fromText("test.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}])
+    Swag.require(program.errorCount == 0 and verifyModule(ref program.module).isValid())
+    var checked: u32
+    for ref function, i in program.module.functions
+    {
+        let equality = function.name == "same" or function.name == "other"
+        if equality or function.name == "less" or function.name == "shifted"
+        {
+            checked += 1
+            Swag.require(countOf(ref program.module, cast(u32, i), .MemEqual) == 1)
+            Swag.require(countOf(ref program.module, cast(u32, i), .Call) == (equality ? 0 : 1))
+        }
+    }
+
+    Swag.require(checked == 4)
 }
 
 // Gives what was there, for each size and sign, and accepts that nothing reads it.

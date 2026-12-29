@@ -67,7 +67,7 @@ private struct ValueBorrowExtent
     pad:  u64
 
     // Counts, by hashed 64-byte block, the open borrows touching the block or the one after it.
-    // A write of at most one block misses every borrow when its first block has a zero count.
+    // A zero count excludes borrows in both blocks when no wide borrow is open.
     blocks: [ValueBorrowBlockCells] u64
 }
 
@@ -410,7 +410,8 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
     return published & mask
 }
 
-// A short write can only touch its own block and the next. The first carries both counts.
+// A borrow marks the block before it too. One cell therefore suffices for
+// any write that fits in its first two blocks, including an aligned pair.
 #[Swag.Inline]
 private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bool
 {
@@ -423,7 +424,9 @@ private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bo
 #[Swag.Inline]
 func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
 {
-    if size <= 1_u64 << ValueBorrowBlockShift
+    const Block = 1_u64 << ValueBorrowBlockShift
+    // Even from the last byte of a block a write of Block + 1 still fits.
+    if size <= Block + 1 or size <= 2 * Block and size <= 2 * Block - (cast(u64, address) & (Block - 1))
     {
         let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
         if known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))

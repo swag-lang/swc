@@ -212,6 +212,25 @@ private func checkShape!{T}(shape: Shape, loop: Loop)
             Swag.require(into[i] == wanted[i], Format.toString("shape % count % element %", shape, count, i).toString())
         }
     }
+
+    // Empty masks before and after a single active lane must skip only their own store.
+    if shape == .Store or shape == .LongStore
+    {
+        for active in Count
+        {
+            var into: [Count] T
+            for i in Count
+            {
+                from[i] = i == active ? cast(T, -1) : Guard
+            }
+
+            discard loop(ref from, ref into, Count - 1)
+            for i in Count
+            {
+                Swag.require(into[i] == (i == active and i < Count - 1 ? cast(T, -1) : 0))
+            }
+        }
+    }
 }
 
 // The iterations of a loop with conditions work on vectors when what they skip can be masked.
@@ -246,5 +265,70 @@ private func checkShape!{T}(shape: Shape, loop: Loop)
         case .I32: checkShape!{s32}(shape, loop)
         default:   break
         }
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+private alias CheckedChain = func(s64, s64)->s64
+
+// Many checked additions in a row share two distant traps. Each addition
+// must still reach the right source position, including after a prior trap.
+#test
+{
+    const Steps = 48_u32
+    var module: IrModule
+    var b = IrWriter.start(ref module, "checked", .I64, [.I64, .I64])
+    var steps:  [Steps] u32
+    for ref block in steps
+    {
+        deref block = b.addBlock()
+    }
+
+    let even  = b.addBlock()
+    let odd   = b.addBlock()
+    var value = 0_u32
+    for next, i in steps
+    {
+        let sum   = b.op(.Add, .I64, value, 1)
+        let left  = b.op(.Xor, .I64, value, sum)
+        let right = b.op(.Xor, .I64, 1, sum)
+        let lost  = b.op(.LtS, .I64, b.op(.And, .I64, left, right), b.integer(.I64, 0))
+        b.branch(lost, i & 1 ? odd : even, next)
+        b.begin(next)
+        value = sum
+    }
+
+    b.ret(value)
+    for block, i in [even, odd]
+    {
+        b.begin(block)
+        b.trap(.Overflow)
+        b.function().code.backPtr().position = 100 + cast(u32, i)
+    }
+
+    Swag.require(verifyModule(ref module).isValid())
+    let program = expect JitProgram.compile(ref module)
+
+    // A short JO to a long JO must occur in this chain.
+    let code  = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    var found = false
+    for i in Swag.min(code.count - 1, 192_u64) where code[i] == 0x70 and code[i + 1] >= 128
+    {
+        let back = 256_u64 - code[i + 1]
+        if back <= i + 2 and code[i + 2 - back] == 0x0F and code[i + 3 - back] == 0x80
+        {
+            found = true
+            break
+        }
+    }
+
+    Swag.require(found)
+    let run = cast(CheckedChain, program.address(0))
+    for i in Steps
+    {
+        Swag.require(run(Swag.S64.Max - cast(s64, i), 1) == 0)
+        let trap = program.trap()
+        Swag.require(trap.reason == .Trap and trap.code == .Overflow and trap.position == 100 + (i & 1))
+        Swag.require(run(0, 1) == Steps and program.trap().reason == .None)
     }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Large translucent rectangles preserve the exact RGB blend across serial and row-parallel rendering.

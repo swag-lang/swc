@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -29,7 +30,7 @@ func checkPhaseEndurance(driftPpm: s32, referenceClockParts: u64)
     let tailCount = InputFrames - resampler.receivedFrames
     Swag.require(tailCount <= tail.count)
     var output: Array!{f32}
-    expect resampler.addFrames(Swag.makeSlice(ref tail[0], tailCount), ref output)
+    expect resampler.addFrames(tail[until tailCount], ref output)
     expect resampler.end(ref output)
 
     let accumulated = resampler.positionFrame * FractionUnit + resampler.positionPart

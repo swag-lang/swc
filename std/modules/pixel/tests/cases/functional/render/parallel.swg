@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Small draws must not start a worker pool merely to decide to render serially.

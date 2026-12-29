@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -16,7 +17,7 @@ using Swag
     Swag.require(not Guid64.tryParse("A1zz", ref guid))
     Swag.require(not Guid64.tryParse("0123456789ABCDE", ref guid))
     Swag.require(not Guid64.tryParse("0123456789ABCDEG", ref guid))
-    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(cast([*] const u8, ref guid.value), #sizeof(u64))))
+    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Slice.asBytes([guid.value])))
 
     guid.clear()
     Swag.require(guid.isNull())
@@ -31,7 +32,7 @@ using Swag
     Swag.require((expect Guid128.parse("01234567-89AB-CDEF-1032-547698BADCFE")) == guid)
     Swag.require(not Guid128.tryParse("0123456789ab-cdef-1032-547698badcfe", ref guid))
     Swag.require(not Guid128.tryParse("01234567-89ab-cdef-1032-547698badcfz", ref guid))
-    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(ref guid.bytes[0], 16)))
+    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(guid.bytes[to]))
 
     var copy = guid
     Swag.require(copy == guid)
@@ -86,28 +87,34 @@ struct Guid128Race
 
 func guid128RaceWorker(thread: *const Threading.Thread)
 {
-    let race = cast(*Guid128Race, unwrap thread.userParam)
-    discard Swag.atomicAdd(ref race.ready, 1)
-    while Swag.atomicLoad(ref race.start) == 0
+    #[Swag.Trusted("Only 'Thread.init' of a race runs this function, and the test waits for the thread before the value ends")]
     {
-        Threading.Thread.yield()
-    }
+        let race = cast(*Guid128Race, unwrap thread.userParam)
+        discard Swag.atomicAdd(ref race.ready, 1)
+        while Swag.atomicLoad(ref race.start) == 0
+        {
+            Threading.Thread.yield()
+        }
 
-    let slot = Swag.atomicAdd(ref race.next, 1)
-    race.drawn[slot] = Guid128.random()
+        let slot = Swag.atomicAdd(ref race.next, 1)
+        race.drawn[slot] = Guid128.random()
+    }
 }
 
 func guidRaceWorker(thread: *const Threading.Thread)
 {
-    let race = cast(*GuidRace, unwrap thread.userParam)
-    discard Swag.atomicAdd(ref race.ready, 1)
-    while Swag.atomicLoad(ref race.start) == 0
+    #[Swag.Trusted("Only 'Thread.init' of a race runs this function, and the test waits for the thread before the value ends")]
     {
-        Threading.Thread.yield()
-    }
+        let race = cast(*GuidRace, unwrap thread.userParam)
+        discard Swag.atomicAdd(ref race.ready, 1)
+        while Swag.atomicLoad(ref race.start) == 0
+        {
+            Threading.Thread.yield()
+        }
 
-    let slot = Swag.atomicAdd(ref race.next, 1)
-    race.drawn[slot] = Guid64.random().value
+        let slot = Swag.atomicAdd(ref race.next, 1)
+        race.drawn[slot] = Guid64.random().value
+    }
 }
 
 // Threads released together seed their generators within the same microsecond; each still draws

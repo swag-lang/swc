@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Command-stream goldens for the brush parameters carried by BindTexture0. A brush never

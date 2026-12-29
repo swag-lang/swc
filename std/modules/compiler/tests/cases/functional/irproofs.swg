@@ -473,3 +473,34 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5, 1)) }", Walk), .Overflow, 6, 27)
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 3, 1)) }", Walk), .Overflow, 6, 23)
 }
+
+// A narrow product may share an operand, and its low bits may themselves be truncated.
+#test
+{
+    for extension in [IrOp.ExtendU, IrOp.ExtendS]
+    {
+        for shared in [false, true]
+        {
+            var source: IrModule
+            var b       = IrWriter.start(ref source, "low", .I64, [.I64, .I64, .I64, .I64])
+            let x       = b.op(extension, .I64, b.op(.Truncate, .I8, 0))
+            let y       = b.op(extension, .I64, b.op(.Truncate, .I16, 1))
+            let product = b.op(.Mul, .I64, x, y)
+            let low     = b.op(.Truncate, .I32, product)
+            let part    = b.op(.Truncate, .I16, low)
+            let result  = b.op(.Xor, .I64, b.op(.ExtendU, .I64, part), shared ? y : 2)
+            b.ret(result)
+            Swag.require(verifyModule(ref source).isValid())
+            var module   = source
+            let function = ref module.functions[0]
+            var graph: FlowGraph
+            graph.build(function)
+            var products: ProductNarrower
+            Swag.require(products.run(function, ref graph))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(function.values[x] == .I32)
+            Swag.require(function.values[y] == (shared ? IrType.I64 : IrType.I32))
+            requireSame(241, ref source, ref module)
+        }
+    }
+}

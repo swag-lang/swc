@@ -168,9 +168,9 @@ func writeGuards(program: *Program)->[2] u32
 //
 // Look at all the functions after settleBorrows, including callbacks and the code of other threads.
 // Only the runtime can make calls outside the program, and a library can share its registry with its caller.
-func freeWrites(program: *Program)->[2] u32
+func freeWrites(program: *Program)->[3] u32
 {
-    let keep = [NoValue, NoValue]
+    let keep = [NoValue, NoValue, NoValue]
     if program.isLoaded or
        program.meetsOthers or
        program.hasRuntime or
@@ -179,7 +179,12 @@ func freeWrites(program: *Program)->[2] u32
         return keep
     }
 
-    let guards = writeGuards(program)
+    // A cached import can include unused functions that prevent this proof
+    // in one build but not the next. Keep the allocator's direct calls in
+    // both builds when other modules contribute code.
+    let checks   = writeGuards(program)
+    let registry = program.modules.count <= 1 ? runtimeEntry(program, "__valueBorrowWrite") : NoValue
+    let guards   = [checks[0], checks[1], registry]
     if guards == keep
     {
         return keep
@@ -550,6 +555,8 @@ private struct BorrowReview
     missing: HashSet!{u32}             // Functions of the module whose code comes later, about which nothing is known
     writes:  Array!{bool}              // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
+    indexed: u32 = NoValue             // Caller whose definitions are known
+    sites:   Array!{u32}               // Sole definition of each value of that caller
     depth:   u32                       // Number of functions being looked at
     enter:   u32                       // The function that tells the runtime that a call holds a value
     guard:   u32                       // The one that asks whether a write is free
@@ -771,12 +778,35 @@ private impl BorrowReview
         return false
     }
 
+    // Look up the addresses and sizes of all the calls in one pass over the caller.
+    // Review replaces only calls with no result, so these sites stay valid.
+    mtd indexCaller(code: *const IrFunction, caller: u32)
+    {
+        if caller == .indexed
+        {
+            return
+        }
+
+        .indexed = caller
+        reset(ref .sites, code.values.count, NoValue)
+        for ref inst, i in code.code where inst.dst != NoValue and inst.op != .Branch
+        {
+            .sites[inst.dst] = .sites[inst.dst] == NoValue ? cast(u32, i) : cast(u32, code.code.count)
+        }
+    }
+
     // Returns a value's only definition, or a Nop when it cannot be established within the budget.
     mtd const definition(code: *const IrFunction, value: u32, left: *u64)->IrInst
     {
-        if value < code.paramCount or code.code.count > deref left
+        if value < code.paramCount or value >= code.values.count or code.code.count > deref left
         {
             return {}
+        }
+
+        if .indexed != NoValue and code == ref .program.module.functions[.indexed]
+        {
+            let at = .sites[value]
+            return at < code.code.count ? code.code[at] : IrInst{}
         }
 
         deref left -= code.code.count
@@ -860,31 +890,60 @@ private impl BorrowReview
         return true
     }
 
-    // Returns a fixed offset into the slot. Dynamic indices and addresses that could run past
-    // the slot have no offset here.
-    mtd const fieldOffset(code: *const IrFunction, value, slot: u32, left: *u64)->u64
+    // Two fields must have known offsets to prove they are apart. A write to a
+    // private slot only needs an upper bound: a checked array index can reach
+    // at most the last element, even when the array itself is a field.
+    mtd const fieldOffset(code: *const IrFunction, value, slot: u32, left: *u64, maximum = false)->u64
     {
-        let bytes = code.slots[slot].size
-        var base  = .definition(code, value, left)
-        if base.op == .Copy
-        {
-            base = .definition(code, base.a, left)
-        }
-
+        const MaxSteps = 8
+        let bytes  = cast(u64, code.slots[slot].size)
+        var at     = value
         var offset = 0_u64
-        if base.op == .Add
+        for _ in MaxSteps
         {
-            let distance = .definition(code, base.b, left)
-            if distance.op != .Const or distance.imm > bytes
+            let base = .definition(code, at, left)
+            switch base.op
             {
+            case .SlotAddress:
+                return base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
+
+            case .Copy:
+                break
+
+            case .Add:
+                let distance = .definition(code, base.b, left)
+                var step     = distance.imm
+                if distance.op != .Const
+                {
+                    if not maximum or .indexed >= .program.marks.count
+                    {
+                        return Swag.U64.Max
+                    }
+
+                    let room = .program.marksOf(.indexed).roomOf(at, true)
+                    if room == 0
+                    {
+                        return Swag.U64.Max
+                    }
+
+                    step = room - 1
+                }
+
+                if step > bytes - offset
+                {
+                    return Swag.U64.Max
+                }
+
+                offset += step
+
+            default:
                 return Swag.U64.Max
             }
 
-            offset = distance.imm
-            base   = .definition(code, base.a, left)
+            at = base.a
         }
 
-        return base.op == .SlotAddress and base.a == slot and base.imm <= bytes - offset ? base.imm + offset : Swag.U64.Max
+        return Swag.U64.Max
     }
 
     // A replacement or a body supplied later can use the argument differently.
@@ -926,7 +985,7 @@ private impl BorrowReview
             case .Load:
                 continue
 
-            case .Call where inst.a == .guard:
+            case .Call where inst.a == .guard or inst.a == .range:
                 continue
 
             // The input addresses of a memory vector operation are only read.
@@ -960,15 +1019,18 @@ private impl BorrowReview
             case .Copy, .Add where from.paramOf(inst.dst) == param:
                 continue
 
-            case .Store where inst.a == param and from.paramOf(inst.b) != param:
-                if inst.imm > bytes - offset
+            // The immediate is a displacement for a store, but the
+            // number of bytes for a fixed copy or clear.
+            case .Store, .MemZero, .MemCopy where inst.a == param and (inst.op != .Store or from.paramOf(inst.b) != param):
+                let distance = inst.op == .Store ? inst.imm : 0_u64
+                if distance > bytes - offset
                 {
                     return false
                 }
 
-                let start = offset + inst.imm
-                let limit = start + sizeOfWrite(inst)
-                if limit > bytes or start < end and first < limit
+                let start = offset + distance
+                let size  = sizeOfWrite(inst)
+                if size > bytes - start or start < end and first < start + size
                 {
                     return false
                 }
@@ -1094,14 +1156,29 @@ private impl BorrowReview
     // A record local to the next call cannot publish the address to another caller.
     mtd const shortBorrow(code: *const IrFunction, at: u64, argument: u32)->bool
     {
-        return argument == 1 and
-               at + 1 < code.code.count and
-               code.code[at + 1].op == .Call and
-               .holdsAcross(code, at, at + 1)
+        if argument != 1
+        {
+            return false
+        }
+
+        // Other arguments can be prepared after this one. Stop at
+        // the first ordinary call and check the whole interval.
+        const MaxSetup = 16_u64
+        let end = Swag.min(code.code.count, at + 1 + MaxSetup)
+        for i in at + 1 until end
+        {
+            let inst = code.code[i]
+            if inst.op == .Call and inst.a != .enter
+            {
+                return .holdsAcross(code, at, i)
+            }
+        }
+
+        return false
     }
 
     // A verified result writer can initialize the slot before the call. Once the unnecessary
-    // borrows are gone, also recognize slots that pass only to readers and never leave the frame.
+    // borrows are gone, also recognize slots that never leave the frame.
     mtd const keepsSlot(code: *IrFunction, origins: *const AddressRoots, slot: u32, left: *u64, at: u64 = Swag.U64.Max, next: u64 = Swag.U64.Max)->bool
     {
         let bytes = cast(u64, code.slots[slot].size)
@@ -1130,7 +1207,7 @@ private impl BorrowReview
 
                 continue
 
-            // Other calls may share this slot for reading. A live record still
+            // Other calls cannot publish the slot. A live record still
             // prevents freeSlots from dropping the guards on the caller's writes.
             case .Call:
                 for k in cast(u32, inst.imm) where origins.slotOf(code.arguments[inst.b + k]) == slot
@@ -1142,9 +1219,21 @@ private impl BorrowReview
                             return false
                         }
                     }
-                    else if inst.a == .leave or not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    else if inst.a == .leave
                     {
                         return false
+                    }
+                    else if not .keepsField(inst.a, k, 0, bytes, 0, bytes, left)
+                    {
+                        // This call is outside the reviewed interval, or freeSlots
+                        // verifies that no borrow of the slot remains. Check
+                        // direct writes against the slot with no protected bytes.
+                        // Only the last possible start has to fit in this case.
+                        let offset = .fieldOffset(code, code.arguments[inst.b + k], slot, left, maximum: true)
+                        if not .keepsField(inst.a, k, offset, bytes, 0, 0, left)
+                        {
+                            return false
+                        }
                     }
                 }
 
@@ -1175,6 +1264,120 @@ private impl BorrowReview
         return true
     }
 
+    // A leaf whose only calls guard direct stores through one parameter.
+    // In particular it cannot open a borrow through a different argument.
+    mtd const writerParam(code: *const IrFunction)->u32
+    {
+        var param = NoValue
+        for ref inst, i in code.code
+        {
+            switch inst.op
+            {
+            case .CallHost, .CallIndirect:
+                return NoValue
+
+            case .Call:
+                if inst.a != .guard or inst.imm != 3 or i < 2 or i + 1 == code.code.count
+                {
+                    return NoValue
+                }
+
+                let store = code.code[i + 1]
+                if (store.op != .Store and store.op != .MemZero and store.op != .MemCopy) or
+                   store.a >= code.paramCount or
+                   param != NoValue and
+                   param != store.a
+                {
+                    return NoValue
+                }
+
+                // Match the exact address and size emitted by guardWrites.
+                let size = code.code[i - 2]
+                if size.op != .Const or
+                   size.imm != sizeOfWrite(store) or
+                   size.dst != code.arguments[inst.b + 1]
+                {
+                    return NoValue
+                }
+
+                let address = code.arguments[inst.b]
+                if store.op == .Store and store.imm != 0
+                {
+                    if i < 4
+                    {
+                        return NoValue
+                    }
+
+                    let distance = code.code[i - 4]
+                    let add      = code.code[i - 3]
+                    if distance.op != .Const or
+                       distance.imm != store.imm or
+                       add.op != .Add or
+                       add.a != store.a or
+                       add.b != distance.dst or
+                       add.dst != address
+                    {
+                        return NoValue
+                    }
+                }
+                else if address != store.a
+                {
+                    return NoValue
+                }
+
+                param = store.a
+
+            default:
+                break
+            }
+        }
+
+        return param
+    }
+
+    // Keep one proof per call site. Only the native program can decide
+    // whether these are all the calls after it adds its entry points.
+    mtd findWriters(writers: *Array!{PrivateWriter})
+    {
+        const MaxLeaf = 64
+        var params: Array!{u32}
+        params.reserve(.program.module.functions.count)
+        for ref code in .program.module.functions
+        {
+            params.add(code.paramCount != 0 and code.code.count <= MaxLeaf ? .writerParam(code) : NoValue)
+        }
+
+        for ref code, caller in .program.module.functions
+        {
+            var left    = LocationBudget
+            let origins = ref .sources[caller]
+            for ref call, at in code.code where call.op == .Call and params[call.a] < call.imm
+            {
+                if left < code.code.count
+                {
+                    break
+                }
+
+                let param = params[call.a]
+                let value = code.arguments[call.b + param]
+                let slot  = origins.slotOf(value)
+                if slot == NoValue
+                {
+                    continue
+                }
+
+                .indexCaller(code, cast(u32, caller))
+                left -= code.code.count
+                let offset = .fieldOffset(code, value, slot, ref left, maximum: true)
+                let bytes  = cast(u64, code.slots[slot].size)
+                if .keepsField(call.a, param, offset, bytes, 0, 0, ref left) and .keepsSlot(code, origins, slot, ref left)
+                {
+                    writers.add({caller: cast(u32, caller), at: cast(u32, at), target: call.a, guard: .guard})
+                }
+            }
+        }
+    }
+
     // A guard installed before the calls were known may now protect a private stack variable.
     mtd const freeSlots(code: *IrFunction, origins: *const AddressRoots)
     {
@@ -1195,7 +1398,7 @@ private impl BorrowReview
             }
 
             let bytes  = cast(u64, code.slots[slot].size)
-            let offset = .fieldOffset(code, address, slot, ref left)
+            let offset = .fieldOffset(code, address, slot, ref left, maximum: true)
             let size   = .definition(code, code.arguments[inst.b + 1], ref left)
             if offset >= bytes or size.op != .Const or size.imm > bytes - offset
             {
@@ -1228,7 +1431,7 @@ private impl BorrowReview
     }
 
     // The function can write before its last read if it writes elsewhere.
-    mtd const isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
+    mtd isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
     {
         let open    = code.code[at]
         let call    = code.code[next]
@@ -1251,6 +1454,8 @@ private impl BorrowReview
             return false
         }
 
+        .indexCaller(code, caller)
+
         // openBorrow copies the address into a fresh register.
         let copy  = .definition(code, address, left)
         let count = .definition(code, size, left)
@@ -1264,9 +1469,11 @@ private impl BorrowReview
             return .apart(caller, call.a, copy.a, count.imm, left)
         }
 
-        let bytes = cast(u64, code.slots[slot].size)
-        let first = .fieldOffset(code, copy.a, slot, left)
-        if code.arguments[call.b + place] != address or first >= bytes or count.imm > bytes - first
+        let bytes  = cast(u64, code.slots[slot].size)
+        let offset = .fieldOffset(code, copy.a, slot, left)
+        let fixed  = offset != Swag.U64.Max
+        let last   = fixed ? offset : .fieldOffset(code, copy.a, slot, left, maximum: true)
+        if code.arguments[call.b + place] != address or last >= bytes or count.imm > bytes - last
         {
             return false
         }
@@ -1276,14 +1483,18 @@ private impl BorrowReview
             return false
         }
 
-        // A second argument can expose another part of the same slot.
+        // A second argument can expose another part of the same slot. For a
+        // variable index, protect the whole slot so each such argument must
+        // be read-only even when the elements coincide.
+        let first = fixed ? offset : 0_u64
+        let end   = fixed ? offset + count.imm : bytes
         for i in cast(u32, call.imm)
         {
             let argument = code.arguments[call.b + i]
             if origins.slotOf(argument) == slot
             {
-                let offset = i == place ? first : .fieldOffset(code, argument, slot, left)
-                if not .keepsField(call.a, i, offset, bytes, first, first + count.imm, left)
+                let start = i == place ? last : .fieldOffset(code, argument, slot, left)
+                if not .keepsField(call.a, i, start, bytes, first, end, left)
                 {
                     return false
                 }
@@ -1374,13 +1585,20 @@ private impl BorrowReview
 
         if (hasRange or not free.isEmpty()) and not .program.machine.isDevice
         {
+            .indexCaller(code, caller)
             .freeSlots(code, roots)
         }
     }
 }
 
+// A call that writes only to a private argument, pending the final caller check.
+struct PrivateWriter
+{
+    caller, at, target, guard: u32
+}
+
 // Forgets the values that a call holds while nothing can write them, once all the functions are known.
-func settleBorrows(program: *Program)
+func settleBorrows(program: *Program, writers: maybe *Array!{PrivateWriter} = null)
 {
     if not program.holdsValues
     {
@@ -1406,5 +1624,15 @@ func settleBorrows(program: *Program)
     for ref code, i in program.module.functions
     {
         judge.review(code, cast(u32, i))
+    }
+
+    if writers and
+       program.isFile and
+       not program.isLoaded and
+       not program.meetsOthers and
+       not program.hasRuntime and
+       not program.machine.isDevice
+    {
+        judge.findWriters(writers)
     }
 }

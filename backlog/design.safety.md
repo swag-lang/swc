@@ -955,15 +955,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
-  a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
+  a handle or a shared owner for `Voice` and `Bus`. Eight sources of `audio` wait for them, and most of its tests (std.audio.041).
 - Files whose code is ready, and that only wait for the checker or for a release:
   - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
     not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
-- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), `withAllocator` in a `parallel for`
-  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
+- Checking the tests: `sema` leaves the bodies of `#test` out, and `test` has no `--os`, so that no command judges the body of a test for the
+  other target. For the test files of `core`, the bodies of the Windows and integration tests were judged by writing them as functions in a copy
+  of the sources. Before that, a mark on such a file proves nothing.
+- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), the tasks of a `parallel for` that
+  write parts of one buffer at positions that a plan gives (`snappy/frame`, `lz4/frame`, `zstd/frame`: a trusted block does not lift the
+  refusal, so that a function that splits a buffer in parts apart is what they miss), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
   into a struct. `compress/zip/payload.swg` only waits for it. What it takes, which is more than following the address: every effect of a
@@ -1029,13 +1033,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
   apart from a view that it captured by value, which its function proves.
-- Still waiting: a closure that captures the allocator of its caller for `Memory.withAllocator` stores an interface, whose object has no type, into the
-  context: what it captured is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get
-  around it.
-- Its smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
-  `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
-  same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
-  `parallel for` has no place before its loop for the last two.
+- A closure that captures the allocator of its caller for `Memory.withAllocator` can fill a captured list: the function that
+  makes the closure proves the two apart. It cannot prove it for an allocator that it read from the context, which it must
+  take as a parameter instead (`compress/deflate/parallel.swg`). A call of a method of the captured interface itself after
+  the list changed is still refused.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.
@@ -1225,7 +1226,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the program above is refused and `core/src/slice/sort.swg` stays strict.
 - Related: design.safety.004
 
-### design.safety.029 — `swap` of two elements of a struct that holds an array of strings is refused
+### design.safety.029 — An interface value cannot be given to parallel tasks
+
+- Tags: #design #language #safety
+- Evidence: `audio/src/file/soundfile.decode.swg` passed a `SoundSourceLayout`, which holds an interface value, to its
+  FLAC tasks. `sema` answered `strict_err_shared_write` even when no task used it. The parameter is gone: each task
+  asks `input.file` for the layout.
+- Next: say whether a task can receive an interface value that nothing writes through, and if not, what the
+  diagnostic tells the writer to do.
+- Done when: `tests/strict` holds an accepted case and a refused one, or the diagnostic states the rule.
+- Related: design.safety.001
+
+### design.safety.030 — `swap` of two elements of a struct that holds an array of strings is refused
 
 - Tags: #safety #memory #false-refusal
 - Problem: `swap(ref values[i], ref values[j])` of a slice is refused (`strict_err_shared_argument`, then "add 'where ends

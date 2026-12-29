@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -29,7 +30,7 @@ using Swag
 #test
 {
     const Digits: [1] u8 = ['1']
-    let text = Swag.makeString(ref Digits[0], Digits.count)
+    let text = cast(string, Digits[to])
     let {value, eat, ovf: _} = expect StrConv.parseF64(text)
     Swag.require(value == 1 and eat == 1)
 }
@@ -127,7 +128,7 @@ using Swag
 
     integerZeros.addBytes("e-800")
     let integerBytes = unwrap integerZeros.toSlice()
-    let integerText  = Swag.makeString(integerBytes.buffer, integerBytes.count)
+    let integerText  = cast(string, integerBytes[to])
     Swag.require(expect StrConv.toF64(integerText) == 1)
 
     var decimalZeros: ConcatBuffer
@@ -139,7 +140,7 @@ using Swag
 
     decimalZeros.addBytes(".000e-800")
     let decimalBytes = unwrap decimalZeros.toSlice()
-    let decimalText  = Swag.makeString(decimalBytes.buffer, decimalBytes.count)
+    let decimalText  = cast(string, decimalBytes[to])
     Swag.require(expect StrConv.toF64(decimalText) == 1)
 }
 
@@ -424,7 +425,7 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
     requireError(try StrConv.parseIdentifier("9name"), Errors.SyntaxError)
 
     const InvalidRune: [1] u8 = [0xFF]
-    let invalidText = Swag.makeString(ref InvalidRune[0], InvalidRune.count)
+    let invalidText = cast(string, InvalidRune[to])
     let invalidRune = expect StrConv.parseRune(invalidText)
     Swag.require(invalidRune.value == Utf8.RuneError and invalidRune.eat == 1)
 

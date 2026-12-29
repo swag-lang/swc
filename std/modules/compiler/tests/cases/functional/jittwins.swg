@@ -275,3 +275,64 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
         Swag.require(vectors == (isBlocked ? 0_u32 : 2))
     }
 }
+
+// Each pair has the same two independent calculations. Several pairs fit in one vector loop.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("pairs", .I64, [.I64, .I64, .I64, .I64])
+    let index = b.value(.I64)
+    b.copy(index, b.constant(.I64, 0))
+    let loop = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let offset = b.binary(.Shl, .I64, index, b.constant(.I64, 4))
+    let left   = b.binary(.Add, .I64, 0, offset)
+    let right  = b.binary(.Add, .I64, 1, offset)
+    var x, y: [2] u32
+    for i in 2_u64
+    {
+        x[i] = b.load(.F64, left, i * 8)
+        y[i] = b.load(.F64, right, i * 8)
+    }
+
+    for i in 2_u64 { b.store(.F64, left, b.binary(.AddF, .F64, x[i], y[i]), i * 8) }
+    for i in 2_u64 { b.store(.F64, right, b.binary(.SubF, .F64, x[i], y[i]), i * 8) }
+    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, index, 2), loop, done)
+    b.enter(done)
+    b.ret(.I64, index)
+    var module = b.module
+    optimizeModule(ref module, .Full)
+    Swag.require(verifyModule(ref module).isValid())
+    var body: X64.Body
+    body.build(ref module, 0)
+    Swag.require(body.vectorOps.count != 0)
+
+    let program = compileVariant(ref module, 0)
+    for count in 1_u64 to 31
+    {
+        for apart in [0_u64, 1, 2, 5, 64]
+        {
+            var values, wanted: [128] f64
+            for i in values.count { values[i] = cast(f64, i * i + 3) }
+            wanted = values
+            for i in count
+            {
+                let at = i * 2
+                let a0 = wanted[at]
+                let a1 = wanted[at + 1]
+                let b0 = wanted[at + apart]
+                let b1 = wanted[at + apart + 1]
+                wanted[at]             = a0 + b0
+                wanted[at + 1]         = a1 + b1
+                wanted[at + apart]     = a0 - b0
+                wanted[at + apart + 1] = a1 - b1
+            }
+
+            Swag.require(program.call(0, cast(u64, ref values[0]), cast(u64, ref values[apart]), count, 0) == count)
+            Swag.require(values == wanted)
+        }
+    }
+}

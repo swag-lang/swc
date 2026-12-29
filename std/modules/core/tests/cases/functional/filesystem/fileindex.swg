@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Verifies indexing, path reconstruction, and bounded name search.
 #global private
 

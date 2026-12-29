@@ -162,3 +162,214 @@ func countChecked(module: *const IrModule)->u32
 
     Swag.require(checked > tests / 2, Format.toString("% of %", checked, tests).toString())
 }
+
+#[Swag.CallingConvention(.C)]
+alias CheckedProduct = func(*const s32, *const s32)->s64
+
+// A folded load can give the signed product its low word. Another use still needs the full sign extension.
+#test
+{
+    for shared in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "multiply", .I64, [.I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let x        = b.op(.ExtendS, .I64, b.op(.Load, .I32, 0))
+        let y        = b.op(.ExtendS, .I64, b.op(.Load, .I32, 1))
+        let wide     = b.op(.Mul, .I64, x, y)
+        let low      = b.op(.Truncate, .I32, wide)
+        let back     = b.op(.ExtendS, .I64, low)
+        b.branch(b.op(.Ne, .I64, wide, back), overflow, done)
+        b.begin(overflow)
+        b.ret(shared ? x : b.integer(.I64, Swag.S64.Max))
+        b.begin(done)
+        b.ret(b.op(.ExtendS, .I64, low))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (shared ? 0 : 1))
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(CheckedProduct, program.address(0))
+        for xValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
+        {
+            for yValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
+            {
+                let value = cast(s64, xValue) * yValue
+                let fits  = value >= Swag.S32.Min and value <= Swag.S32.Max
+                Swag.require(run(ref xValue, ref yValue) == (fits ? value : shared ? cast(s64, xValue) : Swag.S64.Max))
+            }
+        }
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+alias SampleProduct = func(s64, s64)->s64
+
+// A square subtracts the same sign correction twice. A third use after
+// the branch keeps the correction live and its operations change the flags.
+#test
+{
+    for shared in [false, true]
+    {
+        var module: IrModule
+        var b         = IrWriter.start(ref module, "square", .I64, [.I64, .I64])
+        let overflow  = b.addBlock()
+        let done      = b.addBlock()
+        let last      = b.integer(.I64, 63)
+        let high      = b.op(.MulHigh, .I64, 0, 0)
+        let low       = b.op(.Mul, .I64, 0, 0)
+        let taken     = b.op(.And, .I64, b.op(.ShrS, .I64, 0, last), 0)
+        let corrected = b.op(.Sub, .I64, b.op(.Sub, .I64, high, taken), taken)
+        b.branch(b.op(.Ne, .I64, corrected, b.op(.ShrS, .I64, low, last)), overflow, done)
+        b.begin(overflow)
+        b.ret(shared ? taken : b.integer(.I64, -1))
+        b.begin(done)
+        b.ret(low)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (shared ? 0 : 1))
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(SampleProduct, program.address(0))
+        const Last = 3037000499_s64
+        for x in [Swag.S64.Min, -Last - 1, -Last, -1, 0, 1, Last, Last + 1, Swag.S64.Max]
+        {
+            let failure = shared ? (x < 0 ? x : 0) : -1
+            Swag.require(run(x, 0) == (x >= -Last and x <= Last ? x * x : failure))
+        }
+    }
+}
+
+// The bias must leave room for every possible sample, including the largest one.
+#test
+{
+    for type in [IrType.I8, IrType.I16]
+    {
+        let mask  = cast(s64, maskOf(type))
+        let first = cast(s64, Swag.S32.Min)
+        let last  = cast(s64, Swag.S32.Max) - mask
+        for bias in [first - 1, first, -128_s64, last, last + 1]
+        {
+            var module: IrModule
+            var b        = IrWriter.start(ref module, "sample", .I64, [.I64, .I64])
+            let overflow = b.addBlock()
+            let done     = b.addBlock()
+            let sample   = b.op(.ExtendU, .I64, b.op(.Truncate, type, 0))
+            let x        = b.op(.Add, .I64, sample, b.integer(.I64, bias))
+            let y        = b.op(.ExtendS, .I64, b.op(.Truncate, .I32, 1))
+            let wide     = b.op(.Mul, .I64, x, y)
+            let low      = b.op(.Truncate, .I32, wide)
+            let back     = b.op(.ExtendS, .I64, low)
+            b.branch(b.op(.Ne, .I64, wide, back), overflow, done)
+            b.begin(overflow)
+            b.ret(b.integer(.I64, Swag.S64.Max))
+            b.begin(done)
+            b.ret(b.op(.ExtendS, .I64, low))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countChecked(ref module) == (bias >= first and bias <= last ? 1 : 0))
+            let program = expect JitProgram.compile(ref module)
+            let run     = cast(SampleProduct, program.address(0))
+            for value in [0_s64, 1, mask - 1, mask]
+            {
+                for gain in [Swag.S32.Min, -1, 0, 1, Swag.S32.Max]
+                {
+                    let result = (value + bias) * gain
+                    let fits   = result >= Swag.S32.Min and result <= Swag.S32.Max
+                    Swag.require(run(value, gain) == (fits ? result : Swag.S64.Max))
+                }
+            }
+        }
+    }
+}
+
+// A result shared by two paths has a local definition before both signs are read.
+// Writing it between the reads invalidates that proof.
+#test
+{
+    for op in [IrOp.Add, .Sub]
+    {
+        for changed in [false, true]
+        {
+            var b: IrBuilder
+            discard b.begin("signs", .I64, [.I64, .I64, .I64, .I64])
+            let result = b.value(.I64)
+            let other  = b.newBlock()
+            let sum    = b.newBlock()
+            let lost   = b.newBlock()
+            let done   = b.newBlock()
+            b.branch(b.compare(.Eq, .I64, 2, 3), other, sum)
+            b.enter(other)
+            b.copy(result, 2)
+            b.jump(done)
+            b.enter(sum)
+            b.raw(op, .I64, result, 0, 1, 0)
+            let left = b.binary(.Xor, .I64, 0, result)
+            if changed
+            {
+                b.copy(result, 3)
+            }
+
+            let right = b.binary(.Xor, .I64, op == .Add ? 1 : 0, op == .Add ? result : 1)
+            let signs = b.binary(.And, .I64, left, right)
+            b.branch(b.compare(.LtS, .I64, signs, b.constant(.I64, 0)), lost, done)
+            b.enter(lost)
+            b.ret(.I64, 3)
+            b.enter(done)
+            b.ret(.I64, result)
+            Swag.require(verifyModule(ref b.module).isValid())
+            Swag.require(countChecked(ref b.module) == (changed ? 0 : 1))
+            Swag.require(checkModule(ref b.module))
+        }
+    }
+}
+
+// Both incoming paths supply a factor. A rewrite after the high half,
+// the low half or the first correction makes the sign test a different one.
+#test
+{
+    for change in 4
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "factors", .I64, [.I64, .I64, .I64, .I64])
+        let first    = b.addBlock()
+        let other    = b.addBlock()
+        let join     = b.addBlock()
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let x        = b.value(.I64)
+        b.branch(b.op(.Eq, .I64, 2, 3), first, other)
+        b.begin(first)
+        b.copy(x, 0)
+        b.jump(join)
+        b.begin(other)
+        b.copy(x, 2)
+        b.jump(join)
+        b.begin(join)
+        let last = b.integer(.I64, 63)
+        let high = b.op(.MulHigh, .I64, 1, x)
+        if change == 1
+        {
+            b.copy(x, 3)
+        }
+
+        let low = b.op(.Mul, .I64, x, 1)
+        if change == 2
+        {
+            b.copy(x, 3)
+        }
+
+        let left = b.op(.And, .I64, b.op(.ShrS, .I64, x, last), 1)
+        if change == 3
+        {
+            b.copy(x, 3)
+        }
+
+        let right     = b.op(.And, .I64, b.op(.ShrS, .I64, 1, last), x)
+        let corrected = b.op(.Sub, .I64, b.op(.Sub, .I64, high, left), right)
+        b.branch(b.op(.Ne, .I64, corrected, b.op(.ShrS, .I64, low, last)), overflow, done)
+        b.begin(overflow)
+        b.ret(3)
+        b.begin(done)
+        b.ret(low)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (change == 0 ? 1 : 0))
+        Swag.require(checkModule(ref module))
+    }
+}

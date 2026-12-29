@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Command-stream goldens for the painter state machine. These assert on the display list a

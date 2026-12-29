@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -36,7 +37,7 @@ using Swag, Core
     var packet:  Array!{u8}
     for block in 12
     {
-        Swag.require(expect encoder.push(Swag.makeSlice(ref source[block * 2 * 1_024], 2 * 1_024), ref packet) == 1_024)
+        Swag.require(expect encoder.push(source[block * 2 * 1_024 until block * 2 * 1_024 + 2 * 1_024], ref packet) == 1_024)
         Swag.require(packet.count > 0 and packet.count < 8_191)
         packets.add({encoded.count, cast(u32, packet.count), 1_024})
         encoded.add(packet.toSlice())

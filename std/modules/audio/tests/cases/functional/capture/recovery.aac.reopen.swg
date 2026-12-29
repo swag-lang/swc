@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -22,11 +23,11 @@ func checkNativeReopen(channels: u16, sourceRate: u32, reopenedRate: u32)
 
     if channels == 1
     {
-        expect oldSource.pushPcm16(Swag.makeSlice(ref microphone[0], nativeFrames), 0, 0)
+        expect oldSource.pushPcm16(microphone[until nativeFrames], 0, 0)
     }
     else
     {
-        expect oldSource.pushFloat32(Swag.makeSlice(ref outputMix[0], nativeFrames * 2), 0, 0)
+        expect oldSource.pushFloat32(outputMix[until nativeFrames * 2], 0, 0)
     }
 
     // The first failure marks the queue unavailable before the native owner closes. A filter
@@ -63,13 +64,13 @@ func checkNativeReopen(channels: u16, sourceRate: u32, reopenedRate: u32)
         let firstFrame = packet * resumedFrames
         if channels == 1
         {
-            expect reopened.pushPcm16(Swag.makeSlice(ref microphone[0], resumedFrames),
+            expect reopened.pushPcm16(microphone[until resumedFrames],
                                       tick,
                                       firstFrame)
         }
         else
         {
-            expect reopened.pushFloat32(Swag.makeSlice(ref outputMix[0], resumedFrames * 2),
+            expect reopened.pushFloat32(outputMix[until resumedFrames * 2],
                                         tick,
                                         firstFrame)
         }

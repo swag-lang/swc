@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 Screen acquires live desktop pixels independently of GUI event handling. A [[Screen.Source]]
 captures one area in physical desktop pixels and writes bottom-up BGRA8 into a reusable

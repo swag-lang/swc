@@ -147,7 +147,8 @@ enum InstForm: u8
 //
 // - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
-// - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
+// - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`. An inline vector comparison reads
+//   addresses `a` and `c` directly.
 // - `AtomicCompare` expects `c`. The other ones that change memory have no `dst` when nothing reads it.
 // - `Vector` reads address `c` too, and `imm` tells what it does.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
@@ -346,11 +347,12 @@ impl Body
         }
 
         .packer.setTarget(me, function.hasNewResult)
-        .joiner.run(me, ref .packer, 4, false)
+        .joiner.run(me, ref .packer, isLast: false)
+        .combiner.run(me, isEarly: true)
         .vectorizer.run(me)
         .rootPairer.run(me, ref .packer)
         .packer.run()
-        .joiner.run(me, ref .packer, 8, true)
+        .joiner.run(me, ref .packer, isLast: true)
         .unroller.run(me)
         .switcher.run(me)
         .splitter.run(me)
@@ -401,6 +403,13 @@ impl Body
             }
 
         case .MemEqual:
+            if usesTwoAddresses(inst)
+            {
+                .addressUses(inst.a, uses)
+                .addressUses(inst.c, uses)
+                return
+            }
+
             uses.add(inst.a)
             uses.add(inst.b)
             if not (inst.flags & .ImmB)
@@ -1278,6 +1287,12 @@ private impl Body
                 inst.flags |= .ImmB
                 inst.c     = NoValue
                 inst.imm   = size
+                if usesTwoAddresses(inst)
+                {
+                    inst.a = .foldAddress(inst.a, 0)
+                    inst.c = .foldAddress(inst.b, 0)
+                    inst.b = NoValue
+                }
             }
 
         case .MemCopy:
@@ -1334,7 +1349,7 @@ private impl Body
         case .ExtendS, .ExtendU, .Truncate:
             .simplifyExtension(inst)
 
-        case .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             inst.c = .foldLoad(inst.a, inst.type)
             if inst.c != NoValue
             {
@@ -1779,7 +1794,9 @@ private impl Body
                 return true
             }
 
-            if address.index != NoValue or uses > (isMemory ? 2 : 1) or not .isStable(def.b, since)
+            // The reads and writes of two neighboring fields can become one packed load and store.
+            let maxUses = not isMemory ? 1_u32 : .depth ? 4 : 2
+            if address.index != NoValue or uses > maxUses or not .isStable(def.b, since)
             {
                 return false
             }
@@ -2164,19 +2181,24 @@ private impl Body
                 return
             }
 
-            // `x == 0` over a truth value is its opposite.
-            let isNot = def.op == .Eq and
-                        def.type == .I8 and
-                        (def.flags & .ImmB) and
-                        not (def.flags & .MemA) and
-                        not def.imm
-            if isNot and .isTruth(def.a) and .isStable(def.a, info.lastDef)
+            // A comparison with zero either keeps a truth value or inverts it.
+            let testsZero = (def.op == .Eq or def.op == .Ne) and
+                            def.type == .I8 and
+                            (def.flags & .ImmB) and
+                            not (def.flags & .MemA) and
+                            not def.imm
+            if testsZero and .isTruth(def.a) and .isStable(def.a, info.lastDef)
             {
                 let source = def.a
+                let invert = def.op == .Eq
                 .values[source].uses += 1
                 .release(value)
-                inst.c     = source
-                inst.flags ^= .Invert
+                inst.c = source
+                if invert
+                {
+                    inst.flags ^= .Invert
+                }
+
                 continue
             }
 
@@ -2207,7 +2229,7 @@ private impl Body
     mtd isTruth(value: u32)->bool
     {
         let def = .onlyDef(value)
-        return def and traits(def.op) & .Compare
+        return def and (def.op == .MemEqual or traits(def.op) & .Compare)
     }
 }
 
@@ -2854,7 +2876,7 @@ private impl Body
         switch inst.op
         {
         case .Call, .CallHost, .CallIndirect, .Truncate, .FloatToIntU, .AtomicCompare: return true
-        case .AtomicLoad: return false
+        case .AtomicLoad, .MemEqual: return false
         case .Const, .Load, .ExtendU, .ShrU, .DivU, .RemU: return false
         default: break
         }

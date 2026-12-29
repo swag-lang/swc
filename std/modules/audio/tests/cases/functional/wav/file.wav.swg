@@ -1,15 +1,16 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // RIFF numeric fields are little-endian independently of the host's native byte order.
 #test
 {
     const Header: [8] u8 = ['R'_u8, 'I', 'F', 'F', 36, 0, 0, 0]
-    let parsed = expect Wav.decodeChunkHeader(Swag.makeSlice(ref Header[0], Header.count))
+    let parsed = expect Wav.decodeChunkHeader(Header[to])
     Swag.require(parsed.chunkSize == 36)
-    Swag.require(Memory.compare(ref parsed.chunkID, "RIFF".buffer, 4) == 0)
+    Swag.require(Slice.equals(Slice.asBytes([parsed.chunkID]), ['R'_u8, 'I', 'F', 'F']))
 
     const Fact: [4] u8 = [0x78, 0x56, 0x34, 0x12]
-    Swag.require(expect Wav.decodeFactFrameCount(Swag.makeSlice(ref Fact[0], Fact.count)) == 0x12345678)
+    Swag.require(expect Wav.decodeFactFrameCount(Fact[to]) == 0x12345678)
 }
 
 // A data chunk that extends beyond the physical file plays up to its last complete frame.

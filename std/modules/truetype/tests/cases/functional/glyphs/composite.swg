@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func setCompositeTestGlyphs(face: *Face, first, second: [..] const u8)

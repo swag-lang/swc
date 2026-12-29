@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag, Core
@@ -37,13 +38,13 @@ func loadFontBytes(fileName: string = "segoe-ui.ttf")->Array!{u8} => expect File
 func writeBigU32(buffer: *Array!{u8}, offset: u64, value: u32)
 {
     Swag.require(offset + 4 <= buffer.count)
-    Math.writeBigEndian(ref buffer[offset], value)
+    Slice.storeAt(buffer.toSlice(), offset, Math.nativeToBigEndian(value))
 }
 
 func writeBigU16(buffer: *Array!{u8}, offset: u64, value: u16)
 {
     Swag.require(offset + 2 <= buffer.count)
-    Math.writeBigEndian(ref buffer[offset], value)
+    Slice.storeAt(buffer.toSlice(), offset, Math.nativeToBigEndian(value))
 }
 
 func readBigU16(buffer: *const Array!{u8}, offset: u64)->u16 => expect readU16(buffer.toSlice(), offset)
@@ -52,12 +53,15 @@ func readBigU32(buffer: *const Array!{u8}, offset: u64)->u32 => expect readU32(b
 struct FaceScope
 {
     bytes: Array!{u8}
+    #[Swag.Owns]
     face:  maybe *Face
 }
 
 impl FaceScope
 {
     mtd init(fileName: string = "segoe-ui.ttf")
+        where ends .bytes
+        where waits
     {
         .bytes = loadFontBytes(fileName)
 
@@ -66,6 +70,7 @@ impl FaceScope
     }
 
     mtd opDrop()
+        where ends .face
     {
         if .face
         {
@@ -183,11 +188,21 @@ const WoffBytes:        [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, 'F'_u8, 0x00, 0x01, 0
 const Woff2Bytes:       [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, '2'_u8, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
 
 // Rejected loads are caught by tests without weakening the successful face type.
-func checkFaceLoad(bytes: [..] const u8) fail { (try Face.load(bytes)).destroy() }
-func checkFaceLoadAt(bytes: [..] const u8, index: u32) fail { (try Face.loadAt(bytes, index)).destroy() }
+func checkFaceLoad(bytes: [..] const u8) fail
+    where waits
+{
+    (try Face.load(bytes)).destroy()
+}
+func checkFaceLoadAt(bytes: [..] const u8, index: u32) fail
+    where waits
+{
+    (try Face.loadAt(bytes, index)).destroy()
+}
 
 // Gives a face its own copy of the bytes that its tables are in.
 func giveTestBytes(face: *Face, bytes: [..] const u8)
+    where ends face.fontData
+    where ends face.fontSource
 {
     var owned: Array!{u8}
     owned.add(bytes)
@@ -213,12 +228,18 @@ func testOutline(points: [..] const Vector, tags: [..] const u8, contours: [..] 
 
 // Names the glyphs of a Type 1 font after `.notdef`, which is always the first one.
 func giveTestNames(font: *Type1Font, names: [..] const string)
+    where ends font.glyphNames
+    where ends font.privateSection
+    where ends font.nameToGid
 {
     font.glyphNames.add({})
-    for name in names
+    #[Swag.Trusted("The names are literals or locals of the test, and never storage of the font")]
     {
-        font.glyphNames.add({font.privateSection.count, name.count})
-        font.privateSection.add(cast([..] const u8, name))
+        for name in names
+        {
+            font.glyphNames.add({font.privateSection.count, name.count})
+            font.privateSection.add(cast([..] const u8, name))
+        }
     }
 
     let source: *const Type1Font = font

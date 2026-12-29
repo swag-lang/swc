@@ -197,69 +197,104 @@ private impl Emitter
         }
     }
 
-    // Compares two ranges with the widest pieces that fit, the last one over the end of the one before.
-    // `Rsi` and `Rdi` hold the ranges, and `Rcx` their size when it is not known.
-    mtd emitMemEqual(inst: *const Inst, at: u32)
+    // A folded displacement may already be near the upper limit of an address operand.
+    mtd comparisonAddress(index: u32, offset: s32)->Mem
     {
-        const MaxUnrolled = 4 * VectorBytes
-
-        let asm     = ref .asm
-        let isKnown = cast(bool, inst.flags & .ImmB)
-        .load(R10, inst.a)
-        .load(R11, inst.b)
-        if not isKnown
+        var mem      = .addressOf(index, isLast: true)
+        let disp     = cast(s64, mem.disp) + offset
+        let absolute = mem.fix == .Data and (mem.base != NoReg or mem.index != NoReg)
+        if not fits32(disp) or (absolute and not .isInModule(disp))
         {
-            .load(Rcx, inst.c)
+            .asm.lea(true, R11, mem)
+            return Mem{base: R11, disp: offset}
         }
 
-        asm.mov(true, Rsi, R10)
-        asm.mov(true, Rdi, R11)
-        if isKnown
+        mem.disp = cast(s32, disp)
+        return mem
+    }
+
+    // Compares a fixed number of bytes directly at the two addresses.
+    // The last vector may overlap the previous one: a difference only needs to set one bit.
+    mtd emitFixedEqual(inst: *const Inst, isCount: bool)
+    {
+        let asm     = ref .asm
+        let size    = cast(s32, inst.imm)
+        let wide    = inst.imm >= VectorBytes
+        let width   = wide ? 32 : 16
+        let first   = .abi.floatScratch
+        for var at = 0; at < size; at += width
         {
-            let size = inst.imm
-            if size > MaxUnrolled
+            let offset = Swag.min(at, size - width)
+            let reg    = at ? first + 1 : first
+            asm.vex(wide, .None, .Op0F, 0x10, reg, NoReg, memOperand(.comparisonAddress(inst.a, offset)))
+            asm.vex(wide, .P66, .Op0F, 0xEF, reg, reg, memOperand(.comparisonAddress(inst.c, offset)))
+            if at
             {
-                let last = cast(s64, size - VectorBytes)
+                asm.vex(wide, .P66, .Op0F, 0xEB, first, first, regOperand(reg))
+            }
+        }
+
+        // VPTEST sets the carry when no bit of the second operand lies outside the first.
+        // Against zero this lets ADC or SBB count a match or a mismatch directly.
+        if isCount
+        {
+            .clearVector(first + 1)
+        }
+
+        asm.vex(wide, .P66, .Op0F38, 0x17, isCount ? first + 1 : first, NoReg, regOperand(first))
+    }
+
+    mtd emitMemEqual(inst: *const Inst, at: u32)
+    {
+        let asm     = ref .asm
+        let isKnown = cast(bool, inst.flags & .ImmB)
+        let test    = .nextEqualTest(inst, at)
+        if comparesVectors(inst)
+        {
+            .emitFixedEqual(inst, test and test.form == .Count)
+        }
+        else
+        {
+            .load(R10, inst.a)
+            .load(R11, inst.b)
+            if not isKnown
+            {
+                .load(Rcx, inst.c)
+            }
+
+            asm.mov(true, Rsi, R10)
+            asm.mov(true, Rdi, R11)
+            if isKnown and inst.imm > 4 * VectorBytes
+            {
+                let last = cast(s64, inst.imm - VectorBytes)
                 asm.movImm(Rcx, cast #bit (u64, -last))
                 .addTo(Rsi, last)
                 .addTo(Rdi, last)
                 .patchHere(.emitEqualVectors())
             }
-            else if size >= VectorBytes
-            {
-                .emitEqualMask(R10, true, 0)
-                var at = cast(s32, VectorBytes)
-                while at < cast(s32, size)
-                {
-                    .emitEqualMask(R11, true, Swag.min(at, cast(s32, size - VectorBytes)))
-                    asm.alu(.And, false, R10, regOperand(R11))
-                    at += cast(s32, VectorBytes)
-                }
-
-                asm.aluImm(.Cmp, false, regOperand(R10), -1)
-            }
-            else if not size
+            else if isKnown and not inst.imm
             {
                 asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
             }
-            else
+            else if isKnown
             {
-                var log2 = 4_u8
-                while log2 and (1_u64 << log2) > size
+                var log2 = 3_u8
+                while log2 and (1_u64 << log2) > inst.imm
                 {
                     log2 -= 1
                 }
 
-                .emitEqualEnds(log2, Mem{base: Rsi, disp: cast(s32, size) - (1 << log2)}, Mem{base: Rdi, disp: cast(s32, size) - (1 << log2)})
+                let offset = cast(s32, inst.imm) - (1 << log2)
+                .emitEqualEnds(log2, Mem{base: Rsi, disp: offset}, Mem{base: Rdi, disp: offset})
             }
-        }
-        else if .isNative
-        {
-            asm.callTo(.Label, cast(u8, Routine.Equal))
-        }
-        else
-        {
-            .emitEqualBytes()
+            else if .isNative
+            {
+                asm.callTo(.Label, cast(u8, Routine.Equal))
+            }
+            else
+            {
+                .emitEqualBytes()
+            }
         }
 
         if isKnown and inst.imm >= VectorBytes
@@ -267,7 +302,7 @@ private impl Emitter
             asm.clearHighVectors()
         }
 
-        if .isTestedNext(inst, at)
+        if test
         {
             .equalValue = inst.dst
             if .body.values[inst.dst].uses == 1
@@ -282,13 +317,13 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // Returns whether the branch that ends the block can read the flags that `inst`, at `at`, leaves.
-    mtd const isTestedNext(inst: *const Inst, at: u32)->bool
+    // Finds the next branch or count that can read the flags left by the memory comparison.
+    mtd const nextEqualTest(inst: *const Inst, at: u32)->maybe *const Inst
     {
         // The place of an instruction is not known in the copy of a block.
         if .isCopying or not .allocator.transfers.isEmpty() and .allocator.transferOf[.block] != NoValue
         {
-            return false
+            return null
         }
 
         var next = at + 1
@@ -298,11 +333,17 @@ private impl Emitter
         }
 
         let last = ref .body.insts[next]
-        return last.op == .Branch and
-               not (last.flags & .Fused) and
-               last.form == .None and
-               last.a != last.b and
-               last.c == inst.dst
+        if last.flags & .Fused or last.c != inst.dst
+        {
+            return null
+        }
+
+        if last.op == .Select and last.form == .Count and comparesVectors(inst) and .body.values[inst.dst].uses == 1
+        {
+            return last
+        }
+
+        return last.op == .Branch and last.form == .None and last.a != last.b ? last : null
     }
 
     // Compares `Rcx` bytes at `Rsi` and `Rdi`, and tells by the zero flag whether they are the same.

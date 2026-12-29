@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Sequential sound-file decoding.
 //! Supported: PCM16 decoding in bounded input windows and sample-frame ranges, with direct positioning for fixed-width sources and selected packet codecs.
 //! Not supported: Channel remixing, sample-rate conversion, and retaining callback slices.
@@ -39,6 +40,7 @@ impl SoundFile
     // the decoded packet size. `consumer` borrows each chunk only until it returns; returning `false`
     // cancels the remaining work without failure.
     mtd const decodePcm16(consumer: SoundPcm16Consumer)->void fail
+        where lends me
         => try .decodePcm16(0, .frameCount, consumer)
 
     // Decodes a selected audible sample-frame range to interleaved PCM16 chunks.
@@ -181,6 +183,7 @@ impl SoundFile
     // [[Audio.SoundFile.sampleFrameCount]]. An empty slice writes nothing. A decode failure may
     // leave part of `destination` written.
     mtd const decodePcm16(firstFrame: u64, destination: [..] s16) fail
+        where lends me
     {
         if not .channelCount or destination.count % .channelCount
         {
@@ -425,6 +428,8 @@ private const SoundAacMinBatchPackets = 32_u64
 private struct FlacDecodeInput
 {
     #[Swag.View]
+    file: *const SoundFile     // Each task opens its own source through the layout of this sound.
+    #[Swag.View]
     path: string
     #[Swag.View]
     packets: [..] const SoundPacket
@@ -447,15 +452,15 @@ private struct FlacDecodeJob!{T}
 private impl FlacDecodeJob
 {
     // Decodes the packets, and keeps the error that stops them.
-    mtd run(input: FlacDecodeInput, layout: maybe const IByteLayout)
+    mtd run(input: FlacDecodeInput)
     {
-        catch .decode(input, layout) as e
+        catch .decode(input) as e
         {
             .error.capture(e)
         }
     }
 
-    mtd decode(input: FlacDecodeInput, layout: maybe const IByteLayout) fail
+    mtd decode(input: FlacDecodeInput) fail
     {
         let channels = input.channels
         let packets  = input.packets
@@ -465,7 +470,7 @@ private impl FlacDecodeJob
         let packetCodec: IPacketCodec = ref codec
         try packetCodec.initialize(input.config, input.sampleRate, channels)
 
-        var source = try ByteSource.openFile(input.path, .ReadWrite, layout)
+        var source = try ByteSource.openFile(input.path, .ReadWrite, input.file.sourceLayout())
         var offset = 0_u64
         while .nextPacket < .endPacket
         {
@@ -875,8 +880,7 @@ private impl SoundFile
         var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
         var jobs: Array!{FlacDecodeJob!{T}}
         jobs.resize(lanes)
-        let layout = .sourceLayout()
-        let input  = FlacDecodeInput{.path.toString(), .packets.toSlice(), config, .sampleRate, .channelCount}
+        let input = FlacDecodeInput{me, .path.toString(), .packets.toSlice(), config, .sampleRate, .channelCount}
 
         var batchFirst = firstPacket
         while batchFirst < packetEnd
@@ -938,13 +942,13 @@ private impl SoundFile
 
             if jobCount == 1
             {
-                jobs[0].run(input, layout)
+                jobs[0].run(input)
             }
             else
             {
-                parallel for |ref jobs, const input, layout| index in jobCount
+                parallel for |ref jobs, const input| index in jobCount
                 {
-                    jobs[index].run(input, layout)
+                    jobs[index].run(input)
                 }
             }
 

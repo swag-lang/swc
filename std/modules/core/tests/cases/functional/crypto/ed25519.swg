@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 #test
@@ -68,7 +69,7 @@
 
     // The order itself is outside the canonical range for S.
     let order = hexBytes("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
-    Memory.copy(invalidSignature.buffer + 32, order.toSlice().buffer, 32)
+    Slice.copy(invalidSignature[32 until 64], order.toSlice())
     Swag.require(not (expect Crypto.ed25519Verify(publicKey, message.toSlice(), invalidSignature)))
     Swag.require(not (expect Crypto.ed25519Verify(publicKey, "wrong message", signature)))
 }

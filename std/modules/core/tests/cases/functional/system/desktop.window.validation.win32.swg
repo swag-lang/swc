@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if WINDOWS
 #global private
 

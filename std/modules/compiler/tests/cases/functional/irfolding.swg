@@ -382,3 +382,129 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
         Swag.require(run.run(0, [77, value]) == (value < 9 ? 5 : 77))
     }
 }
+
+// A nested choice can prove an entry test or leave one limit on the other side of it.
+#test
+{
+    for last in [4_u64, 0xFFFF_FFFF]
+    {
+        for isLeft in [false, true]
+        {
+            var module: IrModule
+            var b      = IrWriter.start(ref module, "limit", .I8, [.I8, .I8])
+            let other  = b.op(.Select, .I32, b.integer(.I32, 3), b.integer(.I32, last), 1)
+            let limit  = b.op(.Select, .I32, b.integer(.I32, 2), other, 0)
+            let one    = b.integer(.I32, 1)
+            b.ret(b.op(.LtS, .I32, isLeft ? one : limit, isLeft ? limit : one))
+            optimizeModule(ref module, .Full)
+            if last == 4
+            {
+                Swag.require(countOf(ref module, 0, .Select) == 0 and countOf(ref module, 0, .LtS) == 0)
+            }
+
+            for x in 2_u64
+            {
+                for y in 2_u64
+                {
+                    var run = IrInterpreter{module: ref module}
+                    let positive = x != 0 or y != 0 or last == 4
+                    Swag.require(run.run(0, [x, y]) == (isLeft == positive ? 1_u64 : 0))
+                }
+            }
+        }
+    }
+}
+
+// A threshold between two sets of choices recovers the first condition or its opposite.
+#test
+{
+    for inverted in [false, true]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "threshold", .I8, [.I8])
+        let first  = b.op(.LtU, .I8, 0, b.integer(.I8, 128))
+        let second = b.op(.LtU, .I8, 0, b.integer(.I8, 224))
+        let two    = b.integer(.I32, 2)
+        let other  = b.op(.Select, .I32, b.integer(.I32, 3), b.integer(.I32, 4), second)
+        let size   = b.op(.Select, .I32, two, other, first)
+        b.ret(inverted ? b.op(.LtS, .I32, two, size) : b.op(.LeS, .I32, size, two))
+        optimizeModule(ref module, .Full)
+        Swag.require(countOf(ref module, 0, .Select) == 0, printModule(ref module).toString())
+        for value in 256_u64
+        {
+            var run = IrInterpreter{module: ref module}
+            Swag.require(run.run(0, [value]) == ((value < 128) != inverted ? 1_u64 : 0))
+        }
+    }
+}
+
+// Testing the sign bit alone does not need the mask. A second bit can change the answer.
+#test
+{
+    for type in Integers
+    {
+        let high = 1_u64 << (widthOf(type) * 8 - 1)
+        for mask in [high, high | 1]
+        {
+            for op in [IrOp.Eq, .Ne]
+            {
+                for bits in [0_u64, high]
+                {
+                    var module: IrModule
+                    var b        = IrWriter.start(ref module, "sign", .I8, [type])
+                    let constant = b.integer(type, mask)
+                    let part     = op == .Eq ? b.op(.And, type, 0, constant) : b.op(.And, type, constant, 0)
+                    b.ret(b.op(op, type, part, b.integer(type, bits)))
+                    optimizeModule(ref module, .Full)
+                    if mask == high
+                    {
+                        Swag.require(countOf(ref module, 0, .And) == 0)
+                    }
+
+                    for value in Samples
+                    {
+                        var run = IrInterpreter{module: ref module}
+                        let expected = ((value & mask) == bits) == (op == .Eq)
+                        Swag.require(run.run(0, [value]) == (expected ? 1_u64 : 0))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A mask that only changes discarded bits does not survive truncation, even if it is on the left.
+#test
+{
+    for type in [IrType.I8, .I16, .I32]
+    {
+        let low = maskOf(type)
+        for op in [IrOp.And, .Or, .Xor]
+        {
+            for changes in [false, true]
+            {
+                let mask = (op == .And ? low : ~low) ^ (changes ? 1_u64 : 0)
+                for left in [false, true]
+                {
+                    var module: IrModule
+                    var b    = IrWriter.start(ref module, "low", type, [.I64])
+                    let bits = b.integer(.I64, mask)
+                    let part = b.op(op, .I64, left ? bits : 0, left ? 0 : bits)
+                    b.ret(b.op(.Truncate, type, part))
+                    optimizeModule(ref module, .Full)
+                    if not changes
+                    {
+                        Swag.require(countOf(ref module, 0, op) == 0)
+                    }
+
+                    for value in Samples
+                    {
+                        var run = IrInterpreter{module: ref module}
+                        let expected = op == .And ? value & mask : op == .Or ? value | mask : value ^ mask
+                        Swag.require(run.run(0, [value]) == (expected & low))
+                    }
+                }
+            }
+        }
+    }
+}

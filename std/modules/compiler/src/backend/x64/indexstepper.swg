@@ -230,7 +230,7 @@ private impl IndexStepper
         switch inst.op
         {
         case .Load, .Store, .MemZero: return [ref inst.c, null]
-        case .MemCopy:                return [ref inst.a, ref inst.c]
+        case .MemCopy, .MemEqual:     return usesTwoAddresses(inst) ? [ref inst.a, ref inst.c] : [null, null]
         case .Nop, .Call, .CallHost:  return [null, null]
         default:                      return [inst.flags & (.MemA | .MemB) ? ref inst.c : null, null]
         }

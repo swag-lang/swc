@@ -182,9 +182,10 @@ struct LoweredProgram
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
 
-    // Calls that an executable running alone can omit when no code holds a value.
-    internal freeWrites: [2] u32 = [NoValue, NoValue]
-    internal lentCount:  u32     // First functions of the module, whose code is in the memory of a file
+    // Calls that can omit checks in a standalone executable, either for private destinations or when no code holds a value.
+    internal privateWriters: Array!{Semantic.PrivateWriter}
+    internal freeWrites:     [3] u32 = [NoValue, NoValue, NoValue]
+    internal lentCount:      u32     // First functions of the module, whose code is in the memory of a file
 }
 
 // Names a function of the sources by its declaration, or by its name.
@@ -860,8 +861,10 @@ internal impl Lowering
             Semantic.compileShaders(ref .program, .sources, .options)
         }
 
-        Semantic.settleBorrows(ref .program)
+        var writers: Array!{Semantic.PrivateWriter}
+        Semantic.settleBorrows(ref .program, ref writers)
         var result = .conclude()
+        result.privateWriters = #move writers
         if keys != null
         {
             deref keys = .keys()

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core.Errors
@@ -12,7 +13,7 @@ using Swag, Core.Errors
     defer stream.close()
 
     var expected: u32 = 0x1234_5678
-    let bytes         = Swag.makeSlice(cast([*] const u8, ref expected), #sizeof(u32))
+    let bytes         = Slice.asBytes([expected])
     expect stream.writeAll(bytes)
     expect stream.flush()
     Swag.require(expect stream.position() == #sizeof(u32))
@@ -80,7 +81,10 @@ using Swag, Core.Errors
         invalidBytes[index] = 0xFF
     }
 
-    Memory.copy(ref invalidOrigin, invalidBytes.buffer, invalidBytes.count)
+    #[Swag.Trusted("Copies as many bytes as the origin has, to make a value that no case of its enum has")]
+    {
+        Memory.copy(ref invalidOrigin, invalidBytes.buffer, invalidBytes.count)
+    }
 
     requireError(try stream.seek(invalidOrigin, 0), Errors.BadParameterError)
     Swag.require(expect stream.position() == 2)
@@ -137,7 +141,10 @@ using Swag, Core.Errors
     expect stream.seek(.Begin, 0)
     var text = String.from("> ")
     Swag.require((expect stream.appendTo(ref text, 100)) == 8)
-    Swag.require(text == "> abcdefgh" and text.storage()[text.count] == 0)
+    #[Swag.Trusted("A string keeps a zero after its bytes")]
+    {
+        Swag.require(text == "> abcdefgh" and text.storage()[text.count] == 0)
+    }
 }
 
 // A read that fails leaves the output as it was.
@@ -156,7 +163,10 @@ using Swag, Core.Errors
         Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, "ab")))
         let length = catch stream.appendTo(ref text, 4)
         {
-            Swag.require(text == "kept" and text.storage()[4] == 0)
+            #[Swag.Trusted("A string keeps a zero after its bytes")]
+            {
+                Swag.require(text == "kept" and text.storage()[4] == 0)
+            }
             return
         }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -5,7 +6,10 @@ func closedStandardDescriptorsPeer()
 {
     for descriptor in 3
     {
-        discard Linux.close(cast(s32, descriptor))
+        #[Swag.Trusted("Closes a descriptor of this process, and takes no memory")]
+        {
+            discard Linux.close(cast(s32, descriptor))
+        }
     }
 
     let arguments = ["-c", "read value; printf 'out:%s' \"$value\"; printf 'err:%s' \"$value\" >&2"]

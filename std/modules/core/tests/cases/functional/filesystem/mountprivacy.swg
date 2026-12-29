@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Reader copies retain the final policy after close. A normal public unmount does not invent
@@ -67,15 +68,18 @@ struct PrivacyReadThread
 
 func readPolicies(thread: *const Threading.Thread)
 {
-    let state = cast(*PrivacyReadThread, unwrap thread.userParam)
-    Atomic.exchange(ref state.ready, 1)
-    var activation = state.policy.activation
-    while not Atomic.get(ref state.stop)
+    #[Swag.Trusted("Only 'Thread.init' of a reader state runs this function, and the test waits for the thread before the value ends")]
     {
-        discard state.policy.refresh()
-        Swag.require(state.policy.activation >= activation)
-        activation = state.policy.activation
-        Atomic.add(ref state.reads, 1)
+        let state = cast(*PrivacyReadThread, unwrap thread.userParam)
+        Atomic.exchange(ref state.ready, 1)
+        var activation = state.policy.activation
+        while not Atomic.get(ref state.stop)
+        {
+            discard state.policy.refresh()
+            Swag.require(state.policy.activation >= activation)
+            activation = state.policy.activation
+            Atomic.add(ref state.reads, 1)
+        }
     }
 }
 

@@ -198,8 +198,14 @@ private impl OverflowFlags
 
         for result in [first.a, first.b, second.a, second.b]
         {
-            let def = .blockDef(result)
-            if not def or not isPlain(def) or def.type != compare.type or def.op != .Add and def.op != .Sub
+            let from = .resultAt(result, jump)
+            if from == NoValue or (.body().values[result].defs != 1 and (from >= .indexOf(first) or from >= .indexOf(second)))
+            {
+                continue
+            }
+
+            let def = ref .body().insts[from]
+            if not isPlain(def) or def.type != compare.type or def.op != .Add and def.op != .Sub
             {
                 continue
             }
@@ -215,7 +221,6 @@ private impl OverflowFlags
                 continue
             }
 
-            let from = .indexOf(def)
             if .isSame(def.a, from, .indexOf(first)) and
                .isSame(def.a, from, .indexOf(second)) and
                .isSame(b.value, from, .indexOf(first)) and
@@ -224,11 +229,104 @@ private impl OverflowFlags
                 .addInner(compare.a)
                 .addInner(both.a)
                 .addInner(both.b)
-                return .change(compare, def, jump, true)
+                return .change(compare, def, jump, true, from)
             }
         }
 
         return false
+    }
+
+    // A rotated loop can write the same result on entry and on the back edge. Only the last
+    // write in the block can supply both sign tests and the branch.
+    mtd resultAt(value, jump: u32)->u32
+    {
+        if value == NoValue
+        {
+            return NoValue
+        }
+
+        let body = .body()
+        if body.values[value].defs == 1
+        {
+            return .blockDef(value) ? body.values[value].lastDef - 1 : NoValue
+        }
+
+        var i = jump
+        while i > .first and jump - i < MaxGap
+        {
+            i -= 1
+            if body.insts[i].dst == value and body.insts[i].op != .Nop
+            {
+                return i
+            }
+        }
+
+        return NoValue
+    }
+
+    // A small unsigned sample plus a bias can also fit in a signed word over its whole range.
+    mtd signedFactor(value, low: u32)->maybe *Inst
+    {
+        let body = .body()
+        let def  = body.onlyDef(value)
+        if def and
+           def.op == .Add and
+           def.flags == .ImmB and
+           def.form == .None and
+           body.values[value].uses == 1
+        {
+            let from = .plainDef(def.a, .ExtendU)
+            if from and body.values[def.a].uses == 1
+            {
+                let type = body.values[from.a].type
+                let bias = cast #bit(s64, def.imm)
+                if (type == .I8 or type == .I16) and
+                   bias >= Swag.S32.Min and
+                   bias <= cast(s64, Swag.S32.Max) - cast(s64, maskOf(type))
+                {
+                    return def
+                }
+            }
+
+            return null
+        }
+
+        if not def or def.op != .ExtendS or def.form != .None or body.values[def.a].type != .I32
+        {
+            return null
+        }
+
+        if def.flags == .MemA
+        {
+            return body.values[value].uses == 1 ? def : null
+        }
+
+        return isPlain(def) and .isSame(def.a, .indexOf(def), low) ? def : null
+    }
+
+    mtd takeFactor(def: *Inst)->u32
+    {
+        if def.op == .Add
+        {
+            let body = .body()
+            body.onlyDef(def.a)!.type = .I32
+            body.values[def.a].type   = .I32
+            def.type                  = .I32
+            def.imm                   &= maskOf(.I32)
+            body.values[def.dst].type = .I32
+            return def.dst
+        }
+
+        if def.flags != .MemA
+        {
+            return def.a
+        }
+
+        def.op    = .Load
+        def.flags = .Zero
+        def.type  = .I32
+        .body().values[def.dst].type = .I32
+        return def.dst
     }
 
     // Finds the product of 64 bits of two signed numbers of 32 bits, which its low half has to give back.
@@ -265,16 +363,9 @@ private impl OverflowFlags
             // The operation goes where the low half is.
             let from  = .indexOf(product)
             let low   = .indexOf(narrow)
-            let left  = .plainDef(product.a, .ExtendS)
-            let right = product.flags & .ImmB ? null : .plainDef(product.b, .ExtendS)
-            if low < from or
-               not left or
-               body.values[left.a].type != .I32 or
-               not .isSame(left.a, .indexOf(left), low) or
-               not (product.flags & .ImmB) and
-               (not right or
-                body.values[right.a].type != .I32 or
-                not .isSame(right.a, .indexOf(right), low))
+            let left  = .signedFactor(product.a, low)
+            let right = product.flags & .ImmB ? null : .signedFactor(product.b, low)
+            if low < from or not left or not (product.flags & .ImmB) and not right
             {
                 continue
             }
@@ -292,8 +383,8 @@ private impl OverflowFlags
             }
 
             // The new operands count before the old ones go.
-            let a = left.a
-            let b = right ? right.a : NoValue
+            let a = .takeFactor(left)
+            let b = right ? .takeFactor(right) : NoValue
             body.values[a].uses += 1
             if b != NoValue
             {
@@ -344,7 +435,7 @@ private impl OverflowFlags
 
             let a = Factor{product.a}
             let b = isShift ? Factor{NoValue, 1_u64 << cast(u32, product.imm)} : .second(product)
-            if not .isKept(a) or not .isKept(b) or not .isWholeOf(whole, a, b)
+            if not .isWholeOf(whole, a, b, .indexOf(product), jump)
             {
                 continue
             }
@@ -367,10 +458,24 @@ private impl OverflowFlags
         return false
     }
 
+    // A rotated loop may define a factor separately on entry and on its back edge.
+    // The high half and both sign corrections must read the same value as the low half.
+    mtd readsFactor(factor: Factor, use: *const Inst, low, jump: u32)->bool
+    {
+        if factor.value == NoValue or .body().values[factor.value].defs == 1
+        {
+            return true
+        }
+
+        let at = .indexOf(use)
+        return at < jump and .isSame(factor.value, low, at)
+    }
+
     // Tells whether `name` is the high half of the product of two signed numbers.
-    mtd isWholeOf(name: u32, a, b: Factor)->bool
+    mtd isWholeOf(name: u32, a, b: Factor, low, jump: u32)->bool
     {
         var whole = name
+        var taken = NoValue
         var left: [2] bool = [not isPositive(a), not isPositive(b)]
         .addInner(whole)
         for _ in 2
@@ -383,9 +488,12 @@ private impl OverflowFlags
 
             for side in 2_u32 where left[side]
             {
-                if .isTakenWhen(step.b, side == 0 ? a : b, side == 0 ? b : a)
+                if .isTakenWhen(step, side == 0 ? a : b, side == 0 ? b : a, low, jump)
                 {
-                    .addInner(step.b)
+                    // A square can subtract the same correction twice.
+                    // Both uses then disappear with the two subtractions.
+                    .addInner(step.b, step.b == taken ? 2 : 1)
+                    taken = step.b
                     .addInner(step.a)
                     left[side] = false
                     whole      = step.a
@@ -395,15 +503,21 @@ private impl OverflowFlags
         }
 
         let high = .plainDef(whole, .MulHigh)
-        return high != null and not left[0] and not left[1] and .isPair(high, a, b)
+        return high != null and
+               not left[0] and
+               not left[1] and
+               .isPair(high, a, b) and
+               .readsFactor(a, high, low, jump) and
+               .readsFactor(b, high, low, jump)
     }
 
     // Tells whether a name is `other` when `number` is negative, and zero when it is not.
-    mtd isTakenWhen(name: u32, number, other: Factor)->bool
+    mtd isTakenWhen(step: *const Inst, number, other: Factor, low, jump: u32)->bool
     {
+        let name = step.b
         if number.value == NoValue
         {
-            return areSame(.factorOf(name), other)
+            return areSame(.factorOf(name), other) and .readsFactor(other, step, low, jump)
         }
 
         let both = .plainDef(name, .And)
@@ -421,7 +535,9 @@ private impl OverflowFlags
                sign.flags == .ImmB and
                sign.imm == 63 and
                sign.a == number.value and
-               areSame(kept, other)
+               areSame(kept, other) and
+               .readsFactor(number, sign, low, jump) and
+               .readsFactor(other, both, low, jump)
             {
                 .addInner(mask)
                 return true
@@ -432,10 +548,10 @@ private impl OverflowFlags
     }
 
     // Makes the comparison read the flags of `operation`, which the jump follows, and tells whether it can.
-    mtd change(compare, operation: *Inst, jump: u32, isSigned: bool)->bool
+    mtd change(compare, operation: *Inst, jump: u32, isSigned: bool, at = NoValue)->bool
     {
         let body = .body()
-        if not .isReached(.indexOf(operation), jump)
+        if not .isReached(at == NoValue ? .indexOf(operation) : at, jump)
         {
             return false
         }
@@ -491,10 +607,10 @@ private impl OverflowFlags
     }
 
     // Records the instruction that computes `value` when what is already recorded is all that reads it.
-    mtd addInner(value: u32)
+    mtd addInner(value: u32, uses = 1_u32)
     {
         let body = .body()
-        if .count < MaxInner and body.values[value].uses == 1 and body.onlyDef(value)
+        if .count < MaxInner and body.values[value].uses == uses and body.onlyDef(value)
         {
             .inner[.count] = body.values[value].lastDef - 1
             .count         += 1
@@ -505,7 +621,6 @@ private impl OverflowFlags
     func isPositive(factor: Factor)->bool   => factor.value == NoValue and cast #bit(s64, factor.imm) >= 0
     func areSame(left, right: Factor)->bool => left.value == right.value and (left.value != NoValue or left.imm == right.imm)
     mtd indexOf(inst: *const Inst)->u32     => .body().values[inst.dst].lastDef - 1
-    mtd isKept(factor: Factor)->bool        => factor.value == NoValue or .body().values[factor.value].defs == 1
     mtd second(inst: *const Inst)->Factor   => inst.flags & .ImmB ? Factor{NoValue, inst.imm} : .factorOf(inst.b)
 
     mtd factorOf(value: u32)->Factor

@@ -737,3 +737,52 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
         }
     }
 }
+
+// A fixed field can stay in a register when a byte counter only advances beyond it.
+// Include a single byte of overlap and a counter that walks back into the field.
+#test
+{
+    for start in [16_u64, 15, 8, 24]
+    {
+        var b: IrBuilder
+        discard b.begin("moving", .I64, [.I64, .I64, .I64, .I64])
+        let slot = b.emit(.SlotAddress, .I64, .I64, b.slot(64), NoValue)
+        b.raw(.MemZero, .Void, NoValue, slot, NoValue, 64)
+        b.store(.I64, slot, 0, 8)
+        let index  = b.value(.I64)
+        let offset = b.value(.I64)
+        let total  = b.value(.I64)
+        let loop   = b.newBlock()
+        let next   = b.newBlock()
+        let done   = b.newBlock()
+        b.copy(total, 1)
+        b.copy(index, b.constant(.I64, 0))
+        b.copy(offset, b.constant(.I64, start))
+        let step = b.constant(.I64, start == 24 ? 0 - #wrap 8_u64 : 8)
+        let one  = b.constant(.I64, 1)
+        let end  = b.constant(.I64, 4)
+        b.jump(loop)
+        b.enter(loop)
+        let address = b.binary(.Add, .I64, slot, offset)
+        b.copy(total, b.binary(.Add, .I64, total, b.load(.I64, slot, 8)))
+        b.jump(next)
+        b.enter(next)
+        b.store(.I64, address, 2, 0)
+        b.raw(.Add, .I64, index, index, one, 0)
+        b.raw(.Add, .I64, offset, offset, step, 0)
+        b.branch(b.compare(.LtU, .I64, index, end), loop, done)
+        b.enter(done)
+        b.ret(.I64, total)
+
+        var module   = b.module
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var keeper: PlaceKeeper
+        var places: Array!{KeptPlace}
+        Swag.require(keeper.run(function, places.toSlice(), ref graph) == (start == 16))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(checkModule(ref module, ref b.module))
+    }
+}

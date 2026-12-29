@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Size changes revise one file; an atomic replacement creates a different file of the same size.

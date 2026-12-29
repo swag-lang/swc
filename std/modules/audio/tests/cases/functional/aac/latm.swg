@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -33,12 +34,13 @@ impl BitList
 
 func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, frameCount: u64)
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath(fileName))
+    let soundPath = audioGetTestFixturePath(fileName)
+    let sound = expect SoundFile.load(soundPath)
     Swag.require(sound.encoding == .AacLatm and sound.numChannels() == 2)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.sampleFrameCount() == frameCount)
 
     let bytes     = expect File.readAllBytes(audioGetTestFixturePath(referenceName))
-    let reference = cast([*] const s16, unwrap bytes.buffer)[until bytes.count / #sizeof(s16)]
+    let reference = audioPcm16Samples(bytes.toSlice())
     let whole     = expect audioDecodeSoundPcm16(ref sound)
     var window: Array!{s16}
     window.resize(reference.count)

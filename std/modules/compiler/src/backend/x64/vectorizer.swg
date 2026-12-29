@@ -784,6 +784,7 @@ private impl Vectorizer
                other.c == op.c and
                other.scalar == op.scalar and
                other.imm == op.imm and
+               other.offset == op.offset and
                other.isSigned == op.isSigned and
                op.shape != .Load and
                op.shape != .Store and
@@ -1496,8 +1497,13 @@ private impl Vectorizer
     // Returns the operation that loads one of `stride` elements, or `op` when shuffles do not do it.
     func pickOf(op: VectorOp, stride: u32)->VectorOp
     {
-        // The elements of half a register come from 16 bytes.
         let isPair = stride == 2
+        if op.shape == .Load and isPair and sizeLog2(op.from) == 3
+        {
+            return VectorOp{shape: .Pick, type: op.from, from: op.from, imm: stride}
+        }
+
+        // The smaller elements of half a register come from 16 bytes.
         if op.shape != .Load or sizeLog2(op.from) > (isPair ? 1_u8 : 0)
         {
             return op
@@ -1509,6 +1515,19 @@ private impl Vectorizer
 
     mtd classifyStore(inst: *const Inst, at: u32)->bool
     {
+        if inst.form == .SwapBytes
+        {
+            let value = .operand(inst.b, inst.type, at)
+            if value == NoValue
+            {
+                return false
+            }
+
+            let swapped = .bitsOp(.SwapBytes, inst.type, value)
+            let store   = VectorOp{shape: .Store, type: inst.type, from: inst.type, a: swapped}
+            return .accessOp(store, inst.c, at) != NoValue
+        }
+
         let stride = .strideOf(inst, at)
         if stride
         {
@@ -1809,41 +1828,33 @@ private impl Vectorizer
         return Math.isPowerOf2(factor) ? .shiftOp(.Shl, type, a, Math.trailingZeros(factor)) : NoValue
     }
 
-    // Counts the bits of each lane, or exchanges its bytes, which no instruction does.
+    // Each half of a shuffle reads the same sixteen bytes.
+    mtd byteTable(type: IrType, low: u64, step: u8)->u32
+    {
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if op.shape == .ByteTable and op.type == type and op.imm == low and op.offset == step
+            {
+                return i
+            }
+        }
+
+        return .addOp(VectorOp{shape: .ByteTable, type: type, imm: low, offset: step})
+    }
+
+    // Counts bits or exchanges bytes within each lane.
     mtd bitsOp(op: IrOp, type: IrType, a: u32)->u32
     {
-        const Pairs   = 0x5555_5555_5555_5555_u64
-        const Nibbles = 0x3333_3333_3333_3333_u64
-        const Bytes   = 0x0F0F_0F0F_0F0F_0F0F_u64
-        const Even    = 0x00FF_00FF_00FF_00FF_u64
-        const Words   = 0x0000_FFFF_0000_FFFF_u64
+        const Shuffle = VectorCode{.P66, .Op0F38, 0x00}
+        if op == .SwapBytes
+        {
+            let order = type == .I16 ? 0x0607_0405_0203_0001_u64 : type == .I32 ? 0x0405_0607_0001_0203_u64 : 0x0001_0203_0405_0607_u64
+            return .addOp(VectorOp{shape: .Binary, type: type, code: Shuffle, a: a, b: .byteTable(type, order, 8)})
+        }
 
         let width = cast(u64, 8) << sizeLog2(type)
         var value = a
-        if op == .SwapBytes
-        {
-            for step in [8_u64, 16, 32]
-            {
-                if step * 2 > width
-                {
-                    break
-                }
-
-                var low  = value
-                var high = .shiftOp(.ShrU, type, value, step)
-                if step * 2 < width
-                {
-                    let mask = .constantOp(type, step == 8 ? Even : Words)
-                    low  = .binaryOp(.And, type, low, mask)
-                    high = .binaryOp(.And, type, high, mask)
-                }
-
-                value = .binaryOp(.Or, type, .shiftOp(.Shl, type, low, step), high)
-            }
-
-            return value
-        }
-
         if op == .TrailingZeros
         {
             // The bits below the lowest one.
@@ -1861,17 +1872,26 @@ private impl Vectorizer
             value = .binaryOp(.Xor, type, value, .constantOp(type, Swag.U64.Max))
         }
 
-        // By groups of two, four, then eight, whose sums are added.
-        let nibbles = .constantOp(type, Nibbles)
-        value = .binaryOp(.Sub, type, value, .binaryOp(.And, type, .shiftOp(.ShrU, type, value, 1), .constantOp(type, Pairs)))
-        value = .binaryOp(.Add, type, .binaryOp(.And, type, value, nibbles), .binaryOp(.And, type, .shiftOp(.ShrU, type, value, 2), nibbles))
-        value = .binaryOp(.And, type, .binaryOp(.Add, type, value, .shiftOp(.ShrU, type, value, 4)), .constantOp(type, Bytes))
-        for step in [8_u64, 16, 32] where step < width
+        // A nibble from 8 to 15 has one more set bit than the corresponding one from 0 to 7.
+        let counts = .byteTable(type, 0x0302_0201_0201_0100, 1)
+        let mask   = .constantOp(type, 0x0F0F_0F0F_0F0F_0F0F)
+        let low    = .binaryOp(.And, type, value, mask)
+        let high   = .binaryOp(.And, type, .shiftOp(.ShrU, type, value, 4), mask)
+        let left   = .addOp(VectorOp{shape: .Binary, type: type, code: Shuffle, a: counts, b: low})
+        let right  = .addOp(VectorOp{shape: .Binary, type: type, code: Shuffle, a: counts, b: high})
+        let bytes  = .binaryOp(.Add, type, left, right)
+        if type == .I64
         {
-            value = .binaryOp(.Add, type, value, .shiftOp(.ShrU, type, value, step))
+            return .pairOp(PairSumBytes, type, bytes, .constantOp(type, 0))
         }
 
-        return .binaryOp(.And, type, value, .constantOp(type, 0x7F))
+        // Each byte holds at most eight, so neither the addition above nor either pair sum can overflow.
+        let ones  = .constantOp(type, 0x0101_0101)
+        let words = .addOp(VectorOp{shape: .Binary, type: type, code: VectorCode{.P66, .Op0F38, 0x04}, a: bytes, b: ones})
+        let total = .pairOp(PairSumWords, type, words, .constantOp(type, 0x0001_0001))
+        .body().vectorOps[total].isByteSum = true
+        .body().vectorOps[total].max       = 32
+        return total
     }
 
     // Converts integers of at most 32 bits to floats of 32 bits.
@@ -1986,7 +2006,7 @@ private impl Vectorizer
         for access, i in .accesses
         {
             let first = .body().vectorOps[access.op]
-            if first.shape != .Pick or first.scalar != NoValue
+            if first.shape != .Pick or first.scalar != NoValue or sizeLog2(first.from) == 3
             {
                 continue
             }
@@ -2346,8 +2366,7 @@ private impl Vectorizer
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = ref .body().vectorOps[i]
-            if op.shape != .Constant and
-               op.shape != .Broadcast and
+            if not op.shape.isShared() and
                op.shape != .Accumulator and
                op.shape != .Accumulate and
                op.fields != all
@@ -2705,6 +2724,19 @@ private impl Vectorizer
         return false
     }
 
+    // Make an extra counter when the addressing mode cannot scale the common one by `stride`.
+    mtd strideIndex(stride: u32)->u32
+    {
+        for access in .accesses where .groups[access.group].step / .fields == stride
+        {
+            let extra = .body().addTemporary(.I64)
+            .emit(Inst{op: .Const, type: .I64, dst: extra, a: NoValue, b: NoValue, c: NoValue})
+            return extra
+        }
+
+        return NoValue
+    }
+
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
@@ -2761,15 +2793,10 @@ private impl Vectorizer
             .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
         }
 
-        // An address cannot multiply its index by three.
-        var triple = NoValue
-        for access in .accesses where not isAlone and triple == NoValue and .groups[access.group].step / .fields == 3
-        {
-            triple = .body().addTemporary(.I64)
-            .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
-        }
+        let triple = isAlone ? NoValue : .strideIndex(3)
+        let wide   = isAlone ? NoValue : .strideIndex(16)
 
-        // Nor can it divide it.
+        // Nor can an address divide its index.
         var half = NoValue
         for access in .accesses where not isAlone and half == NoValue and .groups[access.group].isHalved
         {
@@ -2785,26 +2812,21 @@ private impl Vectorizer
             .body().arguments.add(index)
         }
 
-        if triple != NoValue
+        for extra in [triple, wide, half] where extra != NoValue
         {
-            .body().arguments.add(triple)
-        }
-
-        if half != NoValue
-        {
-            .body().arguments.add(half)
+            .body().arguments.add(extra)
         }
 
         for ref access in .accesses
         {
             let group    = ref .groups[access.group]
             var place    = group.start
-            let isTriple = group.step / .fields == 3
+            let stride   = group.step / .fields
             place.disp += access.disp - (.way < 0 ? cast(s64, (width - 1) * group.step) : 0)
             if group.step and not isAlone
             {
-                place.index = group.isHalved ? half : isTriple ? triple : index
-                place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
+                place.index = group.isHalved ? half : stride == 3 ? triple : stride == 16 ? wide : index
+                place.scale = stride == 3 ? 0_u8 : stride == 16 ? 3 : cast(u8, Math.trailingZeros(stride))
             }
 
             let op = ref .body().vectorOps[access.op]
@@ -2843,6 +2865,11 @@ private impl Vectorizer
         if triple != NoValue and (not isOnce or hasRest)
         {
             .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
+        }
+
+        if wide != NoValue and (not isOnce or hasRest)
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: wide, a: wide, b: NoValue, c: NoValue, imm: width * 2})
         }
 
         if half != NoValue and (not isOnce or hasRest)
@@ -2930,6 +2957,12 @@ private impl Vectorizer
         {
             let tripled = .binary(.Mul, .I64, first, constant(.I64, 3))
             .emit(Inst{op: .Copy, type: .I64, dst: triple, a: .valueOf(tripled, .I64), b: NoValue, c: NoValue})
+        }
+
+        if wide != NoValue
+        {
+            let twice = .binary(.Mul, .I64, first, constant(.I64, 2))
+            .emit(Inst{op: .Copy, type: .I64, dst: wide, a: .valueOf(twice, .I64), b: NoValue, c: NoValue})
         }
 
         .addPart(.Step, NoValue, step, rest == width ? copies : copies / 2)

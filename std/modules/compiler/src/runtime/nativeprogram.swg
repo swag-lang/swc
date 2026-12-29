@@ -176,6 +176,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         result.linked = #move inputs.places
     }
 
+    var writers: [..] const Semantic.PrivateWriter = []
     if options.native.output == .Executable and
        options.level != .None and
        options.hosts.count == 0 and
@@ -186,6 +187,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
        inputs.libraries.isEmpty()
     {
         dropFreeWrites(module, ref names, program.freeWrites)
+        writers = program.privateWriters.toSlice()
     }
 
     if not inputs.archives.isEmpty()
@@ -319,7 +321,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     names.readMore(module)
     dropInterpreter(module, ref names)
-    dropUnused(module, ref names, ref native, ref exports, ordersData: true)
+    dropUnused(module, ref names, ref native, ref exports, ordersData: true, writers: writers)
 
     // Any instruction can fault, and a debugger shows them all.
     let comparesPlaces = options.hasDebugInfo or native.fault != NoValue
@@ -388,10 +390,90 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     return result
 }
 
-// Only a standalone executable owns the whole process. Keep the checks in libraries and objects.
-private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [2] const u32)
+// A local function has no indirect callers. Every reachable call must
+// have its own proof that the destination stays private.
+private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [..] const u32, writers: [..] const Semantic.PrivateWriter)
 {
-    if guards[0] == NoValue and guards[1] == NoValue
+    var calls: Array!{u64}
+    calls.resize(module.functions.count)
+    for list in names.lists
+    {
+        for ref it in list.names where it.op == .Call
+        {
+            calls[it.index] += 1
+        }
+    }
+
+    for writer in writers
+    {
+        let target = moved[writer.target]
+        let caller = moved[writer.caller]
+        let guard  = moved[writer.guard]
+        if target == NoValue or
+           caller == NoValue or
+           guard == NoValue or
+           not module.functions[target].isLocal or
+           calls[target] == 0
+        {
+            continue
+        }
+
+        let code = ref module.functions[caller]
+        if writer.at >= code.code.count or
+           code.code[writer.at].op != .Call or
+           code.code[writer.at].a != target
+        {
+            continue
+        }
+
+        calls[target] -= 1
+        if calls[target] != 0
+        {
+            continue
+        }
+
+        for ref it in names.lists[target].names where it.op == .Call and it.index == guard
+        {
+            deref it.inst = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: it.inst.position}
+        }
+
+        names.readAgain(module, target)
+    }
+}
+
+// An allocator can call the registry directly before releasing memory.
+// Its optional cache is an observable output even when no borrow is open.
+private func noBorrowCache(code: *const IrFunction, call: *const IrInst)->bool
+{
+    if call.imm != 4
+    {
+        return false
+    }
+
+    let cache = code.arguments[call.b + 3]
+    if cache < code.paramCount
+    {
+        return false
+    }
+
+    var found = false
+    for ref inst in code.code where inst.dst == cache and inst.op != .Branch
+    {
+        if inst.op != .Const or inst.imm != 0
+        {
+            return false
+        }
+
+        found = true
+    }
+
+    return found
+}
+
+// Only a standalone executable owns the whole process. Keep the checks in libraries and objects.
+private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [3] const u32)
+{
+    if guards[0] == NoValue and guards[1] == NoValue and guards[2] == NoValue
     {
         return
     }
@@ -399,8 +481,15 @@ private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [2] 
     for list, i in names.lists
     {
         var changed = false
-        for ref it in list.names where it.op == .Call and (it.index == guards[0] or it.index == guards[1])
+        for ref it in list.names where it.op == .Call
         {
+            if it.index != guards[0] and
+               it.index != guards[1] and
+               (it.index != guards[2] or not noBorrowCache(ref module.functions[i], it.inst))
+            {
+                continue
+            }
+
             deref it.inst = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: it.inst.position}
             changed       = true
         }
@@ -462,7 +551,7 @@ private func namesValue(names: [..] const ModuleName, value: u32)->bool
 
 // Removes the functions that the program cannot reach, and translates the indices of the others. With `ordersData`, it
 // removes the data too, and puts everything in order.
-private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeOptions, exports: *Array!{NativeExport}, ordersData = false)
+private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeOptions, exports: *Array!{NativeExport}, ordersData = false, writers: [..] const Semantic.PrivateWriter = [])
 {
     let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap, ref native.fault]
     var kept: Array!{u32}
@@ -478,6 +567,11 @@ private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeO
 
     // The order of the program does not depend on the one that it was checked in.
     let moved = ordersData ? orderModule(module, names, kept.toSlice()) : removeUnusedFunctions(module, names, kept.toSlice())
+    if writers.count != 0
+    {
+        dropPrivateWrites(module, names, moved.toSlice(), writers)
+    }
+
     for entry in entries where deref entry != NoValue
     {
         deref entry = moved[deref entry]

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Reflection
 
@@ -6,61 +7,80 @@ using Swag
 #[ConstExpr, Inline]
 {
     // Returns whether `t` is a native type, such as an integer, a float, a `bool`, a `string`, or `any`.
-    func isNative(t: maybe typeinfo) => t and t.kind == .Native
+    func isNative(t: maybe typeinfo)
+        where never locks => t and t.kind == .Native
 
     // Returns whether `t` is a pointer type.
-    func isPointer(t: maybe typeinfo) => t and t.kind == .Pointer
+    func isPointer(t: maybe typeinfo)
+        where never locks => t and t.kind == .Pointer
 
     // Returns whether `t` is the type of a function, with or without a closure.
-    func isFunction(t: maybe typeinfo) => t and (t.kind == .Func or t.kind == .Lambda)
+    func isFunction(t: maybe typeinfo)
+        where never locks => t and (t.kind == .Func or t.kind == .Lambda)
 
     // Returns whether `t` is an enum type.
-    func isEnum(t: maybe typeinfo) => t and t.kind == .Enum
+    func isEnum(t: maybe typeinfo)
+        where never locks => t and t.kind == .Enum
 
     // Returns whether `t` is a struct type.
-    func isStruct(t: maybe typeinfo) => t and t.kind == .Struct
+    func isStruct(t: maybe typeinfo)
+        where never locks => t and t.kind == .Struct
 
     // Returns whether `t` is a static array type.
-    func isStaticArray(t: maybe typeinfo) => t and t.kind == .Array
+    func isStaticArray(t: maybe typeinfo)
+        where never locks => t and t.kind == .Array
 
     // Returns whether `t` is a slice type.
-    func isSlice(t: maybe typeinfo) => t and t.kind == .Slice
+    func isSlice(t: maybe typeinfo)
+        where never locks => t and t.kind == .Slice
 
     // Returns whether `t` is a type alias.
-    func isTypeAlias(t: maybe typeinfo) => t and t.kind == .Alias
+    func isTypeAlias(t: maybe typeinfo)
+        where never locks => t and t.kind == .Alias
 
     // Returns whether `t` is an interface type.
-    func isInterface(t: maybe typeinfo) => t and t.kind == .Interface
+    func isInterface(t: maybe typeinfo)
+        where never locks => t and t.kind == .Interface
 
     // Returns whether `t` is a native integer type.
-    func isInteger(t: maybe typeinfo) => t and t.flags & .Integer
+    func isInteger(t: maybe typeinfo)
+        where never locks => t and t.flags & .Integer
 
     // Returns whether `t` is a native floating-point type.
-    func isFloat(t: maybe typeinfo) => t and t.flags & .Float
+    func isFloat(t: maybe typeinfo)
+        where never locks => t and t.flags & .Float
 
     // Returns whether `t` is a generic type.
-    func isGeneric(t: maybe typeinfo) => t and t.flags & .Generic
+    func isGeneric(t: maybe typeinfo)
+        where never locks => t and t.flags & .Generic
 
     // Returns whether `t` is a positional tuple type.
-    func isTuple(t: maybe typeinfo) => t and t.flags & .Tuple
+    func isTuple(t: maybe typeinfo)
+        where never locks => t and t.flags & .Tuple
 
     // Returns whether `t` is an anonymous record type with named fields.
-    func isRecord(t: maybe typeinfo) => t and t.flags & .Record
+    func isRecord(t: maybe typeinfo)
+        where never locks => t and t.flags & .Record
 
     // Returns whether `t` is a pointer to type information, such as `typeinfo`.
-    func isType(t: maybe typeinfo) => t and t.flags & .PointerTypeInfo
+    func isType(t: maybe typeinfo)
+        where never locks => t and t.flags & .PointerTypeInfo
 
     // Returns whether `t` is a reference type.
-    func isPointerRef(t: maybe typeinfo) => t and t.flags & .PointerRef
+    func isPointerRef(t: maybe typeinfo)
+        where never locks => t and t.flags & .PointerRef
 
     // Returns whether `t` is a block pointer that supports pointer arithmetic.
-    func isPointerArithmetic(t: maybe typeinfo) => t and t.flags & .PointerArithmetic
+    func isPointerArithmetic(t: maybe typeinfo)
+        where never locks => t and t.flags & .PointerArithmetic
 
     // Returns whether `t` is an enum marked with `#[Swag.EnumFlags]`.
-    func isFlagsEnum(t: maybe typeinfo)->bool => Reflection.isEnum(t) and Reflection.hasAttribute(t, EnumFlags)
+    func isFlagsEnum(t: maybe typeinfo)->bool
+        where never locks => Reflection.isEnum(t) and Reflection.hasAttribute(t, EnumFlags)
 
     // Returns whether `t` is the native type `kind`.
     func isNativeKind(t: maybe typeinfo, kind: TypeInfoNativeKind)->bool
+        where never locks
     {
         if not isNative(t)
         {
@@ -72,30 +92,37 @@ using Swag
     }
 
     // Returns whether `t` is a native type other than `any` and `string`.
-    func isSimpleNative(t: maybe typeinfo)->bool => isNative(t) and not isAny(t) and not isString(t)
+    func isSimpleNative(t: maybe typeinfo)->bool
+        where never locks => isNative(t) and not isAny(t) and not isString(t)
 
     // Returns whether `t` is the native `rune` type.
-    func isRune(t: maybe typeinfo)->bool => isNativeKind(t, .Rune)
+    func isRune(t: maybe typeinfo)->bool
+        where never locks => isNativeKind(t, .Rune)
 
     // Returns whether `t` is the native `any` type.
-    func isAny(t: maybe typeinfo)->bool => isNativeKind(t, .Any)
+    func isAny(t: maybe typeinfo)->bool
+        where never locks => isNativeKind(t, .Any)
 
     // Returns whether `t` is the native `bool` type.
-    func isBool(t: maybe typeinfo)->bool => isNativeKind(t, .Bool)
+    func isBool(t: maybe typeinfo)->bool
+        where never locks => isNativeKind(t, .Bool)
 
     // Returns whether `t` is the native `string` type.
-    func isString(t: maybe typeinfo)->bool => isNativeKind(t, .String)
+    func isString(t: maybe typeinfo)->bool
+        where never locks => isNativeKind(t, .String)
 }
 
 // Returns whether `type` can be initialized to its declared default value.
 //
 // Returns false when `type` is null. This is a query only; it does not modify a value.
-func canDefaultInit(type: maybe typeinfo)->bool => type and Memory.canDefaultInit(type)
+func canDefaultInit(type: maybe typeinfo)->bool
+    where never locks => type and Memory.canDefaultInit(type)
 
 #[ConstExpr]
 {
     // Resolves nested aliases and returns their underlying type.
     func resolveAliases(type: typeinfo)->typeinfo
+        where never locks
     {
         var result = type
         while isTypeAlias(result)

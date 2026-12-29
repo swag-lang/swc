@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #[Swag.TestTag("bench.blend-state-restore")]

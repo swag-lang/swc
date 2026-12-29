@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -56,7 +57,7 @@ func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} f
 
     for frames in [1_u64, 1_023, 1_024, 1_025, 2_048, 2_049, 4_097]
     {
-        let samples = Swag.makeSlice(ref source[0], frames * 2)
+        let samples = source[until frames * 2]
         let whole   = expect encodeStereoChunks(samples, frames)
         let single  = expect encodeStereoChunks(samples, 1)
         let uneven  = expect encodeStereoChunks(samples, 1_037)
@@ -80,7 +81,7 @@ func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} f
     while cursor < 1_025
     {
         let offered = Math.min(37_u64, 1_025_u64 - cursor)
-        cursor += expect encoder.push(Swag.makeSlice(ref source[cursor * 2], offered * 2), ref packet)
+        cursor += expect encoder.push(source[cursor * 2 until cursor * 2 + offered * 2], ref packet)
         if packet.count
         {
             packets.add({encoded.count, cast(u32, packet.count), 1_024})

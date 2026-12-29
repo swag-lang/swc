@@ -19,6 +19,8 @@ private enum Shape
     WideSum            // Bytes added to a 64-bit total
     Count              // Elements below a number
     ConditionalSum     // The elements below a number
+    TrueCount          // A boolean loaded directly selects a one
+    OddSum             // A low bit selects the bytes to add
     Distance           // Absolute values
     Position           // First smallest element
     LastPosition       // Last smallest element
@@ -31,6 +33,7 @@ private enum Shape
     MixedDistance      // The inputs need different extensions
     SignedByteGap      // Signed bytes span the entire unsigned range
     UnsignedByteGap    // Unsigned bytes need no bias
+    BitCount           // Each word contributes up to 32 to the sum of the byte counts
     MixedProduct       // The two factors need different extensions
     FloatSum           // Rounds in the order of the elements
     RunningSum         // Each iteration stores the total
@@ -44,7 +47,7 @@ private func buildShape(module: *IrModule, shape: Shape)
     var type = IrType.I32
     switch shape
     {
-    case .WideSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+    case .WideSum, .TrueCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
         type = .I8
     case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
         type = .I16
@@ -73,6 +76,9 @@ private func buildShape(module: *IrModule, shape: Shape)
     case .WideSum, .RunningSum:
         b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, value)))
 
+    case .BitCount:
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, b.op(.CountOnes, .I32, value))))
+
     case .Count:
         let next = b.op(.Add, .I64, total, b.integer(.I64, 1))
         b.copy(total, b.op(.Select, .I64, next, total, b.op(.LtS, .I32, value, b.integer(.I32, 3))))
@@ -80,6 +86,14 @@ private func buildShape(module: *IrModule, shape: Shape)
     case .ConditionalSum:
         let next = b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value))
         b.copy(total, b.op(.Select, .I64, next, total, b.op(.LtS, .I32, value, b.integer(.I32, 3))))
+
+    case .TrueCount:
+        let next = b.op(.Add, .I64, total, b.integer(.I64, 1))
+        b.copy(total, b.op(.Select, .I64, next, total, value))
+
+    case .OddSum:
+        let next = b.op(.Add, .I64, total, b.op(.ExtendU, .I64, value))
+        b.copy(total, b.op(.Select, .I64, next, total, b.op(.And, .I8, value, b.integer(.I8, 1))))
 
     case .Distance:
         let zero     = b.integer(.I32, 0)
@@ -145,9 +159,9 @@ private func buildShape(module: *IrModule, shape: Shape)
         let isKept = shape >= .MixedProduct
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
-        if shape >= .NarrowSquares and shape <= .UnsignedByteGap
+        if shape >= .NarrowSquares and shape <= .BitCount
         {
-            let opcode = shape == .SignedByteGap or shape == .UnsignedByteGap ? X64.PairSumBytes : X64.PairSumWords
+            let opcode = shape >= .SignedByteGap ? X64.PairSumBytes : X64.PairSumWords
             var paired: bool
             for ref op in body.vectorOps
             {
@@ -171,12 +185,21 @@ private func buildShape(module: *IrModule, shape: Shape)
         bytes[0] = 0x80
         bytes[1] = 0x7F
         bytes[2] = 0x80
+        bytes[3] = 0
         words[0] = 0x8000
         words[1] = 0x7FFF
         words[2] = 0x8000
         words[3] = 0
         words[4] = 0xFFFF
         words[5] = 0
+
+        if shape == .TrueCount
+        {
+            for i in Count
+            {
+                bytes[i] &= 1
+            }
+        }
 
         let program = expect JitProgram.compile(ref module)
         for count in 1_u64 until Count + 1
@@ -192,6 +215,9 @@ private func buildShape(module: *IrModule, shape: Shape)
                 case .WideSum:
                     wanted += bytes[i]
 
+                case .BitCount:
+                    wanted += Swag.countOnes(cast #bit(u32, value))
+
                 case .RunningSum:
                     wanted += cast(s64, cast #bit(u32, value))
 
@@ -200,6 +226,12 @@ private func buildShape(module: *IrModule, shape: Shape)
 
                 case .ConditionalSum:
                     wanted += value < 3 ? value : 0
+
+                case .TrueCount:
+                    wanted += bytes[i] != 0 ? 1 : 0
+
+                case .OddSum:
+                    wanted += bytes[i] & 1 != 0 ? bytes[i] : 0
 
                 case .Distance:
                     wanted += Math.abs(value - 3)
@@ -249,7 +281,7 @@ private func buildShape(module: *IrModule, shape: Shape)
             var from = cast(*const void, ref values)
             switch shape
             {
-            case .WideSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
+            case .WideSum, .TrueCount, .OddSum, .NarrowSquares, .SignedByteGap, .UnsignedByteGap:
                 from = cast(*const void, ref bytes)
             case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
                 from = cast(*const void, ref words)
@@ -491,6 +523,68 @@ private enum Dot
             }
 
             Swag.require(into[count] == 0)
+        }
+    }
+}
+
+// Both orders and both bounds of an unsigned half range only need the sign of the lane.
+#test
+{
+    const Count = 129_u64
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let width = cast(u64, widthOf(type))
+        let high  = 1_u64 << (width * 8 - 1)
+        for upper in [false, true]
+        {
+            for strict in [false, true]
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "half", .I64, [.I64, .I64, .I64])
+                let index = b.value(.I64)
+                let total = b.value(.I64)
+                b.copy(index, b.integer(.I64, 0))
+                b.copy(total, b.integer(.I64, 0))
+                let loop = b.addBlock()
+                let done = b.addBlock()
+                b.jump(loop)
+                b.begin(loop)
+                let offset = b.op(.Mul, .I64, index, b.integer(.I64, width))
+                let value  = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
+                let bound  = b.integer(type, upper == strict ? high - 1 : high)
+                let test   = b.op(strict ? .LtU : .LeU, type, upper ? bound : value, upper ? value : bound)
+                b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, test)))
+                b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+                b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+                b.begin(done)
+                b.ret(total)
+
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found: bool
+                for ref op in body.vectorOps where op.isMask and op.code.opcode == X64.vectorCodeOf(.LtS, type).opcode
+                {
+                    found = true
+                }
+
+                Swag.require(found)
+                let program = expect JitProgram.compile(ref module)
+                var bytes: [Count * 8] u8
+                var unused: u8
+                var wanted: u64
+                for i in Count
+                {
+                    let isHigh = i % 3 == 0
+                    for j in width
+                    {
+                        bytes[i * width + j] = isHigh ? 0 : 255
+                    }
+
+                    bytes[(i + 1) * width - 1] = isHigh ? 128 : 127
+                    wanted += isHigh == upper ? 1 : 0
+                    Swag.require(cast(Loop, program.address(0))(ref bytes[0], ref unused, i + 1) == wanted)
+                }
+            }
         }
     }
 }

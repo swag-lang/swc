@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Synthetic 17×15 RGBA with frequency packets, 4:2:0 and two overlap levels.

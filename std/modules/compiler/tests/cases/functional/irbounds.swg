@@ -207,6 +207,93 @@ func buildBounds(b: *IrBuilder, seed: u64)
     }
 }
 
+// A squared byte difference is in [0, 65025]. The two factors must be
+// identical, and a square too wide for its result can still turn negative.
+#test
+{
+    enum Square
+    {
+        Fits
+        Short
+        Different
+        Wraps
+    }
+
+    for kind in Square
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "square", .I32, [.I8, .I8, .I16])
+        let pass   = b.addBlock()
+        let stop   = b.addBlock()
+        let first  = b.op(.ExtendU, .I32, kind == .Wraps ? 2 : 0)
+        let second = b.op(.ExtendU, .I32, 1)
+        let d      = b.op(.Sub, .I32, first, second)
+        let other  = kind == .Different ? b.op(.Sub, .I32, d, b.integer(.I32, 2)) : d
+        let value  = b.op(.Mul, .I32, d, other)
+        let limit  = b.integer(.I32, kind == .Short ? 65025 : 65026)
+        let fits   = kind == .Wraps ? b.op(.LeS, .I32, b.integer(.I32, 0), value) : b.op(.LtU, .I32, value, limit)
+        b.branch(fits, pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
+// A quotient times the same divisor fits unless the signed division wrapped.
+// A guard on a different pair or a product with another factor cannot justify it.
+#test
+{
+    enum Rounding
+    {
+        Signed
+        Unsigned
+        WrongGuard
+        WrongFactor
+        Narrow
+        Wrapped
+    }
+
+    for kind in Rounding
+    {
+        var module: IrModule
+        var b    = IrWriter.start(ref module, "round", .I32, [.I32, .I32, .I32])
+        let pass = b.addBlock()
+        let stop = b.addBlock()
+        if kind != .Unsigned and kind != .Wrapped
+        {
+            let divide = b.addBlock()
+            let skip   = b.addBlock()
+            let first  = b.op(.Eq, .I32, 0, b.integer(.I32, -2147483648))
+            let second = b.op(.Eq, .I32, kind == .WrongGuard ? 2 : 1, b.integer(.I32, -1))
+            b.branch(b.op(.And, .I8, first, second), skip, divide)
+            b.begin(skip)
+            b.ret(0)
+            b.begin(divide)
+        }
+
+        let extend   = kind == .Unsigned ? IrOp.ExtendU : IrOp.ExtendS
+        let quotient = b.op(kind == .Unsigned ? .DivU : .DivS, .I32, 0, 1)
+        let factor   = b.op(extend, .I64, kind == .WrongFactor ? 2 : 1)
+        let product  = b.op(.Mul, .I64, factor, b.op(extend, .I64, quotient))
+        let low      = b.op(.Truncate, kind == .Narrow ? .I16 : .I32, product)
+        b.branch(b.op(.Ne, .I64, product, b.op(extend, .I64, low)), stop, pass)
+        b.begin(pass)
+        b.ret(kind == .Narrow ? b.op(extend, .I32, low) : low)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        let fits = kind == .Signed or kind == .Unsigned
+        Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
 // A weighted sum of bytes divided by the total remains a byte. Use the same input
 // for the two weights, without a subtraction that wraps or division by a smaller value.
 #test
@@ -291,6 +378,12 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Unknown
         Capped
         Late
+        Grid
+        ExtraRow
+        Wider
+        Changed
+        EarlierRow
+        TooMany
     }
 
     for isSigned in [false, true]
@@ -298,16 +391,17 @@ func buildBounds(b: *IrBuilder, seed: u64)
         for kind in Addition
         {
             var module: IrModule
-            var b     = IrWriter.start(ref module, "sum", .I16, [.I64, .I64])
-            let index = b.value(.I64)
-            let sum   = b.value(.I16)
-            let loop  = b.addBlock()
-            let next  = b.addBlock()
-            let stop  = b.addBlock()
-            let done  = b.addBlock()
-            let turns = (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
-            let seed  = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
-            var first = 0_s64
+            var b      = IrWriter.start(ref module, "sum", .I16, [.I64, .I64])
+            let index  = b.value(.I64)
+            let sum    = b.value(.I16)
+            let loop   = b.addBlock()
+            let next   = b.addBlock()
+            let stop   = b.addBlock()
+            let done   = b.addBlock()
+            let nested = kind >= .Grid
+            let turns  = nested ? 16_s64 : (isSigned ? 256_s64 : 257) + (kind == .Extra ? 1 : 0)
+            let seed   = kind == .Seed ? (isSigned ? -1_s64 : 1) : 0
+            var first  = 0_s64
             switch kind
             {
             case .StartsBelow: first = -1
@@ -317,8 +411,20 @@ func buildBounds(b: *IrBuilder, seed: u64)
             default:           break
             }
 
-            b.copy(index, b.integer(.I64, first))
+            // Sixteen rows of sixteen bytes fit. The outer loop carries
+            // the last total of each row to the start of the next one.
+            let outer    = nested ? b.addBlock() : NoValue
+            let afterRow = nested ? b.addBlock() : done
+            let row      = nested ? b.value(.I64) : NoValue
             b.copy(sum, b.integer(.I16, seed))
+            if nested
+            {
+                b.copy(row, b.integer(.I64, 0))
+                b.jump(outer)
+                b.begin(outer)
+            }
+
+            b.copy(index, b.integer(.I64, first))
             b.jump(loop)
             b.begin(loop)
             let item  = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
@@ -364,7 +470,30 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let grown = b.op(.Add, .I64, index, b.integer(.I64, 1))
             let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, limit)
             b.copy(index, grown)
-            b.branch(again, loop, done)
+            b.branch(again, loop, afterRow)
+            if nested
+            {
+                b.begin(afterRow)
+                if kind == .Changed
+                {
+                    b.copy(sum, b.op(.Add, .I16, sum, b.integer(.I16, isSigned ? -255 : 255)))
+                }
+
+                var rows = b.integer(.I64, 16)
+                switch kind
+                {
+                case .ExtraRow: rows = b.integer(.I64, 17)
+                case .Wider:    rows = 1
+                case .TooMany:  rows = b.integer(.I64, 1_s64 << 62)
+                default:        break
+                }
+
+                let y    = b.op(.Add, .I64, row, b.integer(.I64, 1))
+                let test = b.op(.LtU, .I64, kind == .EarlierRow ? row : y, rows)
+                b.copy(row, y)
+                b.branch(test, outer, done)
+            }
+
             b.begin(stop)
             b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
             b.begin(done)
@@ -378,7 +507,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped
+            let fits = kind == .Fits or kind == .Offset or kind == .Narrow or kind == .Capped or kind == .Grid
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
         }
     }

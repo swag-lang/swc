@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -97,10 +98,10 @@ func base64Reference(bytes: [..] const u8)->String
         raw[index] = cast(u8, ((index * 17 + 3) & 0xFF))
     }
 
-    let rawSlice    = Swag.makeSlice(ref raw[0], raw.count)
+    let rawSlice    = raw[to]
     let encoded     = Base64.encode(rawSlice)
     let exactVector = expect Base64.decode(encoded.toString(), 24)
-    Swag.require(Memory.compare(ref raw[0], exactVector.storage(), raw.count) == 0)
+    Swag.require(Slice.equals(raw[to], exactVector.toSlice()))
 
     requireError(try Base64.decode(encoded.toString(), 23), Errors.UnsupportedFormatError)
 }

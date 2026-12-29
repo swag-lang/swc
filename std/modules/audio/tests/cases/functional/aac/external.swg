@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
@@ -19,7 +20,7 @@ private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
     })
     Swag.require(decoded.count == frames * channels)
 
-    let expected = cast([*] const s16, reference.storage())
+    let expected = audioPcm16Samples(reference.toSlice())
     for sample, index in decoded
     {
         Swag.require(Math.abs(cast(s32, sample) - cast(s32, expected[index])) <= 1)
@@ -50,7 +51,8 @@ private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
 #test
 {
     const Levels: [2] f64 = [1348.1, 678.3]
-    let sound   = expect SoundFile.load(audioGetTestFixturePath("aac-lc-stereo-48000-noise.aac"))
+    let soundPath = audioGetTestFixturePath("aac-lc-stereo-48000-noise.aac")
+    let sound   = expect SoundFile.load(soundPath)
     let samples = expect audioDecodeSoundPcm16(ref sound)
     for level, channel in Levels
     {

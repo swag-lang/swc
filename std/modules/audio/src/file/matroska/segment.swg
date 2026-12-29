@@ -64,6 +64,8 @@ interface IBlockSink
 
     // Indexes a block, whose header [[Audio.Matroska.Segment.readBlockHeader]] reads.
     mtd takeBlock(cursor: *Cursor, block: Block) fail
+        where ends me
+        where me apart from cursor
 
     // Returns whether the blocks taken so far are all the caller needs of this cluster.
     mtd hasEnough()->bool
@@ -314,6 +316,8 @@ impl Segment
     // as tiny element descriptors until Timestamp arrives. This avoids a full preliminary
     // pass over every block header and the repeated cursor jumps it would impose on a mapped file.
     mtd const readCluster(cursor: *Cursor, cluster: Element, sink: IBlockSink)->struct { completed: bool, timestamp: u64 } fail
+        where ends sink
+        where sink apart from cursor
     {
         var clusterTimestamp = 0_u64
         var hasTimestamp: bool
@@ -374,6 +378,8 @@ impl Segment
     }
 
     private func giveBlocks(cursor: *Cursor, elements: [..] const Element, clusterTimestamp: u64, sink: IBlockSink)->bool fail
+        where ends sink
+        where sink apart from cursor
     {
         for element in elements
         {
@@ -390,6 +396,8 @@ impl Segment
 
     // Gives a block that stands alone, or the one of a group if it has any.
     private func giveBlock(cursor: *Cursor, element: Element, clusterTimestamp: u64, sink: IBlockSink) fail
+        where ends sink
+        where sink apart from cursor
     {
         var block = Block{element: element, clusterTimestamp: clusterTimestamp, isKey: true}
         if element.id == BlockGroupId and not try readGroup(cursor, element, ref block)

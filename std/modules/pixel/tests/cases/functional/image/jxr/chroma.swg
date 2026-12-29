@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Synthetic 17×15 RGB with spatial and frequency packets, chroma subsampling, and two overlap levels.

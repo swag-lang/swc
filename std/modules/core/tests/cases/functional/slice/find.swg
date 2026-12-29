@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -207,7 +208,7 @@ using Swag
 
         for start in values.count - needle.count + 1
         {
-            if Memory.compare(values.buffer + start, needle.buffer, needle.count) == 0
+            if Slice.equals(values[start until start + needle.count], needle)
             {
                 return start
             }

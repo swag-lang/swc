@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func assertBlake2b(data: [..] const u8, expected: string)

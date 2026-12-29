@@ -58,6 +58,9 @@ private func judgesAddresses(kind: IntrinsicKind)->bool
 // Checks a call written `Swag.name(...)` and writes the code it stands for.
 func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
+    // Consume this before evaluating any arguments, which can include other comparisons.
+    let needsOrder = body.zeroTested != node
+    body.zeroTested = 0
     let tree   = body.tree()
     let isWide = tree.kindOf(node) == .IntrinsicCallExpr
     let list   = isWide
@@ -170,7 +173,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return lowerView(body, kind, node, list, ref values)
 
     case .MemCpy, .MemMove, .MemSet, .MemCmp:
-        return lowerMemory(body, kind, node, list, ref values)
+        return lowerMemory(body, kind, node, list, ref values, needsOrder)
 
     case .Prefetch:
         return lowerPrefetch(body, node, values[0])

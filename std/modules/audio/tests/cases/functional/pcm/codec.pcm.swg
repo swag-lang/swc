@@ -1,6 +1,7 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
-private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: [*] const u8)->s16
+private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: [..] const u8)->s16
 {
     switch encoding
     {
@@ -17,10 +18,10 @@ private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: [*] co
         return cast(s16, (cast #wrap (s32, sample) >> 8))
 
     case .Pcm32:
-        return cast(s16, (cast([*] const s32, source)[0] >> 16))
+        return cast(s16, (Slice.loadAt!{s32}(source) >> 16))
 
     case .Float32:
-        let sample = cast([*] const f32, source)[0] * 32768.0
+        let sample = Slice.loadAt!{f32}(source) * 32768.0
         return cast(s16, Math.clamp(cast #wrap (s32, sample), -32768, 32767))
 
     default:
@@ -43,10 +44,9 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 
     if encoding == .Float32
     {
-        let values = cast([*] f32, source.storage())
         for index in MaxSamples + 4
         {
-            values[index] = cast(f32, (cast(s64, (index % 23)) - 11)) / 7.0
+            Slice.storeAt(source.toSlice(), index * #sizeof(f32), cast(f32, (cast(s64, (index % 23)) - 11)) / 7.0)
         }
     }
 
@@ -76,8 +76,8 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 
             for index in expectedCount
             {
-                let expected = audioPcmReferenceSample(encoding, source.storage() + index * sampleSize)
-                Swag.require(cast([*] s16, destination.storage())[index] == expected)
+                let expected = audioPcmReferenceSample(encoding, source.toSlice()[index * sampleSize until])
+                Swag.require(Slice.loadAt!{s16}(destination.toSlice(), index * #sizeof(s16)) == expected)
             }
 
             for index in expectedCount * #sizeof(s16) until destination.count
@@ -151,7 +151,7 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 #test
 {
     var src: [12] f32 = [-1.0, 0.0, 0.5, 1.0, 2.0, -2.0, 0.25, -0.25, 0.9999, -0.9999, 0.0001, -0.0001]
-    let decoded       = expect audioDecodePcmToPcm16(.Float32, cast([..] u8, src), src.count * #sizeof(s16))
+    let decoded       = expect audioDecodePcmToPcm16(.Float32, Slice.asMutableBytes(src), src.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesWritten == src.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesRead == src.count * #sizeof(f32))
     audioAssertSamples(decoded.destination.toSlice(), [
@@ -164,7 +164,7 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 {
     // Values beyond the s32 conversion range still saturate by sign, in SIMD blocks and the tail.
     var src: [9] f32 = [65536.0, 65536.0, 65536.0, 65536.0, 65536.0, 65536.0, 65536.0, 65536.0, 65536.0]
-    let decoded      = expect audioDecodePcmToPcm16(.Float32, cast([..] u8, src), src.count * #sizeof(s16))
+    let decoded      = expect audioDecodePcmToPcm16(.Float32, Slice.asMutableBytes(src), src.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesWritten == src.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesRead == src.count * #sizeof(f32))
     audioAssertSamples(decoded.destination.toSlice(), [

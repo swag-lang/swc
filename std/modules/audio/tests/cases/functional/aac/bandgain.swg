@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -42,7 +43,7 @@ func decodedToneAmplitude(samples: [..] const s16, channel: u64, frequency: f64)
     while cursor < 48_000
     {
         let count = Math.min(1_024_u64, 48_000_u64 - cursor)
-        cursor += expect encoder.push(Swag.makeSlice(ref source[cursor * 2], count * 2), ref packet)
+        cursor += expect encoder.push(source[cursor * 2 until cursor * 2 + count * 2], ref packet)
         if packet.count
         {
             packets.add({encoded.count, cast(u32, packet.count), 1_024})

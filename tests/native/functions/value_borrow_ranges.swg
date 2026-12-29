@@ -112,13 +112,43 @@ func removeInner(value: Small, target: *Small)->u8
     var storage: [320] u8
     let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
     let held     = cast(*Small, boundary)
-    for distance in [63_u64, 65]
+    for distance in [63_u64, 65, 96, 127, 128]
     {
         let start  = cast([*] u8, boundary - distance)
         let result = clear(deref held, start, distance)
         Swag.require(result == 0 and start[distance - 1] == 7)
         let caught = Swag.catchPanic(func|held, start, distance|() { discard clear(deref held, start, distance + 1) })
         Swag.require(caught.raised and held.bytes[0] == 0)
+    }
+}
+
+// Two blocks fit the short-write filter when aligned. Shifting that write
+// by one byte must still detect the overlap with a third block.
+#test
+{
+    #[Swag.NoInline]
+    func clear(value: Small, target: [*] u8)->u8
+    {
+        Swag.memset(target, 0, 128)
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let start    = cast([*] u8, boundary - 128)
+    for offset in [127_u64, 128]
+    {
+        let held = cast(*Small, start + offset)
+        held.bytes[0] = 17
+        if offset == 128
+        {
+            start[127] = 7
+            Swag.require(clear(deref held, start) == 17 and start[127] == 0)
+        }
+
+        let target = start + (offset - 127)
+        let caught = Swag.catchPanic(func|held, target|() { discard clear(deref held, target) })
+        Swag.require(caught.raised and held.bytes[0] == 17)
     }
 }
 
@@ -144,6 +174,38 @@ func removeInner(value: Small, target: *Small)->u8
     let crossing = cast(*Block, boundary - 63)
     let caught   = Swag.catchPanic(func|held, crossing|() { discard store(deref held, crossing) })
     Swag.require(caught.raised and held.bytes[0] == 17)
+}
+
+// A fixed nonzero fill or move can reach the last byte of the next block.
+// An overlapping move may read the held bytes but may not write any of them.
+#test
+{
+    #[Swag.NoInline]
+    func change(value: Small, target: [*] u8, fill: bool)->u8
+    {
+        if fill
+        {
+            Swag.memset(target, 7, 96)
+        }
+        else
+        {
+            Swag.memmove(target, target + 1, 96)
+        }
+
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let start    = cast([*] u8, boundary)
+    let held     = cast(*Small, boundary + 96)
+    held.bytes[0] = 17
+    for fill in [true, false]
+    {
+        Swag.require(change(deref held, start, fill) == 17 and start[95] == (fill ? 7 : 17))
+        let caught = Swag.catchPanic(func|held, start, fill|() { discard change(deref held, start + 1, fill) })
+        Swag.require(caught.raised and held.bytes[0] == 17)
+    }
 }
 
 // Fixed byte intrinsics check the entire range, including the first byte after the short-write limit.

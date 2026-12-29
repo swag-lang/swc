@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Hash
@@ -17,7 +18,7 @@ const Fixtures: [..] const struct {name: string, rate, channels: u32, frames: u6
 
 func checksum(samples: [..] const s16)->u32
 {
-    return Crc32.compute(Swag.makeSlice(cast([*] const u8, ref samples[0]), samples.count * #sizeof(s16)))
+    return Crc32.compute(Slice.asBytes(samples))
 }
 
 func openBytes(bytes: [..] const u8)->SoundFile fail
@@ -37,7 +38,8 @@ func closeBytes()
 {
     for fixture in Fixtures
     {
-        let sound = expect SoundFile.load(audioGetTestFixturePath(fixture.name), preloadData: false)
+        let soundPath = audioGetTestFixturePath(fixture.name)
+        let sound = expect SoundFile.load(soundPath, preloadData: false)
         Swag.require(sound.sampleEncoding() == .Ape, fixture.name)
         Swag.require(sound.sampleRateHz() == fixture.rate and sound.numChannels() == fixture.channels, fixture.name)
         Swag.require(sound.sampleFrameCount() == fixture.frames and not sound.isIncomplete(), fixture.name)
@@ -49,7 +51,8 @@ func closeBytes()
 // A range starts from the first piece of its frame, wherever it is in that frame.
 #test
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath("fate-24bit-mono-older.ape"), preloadData: false)
+    let soundPath = audioGetTestFixturePath("fate-24bit-mono-older.ape")
+    let sound = expect SoundFile.load(soundPath, preloadData: false)
     let whole = expect audioDecodeSoundPcm16(sound)
     var part: [1500] s16
     for first in [0_u64, 1, 4607, 4608, 9000, 11_730]
@@ -58,7 +61,8 @@ func closeBytes()
         Swag.require(Slice.equals(part, whole.toSlice()[first until first + 1500]))
     }
 
-    let frames  = expect SoundFile.load(audioGetTestFixturePath("ape-normal-stereo-44100.ape"), preloadData: false)
+    let framesPath = audioGetTestFixturePath("ape-normal-stereo-44100.ape")
+    let frames  = expect SoundFile.load(framesPath, preloadData: false)
     let samples = expect audioDecodeSoundPcm16(frames)
     Swag.require(frames.packetCount() == 6)
     var pair: [2 * 1500] s16

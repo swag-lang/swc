@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -30,9 +31,9 @@ func buildColorFont()->Array!{u8}
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
     var result: #returntype
-    result.add(Swag.makeSlice(source.buffer, directoryEnd))
+    result.add(source.toSlice()[until directoryEnd])
     result.resize(directoryEnd + 32)
-    result.add(Swag.makeSlice(source.buffer + directoryEnd, source.count - directoryEnd))
+    result.add(source.toSlice()[directoryEnd to])
     writeColorU16(ref result, 4, tableCount + 2)
 
     for index in tableCount
@@ -123,25 +124,23 @@ func buildTwoBaseColorFont(firstBase, secondBase: u16)->Array!{u8}
     let insertion  = colrOffset + 32
 
     var result: Array!{u8}
-    result.add(Swag.makeSlice(source.buffer, insertion))
+    result.add(source.toSlice()[until insertion])
     result.resize(insertion + 8)
-    result.add(Swag.makeSlice(source.buffer + insertion, source.count - insertion))
+    result.add(source.toSlice()[insertion to])
 
     let cpalRecord = colorTableRecord(ref result, TAG_CPAL)
     let cpalOffset = readBigU32(ref result, cpalRecord + 8)
     writeBigU32(ref result, cpalRecord + 8, cpalOffset + 8)
 
     var layerRecords: Array!{u8}
-    layerRecords.add(Swag.makeSlice(result.buffer + colrOffset + 20, 12))
+    layerRecords.add(result.toSlice()[colrOffset + 20 until colrOffset + 32])
     writeColorU16(ref result, colrOffset + 2, 2)
     writeBigU32(ref result, colrOffset + 8, 26)
     writeColorU16(ref result, colrOffset + 14, firstBase)
     writeColorU16(ref result, colrOffset + 20, secondBase)
     writeColorU16(ref result, colrOffset + 22, 0)
     writeColorU16(ref result, colrOffset + 24, 3)
-    Memory.copy(cast(*void, result.storage() + colrOffset + 26),
-                cast(*const void, unwrap layerRecords.buffer),
-                12)
+    Slice.copy(result.toSlice()[colrOffset + 26 until colrOffset + 38], layerRecords.toSlice()[until 12])
     writeBigU32(ref result, colrRecord + 12, 38)
     return result
 }
@@ -374,7 +373,8 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
         for word in words
         {
             let little = Math.nativeToLittleEndian(word)
-            hash.update(Swag.makeSlice(cast([*] const u8, ref little), 4))
+            let single: [1] u32 = [little]
+            hash.update(Slice.asBytes(single))
         }
     }
 

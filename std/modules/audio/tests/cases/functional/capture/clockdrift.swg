@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -106,7 +107,7 @@ using Swag, Core, Core.Errors
     }
 
     var output: Array!{f32}
-    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref output)
+    expect resampler.addFrames(input[to], ref output)
     expect resampler.end(ref output)
     Swag.require(output.count >= 47_994 and output.count <= 47_996)
     var different = expect Resampler.create(44_100, 48_000, 1)

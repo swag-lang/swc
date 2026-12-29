@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // The named character references of the HTML standard, generated from its published list.

@@ -1,7 +1,7 @@
 #global private
 #global namespace Vulkan
 
-using Core
+using Core, Core.Time
 
 // A labeled application diagnostic passes through the native messenger into the device report.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -29,4 +29,130 @@ using Core
     Swag.require(message.queueLabels.count == 1 and message.queueLabels[0].name == "host submission")
     Swag.require(message.commandBufferLabels.count == 1 and message.commandBufferLabels[0].name == "host pass")
     Swag.require(Slice.equals(message.queueLabels[0].color, queues[0].color) and Slice.equals(message.commandBufferLabels[0].color, commands[0].color))
+}
+
+const WriterCount = 2
+const Checkpoint  = 8_u32
+const PerWriter   = 48_u32
+const IdBase      = 1_000_u32
+
+struct ValidationWriter
+{
+    device:   *Gpu.VulkanDevice
+    first:    u32
+    reached:  *Swag.AtomicValue!{u32}
+    resume:   *Sync.Event
+    finished: *Swag.AtomicValue!{u32}
+    thread:   u64
+}
+
+func postValidationRecords(thread: *const Threading.Thread)
+{
+    let writer = expect cast(*ValidationWriter, thread.userParam)
+    let device = writer.device
+    let queue  = cast(u64, device.queues[0].queue)
+    writer.thread = Env.Process.currentThreadId()
+    for index in PerWriter
+    {
+        if index == Checkpoint
+        {
+            discard writer.reached.add(1)
+            writer.resume.wait()
+        }
+
+        let number = IdBase + writer.first + index
+        let suffix = Format.toString("%", number)
+        var object = VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_QUEUE, objectHandle: queue, pObjectName: suffix.buffer}
+        var label = VkDebugUtilsLabelEXT{pLabelName: suffix.buffer, color: [0, 0, 1, 1]}
+        let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Prism-Test-Concurrent".buffer,
+                                                       messageIdNumber: cast(s32, number), pMessage: suffix.buffer,
+                                                       objectCount: 1, pObjects: ref object,
+                                                       cmdBufLabelCount: 1, pCmdBufLabels: ref label}
+        device.vki.vkSubmitDebugUtilsMessageEXT!(device.instance, .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                                                .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data)
+    }
+
+    discard writer.finished.add(1)
+}
+
+func checkConcurrentReport(report: *const Gpu.VulkanValidationReport, writers: [..] const ValidationWriter, earliest: u64)->u64
+{
+    let retained = Math.min(report.received, Gpu.VulkanValidationLog.Capacity)
+    Swag.require(report.messages.count == retained)
+    var previousTick = earliest
+    var previous: [WriterCount] u32
+    var seen: u64
+    for ref message in report.messages where message.id == "Prism-Test-Concurrent"
+    {
+        let number = cast(u32, message.number)
+        Swag.require(number >= IdBase and number < IdBase + WriterCount * PerWriter)
+        let source = (number - IdBase) / PerWriter
+        Swag.require(message.observedAt >= previousTick and message.thread == writers[source].thread)
+        Swag.require(number > previous[source] and not message.truncated and not message.waived)
+        Swag.require(message.objects.count == 1 and message.objects[0].type == .VK_OBJECT_TYPE_QUEUE and message.objects[0].name == message.text)
+        Swag.require(message.commandBufferLabels.count == 1 and message.commandBufferLabels[0].name == message.text)
+        Swag.require(message.text == Format.toString("%", number))
+        previousTick     = message.observedAt
+        previous[source] = number
+        seen += 1
+    }
+    return seen
+}
+
+// Messenger callbacks on different producers can wrap the ring while the host snapshots it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect Gpu.VulkanDevice.open({validation: true, compileShaders: false})
+    defer Gpu.VulkanDevice.close(device)
+    let baseline = device.validationReport()
+    let start    = Time.monotonicTicks()
+    var reached, finished: Swag.AtomicValue!{u32}
+    var resume: Sync.Event
+    resume.init(manual: true)
+    var writers: [WriterCount] ValidationWriter =
+        [{device, 0, ref reached, ref resume, ref finished}, {device, PerWriter, ref reached, ref resume, ref finished}]
+    var threads: [WriterCount] Threading.Thread
+    var started: u32
+    defer
+    {
+        resume.signal()
+        for ref thread in threads[until started]
+        {
+            thread.wait()
+        }
+    }
+
+    for ref thread, index in threads
+    {
+        expect thread.init(ref postValidationRecords, ref writers[index])
+        expect thread.start()
+        started += 1
+    }
+
+    Threading.waitUntil("both validation writers reach the checkpoint", func|ref reached|()->bool => reached.load() == WriterCount)
+    let retained = device.validationReport()
+    let reader = Env.Process.currentThreadId()
+    Swag.require(writers[0].thread != writers[1].thread and writers[0].thread != reader and writers[1].thread != reader)
+    Swag.require(retained.received == baseline.received + WriterCount * Checkpoint)
+    Swag.require(checkConcurrentReport(ref retained, writers, start) == WriterCount * Checkpoint)
+
+    resume.signal()
+    var previous = retained.received
+    while finished.load() < WriterCount
+    {
+        let report = device.validationReport()
+        Swag.require(report.received >= previous and report.waived == baseline.waived)
+        discard checkConcurrentReport(ref report, writers, start)
+        previous = report.received
+        Threading.Thread.sleep(1_ms)
+    }
+
+    let latest = device.validationReport()
+    Swag.require(latest.received == baseline.received + WriterCount * PerWriter and latest.waived == baseline.waived)
+    Swag.require(latest.messages.count == Gpu.VulkanValidationLog.Capacity)
+    Swag.require(checkConcurrentReport(ref latest, writers, start) == Gpu.VulkanValidationLog.Capacity)
+    Swag.require(device.stats().validationMessages == latest.received - latest.waived)
+    Swag.require(retained.received == baseline.received + WriterCount * Checkpoint)
+    Swag.require(checkConcurrentReport(ref retained, writers, start) == WriterCount * Checkpoint)
 }

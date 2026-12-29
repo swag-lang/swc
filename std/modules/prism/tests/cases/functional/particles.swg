@@ -226,34 +226,40 @@ using Core, Core.Math, Core.Errors
 {
     const Width  = 24_u32
     const Height = 9_u32
-    var nearest, rear: [Width * Height] f32
-    for i in nearest.count
-    {
-        let x = i % Width
-        nearest[i] = x < 8 ? 0.25_f32 : x < 16 ? 0.5_f32 : 1.0_f32
-        rear[i]    = x < 8 ? 0.75_f32 : 1.0_f32
-    }
-
-    var reduce: StageTrial
     var limits: [6] Shading.F32x4
-    reduce.add(limits)
-    reduce.addTexture(Width, Height, .R32Float, nearest)
-    reduce.addTexture(Width, Height, .R32Float, rear)
-    reduce.run!{Shading.ParticlePaneTilesPush}(ParticlePipelines.paneShaders(true), {size: [Width, Height]},
-                                                  func(push, tables)
-    {
-        push.destination = tables[0]
-        push.nearest     = tables[1]
-        push.rear        = tables[2]
-        push.sampler     = tables[3]
-    })
-
-    let tiles = Swag.makeSlice(cast([*] const Shading.F32x4, reduce.results[0].toSlice().buffer), limits.count)
     let expectedTiles: [3] Shading.F32x4 = [[0.25, 0.75, 0.25, 0.75], [0.5, 0.5, 2, -1], [1, 2, 2, -1]]
-    for tile, i in tiles
+    // The crop omits the uncovered third tile column and must classify it as clear.
+    for inputWidth in [Width, 16_u32]
     {
-        let expected = expectedTiles[i % 3]
-        Swag.require(tile.x == expected.x and tile.y == expected.y and tile.z == expected.z and tile.w == expected.w)
+        let count = inputWidth * Height
+        var nearest, rear: [Width * Height] f32
+        for i in count
+        {
+            let x = i % inputWidth
+            nearest[i] = x < 8 ? 0.25_f32 : x < 16 ? 0.5_f32 : 1.0_f32
+            rear[i]    = x < 8 ? 0.75_f32 : 1.0_f32
+        }
+
+        var initial: [6] Shading.F32x4
+        var reduce: StageTrial
+        reduce.add(initial)
+        reduce.addTexture(inputWidth, Height, .R32Float, nearest[until count])
+        reduce.addTexture(inputWidth, Height, .R32Float, rear[until count])
+        reduce.run!{Shading.ParticlePaneTilesPush}(ParticlePipelines.paneShaders(true),
+                                                     {size: [Width, Height], paneOrigin: inputWidth == Width ? 0 : 1}, func(push, tables)
+        {
+            push.destination = tables[0]
+            push.nearest     = tables[1]
+            push.rear        = tables[2]
+        })
+
+        let tiles = Swag.makeSlice(cast([*] const Shading.F32x4, reduce.results[0].toSlice().buffer), limits.count)
+        for tile, i in tiles
+        {
+            let expected = expectedTiles[i % 3]
+            Swag.require(tile.x == expected.x and tile.y == expected.y and tile.z == expected.z and tile.w == expected.w)
+            limits[i] = tile
+        }
     }
 
     const Count = 7_u32
@@ -271,7 +277,7 @@ using Core, Core.Math, Core.Errors
 
     var classify: StageTrial
     classify.add(records)
-    classify.add(tiles)
+    classify.add(limits)
     classify.add([0_u32, 0, 0, 0, 0, 0, 0])
     let projection: Shading.Columns4x4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     classify.run!{Shading.ParticlePaneMaskPush}(ParticlePipelines.paneShaders(false),

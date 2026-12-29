@@ -67,6 +67,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.
+  A Vulkan fixture cancels a two-view batch immediately after the driver accepts a submission
+  for its first view. A dependent cleanup observes a released renderer and an empty report for
+  the skipped second view. The first view keeps its ticket, origin and known simulation tick
+  zero. Retrying on the same executor issues the next view serial while the first view's ticket
+  remains usable. Five Lavapipe rounds each with one and three workers pass with synchronization
+  validation enabled.
 - Evidence: One host graph chains two batches through a simulation update on the same
   renderer, reusing the report slice. The host saves the first report before the second
   batch starts. Both reports retain separate GPU tickets and the simulation tick and
@@ -531,6 +537,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: The native view-family replay matched 3,120 Lavapipe batches across both layouts
+  and both case orders with three workers and synchronization validation. At eight views and
+  fixed total pixels, all secondary culls finished before the preceding submission. Median
+  batch time through CPU submission was 8.26 ms for independent views, 9.38 ms for a producer
+  chain and 62.67 ms for a shared overlay. The corresponding ticket observation times were
+  84.87, 81.85 and 82.16 ms. The immediately preceding submit-to-entry interval remained near
+  20 to 28 microseconds in all three modes. Medians are taken across the two rounds.
 - Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
   Release replays preserved the same ordered draws and cut a one-worker, one-view case
   from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a
@@ -697,6 +710,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A native borrowed-view capture checks five replacement events. The complete presented
   chain measured 26.56 ms from its first request, one presented chain started before capture,
   and one rendered chain had no presentation. The report agrees for JSON and gzip.
+- Progress: A capture records the consecutive requests retired by a terminal startup failure
+  as one range. The presentation summary counts the failed requests and the replacement chains
+  they ended. A CPU fixture replaces a pending request, retires the newest one at startup failure,
+  then posts two more during the capture. A second capture sees only its single later rejection.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -1163,6 +1180,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Batch validation reports the consumer and producer positions for a self-read
   or forward dependency. A three-view cycle leaves all views skipped and issues no work.
   The same views can submit in producer order after the dependency is corrected.
+- Evidence: A Vulkan host graph rejects a three-view loop after all three destinations
+  change size. No native work is issued and all reports remain skipped. A retry in the
+  same graph samples the completed previous root from the first view and keeps the two
+  same-batch dependencies. The views receive consecutive render serials and increasing graphics tickets.
+  The retry completes under Vulkan synchronization validation.
 - Progress: Batch preflight verifies unique view and destination identities as it inserts them.
   A duplicate, self-read or forward read keeps its original diagnostic and issues zero work.
 - Evidence: A Release recording-device replay compared 630,784 preflight calls across

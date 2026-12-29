@@ -1152,7 +1152,7 @@ impl ModelView
                 result.colorLutIntensity *= .unrealColorGradeIntensity
             }
 
-            if .unrealFixedExposure.scale > 0
+            if .unrealFixedExposure.scale > 0 and not .camera.metering.fixed
             {
                 result.exposure = .unrealFixedExposure.compensated(.settings.exposureStops)
                 result.autoExposure.enabled = false

@@ -66,7 +66,7 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
     }
 }
 
-func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)->u64
+func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission, pinned: bool)->u64
 {
     var finished: u64
     for request, index in views
@@ -76,21 +76,28 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
         let origin = cast(f64, stats.startNs) / 1000
         var pieces: u32
         var maxDelay, recording: f64
+        var dispatch, submit: JobTiming
         for job in stats.jobs
         {
-            if job.name == "record" and not job.parent
+            if not job.parent
             {
-                finished = max(finished, stats.startNs + cast(u64, job.endMs * 1000000))
+                switch job.name
+                {
+                case "record": finished = max(finished, stats.startNs + cast(u64, job.endMs * 1000000))
+                case "submit executor dispatch", "submit caller dispatch": dispatch = job
+                case "submit": submit = job
+                }
+                continue
             }
 
-            if not job.parent or not job.readyNs
+            if not job.readyNs
             {
                 continue
             }
 
             let ready = cast(f64, job.readyNs) / 1000
             let start = origin + job.startMs * 1000
-            Swag.require(job.parent and not job.waits and start >= ready)
+            Swag.require(not job.waits and start >= ready)
             maxDelay  = max(maxDelay, start - ready)
             recording += job.cpuMs * 1000
             pieces    += 1
@@ -106,6 +113,30 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
                        stats.droppedJobs,
                        maxDelay,
                        recording)
+
+        let owner = mode == .Standalone ? "standalone" : (pinned ? "executor" : "caller")
+        var delay: f64
+        if not stats.droppedJobs
+        {
+            Swag.require(submit.name == "submit")
+            if mode != .Standalone
+            {
+                let expected = pinned ? "submit executor dispatch" : "submit caller dispatch"
+                Swag.require(dispatch.name == expected and dispatch.thread == submit.thread and dispatch.readyNs)
+                Swag.require(dispatch.startMs <= submit.startMs)
+                let ready = cast(f64, dispatch.readyNs) / 1000
+                let start = origin + dispatch.startMs * 1000
+                Swag.require(start >= ready - 0.002)
+                delay = max(start - ready, 0)
+            }
+            else
+            {
+                Swag.require(not dispatch.readyNs)
+            }
+        }
+
+        Console.printf("host submission % % % % % % % %\n", cast(u32, mode), tick, index,
+                       stats.submissionSerial, owner, stats.droppedJobs, delay, submit.cpuMs * 1000)
     }
 
     return finished
@@ -172,7 +203,18 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
         {view: renderer.createView(), camera: mainCamera, target: mainTarget, settings: settings},
         {view: renderer.createView(), camera: mapCamera,  target: mapTarget,  settings: settings}]
     var reports:  [2] ViewSubmission
+    var executor: Swag.Executor
     var graph:    TaskGraph
+    let pinned = mode != .Standalone and Env.variable("PRISM_HOST_SUBMISSION_EXECUTOR") == "1"
+    let submissionExecutor = pinned ? ref executor : null
+    if pinned
+    {
+        executor.start()
+    }
+    defer if pinned
+    {
+        executor.close()
+    }
     let fixedAllowance = mode == .SharedOneWorker ? 1_u32 : (mode == .SharedTwoWorkers ? 2_u32 : 0_u32)
     let allowances: [3] u32 = [1, 2, 0]
     let priority: Swag.TaskPriority = mode == .SharedBackground ? .Background : .Normal
@@ -299,7 +341,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
                                                     tickReports,
                                                     [commit],
                                                     workers: allowance,
-                                                    priority: priority)
+                                                    priority: priority,
+                                                    executor: submissionExecutor)
             let observe = graph.addCaller(func|ref rendered|(_) { rendered = Time.monotonicTicks() })
             graph.precede(submit, observe)
         }
@@ -395,7 +438,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
                                    threads[index].animation, threads[index].physics)
                 }
 
-                let recorded = traceRecording(ref renderer, mode, tick, tickViews, tickReports)
+                let recorded = traceRecording(ref renderer, mode, tick, tickViews, tickReports, pinned)
                 let lastView = cast(u32, tickViews.count - 1)
                 traceRecordingEstimates(ref renderer, mode, tick, lastView, tickViews[lastView].view, tickReports[lastView].serial)
                 if native

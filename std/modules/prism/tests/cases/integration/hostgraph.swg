@@ -95,10 +95,11 @@ using Core, Core.Math, Core.Threading
 
 struct QueueTraceDevice
 {
-    using base:    DeviceProxy
-    owner:         u64
-    tickets:       Array!{SubmitTicket}
-    renderSerials: Array!{u64}
+    using base:        DeviceProxy
+    owner:             u64
+    tickets:           Array!{SubmitTicket}
+    renderSerials:     Array!{u64}
+    cancelAfterSubmit: maybe *TaskGraph
 }
 
 impl IDevice for QueueTraceDevice
@@ -115,6 +116,12 @@ impl IDevice for QueueTraceDevice
         {
             .tickets.add(ticket)
             .renderSerials.add(desc.trace.renderSerial)
+        }
+
+        if let graph = .cancelAfterSubmit where desc.trace.renderSerial
+        {
+            .cancelAfterSubmit = null
+            graph.cancel()
         }
 
         return ticket
@@ -275,6 +282,91 @@ impl IDevice for QueueTraceDevice
         }
     }
 
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// Cancelling a native batch after its first view submits keeps that report and frees the renderer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var graph:  TaskGraph
+    let native: IDevice = device
+    var traced          = QueueTraceDevice{base: {device: native}}
+    let gpu:    IDevice = ref traced
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let rendererPtr     = ref renderer
+    let scene           = screenCube()
+    expect renderer.upload(ref scene)
+    let mainTarget = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(mainTarget)
+    let sideTarget = expect gpu.createTarget({width: 20, height: 16})
+    defer gpu.destroyTarget(sideTarget)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), target: mainTarget, camera: camera, settings: settings,
+         simulationTick: {value: 0, known: true}},
+        {view: renderer.createView(), target: sideTarget, camera: camera, settings: settings,
+         simulationTick: {value: 1, known: true}}]
+    var world: RenderWorld
+    world.extract(ref scene)
+    world.originRevision = 42
+    var reports: [2] ViewSubmission
+    expect renderer.renderViews(ref world, views, reports)
+    let baseline = reports[1].serial
+    let graphics = cast(u32, QueueKind.Graphics)
+
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    defer traced.owner = 0
+    traced.cancelAfterSubmit = ref graph
+    let owner = graph.add(func|ref traced|(_) { traced.owner = Env.Process.currentThreadId() })
+    graph.pin(owner, ref executor)
+    let done      = expect renderer.scheduleViews(ref graph, ref world, views, reports, [owner], workers: 1, executor: ref executor)
+    var inspected = false
+    let inspect   = graph.addCaller(func|ref reports, ref inspected, rendererPtr, graphics, baseline|(job)
+    {
+        Swag.require(job.isCancelled())
+        Swag.require(not rendererPtr.viewBatch.owner.isValid() and not rendererPtr.enteredView.state)
+        Swag.require(reports[0].status == .Submitted and
+                     reports[0].serial == baseline + 1 and
+                     reports[0].tickets[graphics].isValid())
+        Swag.require(reports[1].status == .Skipped and not reports[1].serial)
+        for ticket in reports[1].tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+
+        inspected = true
+    })
+    graph.precede(done, inspect)
+    graph.keepOnCancel(inspect)
+    expect graph.run()
+    Swag.require(inspected and not traced.cancelAfterSubmit and traced.owner != Env.Process.currentThreadId())
+    let prefix = reports[0]
+    Swag.require(prefix.originRevision == 42 and prefix.simulationTick.known and not prefix.simulationTick.value)
+    Swag.require(Slice.contains(traced.tickets.toSlice(), prefix.tickets[graphics]))
+    for serial in traced.renderSerials where serial
+    {
+        Swag.require(serial == prefix.serial)
+    }
+
+    graph.reset()
+    world.originRevision = 43
+    discard expect renderer.scheduleViews(ref graph, ref world, views[1 until 2], reports[1 until 2], workers: 1, executor: ref executor)
+    expect graph.run()
+    let retry = reports[1]
+    Swag.require(retry.status == .Submitted and retry.serial == prefix.serial + 1 and retry.originRevision == 43)
+    Swag.require(retry.simulationTick.known and retry.simulationTick.value == 1)
+    Swag.require(retry.tickets[graphics].value > prefix.tickets[graphics].value)
+    expect prefix.waitForUses(gpu)
+    expect retry.waitForUses(gpu)
+    Swag.require(expect prefix.pollReady(gpu) and expect retry.pollReady(gpu))
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

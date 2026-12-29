@@ -156,6 +156,12 @@ impl FrameTrace
         .event("Host replaced pending frame", "request_replaced", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
+    internal mtd addStartupRejections(first, last, nanoseconds: u64)
+    {
+        let args = Format.toString("{\"frame_request\":%,\"last_frame_request\":%}", first, last)
+        .event("Startup failed for frame requests", "request_startup_failed", 3, 2, .microseconds(nanoseconds), 0, args, instant: true)
+    }
+
     internal mtd addPresentation(request, nanoseconds: u64)
     {
         let args = Format.toString("{\"frame_request\":%}", request)

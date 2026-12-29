@@ -355,8 +355,8 @@ impl View
     // Returns the request serial at once. A later request replaces a pending request before it
     // starts rendering. [[Prism.View.status]] counts these replacements and reports the last
     // replaced serial. A completed frame carries the serial of its request. `background` is a
-    // display color. After device loss, a new request immediately completes with the device
-    // failure and zero completion timestamps.
+    // display color. After a startup failure or device loss, a new request immediately
+    // completes with that failure and zero completion timestamps.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -369,6 +369,7 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         var replaced, replacement, replacedRequestedAt, replacementTicks: u64
+        var rejected, rejectedAt: u64
         // Write the trace after releasing the request lock.
         defer
         {
@@ -376,12 +377,23 @@ impl View
             {
                 .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
+
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
         }
 
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        if .deviceFailed.isRaised()
+        if .startupFailed or .deviceFailed.isRaised()
         {
+            if .startupFailed and .snapshot.isRecording()
+            {
+                rejected   = .serial
+                rejectedAt = Time.monotonicTicks()
+            }
+
             .frameSerial             = .serial
             .completedTiming         = {}
             .completedOriginRevision = 0
@@ -405,9 +417,9 @@ impl View
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
                    requestedAt: requestedAt}
-        let metering = .settings.autoExposure.enabled
+        let metering = .settings.autoExposure.enabled and not camera.metering.fixed
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
-           (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
+           (metering and (camera.metering.overrideRange or camera.metering.rangeWeights != Vector2.Zero or camera.metering.compensation != 0))
         {
             var meter = .sceneMetering
             if not meter.enabled
@@ -426,6 +438,12 @@ impl View
                 {
                     meter.minEv100 = camera.metering.minEv100
                     meter.maxEv100 = camera.metering.maxEv100
+                }
+                else if camera.metering.rangeWeights != Vector2.Zero
+                {
+                    meter.minEv100 = Math.lerp(meter.minEv100, camera.metering.minEv100, camera.metering.rangeWeights.x)
+                    meter.maxEv100 = Math.lerp(meter.maxEv100, camera.metering.maxEv100, camera.metering.rangeWeights.y)
+                    meter.maxEv100 = Math.max(meter.minEv100, meter.maxEv100)
                 }
 
                 .wanted.settings.autoExposure.minEv100     = meter.minEv100
@@ -453,6 +471,13 @@ impl View
             {
                 .wanted.settings.autoExposure.filmCurve = meter.filmCurve
             }
+        }
+
+        if camera.metering.fixed and not .settings.neutralLighting
+        {
+            let cameraExposure = Exposure.fromEv100(camera.metering.minEv100).compensated(camera.metering.compensation)
+            .wanted.settings.exposure.scale *= cameraExposure.scale
+            .wanted.settings.autoExposure.enabled = false
         }
 
         if .sceneFog.density > 0 and .settings.volumetricFog.density == 0
@@ -1283,11 +1308,27 @@ internal impl View
     mtd failStartup(message: #move String, error: any)
     {
         var details = ViewStartupFailure.capture(error)
+        var rejected, rejectedAt: u64
+        defer
+        {
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
+        }
 
         Sync.scopedLock(ref .mutex)
+        if .requested and .snapshot.isRecording()
+        {
+            rejected   = .wanted.serial
+            rejectedAt = Time.monotonicTicks()
+        }
+
         .failure        = #move message
         .startupFailure = #move details
         .startupFailed  = true
+        .frameSerial    = .serial
+        .requested      = false
         .ready.signal()
     }
 

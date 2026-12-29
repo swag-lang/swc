@@ -122,6 +122,17 @@ func sameExtensionFeatures(first, second: Gpu.VulkanExtensionFeatures)->bool
     let unavailable = view.deviceProfile()
     Swag.require(not unavailable.opened and unavailable.adapterId.isNull() and unavailable.enabledExtensions.isEmpty())
     Swag.require(sameExtensionFeatures(unavailable.extensionFeatures, {}))
+    Swag.require(status.requestedFrame and
+                 status.completedFrame == status.requestedFrame and
+                 not status.pendingFrame)
+
+    let later   = view.request({}, 1, 1, {})
+    let retired = view.status()
+    Swag.require(retired.requestedFrame == later and retired.completedFrame == later and not retired.pendingFrame)
+    Swag.require(retired.failure == message and
+                 retired.startupFailure.reason == .NoAdapterId and
+                 not retired.deviceLost)
+    Swag.require(not retired.completedTiming.requestedAt and not retired.completedTiming.publishedAt)
 }
 
 // Device creation and both owned startup paths use the backend's automatic selection.

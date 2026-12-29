@@ -7,7 +7,7 @@ struct ParticlePaneTilesPush
     nearest:     Sampled
     rear:        Sampled
     destination: u32
-    sampler:     u32
+    paneOrigin:  u32
 }
 
 struct ParticlePaneMaskPush
@@ -42,9 +42,31 @@ func reduceParticlePaneTiles(push: ParticlePaneTilesPush)
         return
     }
 
-    let first         = tile * ParticleTileSize
-    let last          = Swag.min(first + ParticleTileSize, push.size)
+    var first         = tile * ParticleTileSize
+    var last          = Swag.min(first + ParticleTileSize, push.size)
     var limits: F32x4 = [-1, 2, 2, -1]
+    if push.paneOrigin != 0
+    {
+        let packed = push.paneOrigin - 1
+        let origin = cast(U32x2, [packed & 0xFFFF, packed >> 16])
+        let low    = Swag.max(first, origin)
+        let high   = Swag.min(last, origin + cast(U32x2, push.nearest.extent()))
+        if Swag.vecAny(low >= high)
+        {
+            // No pane covers the tile. Only the front layer can receive ribbons.
+            writableAt!{F32x4}(push.destination)[tile.y * size.x + tile.x] = [1, 2, 2, -1]
+            return
+        }
+
+        if Swag.vecAny(first != low) or Swag.vecAny(last != high)
+        {
+            limits.x = 1
+        }
+
+        first = low - origin
+        last  = high - origin
+    }
+
     for y in first.y until last.y
     {
         for x in first.x until last.x

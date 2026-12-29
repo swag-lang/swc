@@ -10,6 +10,7 @@
 // to the validator executable when spirv-val is installed outside PATH.
 // Audit an existing publication with `--run-arg=--validate --run-arg OUTPUT/shaders`.
 #import("core", location: "swag@std")
+#import("gpu", location: "swag@std")
 #import("prism", location: "swag@std")
 
 using Core
@@ -27,10 +28,25 @@ struct BakeScene
     rendered: bool
 }
 
+struct BakeStage
+{
+    stage:     String
+    entry:     String
+    arguments: Array!{String}   // Decimal u64 literals retain all bits in JSON readers.
+    sources:   Array!{String}
+}
+
 struct BakeArtifact
 {
-    path:  String
-    bytes: u64
+    path:   String
+    bytes:  u64
+    source: BakeStage
+}
+
+struct StageFile
+{
+    public name: string
+    public text: string
 }
 
 struct ShaderValidator
@@ -67,11 +83,23 @@ struct BakeCoverage
 
 #main
 {
-    let arguments = Env.arguments()
+    catch { try run(Env.arguments()) } as error
+    {
+        Console.printf("bake-shaders: error: %\n", Errors.message(error))
+        Env.exit(1)
+    }
+}
+
+func run(arguments: [..] const string) fail
+{
     if arguments.count > 1 and arguments[1] == "--validate"
     {
-        Swag.require(arguments.count == 3, "shader validation needs the published shader directory")
-        let validation = expect validatePublishedShaders(arguments[2])
+        if arguments.count != 3
+        {
+            fail Errors.BadParameterError{"shader validation needs the published shader directory"}
+        }
+
+        let validation = try validatePublishedShaders(arguments[2])
         Console.printf("spirv-val checked % modules in % packs for % using %\n",
                        validation.modules, validation.packs, validation.target, validation.version)
         return
@@ -85,7 +113,7 @@ struct BakeCoverage
     }
 
     let scenes = arguments.count > 2 ? arguments[2] : ""
-    let result = expect bakeShipping(arguments[1], scenes)
+    let result = try bakeShipping(arguments[1], scenes)
     Console.printf("bake-shaders: % scenes, % shaders compiled, 0 validation messages\n", result.scenes, result.compiled)
 }
 
@@ -101,10 +129,24 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
     defer catch Directory.delete(stage, recurse: true)
 
     var coverage: BakeCoverage
+    var sources: HashTable!{String, BakeStage}
     var compiled: u64
     scope
     {
-        let device = try Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty})
+        let options  = Gpu.VulkanDeviceOptions{validation: true, cacheDirectory: cache, bakedShaders: empty}
+        let factory  = Prism.windowDeviceServices()
+        let services = try factory(options)
+        switch unwrap services.shaders
+        {
+        case Prism.ShaderCache as shaders:
+            shaders.setPackObserver(func|ref sources|(source: Gpu.ShaderTextSource, path: string)
+            {
+                let name = unwrap Path.fileName(path)
+                discard sources.add(String.from(name), describeStage(source))
+            })
+        }
+
+        let device = try Gpu.VulkanDevice.openObserved(options, services.shaders, services.directory, pipelineStore: services.pipelines)
         defer Prism.VulkanDevice.close(device)
         let gpu: Prism.IDevice = device
         let features = device.features()
@@ -128,7 +170,7 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
 
     let portable = Path.combine(stage, "portable")
     try Directory.create(portable)
-    try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage)
+    try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage, ref sources)
     coverage.validation = try validateShaderPacks(ref validator, portable, Path.combine(stage, "validate.spv"), ref coverage)
     try writeCoverage(portable, ref coverage)
     let published = Path.combine(root, "shaders")
@@ -235,8 +277,28 @@ func isPortableStageFile(name: string)->bool
            (Utf8.startsWith(name, "shader-") and (Utf8.endsWith(name, ".swagpack") or Utf8.endsWith(name, ".cookmanifest")))
 }
 
+// Describes the actual source compiled for a new pack, in compiler input order.
+func describeStage(source: Gpu.ShaderTextSource)->BakeStage
+{
+    let split  = Gpu.splitStage!{StageFile}(source.text)
+    let header = Latin1.trim(split.entry)
+    let words  = Tokenize.split(header[Gpu.SwagEntryMark.count until], " ")
+    var result = BakeStage{stage: String.from(source.stage.name()), entry: String.from(words[0])}
+    for word in words[1 until]
+    {
+        result.arguments.add(String.from(word))
+    }
+
+    for ref file in split.files
+    {
+        result.sources.add(String.from(Latin1.trim(file.name)))
+    }
+
+    return result
+}
+
 // Separates the shader packs from driver caches and records their inventory.
-func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
+func collectPacks(cache, portable: string, coverage: *BakeCoverage, sources: *const HashTable!{String, BakeStage}) fail
 {
     let files = try sortedShaderFiles(cache)
     for ref file in files
@@ -249,7 +311,13 @@ func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
 
         if Utf8.endsWith(name, ".swagpack")
         {
-            coverage.stages.add({String.from(name), file.size})
+            let source = sources.tryFind(String.from(name))
+            if not source
+            {
+                fail Errors.InvalidFormatError{Errors.mkString(Format.toString("no source was recorded for shader pack '%'", name))}
+            }
+
+            coverage.stages.add({String.from(name), file.size, source.value})
         }
 
         try File.move(Path.combine(portable, name), file.fullName, replace: false)
@@ -362,8 +430,8 @@ func validateShaderPacks(validator: *const ShaderValidator, portable, temporary:
         var words: Array!{u32}
         catch { words = try Prism.ShaderCache.readWords(Path.combine(portable, artifact.path)) } as error
         {
-            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("cannot read SPIR-V from shader pack '%' (%)",
-                                                                           artifact.path, Errors.message(error)))}
+            let message = Format.toString("cannot read SPIR-V from shader pack '%' from '%'", artifact.path, coverage.toolchain)
+            fail shaderValidationError(artifact, message, Errors.message(error))
         }
 
         let bytes  = Swag.makeSlice(cast([*] const u8, words.storage()), words.count * #sizeof(u32))
@@ -377,15 +445,49 @@ func validateShaderPacks(validator: *const ShaderValidator, portable, temporary:
         let result = try Env.runProcess(validator.executable, ["--target-env", SpirvTarget, temporary])
         if result.exitCode() != 0
         {
+            let message = Format.toString("spirv-val does not accept shader pack '%' from '%' for %", artifact.path, coverage.toolchain, SpirvTarget)
             let details = String.from(result.standardError())
-            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("spirv-val does not accept shader pack '%' from '%' for % (%)",
-                                                                           artifact.path, coverage.toolchain, SpirvTarget, Latin1.trim(details)))}
+            fail shaderValidationError(artifact, message, Latin1.trim(details))
         }
 
         discard checked.add(digest, true)
     }
 
     return {version: validator.version, target: String.from(SpirvTarget), packs: coverage.stages.count, modules: checked.count}
+}
+
+// Describes the stage when its manifest records the compiler inputs.
+func shaderValidationError(artifact: *const BakeArtifact, message, details: string)->Errors.InvalidFormatError
+{
+    var diagnostic = String.from(message)
+    let source = ref artifact.source
+    if not source.entry.isEmpty()
+    {
+        var arguments: String
+        for ref argument in source.arguments
+        {
+            if not arguments.isEmpty()
+            {
+                arguments += ", "
+            }
+
+            arguments += deref argument
+        }
+
+        diagnostic += Format.toString("\nnote: % entry '%' with generic arguments [%]", source.stage, source.entry, arguments)
+        for ref file in source.sources
+        {
+            diagnostic += Format.toString("\nnote: source '%'", deref file)
+        }
+    }
+
+    if details.count
+    {
+        diagnostic += "\nnote: "
+        diagnostic += details
+    }
+
+    return {Errors.mkString(diagnostic)}
 }
 
 func writeCoverage(portable: string, coverage: *const BakeCoverage) fail

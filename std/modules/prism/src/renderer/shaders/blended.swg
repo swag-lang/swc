@@ -298,7 +298,12 @@ func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F
     return color * medium.w + medium.xyz
 }
 
-private func paneDepth(descriptor: u32, at: F32x4)->f32 => fetchTexel(descriptor, cast(S32x2, at.xy)).x
+private func paneDepthDistance(depth, stored: f32)->u32
+{
+    let a = cast #bit (u32, depth)
+    let b = cast #bit (u32, stored)
+    return Swag.max(a, b) - Swag.min(a, b)
+}
 
 // Reports whether a blended fragment belongs to the part of the scene that the pass draws: in front of the panes of glass, between the
 // nearest one and the next, or behind both.
@@ -310,7 +315,8 @@ func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
         return true
     }
 
-    let nearest  = paneDepth(clip.z, at)
+    let pixel    = cast(S32x2, at.xy)
+    let nearest  = fetchPaneDepth({clip.z}, pixel, frame.paneDepthOrigin)
     let isBehind = nearest < 1 and at.z >= nearest
     if clip.w == 0 or not isBehind
     {
@@ -318,7 +324,7 @@ func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
     }
 
     let second = frame.transparentLayers.y
-    let rear   = second != 0 ? paneDepth(second, at) : 1
+    let rear   = second != 0 ? fetchPaneDepth({second}, pixel, frame.paneDepthOrigin) : 1
     return (rear < 1 and at.z < rear) == (clip.w == 4)
 }
 
@@ -360,18 +366,28 @@ func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, giv
 
     if clip.z != 0
     {
-        let second    = frame.transparentLayers.y
-        let nearest   = fetchPaneDepth({clip.z}, cast(S32x2, at.xy), frame.paneDepthOrigin)
-        var sameDepth = at.z == nearest
-        if frame.paneDepthOrigin != 0 and nearest < 1
+        let origin      = frame.paneDepthOrigin
+        let pixel       = cast(S32x2, at.xy)
+        let nearest     = fetchPaneDepth({clip.z}, pixel, origin)
+        let second      = frame.transparentLayers.y
+        let drawRear    = clip.w == 2
+        let nearestDiff = paneDepthDistance(at.z, nearest)
+        // A smaller projection can round interpolated depth differently from the full-view draw.
+        let tolerance = origin != 0 and nearest < 1 ? 4_u32 : 0_u32
+        var matches   = nearestDiff <= tolerance
+        if second != 0
         {
-            // The smaller projection can round interpolated depth differently from the full-size draw.
-            let a = cast #bit (u32, at.z)
-            let b = cast #bit (u32, nearest)
-            sameDepth = Swag.max(a, b) - Swag.min(a, b) <= 4
+            let rear     = fetchPaneDepth({second}, pixel, origin)
+            let rearDiff = paneDepthDistance(at.z, rear)
+            // Assign close samples to a single layer, with ties going to the front.
+            matches = drawRear ? rearDiff <= tolerance and rearDiff < nearestDiff : matches and nearestDiff <= rearDiff
+        }
+        else if drawRear
+        {
+            matches = at.z > nearest and not matches
         }
 
-        if clip.w != 2 ? not sameDepth : second != 0 ? at.z != paneDepth(second, at) : at.z <= nearest or sameDepth
+        if not matches
         {
             Swag.Shader.demoteFragment()
         }

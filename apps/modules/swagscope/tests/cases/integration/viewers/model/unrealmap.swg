@@ -145,9 +145,21 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         var width = 320_u32
         var aspect = 16_f32 / 9
 
-        if summary.hasAuthored
+        let cameraName = Env.variable("SWAGSCOPE_TEST_UNREAL_CAMERA")
+        var cameraIndex = Swag.U64.Max
+        for ref item, index in summary.cameras.items
         {
-            let item = ref summary.cameras.items[0]
+            if cameraName.isEmpty() or item.name == cameraName
+            {
+                cameraIndex = index
+                break
+            }
+        }
+        Swag.require(cameraName.isEmpty() or cameraIndex != Swag.U64.Max, "The selected Unreal capture camera was not imported.")
+        if cameraIndex != Swag.U64.Max
+        {
+            let item = ref summary.cameras.items[cameraIndex]
+            camera = item.rest
             let lens = ref scene.cameras[scene.nodes[item.node].camera]
             if lens.aspect >= 0.25 and lens.aspect <= 4
             {
@@ -157,6 +169,11 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             Console.println("Camera ", item.name, " eye ", camera.position(),
                             " yaw ", camera.yaw.toDegrees(), " pitch ", camera.pitch.toDegrees(),
                             " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
+            if camera.metering.fixed
+            {
+                Console.println("Camera manual exposure EV100 ", camera.metering.minEv100,
+                                " compensation ", camera.metering.compensation)
+            }
         }
 
         let pose = Env.variable("SWAGSCOPE_TEST_UNREAL_POSE")
@@ -203,7 +220,7 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         opened.colorGrade.apply(ref settings)
         Console.println("Imported film curve ", settings.autoExposure.filmCurve, " color LUT size ", lutSize)
         let meter = scene.metering
-        if meter.enabled and meter.minEv100 == meter.maxEv100
+        if meter.enabled and meter.minEv100 == meter.maxEv100 and not camera.metering.fixed
         {
             settings.exposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
             settings.autoExposure.enabled = false

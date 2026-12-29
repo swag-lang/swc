@@ -76,7 +76,8 @@ def build(compiler, output, scenario):
 
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
-               cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False, cadence_budget_bursts=False):
+               cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
+               cadence_budget_bursts=False, submission_executor=False, native_family=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -85,11 +86,13 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CADENCE_BUDGET_PAUSE=str(int(cadence_budget_pause)),
                PRISM_HOST_CADENCE_BUDGET_BURSTS=str(int(cadence_budget_bursts)),
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
-               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)),
+               PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)), PRISM_HOST_NATIVE_FAMILY=str(int(native_family)),
+               PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
                PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
+    timeout = 300 if native_family else 120
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
-                       stderr=subprocess.STDOUT, timeout=120, check=True)
+                       stderr=subprocess.STDOUT, timeout=timeout, check=True)
 
 
 def scheduled_allowance(tick):
@@ -247,6 +250,32 @@ def recording_samples(log, replay):
     return recordings
 
 
+def submission_samples(log, recordings, executor):
+    submissions = {key: {} for key in recordings}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host submission '):
+            continue
+
+        fields = line.split()[2:]
+        mode, tick, view, serial = map(int, fields[:4])
+        owner, dropped_text = fields[4:6]
+        dropped = int(dropped_text)
+        delay, work = map(float, fields[6:])
+        key = mode, view
+        expected_owner = 'standalone' if mode == 0 else ('executor' if executor else 'caller')
+        if key not in recordings or tick not in recordings[key] or tick in submissions[key]:
+            raise ValueError(f'{log}: invalid submission timing view for {(mode, tick, view)}')
+        if serial != view_submission_serial(tick, view) or owner != expected_owner or dropped != recordings[key][tick][1]:
+            raise ValueError(f'{log}: invalid submission timing identity for {(mode, tick, view)}')
+        if any(not math.isfinite(value) or value < 0 for value in (delay, work)) or ((mode == 0 or dropped) and delay):
+            raise ValueError(f'{log}: invalid submission duration for {(mode, tick, view)}')
+        submissions[key][tick] = dropped, delay, work
+
+    if any(submissions[key].keys() != rows.keys() for key, rows in recordings.items()):
+        raise ValueError(f'{log}: incomplete submission timing trace')
+    return submissions
+
+
 def recording_estimates(log, replay):
     frequency, modes = replay
     frames = {}
@@ -353,31 +382,33 @@ def sparse_world_samples(log):
     return frequency, cold, deltas
 
 
-def family_samples(log):
+def family_samples(log, native=False):
     groups = {shape: {} for shape in FAMILY_SHAPES}
     frequency = 0
     workers = 0
+    tail_fields = 1 if native else 0
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('family clock '):
             _, _, clock, _, count = line.split()
             frequency, workers = int(clock), int(count)
         elif line.startswith('family '):
-            count, size, mode, tick, elapsed, overlap, cull_wait, submit_gap, lists, heap, indexed = line.split()[1:]
+            count, size, mode, tick, elapsed, overlap, cull_wait, submit_gap, lists, heap, instances, *tail = line.split()[1:]
             shape = int(size), int(count), int(mode)
             group = groups[shape]
             sample = int(tick)
-            if sample in group or not 0 <= int(overlap) < int(count):
+            if (sample in group or not 0 <= int(overlap) < int(count)
+                    or len(tail) != tail_fields or (tail and int(tail[0]) < int(elapsed))):
                 raise ValueError(f'{log}: invalid view family sample at tick {tick}')
             group[sample] = (int(elapsed), int(overlap), float(cull_wait), float(submit_gap),
-                             int(lists), int(heap), int(indexed))
+                             int(lists), int(heap), int(instances), *map(int, tail))
 
-    expected = set(range(100))
+    expected = set(range(60 if native else 100))
     if frequency <= 0 or any(samples.keys() != expected for samples in groups.values()):
         raise ValueError(f'{log}: missing clock frequency or view family samples')
     for (size, count, mode), samples in groups.items():
         independent = groups[size, count, 0]
         if any(sample[6] != independent[tick][6] for tick, sample in samples.items()):
-            raise ValueError(f'{log}: {FAMILY_MODES[mode]} changed indexed work for {count} views')
+            raise ValueError(f'{log}: {FAMILY_MODES[mode]} changed drawn instance counts for {count} views')
     return frequency, groups, workers
 
 
@@ -699,13 +730,15 @@ def report_sparse_world(replays):
         print(f'| {slots:,} | {mirrors} | {edits} | {sizes.pop():,} | {timing} |')
 
 
-def report_family(replays):
+def report_family(replays, native=False):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
         raise ValueError('worker count changed across replay rounds')
     print(f'{counts.pop()} runtime workers, {len(replays)} rounds. Median of run p50 / p95 / p99 in microseconds.')
-    print('| Layout | Viewport | Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls | Lists | Peak heap KiB |')
-    print('| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    lists_label = 'Parallel list translations' if native else 'Lists'
+    tickets_label = ' Tickets observed |' if native else ''
+    print(f'| Layout | Viewport | Views | Mode | Batch | Cull to entry | Submit to next entry | Early culls | {lists_label} | Peak heap KiB |{tickets_label}')
+    print('| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |' + (' ---: |' if native else ''))
     for shape in FAMILY_SHAPES:
         size, count, mode = shape
         layout = 'Fixed per view' if size else 'Fixed total'
@@ -722,7 +755,12 @@ def report_family(replays):
             early = f'{100 * sum(row[1] for run in runs for row in run) / (samples * (count - 1)):.1f}%'
         lists = median([median([row[4] for row in run]) for run in runs])
         heap = max(row[5] for run in runs for row in run) // 1024
-        print(f'| {layout} | 128 × {height} | {count} | {FAMILY_MODES[mode]} | {batch} | {waits} | {gaps} | {early} | {lists:g} | {heap} |')
+        observed = ''
+        if native:
+            samples = [[row[7] * 1_000_000 / frequency for row in groups[shape].values()]
+                       for frequency, groups, _ in replays]
+            observed = f' {duration_summary(samples, (0.5, 0.95, 0.99))} |'
+        print(f'| {layout} | 128 × {height} | {count} | {FAMILY_MODES[mode]} | {batch} | {waits} | {gaps} | {early} | {lists:g} | {heap} |{observed}')
 
 
 def report(replays, modes=MODES, metrics=TIMINGS, percentiles=(0.5, 0.99)):
@@ -828,6 +866,24 @@ def report_recording_trace(replays, modes):
                   + ' | '.join(timing) + ' |')
 
 
+def report_submission_trace(replays, modes, executor):
+    percentiles = (0.5, 0.95, 0.99)
+    print('\nSubmission by view. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Mode | View | Owner | Complete frames | Incomplete frames | Dispatch | CPU work |')
+    print('| --- | --- | --- | ---: | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        owner = 'Standalone' if mode == 0 else ('Executor' if executor else 'Caller')
+        for view, view_label in enumerate(RECORDING_VIEWS):
+            runs = [replay[(mode, view)].values() for replay in replays]
+            complete = [[row for row in run if not row[0]] for run in runs]
+            measured = [run for run in complete if run]
+            count = sum(map(len, complete))
+            incomplete = sum(map(len, runs)) - count
+            dispatch = duration_summary([[row[1] for row in run] for run in measured], percentiles) if mode and measured else '—'
+            work = duration_summary([[row[2] for row in run] for run in measured], percentiles) if measured else '—'
+            print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
@@ -837,9 +893,12 @@ def main():
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
+    parser.add_argument('--submission-executor', action='store_true',
+                        help='pin hosted view submissions to a dedicated executor in the scheduling replay')
     parser.add_argument('--native-scheduling', action='store_true',
                         help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
+    parser.add_argument('--native-family', action='store_true', help='replay the view families and observe tickets on headless Vulkan')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
                         help='compare secondary view ordering with aligned refreshes and one available slot')
@@ -863,10 +922,14 @@ def main():
         parser.error('--worker-occupancy requires scheduling or native-encoding')
     if args.changing_allowance and args.scenario != 'scheduling':
         parser.error('--changing-allowance requires scheduling')
+    if args.submission_executor and args.scenario != 'scheduling':
+        parser.error('--submission-executor requires the scheduling scenario')
     if args.native_scheduling and args.scenario != 'scheduling':
         parser.error('--native-scheduling requires the scheduling scenario')
     if args.native_cadence and args.scenario != 'cadence':
         parser.error('--native-cadence requires the cadence scenario')
+    if args.native_family and args.scenario != 'family':
+        parser.error('--native-family requires the family scenario')
     if args.cadence_gaps and args.scenario != 'cadence':
         parser.error('--cadence-gaps requires the cadence scenario')
     if args.cadence_contention and args.scenario != 'cadence':
@@ -894,6 +957,7 @@ def main():
     replays = []
     traces = []
     recordings = []
+    submissions = []
     estimates = []
     view_stages = []
     native_timings = []
@@ -903,13 +967,14 @@ def main():
         log = output / f'replay-{round_index + 1:02}.log'
         run_replay(artifact, log, args.workers, reverse=round_index % 2, trace_views=trace_views,
                    worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance,
-                   native_scheduling=args.native_scheduling)
+                   native_scheduling=args.native_scheduling, submission_executor=args.submission_executor,
+                   native_family=args.native_family)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
         elif args.scenario == 'sparse-world':
             replays.append(sparse_world_samples(log))
         elif args.scenario == 'family':
-            replays.append(family_samples(log))
+            replays.append(family_samples(log, args.native_family))
         elif args.scenario == 'transforms':
             replays.append(transform_samples(log))
         elif args.scenario == 'deformation':
@@ -929,6 +994,7 @@ def main():
             if trace_views:
                 traces.append(partition_samples(log, replay))
                 recordings.append(recording_samples(log, replay))
+                submissions.append(submission_samples(log, recordings[-1], args.submission_executor))
                 estimates.append(recording_estimates(log, replay))
                 view_stages.append(view_stage_samples(log, replay))
             if args.native_scheduling:
@@ -944,7 +1010,7 @@ def main():
         return
 
     if args.scenario == 'family':
-        report_family(replays)
+        report_family(replays, args.native_family)
         return
     if args.scenario == 'transforms':
         report_transforms(replays)
@@ -986,6 +1052,7 @@ def main():
         report_partitions(traces, modes)
         report_view_preparation(view_stages, modes)
         report_recording_trace(recordings, modes)
+        report_submission_trace(submissions, modes, args.submission_executor)
         report_recording_estimates(estimates, modes)
     if native_timings:
         print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')

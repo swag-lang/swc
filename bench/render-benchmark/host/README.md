@@ -204,6 +204,13 @@ frames and command-list pieces, frames without readiness samples, and incomplete
 with dropped profiler jobs. The dispatch and CPU columns give the median of run p50, p95
 and p99 across complete frames with a readiness sample.
 
+The `host submission` rows identify the same view serial and report where the submission job
+ran, dropped profiler jobs, ready-to-start delay and CPU time within `submit`. Add
+`--submission-executor` to pin hosted views to a dedicated executor. Run with and without
+this option at the same worker ceiling and occupancy to compare the two paths. The trace
+counts complete and incomplete frames by view. Standalone frames report submit work but
+have no readiness sample. All timings in the submission table are microseconds.
+
 The eight scheduling rounds above supplied 33,600 view submissions. Hosted modes supplied
 28,000 complete timed views and 84,000 timed lists. The standalone control supplied 5,600
 untimed views. The changing allowance had these p95 times in microseconds.
@@ -278,7 +285,16 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --scenario family --workers 3 --rounds 4
 ```
 
-Each round discards 12 warm-up frames and records 100 samples for each case. Alternate
+Add `--native-family` to replay the same camera sets and workloads on headless Vulkan.
+Set `SWAG_PRISM_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` to check synchronization with
+Khronos validation. The native replay collects 60 samples per case after the same warm-up.
+It waits on each view report after timing CPU submission, then checks the corresponding
+profiler samples. **Tickets observed** measures from batch start until the host has observed
+all those tickets, including CPU submission and the waits. **Parallel list translations**
+is the native encoder's count of lists translated in parallel. Native comparisons check the
+device's direct draw instance count within each view count and viewport layout.
+
+Each recording-device round discards 12 warm-up frames and records 100 samples for each case. Alternate
 rounds reverse the case order. The table gives the median of the runs' p50, p95 and p99
 in microseconds, the median list count and the maximum transient heap size reported by
 the recording device.

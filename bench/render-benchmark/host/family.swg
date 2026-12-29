@@ -1,4 +1,4 @@
-// Measure camera preparation and serialized submission without a GPU or a presentation loop.
+// Measure camera preparation and serialized submission without a presentation loop.
 #global private
 
 using Core, Core.Math
@@ -6,6 +6,7 @@ using Core, Core.Math
 const FamilyBodies = 8192_u32
 const FamilyWarmup = 12_u32
 const FamilySamples = 100_u32
+const NativeSamples = 60_u32
 const Independent = 0_u32
 const ProducerChain = 1_u32
 const SharedOverlay = 2_u32
@@ -94,20 +95,33 @@ func checkIndependentViews(renderer: *const Renderer, views: [..] const RenderVi
     reference.ready = true
 }
 
-func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const RenderWorld, views: [..] const RenderView,
-                mode, sizeMode: u32, reference: *FamilyReference) fail
+func drawFamily(renderer: *Renderer, recording: *RecordingDevice, native: maybe *VulkanDevice, world: *const RenderWorld,
+                views: [..] const RenderView, mode, sizeMode: u32, reference: *FamilyReference) fail
 {
-    let gpu: IDevice = device
-    var indexedWork: u64
-    var reports: [8] ViewSubmission
+    let gpu:       IDevice = native ? native : recording
+    let samples = native ? NativeSamples : FamilySamples
+    var drawnWork: u64
+    var reports:   [8] ViewSubmission
     let results = reports[until views.count]
-    for tick in FamilyWarmup + FamilySamples
+    for tick in FamilyWarmup + samples
     {
-        device.batches.clear()
-        device.submissions.clear()
-        let start = Time.monotonicTicks()
+        recording.batches.clear()
+        recording.submissions.clear()
+        let before = native?.stats() orelse Gpu.VulkanDeviceStats{}
+        let start  = Time.monotonicTicks()
         try renderer.renderViews(world, views, results)
         let elapsed = Time.monotonicTicks() - start
+        var observed: u64
+        if native
+        {
+            for ref report in results
+            {
+                try report.waitForUses(gpu)
+            }
+
+            observed = Time.monotonicTicks() - start
+        }
+
         var overlapped: u32
         var waitMs, enterGapMs: f64
         var previous: FamilyStages
@@ -115,6 +129,12 @@ func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const Ren
         {
             let report = ref results[index]
             Swag.require(report.status == .Submitted and report.serial == tick * views.count + index + 1 and try report.pollReady(gpu))
+            if native
+            {
+                let state = unwrap renderer.stateOf(view.view)
+                Swag.require(not (try state.frameProfiler.poll(gpu)))
+            }
+
             let stages = frameStages(renderer, view, report.serial)
             if index
             {
@@ -126,24 +146,51 @@ func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const Ren
             previous = stages
         }
 
-        var indexed: u64
-        for ref submission in device.submissions
+        var instances: u64
+        var lists = recording.submissions.count
+        if let device = native
         {
-            for command in submission.commands where command.kind == .DrawIndexed
+            let after = device.stats()
+            instances = after.drawnInstances - before.drawnInstances
+            lists     = after.parallelLists - before.parallelLists
+        }
+        else
+        {
+            for ref submission in recording.submissions
             {
-                indexed += Math.max(command.instances, 1)
+                for command in submission.commands where command.kind == .DrawIndexed
+                {
+                    instances += Math.max(command.instances, 1)
+                }
             }
         }
+
         if tick == FamilyWarmup
         {
-            indexedWork = indexed
+            drawnWork = instances
         }
         if tick >= FamilyWarmup
         {
-            Swag.require(indexed == indexedWork and indexed >= FamilyBodies * views.count)
+            Swag.require(instances == drawnWork and instances >= FamilyBodies * views.count)
             let memory = renderer.transientMemoryStats()
-            Console.printf("family % % % % % % % % % % %\n", views.count, sizeMode, mode, tick - FamilyWarmup, elapsed,
-                           overlapped, waitMs * 1000, enterGapMs * 1000, device.submissions.count, memory.heapBytes, indexed)
+            var row    = Format.toString("family % % % % % % % % % % %",
+                                         views.count,
+                                         sizeMode,
+                                         mode,
+                                         tick - FamilyWarmup,
+                                         elapsed,
+                                         overlapped,
+                                         waitMs * 1000,
+                                         enterGapMs * 1000,
+                                         lists,
+                                         memory.heapBytes,
+                                         instances)
+            if native
+            {
+                row += Format.toString(" %", observed)
+            }
+
+            Console.printf("%\n", row)
         }
     }
 
@@ -153,11 +200,11 @@ func drawFamily(renderer: *Renderer, device: *RecordingDevice, world: *const Ren
     }
 }
 
-func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference) fail
+func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference, native: maybe *VulkanDevice) fail
 {
     var device: RecordingDevice
     device.featureSet.indirect = false
-    let gpu: IDevice = ref device
+    let gpu: IDevice = native ? native : ref device
     var scene: Scene
     scene.materials.add(Material{})
     var mesh: Mesh
@@ -214,13 +261,27 @@ func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference) fail
         }
     }
 
-    try drawFamily(ref renderer, ref device, ref world, views[until count], mode, sizeMode, reference)
+    try drawFamily(ref renderer, ref device, native, ref world, views[until count], mode, sizeMode, reference)
 }
 
 #test
 {
     Console.printf("family clock % workers %\n", Time.monotonicFrequency(), Swag.workerCount())
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
+    var native: maybe *VulkanDevice
+    if Env.variable("PRISM_HOST_NATIVE_FAMILY") == "1"
+    {
+        let cache = expect Path.absolute("shader-cache")
+        expect Directory.create(cache, recurse: true)
+        native = expect openVulkanDevice({cacheDirectory: cache, shaderFallbacks: false, rayQueries: false,
+                                          validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
+    }
+
+    defer if let device = native
+    {
+        VulkanDevice.close(device)
+    }
+
     let counts: [4] u32 = [1, 2, 4, 8]
     for sizeIndex in 2_u32
     {
@@ -233,8 +294,14 @@ func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference) fail
             for index in modes
             {
                 let mode = reverse ? modes - 1 - index : index
-                expect replayFamily(count, sizeMode, mode, ref reference)
+                expect replayFamily(count, sizeMode, mode, ref reference, native)
             }
         }
+    }
+
+    if let device = native
+    {
+        let stats = device.stats()
+        Swag.require(not stats.validationMessages and not stats.stateMismatches)
     }
 }

@@ -81,6 +81,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   `View.status()` and the `prism.view.status` command preserve typed Vulkan startup
   errors, including the missing feature or available API version when supplied. The
   unknown-UUID startup reports `NoAdapterId` alongside its existing failure message.
+  A terminal startup failure also retires the newest queued frame request and immediately
+  completes later requests with the same error and absent frame timestamps. The CPU fixture
+  covers both orderings and the Vulkan adapter replay checks an actual asynchronous rejection.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.
@@ -342,6 +345,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   retain diagnostic histories from their own callbacks. Messages carry the recorder's
   monotonic tick and host thread. The native fixture checks that the debug callback records a
   timestamp inside the submitting call and identifies that thread.
+- Evidence: Two threads concurrently post 96 labeled Vulkan messenger diagnostics while
+  the host snapshots the same device. The final report keeps 64 records, insertion order
+  and each writer's identity. The earlier 16-record snapshot retains its text and labels
+  after the ring wraps. The cumulative count agrees with the device's unexpected count.
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.

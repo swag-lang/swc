@@ -182,7 +182,9 @@ struct LoweredProgram
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
 
-    internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
+    // Calls that an executable running alone can omit when no code holds a value.
+    internal freeWrites: [2] u32 = [NoValue, NoValue]
+    internal lentCount:  u32     // First functions of the module, whose code is in the memory of a file
 }
 
 // Names a function of the sources by its declaration, or by its name.
@@ -873,6 +875,11 @@ internal impl Lowering
         }
 
         Semantic.settleEnds(ref .program, ref result, .isSplit())
+        if result.errorCount == 0 and .program.isFile
+        {
+            result.freeWrites = Semantic.freeWrites(ref .program)
+        }
+
         result.included    = #move .program.included
         result.asksSystem  = .program.asksSystem
         result.linked      = #move .program.linked

@@ -163,6 +163,52 @@ func writeGuards(program: *Program)->[2] u32
     return result
 }
 
+// A program that runs alone can leave out its write checks when no call can publish a borrow.
+//
+// Look at all the functions after settleBorrows, including callbacks and the code of other threads.
+// Only the runtime can make calls outside the program, and a library can share its registry with its caller.
+func freeWrites(program: *Program)->[2] u32
+{
+    let keep = [NoValue, NoValue]
+    if program.isLoaded or
+       program.meetsOthers or
+       program.hasRuntime or
+       program.library.contextUnit == 0
+    {
+        return keep
+    }
+
+    let guards = writeGuards(program)
+    if guards == keep
+    {
+        return keep
+    }
+
+    let open  = runtimeEntry(program, "__openBorrow")
+    let enter = runtimeEntry(program, "__valueBorrowEnter")
+    for ref it in program.module.relocations where it.isFunction and (it.target == open or it.target == enter)
+    {
+        return keep
+    }
+
+    for ref code, i in program.module.functions where i != open
+    {
+        let own = i < program.owners.count and program.units[program.functions[program.owners[i]].unit].isOwn
+        for ref inst in code.code
+        {
+            switch inst.op
+            {
+            case .Call, .FuncAddress where inst.a == open or inst.a == enter: return keep
+            case .CallIndirect, .HostAddress where not own: return keep
+            case .CallHost where not own and not Slice.contains(program.runtimeHosts, inst.a + 1): return keep
+            default: break
+            }
+        }
+    }
+
+    return guards
+}
+
 // Tells the runtime that a call holds `value`, which the parameter `param` of the function `index` receives by address.
 //
 // Returns the value at an address of its own register, which [[Compiler.Semantic.settleBorrows]] looks for.

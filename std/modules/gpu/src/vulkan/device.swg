@@ -384,6 +384,13 @@ impl VulkanDevice
     // Returns the Vulkan UUID of the physical adapter selected for this device.
     mtd const adapterId()->Guid128 => .selectedAdapterId
 
+    // Returns the Vulkan queue family used for this kind of submission.
+    //
+    // The index refers to the selected adapter's `queueFamilies` from
+    // [[Gpu.VulkanDevice.adapters]]. Kinds with the same family share a native queue on
+    // this device.
+    mtd const queueFamily(kind: QueueKind)->u32 => .queues[.kindQueue[cast(u32, kind)]].family
+
     // Returns backend limits not represented by the common feature record.
     mtd const maxDispatchGroups()->[3] u32        => .limits.maxComputeWorkGroupCount
     mtd const maxTextureDimension()->u32          => .limits.maxImageDimension2D

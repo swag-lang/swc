@@ -5169,6 +5169,7 @@
              case .A, .B: return true }
              return false }
             #main { var z: T
+             Swag.memset(ref z, 0, #sizeof(z))
              Swag.print(f(z)) }
             """
     expectOutput(source, "false")

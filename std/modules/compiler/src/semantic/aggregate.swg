@@ -205,10 +205,10 @@ func initialize(body: *Body, target: Operand)
         }
     }
 
-    var bits: u64
-    if firstDefault(body, target.type, ref bits)
+    let first = firstDefault(body, target.type)
+    if first.kind != .Nothing
     {
-        body.store(target, Operand.constant(target.type, bits))
+        body.store(target, first)
         return
     }
 
@@ -354,8 +354,7 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
         return holdsDefaults(body, record.element)
     }
 
-    var bits: u64
-    if firstDefault(body, type, ref bits)
+    if firstDefault(body, type).kind != .Nothing
     {
         return true
     }

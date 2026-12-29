@@ -193,9 +193,13 @@ func start(packets: [..] Array!{u8}, raster: *const Raster, tasks: *Swag.TaskGro
 func writesAfterTheStart(packets: [..] Array!{u8}, raster: *Raster) fail
     where ends packets
     where packets apart from raster
+    where lends packets
+    where lends raster
+    where raster keeps packets
 {
     var tasks: Swag.TaskGroup
-    start(packets, raster, ref tasks)
-    raster.bytes = packets[0].toSlice()
-    try tasks.join()     // swc-expected-error {{strict_err_shared_argument}}
+    start(packets, raster, ref tasks)     // swc-expected-error {{strict_err_shared_argument}}
+    let view = packets[0].toSlice()     // swc-expected-error {{strict_err_lent_storage}}
+    raster.bytes = view     // swc-expected-error {{strict_err_lent_storage}}
+    try tasks.join()
 }

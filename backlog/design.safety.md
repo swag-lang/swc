@@ -924,10 +924,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   clause can take any lock for its callers, where one of a file that is not strict was read.
 - Decided: `Slice.loadAt`, `Slice.storeAt`, `Slice.asBytes` and `Slice.asMutableBytes` hold the trusted blocks of the loops that read numbers
   or vectors in a slice, so that the loops need none.
-- Problem: a function of `core` that allocates can say nothing about locks. The allocator of `driver/heldmemory.swg` of `compiler` takes a lock, and
-  `effects.swg` counts it in the bodies of the modules that `compiler` imports: `where locks Core` and `Swag.NeverLocks` are refused there, as
-  `sema --workspace std` shows with `core/src/filesystem/path.linux.swg`. Without a clause, `volume/volumestorage.swg` of `swagvault` is refused.
-  `path.linux.swg`, `path.win32.swg` and `fileattributes.win32.swg` wait for this.
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
 - Decided: `buffer`, `count` (`length`), `capacity` and `allocator` of `Array` and `String` become `readonly`, since a count that the storage does not have
@@ -955,7 +951,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
-  into a struct. `compress/zip/payload.swg` only waits for it. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
+  into a struct. `compress/zip/payload.swg` only waits for it. What it takes: `ClosureUses` follows the address of the structure through the pointer
+  parameters of each function that receives it, down to the copies and the calls of the field. Its walk lets the instructions that it does not know pass,
+  which holds for the closure alone: for a structure, each operation that can read an address has to be listed, and the others refused. `stream.swg`
+  can only be marked after a new step of the bootstrap. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
   gives it `receive`, and no type of function can say that its closures only run what they receive during the call. (3) Missing annotation: the parallel
   decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
   `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of
@@ -981,7 +980,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locks and atomics cannot go to two tasks, although one such object can.
 - Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
   is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
-- Waiting files of `video`: no codec is converted. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
+- Waiting files of `video`: of the picture codecs, only `h264/transform.swg` is converted; the other H.264 pixel kernels still take pointers. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
   through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
 - `pixel/src/poly/poly2tri.swg` is ready and not marked: once it is strict, `image/filter/applykernel.gpu.swg` and `image/stats/histogram.gpu.swg` are refused
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
@@ -1001,15 +1000,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   signature tells that a function calls through an interface, or no implementation of such a method can do so, directly or not. Nothing in the repository uses
   `never recurses` today: the owner can choose which.
 - Done when: the program above is refused.
-- Related: design.safety.007
-
-### design.safety.018 — A closed enum over a text or an aggregate can still hold zero
-
-- Tags: #safety #language #soundness
-- Problem: an enum over numbers that has no member worth zero takes its first member as default value. An enum whose values are texts or aggregates still
-  holds zero by default, which none of its members can be: a `maybe string` enum without a null member is one.
-- Next: give them the same default, which is a constant of the module data and not a number.
-- Done when: a variable, a field and an array element of such an enum hold its first member.
 - Related: design.safety.007
 
 ### design.safety.019 — Two right programs that the threads checker refuses

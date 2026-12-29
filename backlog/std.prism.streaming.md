@@ -1268,9 +1268,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.168 — Derive pressure from the heap an upload can use
 
 - Tags: #optim #test #validate #robustness #memory #gpu #3d #streaming
-- Next: Simulate two local heaps with spare capacity on only one. Restrict an image and a
-  mapped buffer to different memory types. Compare aggregate headroom with compatible
-  heap headroom and record sample age, intervening commitments and per-heap refusals.
+- Progress: An allocation refused by a local heap can try another heap compatible with its
+  memory type mask and chosen flags. A driver refusal of a pool block can also commit only
+  the resource's aligned size. A two-heap dispatch fixture verifies that a 64 MiB image can
+  reach its alternate heap and that a 4 KiB buffer fits after a refused 64 MiB commitment.
+  The allocation limit, incompatible type masks and device-loss results remain enforced.
+- Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
+  headroom with compatible heap headroom and record sample age, intervening commitments and
+  per-heap refusals in the streaming scheduler.
 - Evidence: DeviceMemory sums local heaps. StreamingScheduler samples measured budgets
   asynchronously at intervals of at least 100 ms. An older sample may outlive several frames.
 - Done when: Replay an external allocation between sample and submission, a stalled query

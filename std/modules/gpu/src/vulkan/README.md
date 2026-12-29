@@ -108,8 +108,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
 
 - Memory: 64 MiB blocks per memory type, buffers and images in separate blocks, first-fit free
   ranges with coalescing, dedicated allocations from 32 MiB. Host-visible blocks stay mapped.
-  `Device` memory is `DEVICE_LOCAL`, `Upload` is `HOST_VISIBLE`, `Readback` prefers
-  `HOST_CACHED`.
+  `Device` prefers `DEVICE_LOCAL`, `Upload` requires `HOST_VISIBLE`, and `Readback` prefers
+  `HOST_CACHED`. A driver device-memory refusal of a pool block permits a dedicated commitment
+  of the resource's aligned size. If that still cannot fit, the allocator checks other heaps
+  whose memory types match the resource and the chosen memory flags. The configured byte limit
+  applies to every attempt.
 - Heaps: `createHeap` makes one dedicated `DEVICE_LOCAL` allocation for buffers or images.
   `bufferMemory`, `textureMemory` and `targetMemory` read requirements without creating anything
   (`vkGetDevice*MemoryRequirements`); `placeBuffer`, `placeTexture` and `placeTarget` bind at an

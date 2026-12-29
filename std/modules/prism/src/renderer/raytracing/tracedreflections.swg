@@ -325,7 +325,7 @@ impl TracedReflections
     }
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.
-    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, previousProxy, currentProxy: u64)->GraphResource
+    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, previousProxy, currentProxy: u64, viewTextures: [..] const GraphResource = [])->GraphResource
         where ends .dispatches
         where ends graph
     {
@@ -393,6 +393,7 @@ impl TracedReflections
         .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: constants,
                                         gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
         let traced = graph.addPass("traced reflection trace", .Compute)
+        readViewTextures(graph, traced, viewTextures)
         graph.read(traced, gbuffer)
         graph.use(traced, gbuffer, .DepthRead)
         graph.read(traced, misses)

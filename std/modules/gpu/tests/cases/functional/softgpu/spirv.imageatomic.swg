@@ -1,4 +1,5 @@
 #global namespace SoftGpu.SoftGpuTests
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 

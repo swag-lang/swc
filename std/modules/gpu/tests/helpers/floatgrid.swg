@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.StrictFloat]
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -95,6 +96,7 @@ func verifyFloatBinaryGrid(grid: Swag.Grid2, strict: bool)
 }
 
 internal func verifyFloatGridDevice(device: IDevice)->bool
+    where FloatGridDevice keeps device
 {
     FloatGridDevice = device
     defer FloatGridDevice = null

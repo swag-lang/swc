@@ -736,7 +736,8 @@ private impl Renderer
         swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         .activeView  = request.view
         .settings    = request.settings
-        .enteredView = {state: state, request: request}
+        .enteredView = {state: state, request: request,
+                        fogClock: .screenSpace.fogClock, fogDrift: .screenSpace.fogDrift}
         for input in request.textures
         {
             let descriptor = unwrap .viewDescriptors.tryFind(input.target.id)
@@ -766,6 +767,9 @@ private impl Renderer
             .shadows.virtual.discardPending()
             .graph.resetHistories()
             .viewState.restart()
+            // The host can retry with the elapsed time since the last submitted view.
+            .screenSpace.fogClock = .enteredView.fogClock
+            .screenSpace.fogDrift = .enteredView.fogDrift
         }
 
         .targetTextures = []

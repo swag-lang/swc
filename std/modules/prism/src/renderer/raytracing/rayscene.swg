@@ -658,7 +658,8 @@ struct RayScene
     hasClosedGlass:        bool
     hasUnlitSurfaces:      bool     // A traced primitive can use an unlit material.
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
-    complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
+    complexProbeMaterials: u32      // Materials that need more than the opaque probe factors.
+    factorGlassMaterials:  u32      // Of those, clear glass whose transmission uses only its constants.
     animated:              Array!{bool}     // Whether a clip changes each material.
     animatesMaterials:     bool             // Whether a clip changes any material.
     emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
@@ -852,6 +853,7 @@ impl RayScene
         .hasUnlitSurfaces      = false
         .metallicBlendMaterials = 0
         .complexProbeMaterials = 0
+        .factorGlassMaterials  = 0
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
         .traceMaterials        = .Plain
@@ -1974,12 +1976,22 @@ internal impl RayScene
         return (material.flags & (BlendedFlag | UnlitFlag)) == BlendedFlag and material.surface.x >= 1
     }
 
-    private func needsFullProbe(material: *const TracedMaterial)->bool
+    private func needsFullProbeSurface(material: *const TracedMaterial)->bool
     {
-        const Extra = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | ShadowFilterFlag | DiffuseTransmissionFlag |
-                      SpecularTransmissionFlag | Shading.MaterialSpecular
+        const Extra = ShadowFilterFlag | DiffuseTransmissionFlag | Shading.MaterialSpecular
         return (material.flags & Extra) != 0 or material.opacityTexture != 0 or material.terrainLayers[0] != 0 or
                (material.textures[0] | material.textures[1] | material.textures[2] | material.textures[3]) != 0
+    }
+
+    private func needsFullProbe(material: *const TracedMaterial)->bool
+    {
+        const Glass = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | SpecularTransmissionFlag
+        return (material.flags & Glass) != 0 or needsFullProbeSurface(material)
+    }
+
+    private func hasGlassFactors(material: *const TracedMaterial)->bool
+    {
+        return (material.flags & (ThinGlassFlag | ProbeGlassFlag)) != 0 and not needsFullProbeSurface(material)
     }
 
     mtd replaceTracedMaterial(index: u32, material: TracedMaterial)
@@ -1990,6 +2002,8 @@ internal impl RayScene
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
         .complexProbeMaterials -= cast(u32, needsFullProbe(current))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
+        .factorGlassMaterials -= cast(u32, hasGlassFactors(current))
+        .factorGlassMaterials += cast(u32, hasGlassFactors(ref material))
         .hasUnlitSurfaces = .hasUnlitSurfaces or (material.flags & ~current.flags & UnlitFlag) != 0
         deref current = material
         .placementMaterialsKnown = false
@@ -2010,6 +2024,7 @@ internal impl RayScene
     {
         let material = ref .materials[index]
         let neededFullProbe = needsFullProbe(material)
+        let hadGlassFactors = hasGlassFactors(material)
         switch slot
         {
         case cast(u32, TextureSlot.BaseColor):
@@ -2051,6 +2066,8 @@ internal impl RayScene
 
         .complexProbeMaterials -= cast(u32, neededFullProbe)
         .complexProbeMaterials += cast(u32, needsFullProbe(material))
+        .factorGlassMaterials -= cast(u32, hadGlassFactors)
+        .factorGlassMaterials += cast(u32, hasGlassFactors(material))
         .placementMaterialsKnown = false
         .placementHashKnown = false
         .materialsDirty.mark(index)
@@ -3047,6 +3064,7 @@ private impl RayScene
         let traced = .tracedMaterial(renderer, index, material)
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref traced))
+        .factorGlassMaterials += cast(u32, hasGlassFactors(ref traced))
         .materials.add(traced)
         .placementMaterialsKnown = false
         .placementHashKnown = false

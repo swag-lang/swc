@@ -1293,6 +1293,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
   the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
   reflection: 4.8% of a band of pixels along that edge, none before it.
+- The reduced-rate AO history now relaxes the clamp when very few samples match the
+  receiver. Rotating the sample grid can otherwise snap visibility to the estimate of
+  one sparse phase and flash along thin contacts. In a fixed 768 x 432 polished-floor
+  replay, the contact strip shows 151 to 20 changes above 30 luma codes over 35
+  transitions. Removing the occluder clears the contact on the same frame in both runs.
+  The motion/depth rejection and the number of taps are unchanged. Widening the
+  specular cone weakened the contact, and changing the angular sequence did not
+  materially reduce these flashes.
+  In three paired 36-frame pans on lavapipe, the frame median was 218.3 to
+  220.0 ms and the AO history pass median was 69.9 to 67.9 ms. Both differences
+  are smaller than the variation between runs.
 - Evidence: Sponza's travel through the atrium flashed on 0.59% of the settled view after
   aa1340b7 (limit 0.1%; 0.02% before it, bisected). Its last frame left the camera just behind a
   one-sided surface. The focus rays hit its back at 6 to 13 cm, which the raster culls, and

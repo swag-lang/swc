@@ -351,8 +351,10 @@ internal struct ViewUploads
 // ([[Prism.Renderer.enterView]]).
 internal struct EnteredView
 {
-    state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
-    request: maybe *const RenderView
+    state:    maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
+    request:  maybe *const RenderView
+    fogClock: Time.Stopwatch             // Clock before the pending draw advances it.
+    fogDrift: Vector3                    // Simulation displacement of the last submitted draw.
 }
 
 // The state shared by the jobs of a multi-view batch until its cleanup runs.

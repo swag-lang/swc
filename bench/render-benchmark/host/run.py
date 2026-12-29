@@ -489,7 +489,8 @@ def main():
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation',
-                                              'morphs', 'queue-boundary', 'record-layout', 'native-encoding'), default='scheduling')
+                                              'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
+                                              'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
@@ -512,8 +513,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
 
-    if args.scenario == 'cadence':
-        log = output / 'cadence.log'
+    if args.scenario in ('cadence', 'view-retirement'):
+        log = output / f'{args.scenario}.log'
         run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps)
         for line in log.read_text(encoding='utf-8').splitlines():
             if line.startswith('| '):

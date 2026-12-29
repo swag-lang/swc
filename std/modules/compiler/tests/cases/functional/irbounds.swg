@@ -187,6 +187,10 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Synchronized
         Before
         Unbounded
+        Row
+        LargeRow
+        End
+        Wrap
     }
 
     var prover: GuardProver
@@ -198,19 +202,22 @@ func buildBounds(b: *IrBuilder, seed: u64)
             module.data.resize(96)
             let width = sizeOf(type)
             module.variables.add([{16, 4 * width + 1, 8, false}, {64, 9, 8, false}])
-            var b       = IrWriter.start(ref module, "lookup", type, [.I64, .I64])
-            let next    = b.addBlock()
-            let pass    = b.addBlock()
-            let stop    = b.addBlock()
-            let table   = b.op(.GlobalAddress, .I64, imm: 16)
-            let other   = b.op(.GlobalAddress, .I64, imm: 64)
-            let index   = kind == .Unbounded ? 0_u32 : b.op(.And, .I64, 0, b.integer(.I64, 3))
-            let offset  = b.op(.Shl, .I64, index, b.integer(.I64, cast(s64, shift)))
-            let address = b.op(.Add, .I64, table, offset)
-            let before  = kind == .Before ? b.op(.Load, type, address) : NoValue
+            var b            = IrWriter.start(ref module, "lookup", type, [.I64, .I64])
+            let next         = b.addBlock()
+            let pass         = b.addBlock()
+            let stop         = b.addBlock()
+            let table        = b.op(.GlobalAddress, .I64, imm: 16)
+            let other        = b.op(.GlobalAddress, .I64, imm: 64)
+            let row          = kind >= .Row
+            let displacement = kind == .Wrap ? -cast(s64, width) : 2 * cast(s64, width)
+            let start        = row ? b.op(.Add, .I64, table, b.integer(.I64, displacement)) : table
+            let index        = kind == .Unbounded ? 0_u32 : b.op(.And, .I64, 0, b.integer(.I64, row ? 1 : 3))
+            let offset       = b.op(.Shl, .I64, index, b.integer(.I64, cast(s64, shift)))
+            let address      = b.op(.Add, .I64, start, offset)
+            let before       = kind == .Before ? b.op(.Load, type, address) : NoValue
             for i in 4_u64 where i != 3 or kind != .Missing
             {
-                let value = kind == .TooLarge and i == 3 ? 4_u64 : i
+                let value = (kind == .TooLarge or kind == .LargeRow) and i == 3 ? 4_u64 : i
                 b.store(type, table, b.op(.Const, type, imm: value), i * width)
             }
 
@@ -226,7 +233,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             default:            break
             }
 
-            let entry = kind == .Before ? before : b.op(.Load, type, address)
+            let entry = kind == .Before ? before : b.op(.Load, type, address, imm: kind == .End or kind == .Wrap ? width : 0)
             b.branch(b.op(.LtU, type, entry, b.integer(type, 4)), pass, stop)
             b.begin(pass)
             b.ret(entry)
@@ -240,8 +247,110 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 4 * width + 1}, {64, 9}])
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            let fits = kind == .Fits or kind == .Separate
+            let fits = kind == .Fits or kind == .Separate or kind == .Row
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, type).toString())
+        }
+    }
+}
+
+// A counted fill can supply the words of a table, even with a guard
+// on the way to the store. A partial fill leaves old words visible.
+#test
+{
+    enum Init
+    {
+        Fits
+        Checked
+        Bypass
+        EarlyExit
+        WrongSeed
+        Short
+        Stride
+        Repeated
+        Dynamic
+        TooLarge
+        Changed
+        Earlier
+    }
+
+    var prover: GuardProver
+    for kind in Init
+    {
+        for type, shift in [IrType.I8, .I16, .I32, .I64]
+        {
+            var module: IrModule
+            module.data.resize(80)
+            let width = sizeOf(type)
+            module.variables.add({16, 8 * width + 1, 8, false})
+            var b       = IrWriter.start(ref module, "initialize", type, [.I64, type])
+            let index   = b.value(.I64)
+            let head    = b.addBlock()
+            let next    = b.addBlock()
+            let pass    = b.addBlock()
+            let stop    = b.addBlock()
+            let table   = b.op(.GlobalAddress, .I64, imm: 16)
+            let read    = b.op(.And, .I64, 0, b.integer(.I64, 7))
+            let scale   = b.integer(.I64, cast(s64, shift))
+            let address = b.op(.Add, .I64, table, b.op(.Shl, .I64, read, scale))
+            let setup   = b.addBlock()
+            b.jump(setup)
+            b.begin(setup)
+            let before = kind == .Earlier ? b.op(.Load, type, address) : NoValue
+            b.copy(index, b.integer(.I64, kind == .WrongSeed ? 1 : 0))
+            if kind == .Bypass
+            {
+                b.branch(b.op(.Eq, .I64, 0, read), head, next)
+            }
+            else
+            {
+                b.jump(head)
+            }
+
+            b.begin(head)
+            if kind == .Checked or kind == .EarlyExit
+            {
+                let body  = b.addBlock()
+                let leave = kind == .Checked ? b.addBlock() : next
+                b.branch(b.op(.LtU, .I64, index, 0), body, leave)
+                if kind == .Checked
+                {
+                    b.begin(leave)
+                    b.trap(.Overflow)
+                }
+
+                b.begin(body)
+            }
+
+            let part   = kind == .Repeated ? b.op(.And, .I64, index, b.integer(.I64, 3)) : index
+            let offset = b.op(.Shl, .I64, part, scale)
+            let sum    = b.op(.Add, .I64, index, b.integer(.I64, kind == .TooLarge ? 2 : 1))
+            let word   = type == .I64 ? sum : b.op(.Truncate, type, sum)
+            b.store(type, b.op(.Add, .I64, table, offset), kind == .Dynamic ? 1_u32 : word)
+            let step = b.op(.Add, .I64, index, b.integer(.I64, kind == .Stride ? 2 : 1))
+            b.copy(index, step)
+            b.branch(b.op(.LtU, .I64, step, b.integer(.I64, kind == .Short ? 7 : 8)), head, next)
+            b.begin(next)
+            if kind == .Changed
+            {
+                b.store(type, table, b.integer(type, 9))
+            }
+
+            let entry = kind == .Earlier ? before : b.op(.Load, type, address)
+            b.branch(b.op(.LtU, type, entry, b.integer(type, 9)), pass, stop)
+            b.begin(pass)
+            b.ret(entry)
+            b.begin(stop)
+            b.trap(.Bounds)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            var graph: FlowGraph
+            var cfg:   CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 8 * width + 1}])
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            let expected = kind == .Fits ? 0_u32 : 1
+            Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% %", cast(u8, kind), cast(u8, type)).toString())
         }
     }
 }
@@ -564,6 +673,73 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(verifyModule(ref module).isValid())
         let fits = kind == .Signed or kind == .Unsigned
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}
+
+// A rounded choice of a sum or a difference stays between the
+// bounds of the two branches and zero. Only its own divisor works.
+#test
+{
+    enum Choice
+    {
+        Fits
+        WrongFactor
+        Larger
+        Smaller
+        Unknown
+    }
+
+    var prover: GuardProver
+    for kind in Choice
+    {
+        for lower in [false, true]
+        {
+            var module: IrModule
+            var b      = IrWriter.start(ref module, "roundChoice", .I32, [.I32, .I32, .I32])
+            let plus   = b.addBlock()
+            let minus  = b.addBlock()
+            let guard  = b.addBlock()
+            let skip   = b.addBlock()
+            let divide = b.addBlock()
+            let pass   = b.addBlock()
+            let stop   = b.addBlock()
+            let value  = b.value(.I32)
+            let zero   = b.integer(.I32, 0)
+            let ten    = b.integer(.I32, 10)
+            b.branch(b.op(.Eq, .I32, 0, zero), plus, minus)
+            b.begin(plus)
+            let added = kind == .Unknown ? 2_u32 : b.integer(.I32, kind == .Larger ? 2 : 1)
+            b.copy(value, b.op(.Add, .I32, ten, added))
+            b.jump(guard)
+            b.begin(minus)
+            b.copy(value, b.op(.Sub, .I32, b.integer(.I32, kind == .Smaller ? -2 : -1), ten))
+            b.jump(guard)
+            b.begin(guard)
+            let first  = b.op(.Eq, .I32, value, b.integer(.I32, -2147483648))
+            let second = b.op(.Eq, .I32, 1, b.integer(.I32, -1))
+            b.branch(b.op(.And, .I8, first, second), skip, divide)
+            b.begin(skip)
+            b.ret(zero)
+            b.begin(divide)
+            let quotient = b.op(.DivS, .I32, value, 1)
+            let result   = b.op(.Mul, .I32, kind == .WrongFactor ? 2 : 1, quotient)
+            let limit    = b.integer(.I32, lower ? -12 : 12)
+            b.branch(lower ? b.op(.LtS, .I32, limit, result) : b.op(.LtS, .I32, result, limit), pass, stop)
+            b.begin(pass)
+            b.ret(result)
+            b.begin(stop)
+            b.trap(.Bounds)
+            Swag.require(verifyModule(ref module).isValid())
+            var graph: FlowGraph
+            var cfg:   CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph)
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            let fits = kind == .Fits or (lower ? kind == .Larger : kind == .Smaller)
+            Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", cast(u8, kind), lower).toString())
+        }
     }
 }
 

@@ -531,3 +531,110 @@ private alias MeasureLengths = func()
         Swag.require(program.trap().code == .Domain)
     }
 }
+
+#[Swag.CallingConvention(.C)]
+private alias IncrementRow = func(u32, u32, u32)
+
+// The previous input is saved before the store. A failure on the next
+// turn must see that original value and leave the remaining row alone.
+#test
+{
+    const Base  = 64_u64
+    const Count = 67_u64
+    const Bytes = Count * 4
+    var b: IrBuilder
+    b.module.data.resize(Base + Bytes)
+    b.module.variables.add(IrVariable{Base, Bytes, 4, false})
+    discard b.begin("increment", .Void, [.I32, .I32, .I32])
+    let loop     = b.newBlock()
+    let choose   = b.newBlock()
+    let update   = b.newBlock()
+    let done     = b.newBlock()
+    let first    = b.newBlock()
+    let second   = b.newBlock()
+    let base     = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base)
+    let zero     = b.constant(.I32, 0)
+    let one      = b.constant(.I32, 1)
+    let start    = b.constant(.I64, 1)
+    let shift    = b.constant(.I64, 2)
+    let end      = b.constant(.I64, Count)
+    let index    = b.value(.I64)
+    let previous = b.value(.I32)
+    b.copy(index, start)
+    b.copy(previous, 0)
+    b.jump(loop)
+    b.enter(loop)
+    let at   = b.binary(.Add, .I64, base, b.binary(.Shl, .I64, index, shift))
+    let word = b.load(.I32, at)
+    let bit  = b.unary(.ExtendU, .I32, b.compare(.Ne, .I32, 2, zero))
+    let sum  = b.binary(.Add, .I32, previous, bit)
+    b.branch(b.compare(.LtU, .I32, sum, previous), first, choose)
+    b.enter(choose)
+    let less = b.compare(.LtU, .I32, word, 1)
+    let low  = b.emit(.Select, .I32, .I32, word, 1, less)
+    let next = b.binary(.Add, .I32, low, one)
+    b.branch(b.compare(.LtU, .I32, next, low), second, update)
+    b.enter(update)
+    b.store(.I32, at, next)
+    b.copy(previous, word)
+    let step = b.binary(.Add, .I64, index, start)
+    b.copy(index, step)
+    b.branch(b.compare(.LtU, .I64, step, end), loop, done)
+    b.enter(done)
+    b.retVoid()
+    for block, i in [first, second]
+    {
+        b.enter(block)
+        b.trap(.Overflow)
+        b.module.functions[0].code.backPtr().position = 10 + cast(u32, i)
+    }
+
+    var graph: FlowGraph
+    let function = ref b.module.functions[0]
+    graph.build(function)
+    graph.findLoops()
+    var mover: LoopGuardMover
+    Swag.require(mover.run(function, ref graph, [KeptPlace{Base, Bytes}]))
+    Swag.require(countOf(ref b.module, 0, .Packed) > 0)
+    Swag.require(verifyModule(ref b.module).isValid())
+    let program = expect JitProgram.compile(ref b.module)
+    let run     = cast(IncrementRow, program.address(0))
+    let data    = Swag.makeSlice(cast(*u32, program.dataAddress(Base)), Count)
+    for isFirst in [false, true]
+    {
+        for stop in 1_u64 until Count
+        {
+            for i in Count
+            {
+                data[i] = 2
+            }
+
+            let bad = isFirst ? stop - 1 : stop
+            if bad
+            {
+                data[bad] = Swag.U32.Max
+            }
+
+            run(bad ? 0 : Swag.U32.Max, isFirst ? 2 : Swag.U32.Max, 1)
+            let trap = program.trap()
+            Swag.require(trap.reason == .Trap and trap.code == .Overflow and trap.position == (isFirst ? 10 : 11))
+            for i in Count
+            {
+                let expected = i and i < stop ? 3_u32 : i and i == bad ? Swag.U32.Max : 2
+                Swag.require(data[i] == expected)
+            }
+        }
+    }
+
+    for i in Count
+    {
+        data[i] = Swag.U32.Max - 1
+    }
+
+    run(Swag.U32.Max - 1, Swag.U32.Max, 1)
+    Swag.require(program.trap().reason == .None)
+    for i in 1_u64 until Count
+    {
+        Swag.require(data[i] == Swag.U32.Max)
+    }
+}

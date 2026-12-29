@@ -227,3 +227,33 @@ private func compile(access: Access)->JitProgram
     Swag.require(mprotect(page, PageBytes, 1) == 0)
     discard cast(Loop, store.address(0))(page, page + PageBytes / 2, PageBytes / 8, 0)
 }
+
+// A comparison may overlap the vectors it has read, but must stay inside the range.
+#test
+{
+    let pages = cast([*] u8, unwrap mmap(null, PageBytes * 3, 3, 0x22, -1, 0))
+    defer discard munmap(pages, PageBytes * 3)
+    let page = pages + PageBytes
+    Swag.require(mprotect(pages, PageBytes, 0) == 0)
+    Swag.require(mprotect(page + PageBytes, PageBytes, 0) == 0)
+
+    var other: [322] u8
+    for size in 1_u64 until other.count
+    {
+        for from in [page, page + PageBytes - size]
+        {
+            Swag.require(Swag.memcmp(from, ref other[0], size) == 0)
+            for at in size
+            {
+                from[at] = 0xFF
+                // The first difference decides the order even when the last one disagrees.
+                if at + 1 < size { other[size - 1] = 0xFF }
+                Swag.require(Swag.memcmp(from, ref other[0], size) != 0)
+                Swag.require(Swag.memcmp(from, ref other[0], size) > 0)
+                Swag.require(Swag.memcmp(ref other[0], from, size) < 0)
+                other[size - 1] = 0
+                from[at] = 0
+            }
+        }
+    }
+}

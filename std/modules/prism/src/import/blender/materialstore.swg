@@ -113,6 +113,11 @@ impl MaterialStore
             }
         }
 
+        else if try .hasLegacyTextures(record)
+        {
+            scene.noteIgnored("Blender textures of materials without nodes")
+        }
+
         if material.alphaMode == .Opaque and material.baseColor.w < 1
         {
             material.alphaMode = .Blend
@@ -124,6 +129,26 @@ impl MaterialStore
         .uvReads.add(address, .named)
         .sources.add({index, address})
         return index
+    }
+
+    // Reports whether a material that predates node trees names textures of its own.
+    private mtd const hasLegacyTextures(record: Record)->bool fail
+    {
+        if let field = .document.schema.find(record.structure, "mtex")
+        {
+            for slot in try .document.pointersOf(record, deref field) where slot
+            {
+                let mtex = try .document.record(try .document.requireBlock(slot, record.owner), "MTex")
+                // A texture of no type shows nothing.
+                let texture = try .document.pointerIf(mtex, "tex")
+                if texture and try .document.numberIf(try .document.record(try .document.requireBlock(texture, mtex.owner), "Tex"), "type")
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     private mtd const factor(record: Record, name: string, fallback: f32)->f32 fail
@@ -411,7 +436,15 @@ impl MaterialStore
                     scene.imageFiles.resize(scene.images.count)
                 }
 
-                texture = .externalImages.load(scene, directory, path.toString()[2 until])
+                // A linked library names its images from its own folder.
+                var relative = String.from(.document.directoryOf(record))
+                if not relative.isEmpty()
+                {
+                    relative += "/"
+                }
+
+                relative += path.toString()[2 until]
+                texture = .externalImages.load(scene, directory, relative.toString())
             }
         }
 

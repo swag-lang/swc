@@ -89,8 +89,8 @@ impl Builder
             if let field = .document.schema.find(record.structure, "unit")
             {
                 let settings = try .document.embedded(record, deref field)
-                let system   = try .document.fieldOffset(settings, try .document.field(settings, "system"), 1)
-                if .document.reader.number(system, 1)
+                // A byte since 2.7, two before.
+                if try .document.numberIf(settings, "system")
                 {
                     let scale = try .document.fieldOffset(settings, try .document.field(settings, "scale_length"), 4)
                     unit = .document.reader.floatAt(scale)
@@ -103,8 +103,13 @@ impl Builder
 
             try .views.sceneAspect(record)
             try .animation.setTime(record)
-            let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
-            if collection
+            try readWorld(.document, record, ref .materialStore, ref .scene)
+            let collection = try .document.pointerIf(record, "master_collection")
+            if not .document.schema.find(record.structure, "master_collection")
+            {
+                try .selectBases(ref placement, record)
+            }
+            else if collection
             {
                 var visible: HashTable!{u64, bool}
                 let hasLayer = try .readViewportObjects(record, savedLayer, ref visible)
@@ -113,7 +118,7 @@ impl Builder
         }
         else
         {
-            for block in .document.blocks where block.code == #run blockCode("OB")
+            for block in .document.blocks where .document.isMainBlock(block) and block.code == #run blockCode("OB")
             {
                 try .selectObject(ref placement, block.address)
             }
@@ -123,6 +128,7 @@ impl Builder
         let up = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
         placement.adjustment = Matrix4x4.createTRS({}, up, {unit, unit, unit})
         try .addPlacement(ref placement)
+        try .scaleAreaLights()
 
         if not .pendingSkins.isEmpty()
         {
@@ -143,6 +149,34 @@ impl Builder
            .rigs.isEmpty()
         {
             fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, lights or animation"}
+        }
+    }
+
+    // Area lights take the size their objects' world scale gives them, which a light of the
+    // scene keeps in its own dimensions.
+    private mtd scaleAreaLights() fail
+    {
+        if .scene.lights.isEmpty()
+        {
+            return
+        }
+
+        let worlds = .scene.worldTransforms()
+        for ref node, index in .scene.nodes where node.light != NoLight
+        {
+            let kind = .scene.lights[node.light].kind
+            if kind != .Rect and kind != .Disk
+            {
+                continue
+            }
+
+            let world  = ref worlds[index]
+            let width  = Vector3{world.m[0, 0], world.m[0, 1], world.m[0, 2]}.length() / .views.unit
+            let height = Vector3{world.m[1, 0], world.m[1, 1], world.m[1, 2]}.length() / .views.unit
+            if Math.isFinite(width) and Math.isFinite(height)
+            {
+                node.light = try .views.scaledLight(node.light, width, height, ref .scene)
+            }
         }
     }
 
@@ -233,6 +267,35 @@ impl Builder
         }
 
         return true
+    }
+
+    // Before 2.80 a scene lists its objects itself, each on layers of which the scene shows some.
+    private mtd selectBases(placement: *Placement, sceneRecord: Record) fail
+    {
+        let shown   = try .document.numberIf(sceneRecord, "lay", Swag.U32.Max)
+        var address = try .document.first(sceneRecord, "base")
+        var seen: HashTable!{u64, bool}
+        while address
+        {
+            if seen.contains(address)
+            {
+                fail invalidError("Blender scene contains a cycle in its object bases")
+            }
+
+            seen.add(address, true)
+            let base   = try .document.record(try .document.requireBlock(address, sceneRecord.owner), "Base")
+            let object = try .document.pointerIf(base, "object")
+            if object and try .document.numberIf(base, "lay", shown) & shown
+            {
+                try .selectObject(placement, object)
+            }
+
+            address = try .document.pointerIf(base, "next")
+            if seen.count % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
     }
 
     private mtd selectCollection(placement: *Placement, address, owner: u64, visible: maybe *const HashTable!{u64, bool} = null) fail
@@ -364,12 +427,22 @@ impl Builder
             }
         }
 
+        switch kind
+        {
+        case 3, 4, 5: .scene.noteIgnored("Blender surfaces, texts and metaballs (convert them to meshes before saving)")
+        case 26, 30:  .scene.noteIgnored("Blender grease pencil")
+        case 27:      .scene.noteIgnored("Blender hair curves (convert them to mesh geometry before saving)")
+        case 28:      .scene.noteIgnored("Blender point clouds (convert them to meshes before saving)")
+        case 29:      .scene.noteIgnored("Blender volumes")
+        }
+
         let instance      = try .instanceCollection(object)
         let animatedEmpty = kind == 0 and (try .document.pointerIf(object, "adt")) != 0
         if kind == MeshObject or
            kind == CameraObject or
            kind == LightObject or
            kind == ArmatureObject or
+           kind == CurveObject or
            animatedEmpty or
            instance
         {
@@ -524,7 +597,7 @@ impl Builder
             case LightObject:
                 .scene.nodes[content].light = try .views.light(data, ref .scene)
 
-            case MeshObject:
+            case MeshObject, CurveObject:
                 placement.meshObjects.add({object, data, content, address})
             }
         }
@@ -696,6 +769,7 @@ impl Builder
         }
 
         var node = Node{name: try .document.idName(object), hasMatrix: true}
+        var parentWorld = Matrix4x4.createIdentity()     // Where the parent is, in Blender's axes.
         node.visible = not try .hidesByAnimation(object)
         var adjustment = placement.adjustment
         if parent != pending
@@ -718,10 +792,40 @@ impl Builder
                     .scene.noteIgnored(Format.toString("Blender missing parent bone % for %", boneName, node.name).toString())
                 }
             }
+            else if parentType == VertexParent
+            {
+                // The object follows one vertex of its parent, but neither its rotation nor its scale.
+                let holder = try .document.record(try .document.requireBlock(parentAddress), "Object")
+                let (point, isFound) = try .document.parentVertex(holder, try .document.numberIf(object, "par1"), ref .scene)
+                if isFound
+                {
+                    parentWorld = try .document.objectWorld(holder)
+                    let move    = Matrix4x4.createTranslation(parentWorld.transformPoint(point))
+                    adjustment  = adjustment.multiplied(move).multiplied(parentWorld.inverted())
+                }
+                else
+                {
+                    .scene.noteIgnored(Format.toString("Blender unsupported vertex parent for %", node.name).toString())
+                }
+            }
             else if parentType != ObjectParent and parentType != SkeletonParent
             {
-                .scene.noteIgnored(Format.toString("Blender unsupported vertex or path parent for %", node.name).toString())
+                .scene.noteIgnored(Format.toString("Blender unsupported three-vertex parent for %", node.name).toString())
             }
+        }
+
+        let (onPath, isOnPath) = try .document.pathPlacement(object, ref .scene)
+        if isOnPath
+        {
+            // The constraint moves the object in the world, before the change of axes of a root.
+            var above: Matrix4x4 = Matrix4x4.createIdentity()
+            if parent != pending
+            {
+                above = try .document.objectWorld(try .document.record(try .document.requireBlock(parentAddress), "Object"))
+            }
+
+            let move = above.multiplied(Matrix4x4.createTranslation(onPath)).multiplied(above.inverted())
+            adjustment = parent != pending ? adjustment.multiplied(move) : move.multiplied(adjustment)
         }
 
         node.matrix = try .document.objectTransform(object, adjustment)
@@ -799,7 +903,7 @@ impl Builder
             .instancedNodes += .scene.nodes.count - index
         }
 
-        if selected and data and kind == MeshObject
+        if selected and data and (kind == MeshObject or kind == CurveObject)
         {
             placement.meshObjects.add({object, data, index})
         }
@@ -818,6 +922,18 @@ impl Builder
 
     private mtd addMeshObject(placement: *Placement, source: PendingMesh) fail
     {
+        if (try .document.numberIf(source.object, "type")) == CurveObject
+        {
+            let drawn = try .addCurve(source.data, source.object)
+            if drawn != NoMesh
+            {
+                try .countPlacement(placement, source)
+                .scene.nodes[source.node].mesh = drawn
+            }
+
+            return
+        }
+
         var skin     = PendingSkin{node: source.node, rig: NoNode}
         let binding  = try .document.armatureModifier(source.object, ref .scene)
         if binding.armature
@@ -835,7 +951,19 @@ impl Builder
             return
         }
 
-        // Instanced collections and the elements of a duplicator add placements of one object.
+        try .countPlacement(placement, source)
+        let node = ref .scene.nodes[source.node]
+        node.mesh    = mesh
+        node.weights = .scene.meshes[mesh].weights
+        if skin.rig != NoNode
+        {
+            .pendingSkins.add(skin)
+        }
+    }
+
+    // Instanced collections and the elements of a duplicator add placements of one object.
+    private mtd countPlacement(placement: *Placement, source: PendingMesh) fail
+    {
         if placement.parent != NoNode or placement.duplicated.contains(source.address)
         {
             if .instancedMeshes >= .options.maxInstances
@@ -845,14 +973,73 @@ impl Builder
 
             .instancedMeshes += 1
         }
+    }
 
-        let node = ref .scene.nodes[source.node]
-        node.mesh    = mesh
-        node.weights = .scene.meshes[mesh].weights
-        if skin.rig != NoNode
+    private mtd addCurve(address: u64, object: Record)->u32 fail
+    {
+        let block = try .document.requireBlock(address, object.owner)
+        if block.code == #run blockCode("ID")
         {
-            .pendingSkins.add(skin)
+            .scene.noteIgnored("Blender linked libraries")
+            return NoMesh
         }
+
+        // A curve takes no modifier: these report what its stack would add.
+        discard try .document.armatureModifier(object, ref .scene)
+        discard try .document.subsurfModifier(object, ref .scene)
+        let record = try .document.record(block, "Curve")
+        let slots  = try meshMaterials(.document, record, object)
+        var key    = Format.toString("%", address)
+        for binding in slots
+        {
+            key += Format.toString(":%", binding)
+        }
+
+        if let binding = .meshes.tryFind(key)
+        {
+            return binding.value.mesh
+        }
+
+        let maxVertices = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
+        var geometry = try .document.curveGeometry(record, slots.count, maxVertices - .usedVertices,
+                                                   .options.maxIndices - .usedIndices, ref .scene)
+        var mesh: Mesh
+        mesh.name = try .document.idName(record)
+        for slot in geometry.surfaces.count
+        {
+            var material = NoMaterial
+            if slot < slots.count and (not geometry.surfaces[slot].indices.isEmpty() or not geometry.lines[slot].indices.isEmpty())
+            {
+                material = try .materialStore.material(slots[slot], [], ref .scene)
+            }
+
+            if not geometry.surfaces[slot].indices.isEmpty()
+            {
+                var part = #move geometry.surfaces[slot]
+                part.material = material
+                .usedIndices += part.indices.count
+                try .appendPrimitive(ref mesh, #move part, maxVertices)
+            }
+
+            if not geometry.lines[slot].indices.isEmpty()
+            {
+                var lines = #move geometry.lines[slot]
+                lines.material = material
+                .usedIndices += lines.indices.count
+                .usedVertices += Math.min(lines.positions.count, maxVertices - .usedVertices)
+                mesh.marks.add(#move lines)
+            }
+        }
+
+        var index = NoMesh
+        if not mesh.primitives.isEmpty() or not mesh.marks.isEmpty()
+        {
+            index = cast(u32, .scene.meshes.count)
+            .scene.meshes.add(#move mesh)
+        }
+
+        .meshes.add(key, {mesh: index})
+        return index
     }
 
     private mtd addMesh(address: u64, object: Record, mask: DeformMask, skin: *PendingSkin)->u32 fail
@@ -871,6 +1058,13 @@ impl Builder
         for binding in slots
         {
             shared += Format.toString(":%", binding)
+        }
+
+        let subsurf = try .document.subsurfModifier(object, ref .scene)
+        if subsurf.levels
+        {
+            shared += Format.toString(":subdivision:%:%:%:%:%:%:%", subsurf.levels, subsurf.isSimple, subsurf.useCreases,
+                                      subsurf.useLimitSurface, subsurf.keepsCorners, subsurf.uvSmooth, subsurf.quality)
         }
 
         // Joint weights depend on the source object's vertex groups. Repeated placements of
@@ -893,6 +1087,14 @@ impl Builder
         }
 
         var source = try MeshSource.read(.document, record, ref .scene)
+        let limit  = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
+        var marks: Array!{MarkSet}
+        if not source.vertexCount
+        {
+            source.vertexCount = try .document.count(record, "verts_num", "totvert")
+        }
+
+        marks = try source.looseMarks(.document, record, limit - .usedVertices)
         var weights: JointInfluences
         if skin.rig != NoNode
         {
@@ -917,6 +1119,25 @@ impl Builder
 
         let maxVertices  = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
         let remaining    = maxVertices - .usedVertices
+        let controlCount = source.vertexCount
+        var surface: Usd.Subdivision
+        var isSubdivided = false
+        if subsurf.levels and source.faceCount
+        {
+            let levels = source.subdivisionLevels(subsurf, remaining, .options.maxIndices - .usedIndices, ref .scene)
+            if levels
+            {
+                var split = try source.subdivide(.document, record, subsurf, levels, remaining, ref .scene)
+                source       = #move split.source
+                surface      = #move split.surface
+                isSubdivided = true
+                if skin.rig != NoNode
+                {
+                    weights = subdividedInfluences(ref weights, ref surface, cast(u32, .rigs[skin.rig].joints.count))
+                }
+            }
+        }
+
         var assigned, shapeVertices: Array!{u32}
         let shapeSources = (shapes.targetCount or skin.rig != Swag.U32.Max) ? ref shapeVertices : null
         var issue: PolygonIssue
@@ -929,22 +1150,45 @@ impl Builder
         if primitive.indices.isEmpty()
         {
             skin.rig = Swag.U32.Max
-            .meshes.add(key, {mesh: NoMesh})
-            return NoMesh
+            if marks.isEmpty()
+            {
+                .meshes.add(key, {mesh: NoMesh})
+                return NoMesh
+            }
         }
 
         .usedIndices += primitive.indices.count
         var mesh: Mesh
         mesh.name = try .document.idName(record)
         let morphBudget = MaxMorphOffsets - .usedMorphOffsets
-        try shapes.apply(.document, ref primitive, shapeVertices.toSlice(), ref mesh.weights, morphBudget)
+        var splitSurface: maybe *const Usd.Subdivision
+        if isSubdivided
+        {
+            splitSurface = ref surface
+        }
+
+        if not primitive.indices.isEmpty()
+        {
+            try shapes.apply(.document, ref primitive, shapeVertices.toSlice(), ref mesh.weights, morphBudget,
+                             controlCount, splitSurface)
+        }
         if skin.rig != Swag.U32.Max
         {
             let ownJoint = cast(u32, .rigs[skin.rig].joints.count)
             skin.ownJoint = weights.apply(ref primitive, shapeVertices.toSlice(), ownJoint)
         }
 
-        if slots.count <= 1
+        for ref set in marks
+        {
+            .usedVertices += Math.min(set.positions.count, maxVertices - .usedVertices)
+            mesh.marks.add(#move set)
+        }
+
+        if primitive.indices.isEmpty()
+        {
+            // Wires and dots alone.
+        }
+        else if slots.count <= 1
         {
             if not slots.isEmpty()
             {

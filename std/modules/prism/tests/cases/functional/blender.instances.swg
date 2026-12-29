@@ -174,5 +174,7 @@ private func hasMesh(scene: *const Scene, name: string)->bool
     let scene = expect Scene.load(testFixturePath("duplicators-limits-5.3.blend"))
     Swag.require(scene.ignoredExtensions.count == 1)
     Swag.require(scene.ignoredExtensions[0] == "Blender instances of a modified mesh (make the instances real before saving)")
-    Swag.require(scene.triangleCount() == 2)
+
+    // The subdivision of the instancer splits its triangle in six, as Blender shows it.
+    Swag.require(scene.triangleCount() == 7)
 }

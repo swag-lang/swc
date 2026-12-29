@@ -388,11 +388,12 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 ### std.prism.particles.029 — Select smoke puffs by visible contribution without popping
 
 - Tags: #optim #validate #gpu #rendering #3d
-- Next: Compare distance-minus-radius selection in appendParticleFog with projected extinction,
-  emission, hysteresis and merging. Cross 15/16/17/64 candidate counts. Put a faint nearby puff in
-  front of a bright distant one and reverse camera order.
-- Evidence: The 8³ cell-block mask uses its low 16 bits for current puffs and bit 16 for history
-  rejection. Raising MaxVisible alone would collide with that flag.
+- Evidence: Particle admission estimates projected area and optical contribution, including
+  extinction and emission. With eighteen candidates and sixteen slots, two distant emissive
+  puffs now displace the faintest foreground puffs. The matched render equals the sixteen-puff
+  control. The 8³ cell-block mask still uses sixteen puff bits and a separate history flag.
+- Next: Compare hysteresis and merging for puffs with similar contribution. Cross 15/16/17/64
+  candidate counts while moving the camera to measure residual churn.
 - Done when: Track selection churn, integrated radiance and transmission across the cutoff. Bound
   cost per view and define fallback to sprites without double density. Preserve stale-footprint
   rejection when candidates disappear.

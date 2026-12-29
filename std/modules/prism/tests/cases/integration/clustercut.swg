@@ -247,6 +247,98 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
     return dag
 }
 
+// Headers arriving out of order keep the addresses of established hierarchies.
+// Compare the native cuts through the appended and fully rebuilt catalogs.
+#[Swag.TestTag("integration.renderer.vulkan.clusterappend")]
+#test
+{
+    const Meshes = 14_u64
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var dag = clusterChains(4, 1)
+    for ref cluster, index in dag.clusters
+    {
+        cluster.resident = true
+        cluster.place    = {chunk: 0, words: {first: cast(u32, index)}}
+    }
+
+    dag.prepareCutIndexBounds()
+    var streaming: MeshStreaming
+    streaming.meshes.resize(Meshes)
+    var dags: Array!{*const MeshClusterDag}
+    for ref mesh, number in streaming.meshes
+    {
+        if number != 1 and number != 3
+        {
+            mesh.clusters = dag
+        }
+
+        dags.add(ref mesh.clusters)
+    }
+
+    var appended, rebuilt: ClusterCutTables
+    defer appended.release(gpu)
+    defer rebuilt.release(gpu)
+    expect appended.build(gpu, dags.toSlice())
+    var placements: Array!{ClusterPlacement}
+    for source, number in dags where not source.isEmpty()
+    {
+        appended.setPageResidency(cast(u32, number), source, ref placements)
+    }
+
+    expect appended.upload(gpu)
+    let buffer = appended.tables.buffer
+    let old    = appended.meshes[2]
+    appended.revision = 1
+    streaming.meshes[3].clusters = dag
+    streaming.meshes[1].clusters = dag
+    streaming.newClusterHeaders.add([3_u32, 1])
+    streaming.clusterRevision = 3
+    Swag.require(expect appended.appendHeaders(gpu, ref streaming))
+    Swag.require(appended.tables.buffer == buffer and appended.meshes[2].groups == old.groups)
+
+    expect rebuilt.build(gpu, dags.toSlice())
+    for source, number in dags
+    {
+        rebuilt.setPageResidency(cast(u32, number), source, ref placements)
+    }
+
+    expect rebuilt.upload(gpu)
+    let eye  = Vector3{0, 0, 2}
+    let clip = Matrix4x4.createLookAt(eye, {}, {0, 1, 0}).multiplied(Matrix4x4.createPerspective(1.2, 1, 0.01, 20))
+    let view = MeshClusterView{frustum: Frustum3.fromMatrix(clip), transform: Matrix4x4.createIdentity(), eye: eye,
+                               pixels: 120, scale: 1, resident: true}
+    let views = [Shading.CutView.of(view, 1), Shading.CutView.of(view, 2), Shading.CutView.of(view, 3)]
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    var reference: Array!{u32}
+    for tables in [ref rebuilt, ref appended]
+    {
+        expect cut.prepare(gpu, tables, 0, views, [])
+        let output = readCut(gpu, ref cut, cut.constants.listBase + cut.constants.listCapacity * 2)
+        Swag.require(output[0] == 3 * dag.groups[dag.root()].childCount)
+        var draws: Array!{u32}
+        for ordinal in output[0]
+        {
+            let pair = cut.constants.listBase + ordinal * 2
+            draws.add(output[pair] * cast(u32, dag.clusters.count) + output[pair + 1])
+        }
+
+        draws.sort()
+        if reference.isEmpty()
+        {
+            reference = #move draws
+        }
+        else
+        {
+            Swag.require(draws.toSlice() == reference.toSlice())
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // Replay partial residency from both directions. The missing original pages
 // prune chains of otherwise refined groups across workgroups; every branch
 // must still select one resident page, with the CPU's final memberships.

@@ -129,6 +129,73 @@ using Core
     Swag.require(Slice.equals(cachedWords, uncachedWords))
 }
 
+// Filling an empty slot appends its hierarchy within the reserved bindings.
+// A refused header write leaves old topology intact and forces a complete retry.
+#test
+{
+    const Existing = 8_u32
+    var dag: MeshClusterDag
+    dag.groups.add({childCount: 1})
+    dag.clusters.add({source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 0}})
+    dag.prepareCutIndexBounds()
+    var empty: MeshClusterDag
+    var dags: Array!{*const MeshClusterDag}
+    for _ in Existing
+    {
+        dags.add(ref dag)
+    }
+
+    dags.add(ref empty)
+
+    var streaming: MeshStreaming
+    streaming.meshes.resize(dags.count)
+    streaming.meshes[Existing].clusters = dag
+    streaming.clusterRevision = 2
+    streaming.newClusterHeaders.add(Existing)
+    for refuseHeader in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var tables: ClusterCutTables
+        defer tables.release(gpu)
+        expect tables.build(gpu, dags.toSlice())
+        tables.revision = 1
+
+        let topology = tables.tables.buffer
+        let residency = tables.residency.buffer
+        let headerSize = tables.headers.count * #sizeof(u32)
+        let prefixSize = tables.topologyWords * #sizeof(u32)
+        let original   = tables.meshes[0]
+        var saved: Array!{u8}
+        saved.add(device.contents[topology.id - 1].toSlice()[until prefixSize])
+        let prior = device.bufferWrites.count
+        if refuseHeader
+        {
+            device.refusedWriteSize = ClusterCutTables.MeshWords * #sizeof(u32)
+            requireError(try tables.appendHeaders(gpu, ref streaming), GpuMemoryBudgetError)
+            Swag.require(tables.meshes.isEmpty())
+            Swag.require(device.contents[topology.id - 1].toSlice()[until prefixSize] == saved.toSlice())
+
+            device.refusedWriteSize = 0
+            var retry = dags
+            retry[Existing] = ref streaming.meshes[Existing].clusters
+            expect tables.build(gpu, retry.toSlice())
+            Swag.require(tables.meshes[Existing].clusterCount == 1)
+            continue
+        }
+
+        Swag.require(expect tables.appendHeaders(gpu, ref streaming))
+        Swag.require(tables.tables.buffer == topology and tables.residency.buffer == residency)
+        Swag.require(tables.meshes[0].groups == original.groups and tables.meshes[0].residency == original.residency)
+        Swag.require(tables.meshes[Existing].clusterCount == 1 and tables.isResident(Existing, 0))
+        Swag.require(device.contents[topology.id - 1].toSlice()[headerSize until prefixSize] == saved.toSlice()[headerSize until prefixSize])
+        let writes = device.bufferWrites.toSlice()[prior until device.bufferWrites.count]
+        Swag.require(writes.count == 3 and writes[0].buffer == residency.id and writes[0].offset == Existing * 4 * #sizeof(u32))
+        Swag.require(writes[1].buffer == topology.id and writes[1].offset == prefixSize)
+        Swag.require(writes[2].buffer == topology.id and writes[2].offset == Existing * ClusterCutTables.MeshWords * #sizeof(u32))
+    }
+}
+
 // The last header can be outside the next 64 entries visited for demand.
 #test
 {

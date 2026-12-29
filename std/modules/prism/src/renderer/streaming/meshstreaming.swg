@@ -468,6 +468,7 @@ internal struct MeshStreaming
     releasedRegions: u32                           // Clusters dropped since the upload.
     hasClusters:     bool                          // At least one pack supplies a cluster hierarchy.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
+    newClusterHeaders: Array!{u32}                 // Hierarchies installed since the GPU topology was last published.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
@@ -695,6 +696,7 @@ internal impl MeshStreaming
         .hasClusters     = false
         .clusterFeedbackPending = false
         .clusterRevision += 1
+        .newClusterHeaders.clear()
         .clusterActivity += 1
         .visible         = 0
         .missing         = 0
@@ -1466,6 +1468,7 @@ internal impl MeshStreaming
             mesh.clusters    = #move header.clusters
             .hasClusters     = true
             .clusterRevision += 1
+            .newClusterHeaders.add(index)
 
             // The first classic detail request uses the new hierarchy's visibility.
             mesh.scale = 0

@@ -412,16 +412,15 @@ func checkPacklessDetail(cacheBudget: u64)
 
     let streaming = unwrap renderer.meshStreaming
     waitForStreamLoader(ref streaming.loader)
+
+    // Meshes of equal rank upload in delivery order, which is the order the loader completes the
+    // reads. Take the deliveries now and sort them: the off-screen meshes then upload by index.
+    discard renderer.prepareMeshUploads(streaming, false)
+    Swag.require(streaming.ready.count == 6)
+    streaming.ready.sort(func(left, right)->s32 => left.mesh <=> right.mesh)
     var camera = OrbitCamera{distance: 4, sceneRadius: 20}
     expect renderer.render(ref world, camera, target, {})
     Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 5)
-
-    // Put the off-screen mesh first regardless of the order the loader completes the reads.
-    for delivery, index in streaming.ready where delivery.mesh == 1
-    {
-        streaming.ready.swap(0, index)
-        break
-    }
 
     Swag.require(streaming.ready[0].mesh == 1)
 

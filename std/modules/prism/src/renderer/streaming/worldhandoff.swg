@@ -89,6 +89,7 @@ internal struct WorldChanges
     materials:         Array!{WorldMaterial}
     materialRevision:  u64
     placementRevision: u64     // Revisions of the source once the packet is applied.
+    originRevision:    u64     // Coordinate origin in which the packet places its world.
     depthRevision:     u64
     instancesRevision: u64
     lightingRevision:  u64
@@ -299,6 +300,7 @@ internal impl WorldChanges
         target.resizeSlots(.slotCount)
         target.lifetime  = .lifetime
         target.liveCount = .liveCount
+        target.originRevision = .originRevision
         if .hasLights
         {
             let lights = ref target.lights
@@ -542,6 +544,7 @@ struct WorldHandoff
     deliveryCancelled: bool
     deliveryWaiting:  u32               // Whether the writer is awaiting delivery; accessed atomically.
     revision:         u64               // Placement revision of the source at the last publish.
+    sourceOriginRevision: u64           // Origin revision stored in the source at the last publish.
     lightingRevision: u64               // Direct lights of the source at the last publish.
     lightEnd:         u64               // Next direct light edit after the last publish.
     lifetime:         u64               // Lifetime of the source at the last publish.
@@ -562,6 +565,7 @@ impl WorldHandoff
     // false when the reader holds every other packet, in which case the changes go with a later
     // publish.
     //
+    // Relaying a mirrored world also carries the coordinate-origin revision applied to it.
     // Call it on the thread that changes `source`, while nothing else changes it.
     mtd publish(source: *const RenderWorld)->bool
     {
@@ -596,6 +600,7 @@ impl WorldHandoff
            cursor.serial == .cursor.serial and
            source.meshBoxes.count == .catalogMeshes and
            source.placementRevision == .revision and
+           source.originRevision == .sourceOriginRevision and
            source.lightingRevision == .lightingRevision and
            source.fogRevision == .fogRevision and
            source.materialRevision == .materialRevision and
@@ -662,6 +667,7 @@ impl WorldHandoff
         }
 
         packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)
+        packet.originRevision = captureViews ? originRevision : source.originRevision
         if captureViews
         {
             packet.frame.capture(tick, originRevision, views)
@@ -672,6 +678,7 @@ impl WorldHandoff
         .lifetime         = source.lifetime
         .lightEnd         = source.lights.changeEnd
         .revision         = source.placementRevision
+        .sourceOriginRevision = source.originRevision
         .lightingRevision = source.lightingRevision
         .fogRevision      = source.fogRevision
         .materialRevision = source.materialRevision

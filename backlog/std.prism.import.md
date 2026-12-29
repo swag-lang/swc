@@ -492,10 +492,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.042 — Publish reimported resources as a coherent game revision
 
 - Tags: #feature #test #concurrency #gpu #api #3d #streaming
-- Progress: Renderer upload prepares authored images and samplers while the current scene
-  remains available. A preparation failure retires the temporary GPU resources before
-  returning. The Vulkan replay keeps both views pixel-identical after the second authored
-  texture is refused, then displays the retry.
+- Progress: Renderer upload prepares authored geometry, images and samplers while the current
+  scene remains available. A preparation failure retires temporary GPU resources and returns
+  the CPU reservation for any abandoned eager cook. The Vulkan replays keep both views
+  pixel-identical after a texture or geometry buffer is refused, then display the retry.
 - Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
   Cancel during decode, cache publication and upload. Save again while old work is pending.
 - Evidence: Independent asynchronous completions can belong to different project revisions.

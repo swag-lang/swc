@@ -106,6 +106,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   declarations. Define side effects, permitted insertion points and view ownership.
 - Evidence: OverlayGraph exposes buffer imports, draw stages and compute. The renderer's
   graph is internal and the device owner submits its lists.
+- Progress: An invalid read identifies the declaring pass and its input, even when a later
+  pass writes that input. Excess record writes identify the pass, reservation and list before
+  any record flush or GPU submission.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -154,10 +157,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.011 — Evaluate reuse of compiled graph topology and transient placement
 
 - Tags: #optim #design #test #memory #gpu #rendering #3d
-- Next: Time queue selection, pruning, lifetime analysis, placeHeap, barrier generation
-  and list layout separately. Compare full compilation with cached topology and a separate
-  placement cache keyed by compatible requirements. Include formats, samples, usage,
-  device capabilities and queue constraints. Rebind handles, tickets and history each run.
+- Next: Compare a placement-only cache with fresh placement, including format, sample, usage,
+  device and queue compatibility. Rebind handles, tickets and history on each use. A
+  one-entry CPU topology cache with exact declaration validation added work even at 100%
+  hits. In a Release chain of 1,024 main passes, queue and liveness p95 rose from 19.58
+  to 70.04 µs and the cache held 149 KiB. Changed queues, output dependencies and
+  declared pass sequences missed as expected.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.
@@ -504,6 +509,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   the same packet as its world, views and simulation tick. The snapshot keeps its last applied
   revision when a full queue rejects a publication or a replacement mirror discards a delta.
   The retry and full resend apply the newer revision with their paired inputs.
+- Progress: The applied origin revision follows a world through its render-slot relay, even
+  when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
+  report the origin of the rendered frame. Vulkan checks a held frame against its earlier
+  origin while a newer origin is already rendering. A missing snapshot returns zero.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

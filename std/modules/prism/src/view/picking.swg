@@ -31,6 +31,7 @@ struct ViewPick
         inBounds:      bool           // Whether the pixel is inside the snapshot's pickable region.
         hit:           bool           // Whether the pixel contains a surface.
         surface:       PickingHit     // Valid when `hit` is true.
+        originRevision: u64           // Coordinate-origin revision of the snapshot, or zero when unspecified or unavailable.
     }
 }
 
@@ -46,6 +47,7 @@ struct PickingBuffer
     texels:                Array!{u8}
     generations:           Array!{u32}
     lifetime:              u64
+    originRevision:        u64
     inverseViewProjection: Matrix4x4
 }
 
@@ -65,6 +67,7 @@ impl PickingBuffer
                                          .width != 0 and
                                          .height != 0 and
                                          (expectedFrame == 0 or frameRequest == expectedFrame)}
+        result.originRevision = result.available ? .originRevision : 0
         result.inBounds = result.available and x < .width and y < .height
         if result.inBounds
         {

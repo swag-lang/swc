@@ -124,14 +124,21 @@ impl GraphRecords
     }
 
     // Checks every recorder's reservation and flushes the envelope of the slots it wrote.
-    mtd flush(device: IDevice) fail
+    mtd flush(device: IDevice, passes: [..] const GraphPassEntry) fail
     {
         var first = Swag.U64.Max
         var end   = 0_u64
-        for range in .ranges
+        for range, list in .ranges
         {
             if range.overflowed
             {
+                for pass in passes where pass.live and list >= pass.firstList and list - pass.firstList < pass.listCount
+                {
+                    let part    = list - pass.firstList + 1
+                    let message = Format.toString("render graph pass '%' exceeded its reservation of % records for list %", pass.name, range.capacity, part)
+                    fail Errors.BadParameterError{Errors.mkString(message)}
+                }
+
                 fail Errors.BadParameterError{"a graph pass wrote more records than it reserved"}
             }
 

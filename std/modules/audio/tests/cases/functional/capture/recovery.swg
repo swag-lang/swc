@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -9,7 +10,7 @@ using Swag, Core, Core.Errors
     var recovery = expect CaptureRecovery.create(ref queue, 1_000)
     const First:  [2] s16 = [10, 20]
     const Second: [2] s16 = [30, 40]
-    discard expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
+    discard expect queue.push(First[to], 0)
     expect recovery.deviceLost(2)
     Swag.require(recovery.isLost() and queue.sourceIsLost())
     Swag.require(recovery.nextRetryTick() == 1_002)
@@ -18,7 +19,7 @@ using Swag, Core, Core.Errors
     Swag.require(recovery.nextRetryTick() == 2_002 and queue.sampleEnd() == 1_002)
     expect recovery.deviceRestored(2_500)
     Swag.require(not recovery.isLost() and not queue.sourceIsLost())
-    discard expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 2_500)
+    discard expect queue.push(Second[to], 2_500)
 
     var samples: Array!{s16}
     var info:    CaptureBlock
@@ -69,7 +70,7 @@ using Swag, Core, Core.Errors
     var queue    = expect CaptureQueue.create(1_000, 1, 0, 1_000, blockFrames: 1, slots: 2, tolerance: 0)
     var recovery = expect CaptureRecovery.create(ref queue, 1_000)
     const Sample: [1] s16 = [7]
-    discard expect queue.push(Swag.makeSlice(ref Sample[0], 1), 0)
+    discard expect queue.push(Sample[until 1], 0)
     expect recovery.deviceLost(1)
     for second in 1 until 4 * 60 * 60
     {
@@ -79,7 +80,7 @@ using Swag, Core, Core.Errors
     }
 
     expect recovery.deviceRestored(4_u64 * 60 * 60 * 1_000)
-    discard expect queue.push(Swag.makeSlice(ref Sample[0], 1), 4_u64 * 60 * 60 * 1_000)
+    discard expect queue.push(Sample[until 1], 4_u64 * 60 * 60 * 1_000)
     var samples: Array!{s16}
     var info:    CaptureBlock
     Swag.require(queue.pop(ref samples, ref info) and info.gapFrames == 0)

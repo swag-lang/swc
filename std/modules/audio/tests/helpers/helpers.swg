@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag, Core
@@ -10,17 +11,24 @@ func audioAssertFloat(actual, expected: f32, epsilon = 0.0001_f32)
 func audioAssertBufferBytes(actual: maybe [*] void, actualSize: u64, expected: [..] const u8)
 {
     Swag.require(actualSize == expected.count)
-    Swag.require(Slice.equals(Swag.makeSlice(cast(maybe [*] const u8, actual), actualSize), expected))
+    #[Swag.Trusted("Each caller gives the address of a buffer with the size in bytes of what it has")]
+    {
+        Swag.require(Slice.equals(Swag.makeSlice(cast(maybe [*] const u8, actual), actualSize), expected))
+    }
+}
+
+// Returns a copy of the PCM16 samples that `bytes` holds, in the byte order of the target.
+func audioPcm16Samples(bytes: [..] const u8)->Array!{s16}
+{
+    var result: #returntype
+    result.resize(bytes.count / #sizeof(s16))
+    Slice.copy(Slice.asMutableBytes(result.toSlice()), bytes[until result.count * #sizeof(s16)])
+    return result
 }
 
 func audioAssertSamples(actual: [..] const u8, expected: [..] const s16)
 {
-    Swag.require(actual.count == expected.count * #sizeof(s16))
-    let samples = cast([*] const s16, actual.buffer)
-    for index in expected.count
-    {
-        Swag.require(samples[index] == expected[index])
-    }
+    Swag.require(Slice.equals(actual, Slice.asBytes(expected)))
 }
 
 // Resolves a required fixture from the Audio test tree wherever the caller lives.
@@ -41,21 +49,18 @@ func audioTempPath(label, extension: string)->String
 }
 
 // Tells the files of this test run from those of another one.
-private var g_TempRun: Guid128
+private var g_TempRun: Swag.Once!{Guid128}
 
 // Names the same file at each call of a test run, for a test that writes it again and again.
 func audioRunTempPath(label, extension: string)->String
 {
-    if g_TempRun == (Guid128{})
-    {
-        g_TempRun = Guid128.random()
-    }
-
-    return Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-%-%.%", label, g_TempRun, extension))
+    let run = g_TempRun.get(func()->Guid128 => Guid128.random())
+    return Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-%-%.%", label, deref run, extension))
 }
 
 // Collects the complete interleaved PCM16 stream through the sound file decoder.
 func audioDecodeSoundPcm16(sound: *const SoundFile)->Array!{s16} fail
+    where lends sound
 {
     var result: #returntype
     try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
@@ -69,6 +74,7 @@ func audioDecodeSoundPcm16(sound: *const SoundFile)->Array!{s16} fail
 
 // Collects the complete interleaved Float32 stream through the sound file decoder.
 func audioDecodeSoundFloat32(sound: *const SoundFile)->Array!{f32} fail
+    where lends sound
 {
     var result: #returntype
     try sound.decodeFloat32(func|ref result|(samples: [..] const f32)->bool
@@ -83,6 +89,8 @@ func audioDecodeSoundFloat32(sound: *const SoundFile)->Array!{f32} fail
 // Creates a voice of the silent engine that decodes to PCM16 whatever the precision of its sound, to compare its
 // buffers with PCM16 samples. The caller owns it.
 func audioCreatePcm16Voice(sound: *const SoundFile)->*Voice fail
+    where g_Driver keeps sound
+    where ends sound
 {
     let voice = try Voice.create(sound)
     voice.requestedEncoding = .Pcm16
@@ -95,14 +103,21 @@ func audioVoiceSamples(voice: *Voice, buffer: maybe [*] const void, size: u64)->
     var result: #returntype
     if voice.requestedEncoding == .Float32
     {
-        result.add(Swag.makeSlice(cast([*] const f32, unwrap buffer), size / #sizeof(f32)))
+        #[Swag.Trusted("A voice gives the address of a buffer with its size in bytes, in the encoding that it decodes to")]
+        {
+            result.add(Swag.makeSlice(cast([*] const f32, unwrap buffer), size / #sizeof(f32)))
+        }
+
         return result
     }
 
     Swag.require(voice.requestedEncoding == .Pcm16)
-    for sample in Swag.makeSlice(cast([*] const s16, unwrap buffer), size / #sizeof(s16))
+    #[Swag.Trusted("A voice gives the address of a buffer with its size in bytes, in the encoding that it decodes to")]
     {
-        result.add(cast(f32, sample) / 32_768)
+        for sample in Swag.makeSlice(cast([*] const s16, unwrap buffer), size / #sizeof(s16))
+        {
+            result.add(cast(f32, sample) / 32_768)
+        }
     }
 
     return result
@@ -142,7 +157,12 @@ func audioTonePower(samples: [*] const s16,
     for frame in frameCount
     {
         let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
-        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
+        var value: f64
+        #[Swag.Trusted("Each caller gives the address of samples that hold the frames that it measures")]
+        {
+            value = cast(f64, samples[(firstFrame + frame) * channels + channel])
+        }
+
         real      += value * Math.cos(angle)
         imaginary -= value * Math.sin(angle)
     }

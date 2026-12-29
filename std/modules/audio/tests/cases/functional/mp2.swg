@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Core.Errors
 
 private func mp2Load(name: string)->SoundFile
@@ -12,7 +13,7 @@ private func mp2Load(name: string)->SoundFile
     {
         let sound     = mp2Load(name)
         let reference = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()))
-        let expected  = cast([*] const s16, reference.storage())
+        let expected  = audioPcm16Samples(reference.toSlice())
         let samples   = sound.sampleFrameCount() * sound.numChannels()
         Swag.require(samples * #sizeof(s16) == reference.count)
 

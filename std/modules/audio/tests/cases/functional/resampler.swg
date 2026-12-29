@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -88,7 +89,7 @@ func rootMeanSquare(samples: [..] const f32, startIndex, endIndex: u64)->f64
         input[frame * 2] = 1
     }
 
-    expect stereo.addFrames(Swag.makeSlice(ref input[0], input.count), ref output)
+    expect stereo.addFrames(input[to], ref output)
     expect stereo.end(ref output)
     Swag.require(output.count == input.count)
     for frame in 96
@@ -104,10 +105,10 @@ func rootMeanSquare(samples: [..] const f32, startIndex, endIndex: u64)->f64
     var resampler = expect Resampler.create(48_000, 48_000, 1)
     var input:  [4_800] f32
     var output: Array!{f32}
-    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref output)
+    expect resampler.addFrames(input[to], ref output)
     let firstCount = output.count
     expect resampler.setInputClockDriftPpm(1_000)
-    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref output)
+    expect resampler.addFrames(input[to], ref output)
     expect resampler.end(ref output)
     Swag.require(firstCount == 4_752 and output.count == 9_596)
     for sample in output
@@ -126,11 +127,11 @@ func rootMeanSquare(samples: [..] const f32, startIndex, endIndex: u64)->f64
     requireError(try resampler.setInputClockDriftPpm(1_001), BadParameterError)
     const Odd: [1] f32 = [1]
     var output: Array!{f32}
-    requireError(try resampler.addFrames(Swag.makeSlice(ref Odd[0], 1), ref output), BadParameterError)
+    requireError(try resampler.addFrames(Odd[until 1], ref output), BadParameterError)
     Swag.require(output.isEmpty())
     const Pair: [2] f32 = [1, 0]
-    expect resampler.addFrames(Swag.makeSlice(ref Pair[0], 2), ref output)
+    expect resampler.addFrames(Pair[until 2], ref output)
     expect resampler.end(ref output)
     Swag.require(output.count == 2)
-    requireError(try resampler.addFrames(Swag.makeSlice(ref Pair[0], 2), ref output), BadParameterError)
+    requireError(try resampler.addFrames(Pair[until 2], ref output), BadParameterError)
 }

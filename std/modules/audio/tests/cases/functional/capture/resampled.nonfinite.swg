@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -26,8 +27,8 @@ using Swag, Core
     var expectedQueue = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
     var actual        = expect CaptureResampledFeeder.create(ref actualQueue, 96_000)
     var expected      = expect CaptureResampledFeeder.create(ref expectedQueue, 96_000)
-    expect actual.pushFloat32(Swag.makeSlice(ref input[0], input.count), 0, 0)
-    expect expected.pushFloat32(Swag.makeSlice(ref sanitized[0], sanitized.count), 0, 0)
+    expect actual.pushFloat32(input[to], 0, 0)
+    expect expected.pushFloat32(sanitized[to], 0, 0)
     expect actual.finish()
     expect expected.finish()
 

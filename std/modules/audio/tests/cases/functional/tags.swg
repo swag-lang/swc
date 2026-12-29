@@ -1,7 +1,9 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Appends one ID3v2.3 frame: its identifier, big-endian size, two flag bytes, and body.
 func appendId3Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
+    where ends tag.buffer
 {
     for byte in id
     {
@@ -22,6 +24,7 @@ func appendId3Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 
 // Appends one ID3v2.2 frame: its three-byte identifier, 24-bit size, and body.
 func appendId3v22Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
+    where ends tag.buffer
 {
     for byte in id
     {
@@ -39,6 +42,7 @@ func appendId3v22Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 
 // Appends one ID3v2.4 frame: its identifier, syncsafe size, and two flag bytes.
 func appendId3v24Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
+    where ends tag.buffer
 {
     for byte in id
     {
@@ -59,6 +63,7 @@ func appendId3v24Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 
 // Appends a little-endian 32-bit length, as a Vorbis comment block spells every count.
 func appendLittle32(block: *Array!{u8}, value: u64)
+    where ends block.buffer
 {
     for shift in 4
     {
@@ -392,15 +397,22 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
     Swag.require(tags.track == "3" and tags.genre == "Impressionism" and tags.disc.isEmpty())
 }
 
+// Returns `prefix` followed by `length` letters.
+private func longField(prefix: string, length: u32)->String
+{
+    var result = String.from(prefix)
+    for _ in length
+    {
+        result += "x"
+    }
+
+    return result
+}
+
 // Native FLAC fields are opt-in, literal and separate from the original Ogg fields.
 #test
 {
-    var longValue = String.from("Comment=")
-    for _ in 2049
-    {
-        longValue += "x"
-    }
-
+    let longValue = longField("Comment=", 2049)
     let file = flacWithComments(["Title= Percussion loop ", "Software=Edison", "COMMENTS=Recorded on 11/25/2014 in Edison.",
                                  "SOFTWARE=Second", "Note=", "=Invalid name", longValue.toString(), "COVERART=ignored"])
     let path = audioTempPath("flac-comments", "flac")

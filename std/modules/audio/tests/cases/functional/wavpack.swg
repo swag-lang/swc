@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Hash
@@ -16,7 +17,7 @@ const Fixtures: [..] const struct {name: string, rate, channels: u32, frames: u6
 
 func checksum(samples: [..] const s16)->u32
 {
-    return Crc32.compute(Swag.makeSlice(cast([*] const u8, ref samples[0]), samples.count * #sizeof(s16)))
+    return Crc32.compute(Slice.asBytes(samples))
 }
 
 func openBytes(bytes: [..] const u8)->SoundFile fail
@@ -36,7 +37,8 @@ func closeBytes()
 {
     for fixture in Fixtures
     {
-        let sound = expect SoundFile.load(audioGetTestFixturePath(fixture.name), preloadData: false)
+        let soundPath = audioGetTestFixturePath(fixture.name)
+        let sound = expect SoundFile.load(soundPath, preloadData: false)
         Swag.require(sound.sampleEncoding() == .WavPack, fixture.name)
         Swag.require(sound.sampleRateHz() == fixture.rate and sound.numChannels() == fixture.channels, fixture.name)
         Swag.require(sound.sampleFrameCount() == fixture.frames, fixture.name)
@@ -48,7 +50,8 @@ func closeBytes()
 // Every packet decodes alone, so any range has the samples of the whole.
 #test
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath("wavpack-stereo-44100.wv"), preloadData: false)
+    let soundPath = audioGetTestFixturePath("wavpack-stereo-44100.wv")
+    let sound = expect SoundFile.load(soundPath, preloadData: false)
     let whole = expect audioDecodeSoundPcm16(sound)
     var part: [2 * 1500] s16
     for first in [0_u64, 1, 2999, 3000, 7400, 10_500]
@@ -61,8 +64,10 @@ func closeBytes()
 // The blocks of a Matroska track leave out the fields the container states.
 #test
 {
-    let sound  = expect SoundFile.load(audioGetTestFixturePath("wavpack-quad.mka"))
-    let native = expect SoundFile.load(audioGetTestFixturePath("fate-hybrid-4.0-32bit.wv"))
+    let soundPath = audioGetTestFixturePath("wavpack-quad.mka")
+    let sound  = expect SoundFile.load(soundPath)
+    let nativePath = audioGetTestFixturePath("fate-hybrid-4.0-32bit.wv")
+    let native = expect SoundFile.load(nativePath)
     Swag.require(sound.sampleEncoding() == .WavPack and sound.sampleFrameCount() == native.sampleFrameCount())
     let pcm      = expect audioDecodeSoundPcm16(sound)
     let expected = expect audioDecodeSoundPcm16(native)

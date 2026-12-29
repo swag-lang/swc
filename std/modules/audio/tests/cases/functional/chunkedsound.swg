@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -75,7 +76,8 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
                    ChunkedSoundCase{"quicktime-pcm-alaw.m4a", .ALaw, 512}]
     for entry in Cases
     {
-        let sound = expect SoundFile.load(audioGetTestFixturePath(entry.name))
+        let soundPath = audioGetTestFixturePath(entry.name)
+        let sound = expect SoundFile.load(soundPath)
         Swag.require(sound.sampleEncoding() == entry.encoding and sound.sampleRateHz() == 8_000, entry.name)
         Swag.require(sound.numChannels() == 2 and sound.sampleFrameCount() == 300, entry.name)
         Swag.require(sound.speakerChannelMask() == 3 and not sound.isIncomplete(), entry.name)
@@ -96,7 +98,8 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
 {
     for name in ["quicktime-adpcm-ima-qt.m4a", "quicktime-adpcm-ms.m4a", "quicktime-adpcm-ima-wav.m4a"]
     {
-        let sound   = expect SoundFile.load(audioGetTestFixturePath(name))
+        let soundPath = audioGetTestFixturePath(name)
+        let sound   = expect SoundFile.load(soundPath)
         let samples = expect audioDecodeSoundPcm16(ref sound)
         Swag.require(sound.numChannels() == 2 and samples.count == sound.sampleFrameCount() * 2, name)
         Swag.require(sound.sampleFrameCount() >= 5000, name)
@@ -180,7 +183,7 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
     let samples = expect audioDecodeSoundPcm16(ref sound)
     var range: [45 * 6] s16
     expect sound.decodePcm16(123, range)
-    Swag.require(Slice.equals(Swag.makeSlice(ref range[0], range.count), samples.toSlice()[123 * 6 until 168 * 6]))
+    Swag.require(Slice.equals(range[to], samples.toSlice()[123 * 6 until 168 * 6]))
 }
 
 // A layout that WAVE positions cannot express is reported, and the channels stay in their stored order.
@@ -211,7 +214,8 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
 // Samples of fragments play like those of a table.
 #test
 {
-    let sound = expect SoundFile.load(audioGetTestFixturePath("pcm-f32le-5.1-fragments.m4a"))
+    let soundPath = audioGetTestFixturePath("pcm-f32le-5.1-fragments.m4a")
+    let sound = expect SoundFile.load(soundPath)
     Swag.require(sound.sampleEncoding() == .Float32 and sound.speakerChannelMask() == 0x3F)
     requireOrder(ref sound, WaveOrder, 1)
 }

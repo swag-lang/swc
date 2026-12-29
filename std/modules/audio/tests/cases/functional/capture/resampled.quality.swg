@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -47,7 +48,7 @@ using Swag, Core
                 packet[frame * 2 + 1] = cast(f32, right)
             }
 
-            expect feeder.pushFloat32(Swag.makeSlice(ref packet[0], packetFrames * 2),
+            expect feeder.pushFloat32(packet[until packetFrames * 2],
                                       packetIndex * 100_000,
                                       packetIndex * packetFrames)
         }
@@ -126,7 +127,7 @@ using Swag, Core
 
     for packet in 10
     {
-        expect first.pushFloat32(Swag.makeSlice(ref firstPacket[0], firstPacket.count),
+        expect first.pushFloat32(firstPacket[to],
                                  packet * 100_000,
                                  packet * 960)
     }
@@ -154,7 +155,7 @@ using Swag, Core
 
     for packet in 10
     {
-        expect second.pushFloat32(Swag.makeSlice(ref secondPacket[0], secondPacket.count),
+        expect second.pushFloat32(secondPacket[to],
                                   1_500_000 + packet * 100_000,
                                   packet * 441)
     }

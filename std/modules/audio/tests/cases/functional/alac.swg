@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -31,7 +32,7 @@ private func openAlac(item: AlacCase)->SoundFile fail
         let wanted = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", item.name)))
         Swag.require(sound.sampleFrameCount() == item.frames)
         let decoded = expect audioDecodeSoundPcm16(ref sound)
-        audioAssertBufferBytes(decoded.storage(), decoded.count * #sizeof(s16), wanted.toSlice())
+        Swag.require(Slice.equals(Slice.asBytes(decoded.toSlice()), wanted.toSlice()))
     }
 }
 
@@ -42,7 +43,7 @@ private func openAlac(item: AlacCase)->SoundFile fail
     let wanted = expect File.readAllBytes(audioGetTestFixturePath("alac-stereo16.pcm"))
     var range: [200] s16
     expect sound.decodePcm16(4_060, range)
-    audioAssertBufferBytes(ref range[0], #sizeof(range), wanted.toSlice()[4_060 * 4 until 4_160 * 4])
+    Swag.require(Slice.equals(Slice.asBytes(range), wanted.toSlice()[4_060 * 4 until 4_160 * 4]))
 }
 
 // A packet cut anywhere fails, and never reads past its bytes.
@@ -55,7 +56,14 @@ private func openAlac(item: AlacCase)->SoundFile fail
         let bytes   = expect sound.readPayload(sound.payloadSize() - packet.byteSize, packet.byteSize)
         let codec   = findPacketCodec(.Alac)
         let decoder = codec.create(.Alac, unwrap Swag.getContext().allocator)
-        defer Memory.delete(cast(*Codec, decoder.buffer))
+        defer
+        {
+            #[Swag.Trusted("'create' made this object for the ALAC codec, and nothing else releases it")]
+            {
+                Memory.delete(cast(*Codec, decoder.buffer))
+            }
+        }
+
         expect decoder.initialize(sound.decoderConfig.toSlice(), item.sampleRate, item.channels)
 
         var samples: Array!{s16}

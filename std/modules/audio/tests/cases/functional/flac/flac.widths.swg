@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 private struct FlacWidthFixture
@@ -27,14 +28,14 @@ private struct FlacWidthFixture
         let pcmPath = audioGetTestFixturePath(Format.toString("%.pcm", fixture.name).toString())
         let pcm     = expect File.readAllBytes(pcmPath)
         Swag.require(pcm.count == Frames * fixture.channels * #sizeof(s16), fixture.name)
-        let samples = Swag.makeSlice(cast([*] const s16, pcm.storage()), pcm.count / #sizeof(s16))
+        let samples = audioPcm16Samples(pcm.toSlice())
         var decoded: Array!{s16}
         expect sound.decodePcm16(func|ref decoded|(part)
         {
             decoded.add(part)
             return true
         })
-        Swag.require(Slice.equals(decoded.toSlice(), samples), fixture.name)
+        Swag.require(Slice.equals(decoded.toSlice(), samples.toSlice()), fixture.name)
 
         // Start just before a 32-sample FLAC frame boundary and finish in the short final frame.
         decoded.clear()

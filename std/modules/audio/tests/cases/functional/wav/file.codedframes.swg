@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -135,7 +136,8 @@ func requireSameSound(actual, expected: *const SoundFile)
     defer discard catch File.delete(audioRunTempPath("coded", "wav"))
     for item in cases
     {
-        let source = expect SoundFile.load(audioGetTestFixturePath(item.name))
+        let sourcePath = audioGetTestFixturePath(item.name)
+        let source = expect SoundFile.load(sourcePath)
         let sound  = loadBytes(wrapPackets(ref source, item.packing), "coded")
         Swag.require(sound.packetCount() == source.packetCount() and not sound.isIncomplete())
         requireSameSound(ref sound, ref source)
@@ -146,13 +148,14 @@ func requireSameSound(actual, expected: *const SoundFile)
 #test
 {
     defer discard catch File.delete(audioRunTempPath("coded-gap", "wav"))
-    let source = expect SoundFile.load(audioGetTestFixturePath("ac3-5.1-48000.ac3"))
+    let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
+    let source = expect SoundFile.load(sourcePath)
     var bytes  = wrapPackets(ref source, .Burst, [9_u8, 8, 7, 6, 5, 4, 3, 2])
     let sound  = loadBytes(bytes, "coded-gap")
     requireSameSound(ref sound, ref source)
 
     // The header of the third burst.
-    Memory.clear(bytes.storage() + 44 + 8 + 2 * 1536 * 4, 8)
+    Slice.clear(bytes.toSlice()[44 + 8 + 2 * 1536 * 4 until 44 + 16 + 2 * 1536 * 4])
     let gap = loadBytes(bytes, "coded-gap")
     Swag.require(gap.sampleFrameCount() == sound.sampleFrameCount())
     let silent = expect gap.packet(2)
@@ -167,7 +170,8 @@ func requireSameSound(actual, expected: *const SoundFile)
 #test
 {
     defer discard catch File.delete(audioRunTempPath("coded-chance", "wav"))
-    let source = expect SoundFile.load(audioGetTestFixturePath("ac3-5.1-48000.ac3"))
+    let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
+    let source = expect SoundFile.load(sourcePath)
     var bytes  = wrapPackets(ref source, .Burst)
     for index in 1 until source.packetCount()
     {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -10,7 +11,7 @@ using Swag, Core, Core.Errors
     const Input: [8] f32 = [-1.5, -1.0, -0.5, 0, 0.5, 1.0,
                             cast #bit (f32, 0x7FC0_0000_u32),
                             cast #bit (f32, 0x7F80_0000_u32)]
-    expect feeder.pushFloat32(Swag.makeSlice(ref Input[0], Input.count), 0)
+    expect feeder.pushFloat32(Input[to], 0)
     var output: Array!{s16}
     var info:   CaptureBlock
     var all:    Array!{s16}
@@ -34,8 +35,8 @@ using Swag, Core, Core.Errors
     var feeder = CapturePcmFeeder.create(ref queue)
     const First:  [6] s16 = [1, 2, 3, 4, 5, 6]
     const Second: [4] s16 = [7, 8, 9, 10]
-    expect feeder.pushPcm16(Swag.makeSlice(ref First[0], First.count), 0)
-    expect feeder.pushPcm16(Swag.makeSlice(ref Second[0], Second.count), 50_000, true)
+    expect feeder.pushPcm16(First[to], 0)
+    expect feeder.pushPcm16(Second[to], 50_000, true)
     var output: Array!{s16}
     var info:   CaptureBlock
     Swag.require(queue.pop(ref output, ref info) and info.startSample == 0 and info.frameCount == 2)
@@ -52,7 +53,7 @@ using Swag, Core, Core.Errors
     var queue  = expect CaptureQueue.create(44_100, 1, 12_345, 10_000_000, blockFrames: 3, slots: 3, tolerance: 0)
     var feeder = CapturePcmFeeder.create(ref queue)
     const Input: [8] s16 = [1, 2, 3, 4, 5, 6, 7, 8]
-    expect feeder.pushPcm16(Swag.makeSlice(ref Input[0], Input.count), 12_345)
+    expect feeder.pushPcm16(Input[to], 12_345)
 
     const ExpectedTicks: [3] u64 = [12_345, 13_025, 13_706]
     var samples: Array!{s16}
@@ -97,7 +98,7 @@ using Swag, Core, Core.Errors
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
     var feeder = CapturePcmFeeder.create(ref queue)
     const Odd: [3] s16 = [1, 2, 3]
-    requireError(try feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0), BadParameterError)
+    requireError(try feeder.pushPcm16(Odd[to], 0), BadParameterError)
     Swag.require(queue.pendingBlocks() == 0)
     requireError(try feeder.pushSilence(0, 0), BadParameterError)
     Swag.require(queue.sampleEnd() == 0)
@@ -110,7 +111,7 @@ using Swag, Core, Core.Errors
     var feeder = CapturePcmFeeder.create(ref queue)
     const Input: [2] s16 = [10, 20]
     var rejected: Swag.Error
-    discard catch feeder.pushPcm16(Swag.makeSlice(ref Input[0], Input.count),
+    discard catch feeder.pushPcm16(Input[to],
                                    Swag.U64.Max - 1,
                                    true) into rejected
     Swag.require(rejected.value() is OverflowError)
@@ -125,7 +126,7 @@ using Swag, Core, Core.Errors
     var queue  = expect CaptureQueue.create(8_000, 1, 0, 8_000, blockFrames: 4_096, slots: 8, tolerance: 0)
     var feeder = CapturePcmFeeder.create(ref queue)
     var input: [8_192] s16
-    requireError(try feeder.pushPcm16(Swag.makeSlice(ref input[0], input.count), Swag.U64.Max - 5_000), OverflowError)
+    requireError(try feeder.pushPcm16(input[to], Swag.U64.Max - 5_000), OverflowError)
     Swag.require(queue.pendingBlocks() == 0 and queue.sampleEnd() == 0)
 }
 
@@ -142,9 +143,9 @@ using Swag, Core, Core.Errors
         source[frame * 2 + 1] = -tone
     }
 
-    expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), 0)
+    expect feeder.pushFloat32(source[to], 0)
     let resumedTick = cast(u64, Math.round(2.0_f64 * 1_024 * 10_000_000.0 / 44_100.0))
-    expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), resumedTick, true)
+    expect feeder.pushFloat32(source[to], resumedTick, true)
     var track = expect CaptureAacTrack.create(ref queue)
     var packet: Array!{u8}
     var info:   CaptureAacPacket

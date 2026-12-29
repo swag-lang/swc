@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -41,7 +42,7 @@ func encodeTwoStreams(alternate: bool, first: *Array!{u8}, second: *Array!{u8}) 
         if stereoCursor < 2_500
         {
             let count = Math.min(137_u64, 2_500_u64 - stereoCursor)
-            stereoCursor += try stereo.push(Swag.makeSlice(ref leftRight[stereoCursor * 2], count * 2),
+            stereoCursor += try stereo.push(leftRight[stereoCursor * 2 until stereoCursor * 2 + count * 2],
                                             ref packet)
             recordPacket(first, packet.toSlice())
         }
@@ -49,7 +50,7 @@ func encodeTwoStreams(alternate: bool, first: *Array!{u8}, second: *Array!{u8}) 
         if monoCursor < 3_300 and (alternate or stereoCursor == 2_500)
         {
             let count = Math.min(91_u64, 3_300_u64 - monoCursor)
-            monoCursor += try mono.push(Swag.makeSlice(ref single[monoCursor], count), ref packet)
+            monoCursor += try mono.push(single[monoCursor until monoCursor + count], ref packet)
             recordPacket(second, packet.toSlice())
         }
     }

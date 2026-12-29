@@ -1,7 +1,8 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // The defining sum of the inverse transform, evaluated term by term.
-private func mdctDirect(spectrum: [..] const f32, output: [*] f64)
+private func mdctDirect(spectrum: [..] const f32, output: [..] f64)
 {
     let n    = spectrum.count * 2
     let half = spectrum.count
@@ -34,7 +35,7 @@ private func mdctAssertMatchesDefinition(n: u32)
 
     var direct: Array!{f64}
     direct.resize(n)
-    mdctDirect(spectrum.toSlice(), direct.storage())
+    mdctDirect(spectrum.toSlice(), direct.toSlice())
 
     var fast: Array!{f32}
     fast.resize(n)

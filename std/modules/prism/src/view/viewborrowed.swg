@@ -65,6 +65,7 @@ public impl View
         result.borrowed = borrowed
         borrowed.renderer.activity          = ref result.activity
         borrowed.renderer.profileCapture    = ref result.snapshot
+        result.snapshot.observeFrames(borrowed.renderer.profiler())
         borrowed.renderer.firstPresentation = ref result.firstPresentation
         borrowed.renderer.baker.activity    = ref result.activity
         borrowed.renderer.retainShadowAtlas = true

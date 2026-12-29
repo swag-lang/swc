@@ -1290,6 +1290,7 @@ internal impl View
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.profileCapture    = ref view.snapshot
+        view.snapshot.observeFrames(renderer.profiler())
         renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true

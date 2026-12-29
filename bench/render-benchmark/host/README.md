@@ -40,3 +40,27 @@ The two delay metrics include handoff overhead from the prerequisite job. The wo
 ceiling limits the runtime pool. The report gives the observed worker count. The shared modes compare Prism allowances of
 one, two and the default, with a second default run at background priority. This workload
 makes scheduling effects repeatable and has no GPU or presentation timings.
+
+## Secondary view cadence
+
+The cadence replay drives a 60 Hz main view, four 15 Hz monitors with staggered starts and
+one 5 Hz map for 360 host ticks. It compares drawing every visible view with admitting the
+main view and up to two due secondary views per tick. The scheduler chooses the due feed
+whose displayed sample expires first. Secondary capacity is zero for two ticks so the replay
+can observe missed refreshes and stale outputs.
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-cadence --scenario cadence
+```
+
+The recording device makes submitted work available at the next simulated display tick.
+Sample age is the number of ticks since that output was drawn. A missed refresh means an
+active feed was due at its configured cadence and had no submission that tick. A stale tick
+has a displayed sample older than the feed's maximum age. An unavailable tick has no valid
+sample. The counters exclude time when a feed is invisible.
+
+One monitor is suspended for 120 ticks. On resumption the host resets the view's history,
+cuts its camera to another location and waits for the first new output before sampling it.
+The host passes the elapsed time since the last draw to each scheduled view. The replay
+measures cadence and output age on a recording device with a fixed completion delay.

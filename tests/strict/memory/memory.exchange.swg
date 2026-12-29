@@ -73,7 +73,7 @@ func overwrite!{T}(x, y: *T)
     where x keeps y
     where drops T
 {
-    var tmp = #relocate deref y     // swc-expected-error {{strict_err_ended_view}}
+    var tmp = #relocate deref y     // swc-expected-error {{strict_err_ended_view}} {{strict_err_moved_value}}
     deref x = #relocate tmp
 }
 

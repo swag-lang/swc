@@ -593,7 +593,11 @@ impl HashSet
             index = (index + 1) & mask
         }
 
-        table[index].key  = #relocate deref key
+        #[Swag.Trusted("The table of 'key' is released without ending its keys, which the new table owns")]
+        {
+            table[index].key = #relocate deref key
+        }
+
         table[index].hash = hashVal
     }
 

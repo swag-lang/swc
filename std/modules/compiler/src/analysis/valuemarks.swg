@@ -116,6 +116,7 @@ struct TakeMark
     sourceOffset, targetOffset: u64
     size:           u64
     isCopied:       bool     // The source keeps what it owns, and the target has its own
+    isStale:        bool     // The source keeps the bytes of what the target now owns, so that nothing can release it
 }
 
 // Names what a call asks an allocator for.

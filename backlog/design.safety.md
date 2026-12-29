@@ -973,9 +973,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
   slice) is refused in every module that imports `core`. The checker accepts it since `tests/strict/memory/memory.self_keeps.swg`. Next: apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
   `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
-  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
-  512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since
-  only the importers of `core` show these refusals. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `slice/treat.swg` has views
+  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. `sema` of `std` and `apps` must then be run, since only the importers of
+  `core` show these refusals, and the tests of `core`. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `exchange.swg` now
+  follows objects of 4096 bytes and hooks 16 deep, for the `CaptionService` of `video`.
+- Tried on 2026-12-29 after `memory.self_keeps.swg`: the recipe still cannot be applied. That rule leaves out the object itself only when it owns no
+  block. With `struct Thing { text: String, view: maybe string }`, which `tests/cases/functional/clauses.swg` of `core` sorts,
+  `func inner(values: [..] Thing) where values keeps values {}` called by `func rec(values: [..] Thing) { inner(values) }` is still refused, and so are
+  `heapSort`, `quickSort`, `sortIn` and `sort` marked strict. `priorityqueue.swg` marked alone gives three `strict_err_ended_view` on the same element
+  (`add`, `swap`). A tried rule, which left the object out when `factOf` says `Elsewhere` for the field, accepted the sorts but made `clauses` report
+  `me keeps .buffer` on `StaticArray.insertAt` and `insertBorrowedAt`. `slice/treat.swg` has views
   of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.

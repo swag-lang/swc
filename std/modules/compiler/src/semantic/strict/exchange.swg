@@ -13,7 +13,7 @@ using Core
 // and the functions that exchange the same two places, no loop.
 
 // Largest object that is followed, and largest number of ways through a function.
-private const MaxExchanged = 512_u64
+private const MaxExchanged = 4096_u64
 private const MaxWays      = 16_u32
 
 // Bytes of the objects that a variable or a value has: for each one, the number of its parameter plus one, or zero.
@@ -145,7 +145,7 @@ private enum SelfOrigin: u8
 private func adjustsItself(program: *const Program, signatures: *const StrictSignatures, function: u32, depth: u32, returns: *bool)->bool
 {
     let info = ref program.functions[function]
-    if depth > 4 or
+    if depth > 16 or
        info.bodyState != .Done or
        info.shared != 0 or
        info.target >= program.module.functions.count or

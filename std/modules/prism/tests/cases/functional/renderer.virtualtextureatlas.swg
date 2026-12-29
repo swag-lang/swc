@@ -32,6 +32,14 @@ func sampleAtlas(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.Virtu
     defer gpu.destroyBuffer(output)
     let id = expect gpu.createBufferDescriptor(output, 0, 0)
     defer gpu.destroyDescriptor(id)
+    discard submitAtlasSample(gpu, pipeline, atlas, output, id)
+    return readFloats(gpu, output, 0, 32)
+}
+
+func submitAtlasSample(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.VirtualTextureAtlas,
+                       output: BufferHandle, id: Descriptor, queue = QueueKind.Graphics,
+                       waits: [..] const SubmitTicket = [])->SubmitTicket
+{
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
     commands.setPipeline(pipeline)
@@ -39,8 +47,9 @@ func sampleAtlas(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.Virtu
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .AnyRead))
     let lists: [1] *const CommandList = [ref commands]
-    atlas.noteUse(expect gpu.submit({lists: lists}))
-    return readFloats(gpu, output, 0, 32)
+    let ticket = expect gpu.submit({queue, lists, waits})
+    atlas.noteUse(ticket)
+    return ticket
 }
 
 func exerciseTextureAtlas(gpu: IDevice, normal: bool = false)
@@ -354,4 +363,71 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     expect gpu.wait(compute)
     Swag.require(expect atlas.makeResident({0, 1, 0}))
     Swag.require(atlas.revision() == revision + 2 and device.waited == 2)
+}
+
+// A replacement can queue behind a GPU reader without giving the older draw the new page.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: SampleVirtualTextureStage, name: "test.orderedVirtualTexture"},
+                                                     pushConstantBytes: #sizeof(VirtualTextureTestPush)})
+    defer gpu.destroyPipeline(pipeline)
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(0, 0, 0))
+    for y in 8_u64
+    {
+        for x in [63_u64, 64, 191, 192]
+        {
+            let at = (y * 256 + x) * 4
+            image.pixels[at + (x < 128 ? 0 : 1)] = 255
+        }
+    }
+
+    var files = documentFiles()
+    let path = files.write("virtual-in-flight-layer.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image)
+    var file = Streaming.FileSource.create({threads: 1})
+    var source: Streaming.Pack.Source
+    source.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref file)
+    var atlas: Streaming.VirtualTextureAtlas
+    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024)
+    Swag.require(expect atlas.makeResident({0, 0, 0}))
+    var right = expect Cook.VirtualTexture.readPage(ref source, {0, 1, 0})
+
+    var outputs: [2] BufferHandle
+    var ids: [2] Descriptor
+    defer
+    {
+        for output, i in outputs
+        {
+            gpu.destroyDescriptor(ids[i])
+            gpu.destroyBuffer(output)
+        }
+    }
+
+    for ref output, i in outputs
+    {
+        deref output = expect gpu.createBuffer({size: 8 * 16, usage: .Storage | .CopySource}, [])
+        ids[i] = expect gpu.createBufferDescriptor(deref output, 0, 0)
+    }
+
+    var replace: struct {published, stayedInFlight: bool, later: SubmitTicket}
+    expect Gpu.Diagnostics.withGatedGraphicsQueue(device, func|gpu, pipeline, ref atlas, ref right, ref outputs, ref ids, ref replace|()
+    {
+        let gate = expect gpu.submit({lists: []})
+        let prior = submitAtlasSample(gpu, pipeline, ref atlas, outputs[0], ids[0], .Compute, [gate])
+        replace.published = expect atlas.publishPage(right.coord, right.bytes.toSlice())
+        replace.stayedInFlight = not gpu.isComplete(prior)
+        replace.later = submitAtlasSample(gpu, pipeline, ref atlas, outputs[1], ids[1], .Compute)
+    })
+    Swag.require(replace.published and replace.stayedInFlight)
+    expect gpu.wait(replace.later)
+    let before = readFloats(gpu, outputs[0], 0, 32)
+    let after  = readFloats(gpu, outputs[1], 0, 32)
+    Swag.require(before[0] > 0.95 and before[5] < 0.75)
+    Swag.require(after[0] < 0.75 and after[5] > 0.95)
+    Swag.require(device.stats().stateMismatches == 0)
 }

@@ -983,9 +983,15 @@ impl View
 internal impl View
 {
     // Retires queued requests when the device is lost.
-    mtd failDevice(message: #move String, failedRequest = 0_u64)
+    mtd failDevice(message: #move String)
     {
         Sync.scopedLock(ref .mutex)
+        .retireDeviceFailure(#move message, 0)
+    }
+
+    // Call with the view mutex held so the terminal state follows the frame result atomically.
+    mtd retireDeviceFailure(message: #move String, failedRequest: u64)
+    {
         if .deviceFailed.isRaised()
         {
             return
@@ -1195,6 +1201,8 @@ internal impl View
         {
             if view.deviceFailed.isRaised()
             {
+                renderer.finishFrames()
+                output.presenting.wait()
                 // Leave the view and its profiling state available until its owner closes it.
                 view.wake.wait()
                 if thread.requestEnd.isRaised()
@@ -1603,7 +1611,7 @@ internal impl View
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
             frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
-            var overlapped = false
+            var overlapped, deviceLost = false
             if failure.isEmpty()
             {
                 catch
@@ -1631,9 +1639,9 @@ internal impl View
                     // A picking frame reads its picking target back at once, and a split frame is
                     // drawn before the next one prepares; another frame goes on meanwhile.
                     overlapped = not request.picking and panes.isEmpty()
-                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
+                    let completed: func||(maybe any) = func|view, vulkan, ref renderer, ref output|(failure: maybe any)
                     {
-                        output.complete(view, ref renderer, vulkan, failure)
+                        output.complete(view, ref renderer, vulkan, Errors.message(failure), failure and Gpu.isDeviceLoss(failure))
                     }
 
                     if not panes.isEmpty()
@@ -1680,12 +1688,13 @@ internal impl View
                 } as error
                 {
                     overlapped = false
+                    deviceLost = Gpu.isDeviceLoss(error)
                     failure    = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 
             // What the scene asked of the renderer goes on when no frame ran it.
-            if not work.isDone()
+            if not deviceLost and not view.deviceFailed.isRaised() and not work.isDone()
             {
                 renderer.finishFrames()
                 work.extract(ref worlds, profiler)
@@ -1703,7 +1712,7 @@ internal impl View
             {
                 // The frames before complete first, in order.
                 renderer.finishFrames()
-                output.complete(view, ref renderer, vulkan, failure)
+                output.complete(view, ref renderer, vulkan, failure, deviceLost)
             }
         }
     }

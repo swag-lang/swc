@@ -900,6 +900,9 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: An owned view also retires its newest request when its readback detects device loss.
   The failing copy retains its timestamps. A newer queued request and later requests complete
   with the same error and zero timestamps, and the worker stops admitting frames.
+- Progress: An owned frame's job reports device loss through both asynchronous rendering and
+  synchronous picking. The view publishes its terminal state with the failed result. An already
+  prepared successor inherits the terminal error at handover before it draws.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

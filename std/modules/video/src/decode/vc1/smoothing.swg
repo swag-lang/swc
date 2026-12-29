@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: Overlap smoothing, and the loop filter of progressive pictures, of fields and of interlaced frames.
 //! Not supported: Post-processing, which the standard leaves to the display.
@@ -16,39 +17,39 @@ private const QuarterBottomRight = 8_u8
 
 // Smooths the four samples across an edge, section 8.5. `at` is the second one after the edge.
 #[Swag.Inline]
-private func smoothPair(at: [*] s16, across: u64, isOdd: bool)
+private func smoothPair(samples: [..] s16, at, across: u64, isOdd: bool)
 {
-    let x0    = cast(s32, (at - 2 * across)[0])
-    let x1    = cast(s32, (at - across)[0])
-    let x2    = cast(s32, at[0])
-    let x3    = cast(s32, at[across])
+    let x0    = cast(s32, samples[at - 2 * across])
+    let x1    = cast(s32, samples[at - across])
+    let x2    = cast(s32, samples[at])
+    let x3    = cast(s32, samples[at + across])
     let outer = isOdd ? 3_s32 : 4_s32
     let inner = 7 - outer
-    (at - 2 * across)[0] = cast(s16, (7 * x0 + x3 + outer) >> 3)
-    (at - across)[0]     = cast(s16, (7 * x1 - x0 + x2 + x3 + inner) >> 3)
-    at[0]                = cast(s16, (x0 + x1 + 7 * x2 - x3 + outer) >> 3)
-    at[across]           = cast(s16, (x0 + 7 * x3 + inner) >> 3)
+    samples[at - 2 * across] = cast(s16, (7 * x0 + x3 + outer) >> 3)
+    samples[at - across]     = cast(s16, (7 * x1 - x0 + x2 + x3 + inner) >> 3)
+    samples[at]              = cast(s16, (x0 + x1 + 7 * x2 - x3 + outer) >> 3)
+    samples[at + across]     = cast(s16, (x0 + 7 * x3 + inner) >> 3)
 }
 
 // Filters one pair of samples across an edge, figures 82 and 83. `at` is the one after the edge.
 // The result tells whether the pair lets the others of its segment change.
 #[Swag.Inline]
-private func filterPair(at: [*] u8, across: u64, quantizer: s32)->bool
+private func filterPair(samples: [..] u8, at, across: u64, quantizer: s32)->bool
 {
-    let p1 = cast(s32, (at - 4 * across)[0])
-    let p2 = cast(s32, (at - 3 * across)[0])
-    let p3 = cast(s32, (at - 2 * across)[0])
-    let p4 = cast(s32, (at - across)[0])
-    let p5 = cast(s32, at[0])
-    let p6 = cast(s32, at[across])
+    let p1 = cast(s32, samples[at - 4 * across])
+    let p2 = cast(s32, samples[at - 3 * across])
+    let p3 = cast(s32, samples[at - 2 * across])
+    let p4 = cast(s32, samples[at - across])
+    let p5 = cast(s32, samples[at])
+    let p6 = cast(s32, samples[at + across])
     let a0 = (2 * (p3 - p6) - 5 * (p4 - p5) + 4) >> 3
     if Math.abs(a0) >= quantizer
     {
         return false
     }
 
-    let p7     = cast(s32, at[2 * across])
-    let p8     = cast(s32, at[3 * across])
+    let p7     = cast(s32, samples[at + 2 * across])
+    let p8     = cast(s32, samples[at + 3 * across])
     let before = Math.abs((2 * (p1 - p4) - 5 * (p2 - p3) + 4) >> 3)
     let after  = Math.abs((2 * (p5 - p8) - 5 * (p6 - p7) + 4) >> 3)
     let least  = Math.min(before, after)
@@ -60,22 +61,22 @@ private func filterPair(at: [*] u8, across: u64, quantizer: s32)->bool
 
     var change = 5 * ((a0 < 0 ? -least : least) - a0) / 8
     change = limit > 0 ? Math.clamp(change, 0, limit) : Math.clamp(change, limit, 0)
-    (at - across)[0] = cast(u8, p4 - change)
-    at[0]  = cast(u8, p5 + change)
+    samples[at - across] = cast(u8, p4 - change)
+    samples[at]          = cast(u8, p5 + change)
     return true
 }
 
 // Filters `count` segments of four pairs that stand `along` apart.
-private func filterEdge(at: [*] u8, across, along: u64, quantizer: s32, count: u64)
+private func filterEdge(samples: [..] u8, at, across, along: u64, quantizer: s32, count: u64)
 {
     for segment in count
     {
         let start = at + segment * 4 * along
-        if filterPair(start + 2 * along, across, quantizer)
+        if filterPair(samples, start + 2 * along, across, quantizer)
         {
-            discard filterPair(start, across, quantizer)
-            discard filterPair(start + along, across, quantizer)
-            discard filterPair(start + 3 * along, across, quantizer)
+            discard filterPair(samples, start, across, quantizer)
+            discard filterPair(samples, start + along, across, quantizer)
+            discard filterPair(samples, start + 3 * along, across, quantizer)
         }
     }
 }
@@ -182,16 +183,16 @@ impl SliceDecoder
                                     continue
                                 }
 
-                                let at = base + (cast(u64, row) * sides + y) * 8 * stride + (cast(u64, column) * sides + x) * 8
+                                let at = (cast(u64, row) * sides + y) * 8 * stride + (cast(u64, column) * sides + x) * 8
                                 for index in 8_u64
                                 {
                                     if isVertical
                                     {
-                                        smoothPair(at + index * stride, 1, index & 1 != 0)
+                                        smoothPair(base, at + index * stride, 1, index & 1 != 0)
                                     }
                                     else
                                     {
-                                        smoothPair(at + index, stride, index & 1 != 0)
+                                        smoothPair(base, at + index, stride, index & 1 != 0)
                                     }
                                 }
                             }
@@ -212,7 +213,7 @@ impl SliceDecoder
                         {
                             let y = (cast(u64, row) * sides + (block >> 1)) * 8
                             let x = (cast(u64, column) * sides + (block & 1)) * 8
-                            storeSamples(.targets[plane] + y * .strides[plane] + x, .strides[plane], base + y * stride + x, stride, 128)
+                            storeSamples(.targets[plane][y * .strides[plane] + x to], .strides[plane], base[y * stride + x to], stride, 128)
                         }
                     }
                 }
@@ -244,7 +245,7 @@ impl SliceDecoder
                     for x in sides
                     {
                         let block = plane ? cast(u32, plane) + 3 : y * 2 + x
-                        var at    = .targets[plane] + (cast(u64, row) * sides + y) * 8 * stride + (cast(u64, column) * sides + x) * 8
+                        var at    = (cast(u64, row) * sides + y) * 8 * stride + (cast(u64, column) * sides + x) * 8
                         var parts = 3_u32
                         if isInner
                         {
@@ -276,12 +277,12 @@ impl SliceDecoder
 
                         if parts & 1
                         {
-                            filterEdge(at, across, along, .header.quantizer, 1)
+                            filterEdge(.targets[plane], at, across, along, .header.quantizer, 1)
                         }
 
                         if parts & 2
                         {
-                            filterEdge(at + 4 * along, across, along, .header.quantizer, 1)
+                            filterEdge(.targets[plane], at + 4 * along, across, along, .header.quantizer, 1)
                         }
                     }
                 }
@@ -373,10 +374,10 @@ impl SliceDecoder
     {
         let quantizer = .header.quantizer
 
-        func filterFields(at: [*] u8, stride: u64, quantizer: s32, count: u64)
+        func filterFields(samples: [..] u8, at, stride: u64, quantizer: s32, count: u64)
         {
-            filterEdge(at, stride * 2, 1, quantizer, count)
-            filterEdge(at + stride, stride * 2, 1, quantizer, count)
+            filterEdge(samples, at, stride * 2, 1, quantizer, count)
+            filterEdge(samples, at + stride, stride * 2, 1, quantizer, count)
         }
 
         for row in first until end
@@ -385,7 +386,7 @@ impl SliceDecoder
             {
                 let macro  = .macroAt(column, row)
                 let stride = .strides[0]
-                let luma   = .targets[0] + cast(u64, row) * 16 * stride + cast(u64, column) * 16
+                let luma   = cast(u64, row) * 16 * stride + cast(u64, column) * 16
                 for block in 4_u32
                 {
                     let at      = luma + (block & 1) * 8
@@ -396,12 +397,12 @@ impl SliceDecoder
                         let line = at + (isLower ? stride : 0)
                         if isSplit
                         {
-                            filterEdge(line + 8 * stride, stride * 2, 1, quantizer, 2)
+                            filterEdge(.targets[0], line + 8 * stride, stride * 2, 1, quantizer, 2)
                         }
 
                         if row + 1 < end
                         {
-                            filterEdge(line + 16 * stride, stride * 2, 1, quantizer, 2)
+                            filterEdge(.targets[0], line + 16 * stride, stride * 2, 1, quantizer, 2)
                         }
 
                         continue
@@ -409,12 +410,12 @@ impl SliceDecoder
 
                     if isSplit and (isLower ? row + 1 < end : row > first)
                     {
-                        filterFields(at + (isLower ? 12_u64 : 4_u64) * stride, stride, quantizer, 2)
+                        filterFields(.targets[0], at + (isLower ? 12_u64 : 4_u64) * stride, stride, quantizer, 2)
                     }
 
                     if not isLower or row + 1 < end
                     {
-                        filterFields(at + (isLower ? 16_u64 : 8_u64) * stride, stride, quantizer, 2)
+                        filterFields(.targets[0], at + (isLower ? 16_u64 : 8_u64) * stride, stride, quantizer, 2)
                     }
                 }
 
@@ -426,14 +427,14 @@ impl SliceDecoder
                 for plane in 1_u64 to 2
                 {
                     let step      = .strides[plane]
-                    let at        = .targets[plane] + cast(u64, row) * 8 * step + cast(u64, column) * 8
+                    let at        = cast(u64, row) * 8 * step + cast(u64, column) * 8
                     let transform = macro.transforms[plane + 3]
                     if row > first and (transform == Transform8x4 or transform == Transform4x4)
                     {
-                        filterFields(at + 4 * step, step, quantizer, 2)
+                        filterFields(.targets[plane], at + 4 * step, step, quantizer, 2)
                     }
 
-                    filterFields(at + 8 * step, step, quantizer, 2)
+                    filterFields(.targets[plane], at + 8 * step, step, quantizer, 2)
                 }
             }
         }
@@ -449,7 +450,7 @@ impl SliceDecoder
             {
                 let macro  = .macroAt(column, row)
                 let stride = .strides[0]
-                let luma   = .targets[0] + cast(u64, row) * 16 * stride + cast(u64, column) * 16
+                let luma   = cast(u64, row) * 16 * stride + cast(u64, column) * 16
                 let isLast = column + 1 == .columns
                 for block in 4_u32
                 {
@@ -462,12 +463,12 @@ impl SliceDecoder
                         at += isLower ? stride : 0
                         if isSplit
                         {
-                            filterEdge(at + 4, 1, stride * 2, quantizer, 2)
+                            filterEdge(.targets[0], at + 4, 1, stride * 2, quantizer, 2)
                         }
 
                         if not isRight or not isLast
                         {
-                            filterEdge(at + 8, 1, stride * 2, quantizer, 2)
+                            filterEdge(.targets[0], at + 8, 1, stride * 2, quantizer, 2)
                         }
 
                         continue
@@ -476,32 +477,32 @@ impl SliceDecoder
                     at += isLower ? 8 * stride : 0
                     if isSplit
                     {
-                        filterEdge(at + 4, 1, stride * 2, quantizer, 1)
-                        filterEdge(at + stride + 4, 1, stride * 2, quantizer, 1)
+                        filterEdge(.targets[0], at + 4, 1, stride * 2, quantizer, 1)
+                        filterEdge(.targets[0], at + stride + 4, 1, stride * 2, quantizer, 1)
                     }
 
                     if not isRight or not isLast
                     {
-                        filterEdge(at + 8, 1, stride * 2, quantizer, 1)
-                        filterEdge(at + stride + 8, 1, stride * 2, quantizer, 1)
+                        filterEdge(.targets[0], at + 8, 1, stride * 2, quantizer, 1)
+                        filterEdge(.targets[0], at + stride + 8, 1, stride * 2, quantizer, 1)
                     }
                 }
 
                 for plane in 1_u64 to 2
                 {
                     let step      = .strides[plane]
-                    let at        = .targets[plane] + cast(u64, row) * 8 * step + cast(u64, column) * 8
+                    let at        = cast(u64, row) * 8 * step + cast(u64, column) * 8
                     let transform = macro.transforms[plane + 3]
                     if transform == Transform4x8 or transform == Transform4x4
                     {
-                        filterEdge(at + 4, 1, step * 2, quantizer, 1)
-                        filterEdge(at + step + 4, 1, step * 2, quantizer, 1)
+                        filterEdge(.targets[plane], at + 4, 1, step * 2, quantizer, 1)
+                        filterEdge(.targets[plane], at + step + 4, 1, step * 2, quantizer, 1)
                     }
 
                     if not isLast
                     {
-                        filterEdge(at + 8, 1, step * 2, quantizer, 1)
-                        filterEdge(at + step + 8, 1, step * 2, quantizer, 1)
+                        filterEdge(.targets[plane], at + 8, 1, step * 2, quantizer, 1)
+                        filterEdge(.targets[plane], at + step + 8, 1, step * 2, quantizer, 1)
                     }
                 }
             }

@@ -239,7 +239,7 @@ impl SliceDecoder
     {
         let how    = Interpolation{.header.rounding, .header.mode != .Bilinear}
         let source = ref .references[direction, 0, 0]
-        let target = .targets[0] + cast(u64, y) * .strides[0] + cast(u64, x)
+        let target = .targets[0][cast(u64, y) * .strides[0] + cast(u64, x) to]
         let fromX  = x + (vector.x >> 2)
         let fromY  = y + (vector.y >> 2)
         let partX  = cast(s32, vector.x & 3)
@@ -270,7 +270,7 @@ impl SliceDecoder
         for plane in 1_u64 to 2
         {
             let source = ref .references[direction, 0, plane]
-            let target = .targets[plane] + cast(u64, y) * .strides[plane] + cast(u64, x)
+            let target = .targets[plane][cast(u64, y) * .strides[plane] + cast(u64, x) to]
             let fromX  = x + (vector.x >> 2)
             let fromY  = y + (vector.y >> 2)
             let partX  = cast(s32, vector.x & 3)

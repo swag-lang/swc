@@ -44,25 +44,25 @@ impl Renderer
     // thread otherwise. It may change the instances, the lights and their counts, but not the
     // meshes the world places.
     //
-    // With `completed` and a [[Prism.Renderer.deviceThread]], the call returns once the jobs that
+    // With `onComplete` and a [[Prism.Renderer.deviceThread]], the call returns once the jobs that
     // run on the calling thread have run: world update, camera and culling of a small world, then
     // the completion of the frame before. The device jobs, the recording and the submission of the
     // frame go on, on the device thread and the pool, while the caller prepares the next frame,
-    // whose device jobs start once this frame is submitted. `completed` is then called on the
-    // calling thread, with why the frame failed or an empty string, within the next call that
-    // renders or [[Prism.Renderer.finishFrames]], before the device jobs of the next frame start.
-    // Without `completed`, the frame is drawn and submitted before the call returns. `world` and
-    // the target of `request` must stay until `completed` is called.
+    // whose device jobs start once this frame is submitted. `onComplete` receives the frame error
+    // or null on the calling thread, within the next render or [[Prism.Renderer.finishFrames]],
+    // before the device jobs of the next frame start. The error is borrowed for the call.
+    // Without `onComplete`, the frame is drawn and submitted before the call returns. `world` and
+    // the target of `request` must stay until `onComplete` is called.
     //
     // `prepareScene`, when given, is a job that uses the device, run beside `prepareWorld` as the
     // other first job of the frame's graph, once the frames in flight have completed: it may upload
     // a scene ([[Prism.Renderer.uploadScene]]) or bake an environment
     // ([[Prism.Renderer.useEnvironment]]), which the jobs that follow it read. Every other job of the
     // frame follows both, and the call returns once it has run.
-    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, onComplete: maybe func||(maybe any) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
     {
         let desc = try .device.targetDesc(request.target)
-        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
+        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: onComplete, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
     }
 
     // Renders `request` as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given,
@@ -718,7 +718,7 @@ private impl Renderer
     // and nothing streams, they start as soon as that frame has declared its passes, with the
     // placement of the traced scene's instances, so they run while those passes record and submit;
     // otherwise they work from the resources admitted at the frame boundary.
-    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
+    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(maybe any) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
         if not overlapped or prepareScene
@@ -843,11 +843,16 @@ private impl Renderer
 
         let begin = slot.early ? graph.addCaller(beginPreparation) : jobs.device(beginPreparation)
 
-        // The frame before is complete once this job ends, and every job that uses what it uses
-        // starts after it.
-        let handover = graph.addCaller(func|renderer, previous, slot|(_)
+        // Finish the previous frame before reusing its state. A terminal device error stops the
+        // dependent jobs of this frame before drawing.
+        let handover = graph.addCaller(func|renderer, previous, slot|(_) fail
         {
-            renderer.finishFrame(previous)
+            let failure = renderer.finishFrame(previous)
+            if let error = failure.value() where Gpu.isDeviceLoss(error)
+            {
+                try failure.raise()
+            }
+
             renderer.takeFrameSlot(slot)
         })
 
@@ -1076,24 +1081,23 @@ private impl Renderer
     }
 
     // Waits for the frame of `slot` when it is in flight, then tells its owner how it ended.
-    mtd finishFrame(slot: *FrameSlot)
+    #[Swag.Discardable]
+    mtd finishFrame(slot: *FrameSlot)->Swag.Error
     {
         if not slot.pending
         {
-            return
+            return {}
         }
 
-        var failure: String
-        catch .joinFrame(slot) as error
-        {
-            failure = Errors.message(error)
-        }
-
+        var failure: Swag.Error
+        catch .joinFrame(slot) into failure
         if let completed = slot.completed
         {
             slot.completed = null
-            completed(failure)
+            completed(failure.value())
         }
+
+        return failure
     }
 
     mtd preparePickingTarget(width, height: u32) fail

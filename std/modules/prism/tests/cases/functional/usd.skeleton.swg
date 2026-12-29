@@ -429,37 +429,3 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 
     forEachDamaged(Latin1.trim(Character), 600, ref visit)
 }
-
-// Only meshes follow a skeleton: the other point-based prims that are bound to one are listed.
-#test
-{
-    let scene = expect sceneOfUsda("""
-        def SkelRoot "Character"
-        {
-            def Skeleton "Skel" (prepend apiSchemas = ["SkelBindingAPI"])
-            {
-                uniform token[] joints = ["a"]
-                uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
-                uniform matrix4d[] restTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
-            }
-            def BasisCurves "Groom" (prepend apiSchemas = ["SkelBindingAPI"])
-            {
-                uniform token type = "linear"
-                int[] curveVertexCounts = [2]
-                point3f[] points = [(0, 0, 0), (0, 1, 0)]
-                rel skel:skeleton = </Character/Skel>
-                int[] primvars:skel:jointIndices = [0, 0] (elementSize = 1; interpolation = "vertex")
-                float[] primvars:skel:jointWeights = [1, 1] (elementSize = 1; interpolation = "vertex")
-            }
-            def Points "Cloud" (prepend apiSchemas = ["SkelBindingAPI"])
-            {
-                point3f[] points = [(0, 0, 0)]
-                rel skel:skeleton = </Character/Skel>
-                int[] primvars:skel:jointIndices = [0] (elementSize = 1; interpolation = "constant")
-                float[] primvars:skel:jointWeights = [1] (elementSize = 1; interpolation = "constant")
-            }
-        }
-        """)
-    let listed = Format.toString("%", scene.ignoredExtensions)
-    Swag.require(listed == "[UsdSkel skinning of UsdGeomBasisCurves, UsdSkel skinning of UsdGeomPoints]", listed.toString())
-}

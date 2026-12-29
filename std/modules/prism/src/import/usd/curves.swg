@@ -216,6 +216,31 @@ private impl CurveSet
         return result
     }
 
+    // Returns the joints of the control points of Hermite curves, given those of their points: the
+    // ones before and after a point, made from its tangent, move with it.
+    mtd const controlInfluences(influences: *const PointInfluences, pointCount, controlCount: u64)->PointInfluences
+    {
+        var stencils = Stencils.create(pointCount, controlCount)
+        var first    = 0_u64
+        for curve in .counts.count
+        {
+            let count = .varyingsOf(curve)
+            for index in first until first + count
+            {
+                let copies = 1_u64 + (index > first ? 1 : 0) + (index + 1 < first + count ? 1 : 0)
+                for _ in copies
+                {
+                    stencils.add(index, 1)
+                    stencils.endRow()
+                }
+            }
+
+            first += count
+        }
+
+        return influences.mixed(ref stencils)
+    }
+
     // Reports whether `ranges`, two parameters per NURBS curve, trims a curve drawn whole.
     mtd const isTrimmed(ranges: [..] const f32)->bool
     {
@@ -521,6 +546,7 @@ private struct CurveMesh
     hasBack:   bool     // Whether ribbons need triangles seen from behind.
     keepsEnds: bool     // Whether tubes are closed even where they start or end in a point.
     hasFibers: bool     // Whether a bound material reads the curve axis.
+    sampleOf:  Array!{u32}     // Sample of each vertex.
 }
 
 private impl CurveMesh
@@ -528,6 +554,7 @@ private impl CurveMesh
     mtd addVertex(sample: u64, position, normal, direction: Vector3)->u32
     {
         let result = cast(u32, .primitive.positions.count)
+        .sampleOf.add(cast(u32, sample))
         .primitive.positions.add(position)
         .primitive.normals.add(normal)
         if .hasFibers
@@ -925,9 +952,15 @@ impl SceneReader
         }
 
         let texCoordNames = .texCoordNames(prim, bound)
+        var influences    = try readInfluences(builder, prim, owned.count)
+        if curves.isHermite and influences.isPresent()
+        {
+            influences = curves.controlInfluences(ref influences, owned.count, points.count)
+        }
+
         var tolerance: f32
         if hasFibers and curves.basis == .BSpline and curves.wrap == .Open and detail.steps > 1 and
-           not normals.isPresent() and widths.isPresent() and widths.reach == .Constant and
+           not normals.isPresent() and widths.isPresent() and widths.reach == .Constant and not influences.isPresent() and
            bound.variants.isEmpty() and not bound.readsDisplayColor and texCoordNames.isEmpty()
         {
             var isAnimated = (element.property("points")?.sampleCount() orelse 0) > 1
@@ -936,8 +969,8 @@ impl SceneReader
                 isAnimated = isAnimated or property.varies()
             }
 
-            // Keep the centerline within one eighth of the authored fiber radius. Animated
-            // shapes and varying vertex inputs keep their original, fixed-rate sampling.
+            // Keep the centerline within one eighth of the authored fiber radius. Animated or
+            // skinned shapes and varying vertex inputs keep their original, fixed-rate sampling.
             if not isAnimated
             {
                 tolerance = Math.abs(widths.item(0)[0]) / 16
@@ -1015,6 +1048,12 @@ impl SceneReader
         if mesh.primitive.indices.isEmpty()
         {
             return result
+        }
+
+        if influences.isPresent()
+        {
+            var skinned = influences.mixed(ref samples.points)
+            try skinned.deal(builder, prim, ref mesh.primitive, mesh.sampleOf.toSlice())
         }
 
         // Build the same triangles around the points of each frame.

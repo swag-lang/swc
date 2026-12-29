@@ -415,7 +415,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
             update[4 + chromaSize + i] = 200
         }
 
-        Swag.require(renderer.updateTexture(texture, update.storage()))
+        Swag.require(renderer.updateTexture(texture, update.toSlice()))
 
         let updatedPlanes: [..] const u8 = update.toSlice()
         source.luma         = updatedPlanes
@@ -703,7 +703,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         var texture = renderer.addImage(ref view)
         defer renderer.removeTexture(ref texture)
         Swag.require(texture.pixelFormat == .Yuv422 and texture.byteCount() == storage.count)
-        Swag.require(renderer.updateTexture(texture, storage.storage()))
+        Swag.require(renderer.updateTexture(texture, storage.toSlice()))
         let pixels = renderer.readTexturePixels(texture, .RGB8)
         Swag.require(Slice.equals(pixels.toSlice(), image.pixels.toSlice()))
     }

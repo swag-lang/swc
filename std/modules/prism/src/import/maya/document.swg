@@ -8,7 +8,6 @@ const MaxHierarchyDepth = 256_u32
 struct DagNode
 {
     name:            string = ""
-    path:            String
     placement:       Placement
     parent:          u32    = Missing
     shape:           u32    = Missing
@@ -35,7 +34,7 @@ struct Document
 
     private
     {
-        paths:             HashTable!{String, u32}
+        children:          HashTable!{u32, HashTable!{string, u32}}     // Nodes by parent, then name.
         names:             HashTable!{string, Array!{u32}}
         selected:          u32 = Missing
         selectedShader:    u32 = Missing
@@ -49,6 +48,7 @@ struct Document
 private struct MeshVariant
 {
     shape, binding, mesh: u32
+    skin:                 maybe *const SkinBinding
 }
 
 impl Document
@@ -194,15 +194,9 @@ impl Document
                 fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
             }
 
-            node.path = .nodes[node.parent].path
         }
 
-        node.path += "|"
-        node.path += name
-        if .paths.contains(node.path)
-        {
-            fail invalidError("Maya already has node '%'", node.path)
-        }
+        try .addChild(node.parent, name, index)
 
         if isMesh
         {
@@ -210,10 +204,111 @@ impl Document
             .shapes.add({})
         }
 
-        discard .paths.add(node.path, index)
         .names.findOrAdd(name).value.add(index)
         .nodes.add(#move node)
         return index
+    }
+
+    // A full path names one node, so two children of a parent cannot share a name. Nodes keep no
+    // path of their own: a long ancestor name would be stored once per descendant.
+    private mtd addChild(parent: u32, name: string, index: u32) fail
+    {
+        if .childNamed(parent, name) != Missing
+        {
+            var path = String.from(name)
+            var up   = parent
+            while up != Missing
+            {
+                path = Format.toString("%|%", .nodes[up].name, path)
+                up   = .nodes[up].parent
+            }
+
+            fail invalidError("Maya already has node '|%'", path)
+        }
+
+        discard .children.findOrAdd(parent).value.add(name, index)
+    }
+
+    private mtd const childNamed(parent: u32, name: string)->u32
+    {
+        let children = .children.tryFind(parent)
+        return children ? children.value.getOrDefault(name, Missing) : Missing
+    }
+
+    // Follows the names of an absolute path, without its leading separator, from the world.
+    private mtd const findPath(path: string)->u32
+    {
+        var parent = Missing
+        var offset = 0_u64
+        for _ in MaxHierarchyDepth + 1
+        {
+            let remainder = path[offset until]
+            let split     = Utf8.indexOf(remainder, '|')
+            let node      = .childNamed(parent, remainder[until Math.min(split, remainder.count)])
+            if node == Missing or split == Swag.U64.Max
+            {
+                return node
+            }
+
+            offset += split + 1
+            parent = node
+        }
+
+        return Missing
+    }
+
+    // Reports whether the path of `node` ends with the names of the relative path `suffix`.
+    private mtd const hasPathSuffix(node: u32, suffix: string)->bool
+    {
+        var current = node
+        var rest    = suffix
+        while current != Missing
+        {
+            let split = Utf8.lastIndexOf(rest, '|')
+            let name  = split == Swag.U64.Max ? rest : rest[split + 1 until]
+            if .nodes[current].name != name
+            {
+                return false
+            }
+
+            if split == Swag.U64.Max
+            {
+                return true
+            }
+
+            rest    = rest[until split]
+            current = .nodes[current].parent
+        }
+
+        return false
+    }
+
+    // Maya adds four navigation cameras to a new scene, each a shape under its world transform.
+    private mtd const isStartupCamera(node: u32)->bool
+    {
+        let parent = .nodes[node].parent
+        if parent == Missing or .nodes[parent].parent != Missing
+        {
+            return false
+        }
+
+        let name = .nodes[node].name
+        switch .nodes[parent].name
+        {
+        case "persp": return name == "perspShape"
+        case "top":   return name == "topShape"
+        case "front": return name == "frontShape"
+        case "side":  return name == "sideShape"
+        default:      return false
+        }
+    }
+
+    // The shape holding the topology that `shape` draws. Material groups stay with `shape`.
+    mtd const geometry(shape: u32)->*const Shape
+        where result from .shapes
+    {
+        let source = .shapes[shape].source
+        return ref .shapes[source != Missing ? source : shape]
     }
 
     mtd const findNode(name: string)->u32
@@ -231,7 +326,7 @@ impl Document
 
         if name[0] == '|'
         {
-            let existing = .paths.getOrDefault(name, Missing)
+            let existing = .findPath(name[1 until])
             return existing != Missing or .dag.links.isEmpty() ? existing : .resolveAdditionalPath(name[1 until])
         }
 
@@ -252,7 +347,7 @@ impl Document
         var found = Missing
         for index in nodes
         {
-            if hasPathSuffix(.nodes[index].path, name)
+            if .hasPathSuffix(index, name)
             {
                 if found != Missing
                 {
@@ -264,7 +359,7 @@ impl Document
 
             if let aliases = .dag.aliases.tryFind(index)
             {
-                for pathIndex in aliases.value where hasPathSuffix(.nodes[pathIndex].path, name)
+                for pathIndex in aliases.value where .hasPathSuffix(pathIndex, name)
                 {
                     if found != Missing
                     {
@@ -330,15 +425,7 @@ impl Document
             fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
         }
 
-        node.path = parent == Missing ? String{} : .nodes[parent].path
-        node.path += "|"
-        node.path += node.name
-        if .paths.contains(node.path)
-        {
-            fail invalidError("Maya already has node '%'", node.path)
-        }
-
-        discard .paths.add(node.path, index)
+        try .addChild(parent, node.name, index)
         .dag.aliases.findOrAdd(link.child).value.add(index)
         .nodes.add(#move node)
         return index
@@ -559,13 +646,13 @@ impl Document
             let node = ref .nodes[index]
             if node.shape != Missing
             {
-                let shape = ref .shapes[node.shape]
-                included[index] = included[index] or (not shape.intermediate and shape.faceCount > 0)
+                let drawn = not .shapes[node.shape].intermediate and .geometry(node.shape).faceCount > 0
+                included[index] = included[index] or drawn
             }
             else if node.view != Missing
             {
                 let view = ref .views[node.view]
-                included[index] = included[index] or view.kind != .Camera or not startupCamera(node.path.toString())
+                included[index] = included[index] or view.kind != .Camera or not .isStartupCamera(cast(u32, index))
             }
 
             if included[index] and node.parent != Missing
@@ -672,7 +759,8 @@ impl Document
     {
         let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
         let fallback = binding ? binding.fallback : NoMaterial
-        var key      = Math.make64(node.shape, fallback)
+        let shape    = .shapes[node.shape].source != Missing ? .shapes[node.shape].source : node.shape
+        var key      = Math.make64(shape, fallback)
         if binding and not binding.faces.isEmpty()
         {
             let faces = binding.faces.toSlice()
@@ -681,7 +769,7 @@ impl Document
         }
 
         let variants = ref meshes.findOrAdd(key).value
-        for variant in variants where variant.shape == node.shape
+        for variant in variants where variant.shape == shape and variant.skin == skin
         {
             if not binding or
                (bindings[variant.binding].fallback == fallback and
@@ -691,7 +779,7 @@ impl Document
             }
         }
 
-        var parts = try builder.build(ref .shapes[node.shape], node.name, binding, skin)
+        var parts = try builder.build(.geometry(node.shape), node.name, binding, skin)
         var mesh  = NoMesh
         if not parts.isEmpty()
         {
@@ -699,19 +787,7 @@ impl Document
             scene.meshes.add({name: node.name, primitives: #move parts})
         }
 
-        variants.add({node.shape, bindingIndex, mesh})
+        variants.add({shape, bindingIndex, mesh, skin})
         return mesh
     }
 }
-
-private func hasPathSuffix(path, name: string)->bool
-    => path.count > name.count and
-       path[path.count - name.count - 1] == '|' and
-       path[path.count - name.count until ] == name
-
-// Maya adds these four navigation cameras to a new scene.
-private func startupCamera(path: string)->bool
-    => path == "|persp|perspShape" or
-       path == "|top|topShape" or
-       path == "|front|frontShape" or
-       path == "|side|sideShape"

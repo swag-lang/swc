@@ -390,7 +390,7 @@ impl IRenderer for RenderThread
         return result
     }
 
-    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool
+    mtd impl updateTexture(texture: Texture, pixels: [..] const u8)->bool
     {
         var result: bool
         .execute(func|me, ref texture, pixels, ref result|() { result = me.backend.updateTexture(texture, pixels) })

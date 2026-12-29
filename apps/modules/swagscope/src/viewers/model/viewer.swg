@@ -1319,7 +1319,7 @@ impl ModelView
         if not .texture.isValid() or
            .texture.width != frame.width or
            .texture.height != frame.height or
-           not renderer.updateTexture(.texture, frame.pixels.storage())
+           not renderer.updateTexture(.texture, frame.pixels.toSlice())
         {
             renderer.removeTexture(ref .texture)
             .texture = renderer.addImage(frame)

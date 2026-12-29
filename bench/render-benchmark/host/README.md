@@ -144,6 +144,20 @@ adds work across workers, so pieces recorded in parallel can add up to more than
 elapsed recording span. Rows with zero timed pieces have no readiness sample. The
 standalone control uses a separate task graph, and single-list views record in place.
 
+The command recording table groups frames by scheduling mode and view. It counts timed
+frames and command-list pieces, frames without readiness samples, and incomplete captures
+with dropped profiler jobs. The dispatch and CPU columns give the median of run p50, p95
+and p99 across complete frames with a readiness sample.
+
+The eight scheduling rounds above supplied 33,600 view submissions. Hosted modes supplied
+28,000 complete timed views and 84,000 timed lists. The standalone control supplied 5,600
+untimed views. The changing allowance had these p95 times in microseconds.
+
+| Held workers | Main dispatch | Main CPU work | Map dispatch | Map CPU work |
+| ---: | ---: | ---: | ---: | ---: |
+| 0/3 | 72.0 | 35.9 | 43.5 | 8.6 |
+| 1/3 | 64.6 | 39.6 | 39.6 | 7.3 |
+
 ## Sparse world replication
 
 This replay places 128 live instances at the high end of pre-sized worlds with 131,072 or a

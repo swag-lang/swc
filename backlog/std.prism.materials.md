@@ -1278,14 +1278,29 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Next: submerge and resurface in waterline and waterline-split, then add a bridge behind the
-  camera and foreground glass. Replay leaving the view at grazing incidence on moving waves.
+- Next: replay the waterline and waterline-split shots with a bridge behind the camera and
+  foreground glass. Replay leaving the view at grazing incidence on moving waves.
   Compare hierarchical depth tracing and reprojection using surface velocity with
   disocclusion rejection. Use a planar reflection for a calm lake and a traced
-  reference for steep waves. Check the near-plane crossing mask with MSAA off and on.
+  reference for steep waves. Check near-plane crossings with MSAA off and on.
 - Evidence: [paintWater](../std/modules/prism/src/renderer/water/shaders/water.swg)
   uses an opaque capture, eight reflection steps with three crossing refinements and
   an environment fallback. The refracted search projects a candidate up to 4 m away.
+- Evidence: The near-plane mask carries the fraction of the view ray traveled before entry.
+  Perspective extinction now starts at the eye for submerged rays and at the surface for
+  entries clipped by the near plane. The mask and its MSAA resolve keep their existing RGBA8
+  target. At 1× and 4× MSAA, the optical probe matches Beer–Lambert transmission through a
+  submerged plate with near planes at 16 cm and 32 cm on both sides of the waterline.
+- Evidence: In seventeen 768 × 432 submerged pool views at 4× MSAA with reflection tracing
+  disabled, the mean absolute RGB error against the same replay with a 10 cm near plane falls from
+  8.23 display levels to less than 0.001. The compared renders both use a 32 cm near plane,
+  identical camera positions, and identical exposure. Tern Inlet's waterline (90 frames)
+  and waterline-split (32 frames) replays report zero Vulkan state mismatches in both versions.
+- Cost: With reflection tracing off, six paired Lavapipe replays at 768 × 432 and 4× MSAA
+  give median mask plus camera medium time of 35.29 to 34.22 ms and p95 of 54.13 to 53.13 ms
+  over 276 frames per version with both passes active. The 288 warmed frames per version
+  give whole-frame medians of 149.20 to 142.80 ms. Each version uses one worker on alternating
+  pinned cores and skips readback; whole-frame medians by replay range from 122.57 to 175.69 ms.
 - Evidence: the refracted ray now targets the estimated receiver plane and gives a
   matching depth full confidence. A camera move over a pool with a 25 cm flat bed
   shows a single refracted contour on the markings. The planar
@@ -1303,7 +1318,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   refinement keep their existing sample bounds.
 - Done when: bound temporal radiance error, reflected feature drift and invalid history
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
-  extinction of submerged foreground objects and record cost with reflections disabled.
+  extinction through foreground glass and record cost with reflection tracing enabled and disabled.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020,
   std.prism.validation.024
 

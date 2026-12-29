@@ -6,6 +6,7 @@
     let device = openTestDevice()
     defer closeTestDevice(device)
     checkWaterOpticalPaths(device)
+    checkWaterPerspectiveExtinction(device)
 }
 
 #[Swag.TestTag("integration.renderer.vulkan")]

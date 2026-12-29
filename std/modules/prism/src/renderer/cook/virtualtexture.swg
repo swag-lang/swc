@@ -288,10 +288,8 @@ func readPage(source: *Streaming.Pack.Source, coord: Coord)->Page fail
     {
         let extent = try layout.extent(resolved)
         let name   = resourceName(resolved)
-        let id     = index.find(name.toString())
         let last   = resolved.mip + 1 == layout.levels()
-        let size   = pageBytes(extent, options.format)
-        if id != Streaming.Pack.NoResource and index.resourceKind(id) == Section and index.resourceSize(id) == size
+        if pageResourceSize(index, name.toString(), extent, options.format)
         {
             if last
             {
@@ -315,6 +313,13 @@ func readPage(source: *Streaming.Pack.Source, coord: Coord)->Page fail
         resolved = {resolved.mip + 1, Math.min(resolved.x >> 1, pagesAlong(width) - 1),
                     Math.min(resolved.y >> 1, pagesAlong(height) - 1)}
     }
+}
+
+internal func pageResourceSize(index: *const Streaming.Pack.Index, name: string, extent: Extent, format: TextureFormat)->u64
+{
+    let id = index.find(name)
+    let size = pageBytes(extent, format)
+    return id != Streaming.Pack.NoResource and index.resourceKind(id) == Section and index.resourceSize(id) == size ? size : 0
 }
 
 private func validOptions(options: Options)->bool

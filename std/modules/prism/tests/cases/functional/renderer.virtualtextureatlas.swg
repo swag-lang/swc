@@ -135,7 +135,15 @@ func renderVirtualColor(gpu: IDevice, renderer: *Renderer, world: *const RenderW
     return [image.pixels[at], image.pixels[at + 1], image.pixels[at + 2]]
 }
 
-func exerciseVirtualMaterial(gpu: IDevice)
+enum VirtualTextureDelivery
+{
+    Manual
+    Serviced
+    Automatic
+    Corrupted
+}
+
+func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Manual)
 {
     var scene = texturedSquare({})
     scene.textures[0].image = NoImage
@@ -160,8 +168,22 @@ func exerciseVirtualMaterial(gpu: IDevice)
     var files = documentFiles()
     let path = files.write("virtual-base-color.swagpack", [])
     expect Cook.VirtualTexture.cook(path.toString(), ref source, {usage: .Color})
+    if delivery == .Corrupted
+    {
+        let index = expect Streaming.Pack.Index.load(path.toString())
+        let resource = index.find("page/0/0/0")
+        let chunk = index.chunk(index.resourceChunks(resource).first)
+        var stream = expect File.open(path.toString(), .Open, .ReadWrite, .Zero)
+        expect stream.seek(.Begin, cast(s64, chunk.fileOffset))
+        var bytes: [1] u8
+        Swag.require(expect stream.readExact(bytes))
+        bytes[0] ^= 0x40
+        expect stream.writeAllAt(chunk.fileOffset, bytes)
+    }
+
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
+    renderer.settings.virtualTextureStreaming = delivery == .Automatic
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
@@ -177,16 +199,67 @@ func exerciseVirtualMaterial(gpu: IDevice)
     let coarse = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(coarse[0] > 24 and coarse[1] > 24 and coarse[2] <= 2,
                  Format.toString("virtual tail RGB %/%/%", coarse[0], coarse[1], coarse[2]))
-    if gpu.features().fragmentStores
+    if delivery == .Automatic and gpu.features().fragmentStores
     {
-        let demand = expect renderer.takeVirtualBaseColorFeedback()
-        Swag.require(demand.requests.count == 1 and demand.cameraOverflow == 0)
-        let request = demand.requests[0]
-        Swag.require(request.material == 0 and request.page.mip == 0 and request.page.x == 0 and request.page.y == 0)
-        Swag.require(request.samples > 0 and not request.offscreen)
+        let mount = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+        let deadline = Time.monotonicMilliseconds() + 3000
+        while Time.monotonicMilliseconds() < deadline and not mount.atlas.isResident({0, 0, 0})
+        {
+            discard renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+            if not mount.atlas.isResident({0, 0, 0})
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        Swag.require(mount.atlas.isResident({0, 0, 0}))
+    }
+    else if delivery != .Manual and gpu.features().fragmentStores
+    {
+        let reading = expect renderer.streamVirtualBaseColorPages()
+        Swag.require(reading.requested == 1 and reading.outstanding == 1 and reading.published == 0)
+        let waiting = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+        Swag.require(waiting == coarse)
+        let request = renderer.virtualTextureLoads[0].request
+        let loader = unwrap renderer.virtualTextureLoader
+        loader.waitFor(request)
+        var published: VirtualBaseColorStreaming
+        let deadline = Time.monotonicMilliseconds() + 2000
+        while Time.monotonicMilliseconds() < deadline and not (published.published or published.failed)
+        {
+            published = expect renderer.streamVirtualBaseColorPages()
+            if published.outstanding
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        if delivery == .Corrupted
+        {
+            Swag.require(published.failed == 1 and published.outstanding == 0 and not published.published)
+            let fallback = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+            Swag.require(fallback == coarse)
+            let ignored = expect renderer.streamVirtualBaseColorPages()
+            Swag.require(not ignored.requested and not ignored.outstanding)
+            return
+        }
+
+        Swag.require(published.published == 1 and published.outstanding == 0 and not published.failed)
+    }
+    else
+    {
+        if gpu.features().fragmentStores
+        {
+            let demand = expect renderer.takeVirtualBaseColorFeedback()
+            Swag.require(demand.requests.count == 1 and demand.cameraOverflow == 0)
+            let request = demand.requests[0]
+            Swag.require(request.material == 0 and request.page.mip == 0 and request.page.x == 0 and request.page.y == 0)
+            Swag.require(request.samples > 0 and not request.offscreen)
+        }
+
+        Swag.require(expect renderer.requestVirtualBaseColorPage(0, {0, 0, 0}))
     }
 
-    Swag.require(expect renderer.requestVirtualBaseColorPage(0, {0, 0, 0}))
     let fine = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(fine[0] >= 250 and fine[1] <= 2 and fine[2] <= 2,
                  Format.toString("virtual fine RGB %/%/%", fine[0], fine[1], fine[2]))
@@ -209,6 +282,46 @@ func exerciseVirtualMaterial(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseVirtualMaterial(device)
+}
+
+// Feedback alone can load the fine page on a worker and publish it for a later draw.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualMaterial(device, .Serviced)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseVirtualMaterial(device, .Serviced)
+}
+
+// An opted-in draw services and publishes its own missing pages as frames advance.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualMaterial(device, .Automatic)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseVirtualMaterial(device, .Automatic)
+}
+
+// A damaged page remains absent, and a hot camera does not keep retrying its corrupt bytes.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualMaterial(device, .Corrupted)
 }
 
 // A second queue may still read a layer after the first queue completes.

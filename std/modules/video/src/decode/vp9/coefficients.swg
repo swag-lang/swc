@@ -1,17 +1,18 @@
 //! Format: VP9 4x4 through 32x32 residuals.
 //! Role: Decodes coefficient tokens in transform scan order and reconstructs their signed values.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 
-using Core.Math
+using Core, Core.Math
 
 // Reads a magnitude of five or more: its category, then the bits the category carries.
 //
 // These are the rare tokens, so the reader's fields make one round trip here and the common
 // path in [[readTransformCoefficients]] stays small.
 #[Swag.NoInline]
-private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, energy: [*] u8, bitDepth: u32)->s32 fail
+private func readLargeMagnitude(reader: *RangeReader, pareto: [8] u8, energy: *u8, bitDepth: u32)->s32 fail
 {
     const Minimum = [5_s32, 7, 11, 19, 35, 67]
     const Bits    = [1_u32, 2, 3, 4, 5, 18]
@@ -31,13 +32,13 @@ private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, ener
     try reader.decide(pareto[3])
     if not bit
     {
-        energy[0] = 4
+        deref energy = 4
         try reader.decide(pareto[4])
         category = cast(u32, bit)
     }
     else
     {
-        energy[0] = 5
+        deref energy = 5
         try reader.decide(pareto[5])
         if bit
         {
@@ -245,17 +246,15 @@ private const LargeScan32 = #run
 #[Swag.Inline]
 func coefficientRows32(endOfBlock: u32)->u32 => LargeScan32[endOfBlock - 1, 3]
 
-// The offset of each scan position's band in one plane of the probabilities: a band holds
-// six contexts of three nodes. Larger transforms use the bands of the 4x4 one at their first
-// positions, and band 5 from position 21 onward.
-private const BandNodes        = 6 * 3
-private const LargeBandOffsets = #run
+// The band of each scan position, which holds six contexts of three nodes. Larger transforms use
+// the bands of the 4x4 one at their first positions, and band 5 from position 21 onward.
+private const LargeBands = #run
 {
     const Leading = [0_u8, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
     var result: [1024] u8
     for index in result.count
     {
-        result[index] = cast(u8, BandNodes) * (index < Leading.count ? Leading[index] : 5_u8)
+        result[index] = index < Leading.count ? Leading[index] : 5_u8
     }
 
     return result
@@ -265,9 +264,9 @@ private const LargeBandOffsets = #run
 //
 // `coefficients` holds zeros on entry. `probabilities` addresses the nodes of one transform size, plane
 // kind and reference kind, and `counts` their counters when `Counting` records them for adaptation.
-func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader, probabilities: [*] const u8, counts: maybe [*] u32, scan: u32, initialContext, bitDepth: u32, coefficients: [*] s32)->u32 fail
+func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader, probabilities: *const CoefficientNodes, counts: maybe *CoefficientCounts, scan: u32, initialContext, bitDepth: u32, coefficients: [..] s32)->u32 fail
 {
-    const BandOffsets4 = [0_u8, 18, 18, 36, 36, 36, 54, 54, 54, 54, 72, 72, 72, 90, 90, 90]
+    const Bands4 = [0_u8, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5]
 
     // Each entry contains the raster position followed by the two energy neighbors.
     const Scan4: [3, 16, 3] u8 = [
@@ -334,20 +333,15 @@ func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader,
          [47, 39, 39], [62, 54, 54], [55, 47, 47], [63, 55, 55]]]
     const Count     = Size * Size
     const EntrySize = Size == 32 ? 8_u32 : 3_u32
-    let positions = Size == 4 ? cast([*] const u8, Scan4.buffer) :
-                    (Size == 8 ? cast([*] const u8, Scan8.buffer) :
-                     (Size == 16 ? cast([*] const u8, LargeScan16.buffer) : cast([*] const u8, LargeScan32.buffer)))
-    let scanTable = positions + scan * Count * EntrySize
-    let bands     = Size == 4 ? BandOffsets4.buffer : LargeBandOffsets.buffer
     Swag.assert(initialContext <= 2)
 
-    // The counters follow the layout of the nodes, with five counters for three nodes.
+    // Five counters stand beside the three nodes of each band and context.
     #[Swag.Inline]
-    func count(counts: maybe [*] u32, nodeOffset, symbol: u32)
+    func count(counts: maybe *CoefficientCounts, band, context, symbol: u32)
     {
         if Counting
         {
-            counts![nodeOffset / 3 * 5 + symbol] += 1
+            (deref unwrap counts)[band, context, symbol] += 1
         }
     }
 
@@ -362,41 +356,59 @@ func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader,
     var afterNonzero = true
     while index < Count
     {
-        let entry = scanTable + EntrySize * index
-        var position, above, left: u32
+        var position, above, left, band: u32
         #static if Size == 32
         {
-            let wide = cast([*] const u16, entry)
-            position = wide[0]
-            above    = wide[1]
-            left     = wide[2]
+            // The 32x32 transform only has the default scan.
+            position = LargeScan32[index, 0]
+            above    = LargeScan32[index, 1]
+            left     = LargeScan32[index, 2]
+        }
+        else if Size == 16
+        {
+            position = LargeScan16[scan, index, 0]
+            above    = LargeScan16[scan, index, 1]
+            left     = LargeScan16[scan, index, 2]
+        }
+        else if Size == 8
+        {
+            position = Scan8[scan, index, 0]
+            above    = Scan8[scan, index, 1]
+            left     = Scan8[scan, index, 2]
         }
         else
         {
-            position = entry[0]
-            above    = entry[1]
-            left     = entry[2]
+            position = Scan4[scan, index, 0]
+            above    = Scan4[scan, index, 1]
+            left     = Scan4[scan, index, 2]
+        }
+
+        #static if Size == 4
+        {
+            band = Bands4[index]
+        }
+        else
+        {
+            band = LargeBands[index]
         }
 
         let context = index ? (1 + cast(u32, energy[above]) + energy[left]) >> 1 : initialContext
-        let offset  = bands[index] + 3 * context
-        let nodes   = probabilities + offset
         if afterNonzero
         {
-            count(counts, offset, 4)
-            try reader.decide(nodes[0])
+            count(counts, band, context, 4)
+            try reader.decide((deref probabilities)[band, context, 0])
             if not bit
             {
-                count(counts, offset, 3)
+                count(counts, band, context, 3)
                 break
             }
         }
 
-        try reader.decide(nodes[1])
+        try reader.decide((deref probabilities)[band, context, 1])
         if not bit
         {
             // VP9 omits EOB decisions between consecutive ZERO tokens.
-            count(counts, offset, 0)
+            count(counts, band, context, 0)
             afterNonzero = false
             index        += 1
             continue
@@ -405,12 +417,12 @@ func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader,
         afterNonzero     = true
         energy[position] = 1
         var magnitude = 1_s32
-        let pivot     = nodes[2]
+        let pivot     = (deref probabilities)[band, context, 2]
         try reader.decide(pivot)
-        count(counts, offset, 1 + cast(u32, bit))
+        count(counts, band, context, 1 + cast(u32, bit))
         if bit
         {
-            let pareto = cast([*] const u8, CoefficientParetoProbs.buffer) + 8 * (cast(u32, pivot) - 1)
+            let pareto = CoefficientParetoProbs[cast(u32, pivot) - 1]
             try reader.decide(pareto[0])
             if bit
             {
@@ -469,7 +481,7 @@ private func inverseWalshPass4(rows: *[4] Simd.U32x4)
     (deref rows)[3] = cast #bit(Simd.U32x4, difference + high)
 }
 
-func addLosslessResidual4!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, endOfBlock, bitDepth: u32)
+func addLosslessResidual4!{T}(dst: [..] T, stride: u32, coefficients: [..] const s32, endOfBlock, bitDepth: u32)
 {
     let maximum = maximumSample!{T}(bitDepth)
 
@@ -492,8 +504,8 @@ func addLosslessResidual4!{T}(dst: [*] T, stride: u32, coefficients: [*] const s
         return
     }
 
-    var rows = [cast #bit(Simd.U32x4, Simd.load(coefficients)), cast #bit(Simd.U32x4, Simd.load(coefficients + 4)),
-                cast #bit(Simd.U32x4, Simd.load(coefficients + 8)), cast #bit(Simd.U32x4, Simd.load(coefficients + 12))]
+    var rows = [Slice.loadAt!{Simd.U32x4}(coefficients), Slice.loadAt!{Simd.U32x4}(coefficients, 4),
+                Slice.loadAt!{Simd.U32x4}(coefficients, 8), Slice.loadAt!{Simd.U32x4}(coefficients, 12)]
 
     // The integer rounding makes the horizontal and vertical pass order significant.
     Simd.transpose4x4(ref rows)

@@ -225,6 +225,12 @@ internal impl RenderWorld
     }
 }
 
+internal struct DeformSkinGroup
+{
+    first, end: u32
+    queuedAt:   u64
+}
+
 private impl RenderWorld
 {
     // Records the box of the position offsets of every morph target of `mesh`.
@@ -240,7 +246,7 @@ private impl RenderWorld
         }
     }
 
-    // Builds the joint-to-node index once, as the bindings and placement nodes are extracted.
+    // A joint names a single node or a group of nodes that all read the same skin.
     mtd indexDeformations(scene: *const Scene)
     {
         if .deformedNodes.isEmpty()
@@ -248,11 +254,8 @@ private impl RenderWorld
             return
         }
 
-        if scene.skins.count
-        {
-            .deformJointStarts.resize(scene.nodes.count + 1)
-        }
-
+        var skinUses, skinned: Array!{u32}
+        skinUses.resize(scene.skins.count)
         for node in .deformedNodes
         {
             .deformQueuedAt[node] = 0
@@ -262,15 +265,54 @@ private impl RenderWorld
                 .morphedNodes.add(node)
             }
 
-            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            if deformationJoints(scene, node).count
+            {
+                skinUses[scene.nodes[node].skin] += 1
+                skinned.add(node)
+            }
+        }
+        if skinned.isEmpty()
+        {
+            return
+        }
+
+        let nodes = scene.nodes.count
+        var total = 0_u32
+        for ref uses in skinUses
+        {
+            let count = deref uses
+            deref uses = 0
+            // Direct node indices and shared groups occupy disjoint ranges.
+            let group = nodes + .deformSkinGroups.count
+            if count > 1 and group <= Swag.U32.Max
+            {
+                deref uses = cast(u32, group)
+                .deformSkinGroups.add({first: total, end: total})
+                total += count
+            }
+        }
+        .deformSkinNodes.resize(total)
+
+        .deformJointStarts.resize(nodes + 1)
+        for node in skinned
+        {
+            let skin = scene.nodes[node].skin
+            let group = skinUses[skin]
+            if group
+            {
+                let shared = ref .deformSkinGroups[group - nodes]
+                .deformSkinNodes[shared.end] = node
+                shared.end += 1
+                if shared.end - shared.first != 1
+                {
+                    continue
+                }
+            }
+
+            for joint in scene.skins[skin].joints where joint < nodes
             {
                 .deformJointStarts[joint + 1] += 1
             }
-        }
-
-        if .deformJointStarts.isEmpty()
-        {
-            return
         }
 
         for index in 1 until .deformJointStarts.count
@@ -278,14 +320,21 @@ private impl RenderWorld
             .deformJointStarts[index] += .deformJointStarts[index - 1]
         }
 
-        let edges = .deformJointStarts[scene.nodes.count]
-        .deformJointUsers.resize(edges)
+        .deformJointUsers.resize(.deformJointStarts[nodes])
         var next = .deformJointStarts
-        for node in .deformedNodes
+        for node in skinned
         {
-            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            let skin = scene.nodes[node].skin
+            let group = skinUses[skin]
+            if group and .deformSkinNodes[.deformSkinGroups[group - nodes].first] != node
             {
-                .deformJointUsers[next[joint]] = node
+                continue
+            }
+
+            let user = group ? group : node
+            for joint in scene.skins[skin].joints where joint < nodes
+            {
+                .deformJointUsers[next[joint]] = user
                 next[joint] += 1
             }
         }
@@ -302,7 +351,7 @@ private impl RenderWorld
 
     // Updates each affected rig once, after all node transforms are ready. When most joint
     // dependencies changed, the scan can stop at the first changed joint of each rig.
-    mtd deformRefreshed(scene: *const Scene)
+    mtd deformRefreshed(scene: *const Scene, morphNodes: [..] const u32, scanMorphs: bool)
     {
         defer
         {
@@ -316,6 +365,11 @@ private impl RenderWorld
             edges += .deformJointStarts[joint + 1] - .deformJointStarts[joint]
         }
 
+        if not scanMorphs
+        {
+            .queueChangedMorphs(scene, morphNodes)
+        }
+
         if .deformQueue.count == .deformedNodes.count
         {
             for node in .deformQueue
@@ -325,30 +379,54 @@ private impl RenderWorld
         }
         else if edges > .deformJointUsers.count / 2
         {
-            for node in .deformedNodes where .needsDeform(scene, node)
+            for node in .deformedNodes where .needsDeform(scene, node, scanMorphs)
             {
                 .deformNode(scene, node)
             }
         }
         else
         {
+            let nodes = .nodeWorlds.count
+            let shared = not .deformSkinGroups.isEmpty()
             for joint in .deformJoints
             {
                 let first = .deformJointStarts[joint]
                 let last  = .deformJointStarts[joint + 1]
-                for node in .deformJointUsers[first until last]
+                let users = .deformJointUsers[first until last]
+                if not shared
                 {
-                    .queueDeformation(node)
+                    for node in users
+                    {
+                        .queueDeformation(node)
+                    }
+                    continue
+                }
+
+                for index in users
+                {
+                    if index < nodes
+                    {
+                        .queueDeformation(index)
+                        continue
+                    }
+
+                    let group = ref .deformSkinGroups[index - nodes]
+                    if group.queuedAt == .refreshes
+                    {
+                        continue
+                    }
+
+                    group.queuedAt = .refreshes
+                    for node in .deformSkinNodes[group.first until group.end]
+                    {
+                        .queueDeformation(node)
+                    }
                 }
             }
 
-            for node in .morphedNodes where .deformQueuedAt[node] != .refreshes
+            if scanMorphs
             {
-                let first = .firstLivePlacement(.instancesOf(node))
-                if first.isValid() and .morphWeightsChanged(scene, node, first.slot)
-                {
-                    .queueDeformation(node)
-                }
+                .queueChangedMorphs(scene, .morphedNodes.toSlice())
             }
 
             for node in .deformQueue
@@ -358,11 +436,27 @@ private impl RenderWorld
         }
     }
 
-    // Reports whether the current extraction or refresh placed node `index` or a joint of its skin,
-    // or whether the scene now gives the node other morph weights than its instances have.
-    mtd const needsDeform(scene: *const Scene, index: u32)->bool
+    mtd queueChangedMorphs(scene: *const Scene, nodes: [..] const u32)
     {
-        if .nodeRefreshes[index] == .refreshes
+        for node in nodes
+        {
+            if let queued = .deformQueuedAt.tryFind(node) where queued.value != .refreshes
+            {
+                let first = .firstLivePlacement(.instancesOf(node))
+                if first.isValid() and .morphWeightsChanged(scene, node, first.slot)
+                {
+                    queued.value = .refreshes
+                    .deformQueue.add(node)
+                }
+            }
+        }
+    }
+
+    // Reports whether the current extraction or refresh placed node `index` or a joint of its skin,
+    // whether it was queued explicitly, or whether the weight scan detects another pose.
+    mtd const needsDeform(scene: *const Scene, index: u32, scanMorphs: bool)->bool
+    {
+        if .nodeRefreshes[index] == .refreshes or (not scanMorphs and .deformQueuedAt[index] == .refreshes)
         {
             return true
         }
@@ -385,7 +479,7 @@ private impl RenderWorld
             }
         }
 
-        return .morphWeightsChanged(scene, index, slot)
+        return scanMorphs and .morphWeightsChanged(scene, index, slot)
     }
 
     mtd const morphWeightsChanged(scene: *const Scene, index, slot: u32)->bool

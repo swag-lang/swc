@@ -640,6 +640,7 @@ enum DiagnosticId: u16
     StrictErrEffect
     StrictErrUntrustedOperation
     StrictErrUnprovenCondition
+    StrictErrEqualsCondition
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
@@ -1412,6 +1413,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{tok}' ends before the task that uses it; [help] declare it before the group of the task"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "a task of this group can still use '{loan}', and this moves the group; [help] wait for its tasks before the move"},
+    {.StrictErrEqualsCondition,                    "strict_err_equals_condition",                       .Error,   "'==' calls 'opEquals' from code that cannot prove '{value}'; [help] compare without a condition, or give the method another name"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "several tasks can run the closure '{closure}' at the same time, and the signature does not say it; [help] add 'where lends {closure}', without a group"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{value}' keeps '{name}', and the signature of this function does not say it; [help] add 'where <place> keeps {name}', with the fields that lead there from '{param}'"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "'{value}' needs a clause in the signature of this function; [help] add 'where {what}'"},
@@ -1426,6 +1428,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
     {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "'{value}' does not say {what}, which '{sym}' does; [help] add {values} to the method of the interface"},
     {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "the signature of '{sym}' does not say {what}, which its body does; [help] add {values} to it"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the result cannot show '{type}', which no clause can say for a result; [help] take what it shows as a parameter of its own"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}', or 'where result keeps {value}' when the result is new"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the new object shows the one that '{what}' returns, and no clause can say what this one shows; [help] let the new object own it"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},

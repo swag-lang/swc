@@ -116,7 +116,7 @@ func renderFeedbackViews(gpu: IDevice, renderer: *Renderer, world: *const Render
     }
 }
 
-func exerciseFeedbackViews(gpu: IDevice)
+func exerciseFeedbackViews(gpu: IDevice, automatic = false)
 {
     if not gpu.features().fragmentStores
     {
@@ -167,7 +167,30 @@ func exerciseFeedbackViews(gpu: IDevice)
                       target: expect gpu.createTarget({width: 48, height: 48}), settings: renderer.settings}
     }
 
+    views[0].settings.virtualTextureStreaming = automatic
     renderFeedbackViews(gpu, ref renderer, ref world, views)
+    if automatic
+    {
+        let left = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+        let right = (unwrap renderer.virtualTextureMounts.tryFind(1)).value
+        // The first view cuts to the other square before its old feedback can start a read.
+        views[0].camera = views[1].camera
+        let deadline = Time.monotonicMilliseconds() + 3000
+        while Time.monotonicMilliseconds() < deadline and not right.atlas.isResident({0, 1, 0})
+        {
+            renderFeedbackViews(gpu, ref renderer, ref world, views)
+            if not right.atlas.isResident({0, 1, 0})
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        Swag.require(right.atlas.isResident({0, 1, 0}) and not left.atlas.isResident({0, 0, 0}))
+        let manual = expect renderer.takeVirtualBaseColorFeedback(views[1].view)
+        Swag.require(manual.requests.count == 1 and manual.requests[0].material == 1)
+        return
+    }
+
     for view, i in views
     {
         let feedback = expect renderer.takeVirtualBaseColorFeedback(view.view)
@@ -202,6 +225,22 @@ func exerciseFeedbackViews(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseFeedbackViews(device)
+}
+
+// Batched admission applies a view's cut before it takes feedback and respects manual views.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseFeedbackViews(device, automatic: true)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseFeedbackViews(device, automatic: true)
 }
 
 func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)
@@ -288,4 +327,74 @@ func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)
     defer closeTestDevice(device)
     exerciseMaskedShadowFeedback(device)
     exerciseMaskedShadowFeedback(device, virtual: true)
+}
+
+// Offscreen demand has its own admission limit and losing one view leaves the other view's reads alive.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var scene = texturedSquare({})
+    scene.textures[0].image = NoImage
+    var image = Pixel.Image.create(1024, 512, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("virtual-demand-admission.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+    var renderer = expect Renderer.create(device, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 12, budget: 4 * 1024 * 1024)
+    let cut = renderer.createView()
+    let live = renderer.createView()
+    // Manual dispatch leaves all admissions queued until the test decides when to read them.
+    let loader = Memory.new!{Streaming.Loader}()
+    deref loader = Streaming.Loader.create({manual: true, stagingBudget: 8 * 1024 * 1024})
+    renderer.virtualTextureLoader = loader
+
+    var demands: Array!{VirtualBaseColorDemand}
+    for i in 8_u32
+    {
+        demands.add({0, {1, i % 4, i / 4}, 10000, true})
+    }
+
+    for x in 3_u32
+    {
+        demands.add({0, {0, x, 0}, 16, false})
+    }
+
+    var first: VirtualBaseColorStreaming
+    expect renderer.requestVirtualTextureLoads(loader, cut, 0, demands.toSlice(), ref first)
+    Swag.require(first.requested == 5)
+    Swag.require(renderer.virtualTextureLoads[0].demand.page.mip == 0)
+    Swag.require(renderer.virtualTextureLoads[3].demand.offscreen and renderer.virtualTextureLoads[4].demand.offscreen)
+
+    demands.clear()
+    for i in 32_u32
+    {
+        demands.add({0, {0, i % 8, i / 8}, 64 - i, false})
+    }
+
+    var second: VirtualBaseColorStreaming
+    expect renderer.requestVirtualTextureLoads(loader, live, 0, demands.toSlice(), ref second)
+    Swag.require(second.requested == 27 and renderer.virtualTextureLoads.count == 32)
+    expect renderer.resetView(cut)
+    var published: VirtualBaseColorStreaming
+    expect renderer.publishVirtualTextureLoads(loader, ref published)
+    Swag.require(published.published == 0 and renderer.virtualTextureLoads.count == 27)
+    for load in renderer.virtualTextureLoads
+    {
+        Swag.require(load.view.generation == live.generation)
+        loader.waitFor(load.request)
+    }
+
+    expect renderer.publishVirtualTextureLoads(loader, ref published)
+    Swag.require(published.published == 4 and renderer.virtualTextureLoads.count == 23)
+    let mount = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+    for x in 4_u32
+    {
+        Swag.require(mount.atlas.isResident({0, x, 0}))
+    }
+
+    renderer.unbindVirtualBaseColor(0)
+    Swag.require(renderer.virtualTextureLoads.isEmpty() and not renderer.virtualTextureLoader)
 }

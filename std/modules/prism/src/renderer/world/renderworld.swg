@@ -380,7 +380,9 @@ struct RenderWorld
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     morphedNodes:     Array!{u32}      // Nodes whose authored weights can change independently of refresh.
     deformJointStarts: Array!{u32}     // Starts of the lists in deformJointUsers, then their total size.
-    deformJointUsers: Array!{u32}      // Nodes skinned by each joint.
+    deformJointUsers: Array!{u32}      // Node indices, then group indices offset by the node count.
+    deformSkinGroups: Array!{DeformSkinGroup}  // Ranges of nodes using each shared skin.
+    deformSkinNodes:  Array!{u32}
     deformQueuedAt:   HashTable!{u32, u64}  // Refresh in which each deformed node was last queued.
     deformJoints:     Array!{u32}      // Joint transforms visited by the current refresh.
     deformQueue:      Array!{u32}      // Nodes to update after their transforms and those of their joints.
@@ -511,6 +513,21 @@ impl RenderWorld
     // Returns the number of instance placements of the affected nodes.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
+        => .refreshScene(scene, nodes, [], true)
+
+    // Refreshes `nodes` and their descendants, and checks authored weights on `morphNodes`.
+    //
+    // Supply every node whose effective weights changed independently of the placement
+    // refresh. Include nodes using any mesh defaults you changed. Duplicate and unchanged
+    // entries are accepted. Entries without live placements are ignored. An empty
+    // `morphNodes` skips the unrelated weight scan.
+    // A placed node still gets its current deformation when its placement is refreshed.
+    // Returns the number of instance placements of the affected nodes.
+    #[Swag.Discardable]
+    mtd refresh(scene: *const Scene, nodes, morphNodes: [..] const u32)->u64
+        => .refreshScene(scene, nodes, morphNodes, false)
+
+    private mtd refreshScene(scene: *const Scene, nodes, morphNodes: [..] const u32, scanMorphs: bool)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
         var pending: Array!{u32}
@@ -562,7 +579,7 @@ impl RenderWorld
         }
 
         let beforeDeformation = .changeEnd
-        .deformRefreshed(scene)
+        .deformRefreshed(scene, morphNodes, scanMorphs)
         if result or beforeDeformation != .changeEnd
         {
             .notePlacementChange(depthChanged: true)
@@ -917,6 +934,8 @@ impl RenderWorld
         .morphedNodes.clear()
         .deformJointStarts.clear()
         .deformJointUsers.clear()
+        .deformSkinGroups.clear()
+        .deformSkinNodes.clear()
         .deformQueuedAt.clear()
         .deformJoints.clear()
         .deformQueue.clear()

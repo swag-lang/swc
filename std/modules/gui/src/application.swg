@@ -893,10 +893,13 @@ private impl Application
     {
         // Dispatch a snapshot: a posted event can open a modal loop, which drains the queue again,
         // and the lock must not be held while handlers run.
-        .mutexPostedEvents.lock()
-        let copy = .postedEvents
-        .postedEvents.clear()
-        .mutexPostedEvents.unlock()
+        var copy: Array!{IEvent}
+        scope
+        {
+            Sync.scopedLock(ref .mutexPostedEvents)
+            copy = .postedEvents
+            .postedEvents.clear()
+        }
 
         var needUpdateState = false
         for it in copy

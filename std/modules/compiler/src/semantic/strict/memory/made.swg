@@ -669,7 +669,7 @@ impl MemoryChecker
                 continue
             }
 
-            .report(.StrictErrWrongResult, at, {"value", .shownText(root)})
+            .reportShownResult(at, .shownText(root))
             return false
         }
 
@@ -693,6 +693,18 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Says that the result shows something that the signature does not name. No clause can name every value of a type for a result.
+    private mtd reportShownResult(at: u32, text: String)
+    {
+        if text.startsWith("any ")
+        {
+            .report(.StrictErrWrongResult, at, {"type", text})
+            return
+        }
+
+        .report(.StrictErrWrongResult, at, {"value", text})
     }
 
     // Names what a clause has to say: what a value shows has the name of the value.

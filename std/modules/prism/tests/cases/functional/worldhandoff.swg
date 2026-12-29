@@ -1513,6 +1513,54 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(wrapped)
 }
 
+// A large scattered journal can follow slot order in the CPU draw tables while other readers
+// still see the original sequence. A newly appended slot is prepared by the growth path.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var table:  DrawTable
+    defer table.release(gpu)
+    const Slots = 131072_u32
+    const Edits = 8192_u32
+    let scene = rowScene(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var instances: Array!{InstanceHandle}
+    instances.reserve(Slots)
+    let identity = Matrix4x4.createIdentity()
+    for _ in Slots
+    {
+        instances.add(world.add(0, identity))
+    }
+
+    expect table.upload(gpu, ref world)
+    let before = world.changeCursor()
+    for index in Edits
+    {
+        let slot = (cast(u32, index) * 9973) % Slots
+        world.setTransform(instances[slot], Matrix4x4.createTranslation({cast(f32, slot), 1, 0}))
+    }
+
+    let added = world.add(0, Matrix4x4.createTranslation({0, 2, 0}))
+    Swag.require(added.slot == Slots)
+    expect table.upload(gpu, ref world)
+    Swag.require(table.cursor == world.changeCursor() and table.changes.count == Edits)
+    Swag.require(Slice.isSorted(table.changes.toSlice()))
+    Swag.require(table.records.count == Slots + 1 and table.cullRecords.count == Slots + 1)
+
+    var journal: Array!{u32}
+    Swag.require(world.changedSlots(before, ref journal) and journal.count == Edits + 1)
+    for slot, index in journal
+    {
+        Swag.require(slot == (index == Edits ? Slots : (cast(u32, index) * 9973) % Slots))
+        let draw = matrixOf(table.records[slot].model)
+        Swag.require(draw.transformPoint({}) == world.transforms[slot].transformPoint({}))
+        let cull = CullRecord.of(ref world, slot)
+        Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref cull))
+    }
+}
+
 // A busy producer keeps only the two queued frames. The camera, nested
 // trail points and other view data still belong to the received world.
 #test

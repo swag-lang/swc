@@ -92,7 +92,7 @@ interface IOverlayRecorder
         where ends commands.commands
 }
 
-// Names a pass an overlay declared in an [[Prism.OverlayGraph]].
+// Names a pass for the duration of the overlay's call to [[Prism.IRenderOverlay.declare]].
 struct OverlayPass
 {
     id:     GraphPass
@@ -125,15 +125,19 @@ enum OverlayBufferUsage
 // The part of a frame's render graph where overlays declare their passes.
 //
 // The graph lives for one call to [[Prism.IRenderOverlay.declare]] of each overlay. Accesses of a
-// pass are declared right after the pass, before the next one.
+// pass are declared right after the pass, before the next pass of any stage. Declaring an
+// access out of order fails the frame before it records the overlay's commands.
 #[Swag.NoCopy]
 struct OverlayGraph
 {
-    graph:     *RenderGraph
-    color:     GraphResource     // The scene color and depth draw passes keep.
-    recorders: *Array!{OverlayRecorder}
-    output:    *OverlayLatePasses     // Draws into the output color, after the upscale.
-    screen:    *OverlayLatePasses     // Draws into the display, after the output pass.
+    graph:            *RenderGraph
+    color:            GraphResource     // The scene color and depth draw passes keep.
+    recorders:        *Array!{OverlayRecorder}
+    output:           *OverlayLatePasses     // Draws into the output color, after the upscale.
+    screen:           *OverlayLatePasses     // Draws into the display, after the output pass.
+    lastPass:         OverlayPass
+    invalidAccess:    OverlayPass
+    hasInvalidAccess: bool
 }
 
 impl OverlayGraph
@@ -203,7 +207,7 @@ impl OverlayGraph
         .graph.read(pass, .color)
         .graph.write(pass, .color)
         .recorders.add(OverlayRecorder{recorder: recorder, color: .color})
-        return {pass}
+        return .rememberPass({pass})
     }
 
     // Declares a pass that draws into the output color, after the upscale and before
@@ -217,7 +221,7 @@ impl OverlayGraph
         where ends any OverlayLatePasses.draws
     {
         .output.draws.add({name: name, draw: {recorder: recorder}, firstUse: .output.uses.count})
-        return {output: cast(u32, .output.draws.count)}
+        return .rememberPass({output: cast(u32, .output.draws.count)})
     }
 
     // Declares a pass that draws directly into the final display, with `recorder`.
@@ -229,7 +233,7 @@ impl OverlayGraph
         where ends any OverlayLatePasses.draws
     {
         .screen.draws.add({name: name, draw: {recorder: recorder}, firstUse: .screen.uses.count})
-        return {screen: cast(u32, .screen.draws.count)}
+        return .rememberPass({screen: cast(u32, .screen.draws.count)})
     }
 
     // Declares a compute pass recorded by `recorder`, such as one that culls what a draw pass
@@ -241,7 +245,7 @@ impl OverlayGraph
     {
         let pass = .graph.addPass(name, .Compute)
         .recorders.add(OverlayRecorder{recorder: recorder})
-        return {pass}
+        return .rememberPass({pass})
     }
 
     // Declares that `pass`, the last pass declared, uses `buffer` as `usage`.
@@ -267,23 +271,64 @@ impl OverlayGraph
         .useResource(pass, texture.id, .Sampled)
     }
 
+    private mtd rememberPass(pass: OverlayPass)->OverlayPass
+    {
+        .lastPass = pass
+        return pass
+    }
+
     private mtd useResource(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)
     {
+        if not (pass.id.id or pass.output or pass.screen) or
+           pass.id.id != .lastPass.id.id or
+           pass.output != .lastPass.output or
+           pass.screen != .lastPass.screen
+        {
+            if not .hasInvalidAccess
+            {
+                .invalidAccess    = pass
+                .hasInvalidAccess = true
+            }
+
+            return
+        }
+
         if pass.screen
         {
-            Swag.assert(pass.screen == .screen.draws.count, "declare the accesses of a screen draw right after the pass")
             .screen.uses.add({resource, usage})
             .screen.draws.backPtr().useCount += 1
         }
         else if pass.output
         {
-            Swag.assert(pass.output == .output.draws.count, "declare the accesses of an output draw right after the pass")
             .output.uses.add({resource, usage})
             .output.draws.backPtr().useCount += 1
         }
         else
         {
             .graph.use(pass.id, resource, usage)
+        }
+    }
+
+    internal mtd const validate() fail
+    {
+        if .hasInvalidAccess
+        {
+            let pass = .invalidAccess
+            var name = "<undeclared>"
+            if pass.screen and pass.screen <= .screen.draws.count
+            {
+                name = .screen.draws[pass.screen - 1].name
+            }
+            else if pass.output and pass.output <= .output.draws.count
+            {
+                name = .output.draws[pass.output - 1].name
+            }
+            else if pass.id.id and pass.id.id <= .graph.passes.count
+            {
+                name = .graph.passes[pass.id.id - 1].name
+            }
+
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' must declare accesses immediately after adding the pass", name))}
         }
     }
 }

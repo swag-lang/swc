@@ -121,6 +121,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     let physics = graph.add(func|ref world|(_)
     {
         world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0.05, 0, 0}))
+        world.originRevision = 17
     })
     graph.precede(animation, physics)
     let drawn = expect renderer.scheduleViews(ref graph, ref world, views, reports, [physics], workers: 1, executor: ref executor)
@@ -130,6 +131,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     {
         Swag.require(try reports[0].pollReady(gpu) and try reports[1].pollReady(gpu))
         Swag.require(reports[0].serial + 1 == reports[1].serial and reports[0].serial != 0)
+        Swag.require(reports[0].originRevision == 17 and reports[1].originRevision == 17)
         Swag.require(rendererPtr.recordedDraws.items.count != 0)
         observed = true
     })
@@ -147,8 +149,8 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     discard expect renderer.scheduleViews(ref graph, ref world, views, reports, workers: 1, executor: ref executor)
     runWithOccupiedWorkers(ref graph)
     Swag.require(overlay.declares == 2 and overlay.recordings == 2)
-    Swag.require(reports[0].status == .Failed and reports[0].serial != 0)
-    Swag.require(reports[1].status == .Skipped and reports[1].serial == 0)
+    Swag.require(reports[0].status == .Failed and reports[0].serial != 0 and reports[0].originRevision == 17)
+    Swag.require(reports[1].status == .Skipped and reports[1].serial == 0 and reports[1].originRevision == 0)
     Swag.require(not renderer.enteredView.state and not renderer.viewBatch.owner.isValid())
     Swag.require(not renderer.graph.profiler and renderer.settings.samples == 4)
     let state = unwrap renderer.stateOf(views[0].view)
@@ -306,6 +308,13 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     Swag.require(graph.count() == 1 and foreign.count() == 1)
 
     discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside])
+    graph.reset()
+    let rebuilt = graph.add(func|ref ran|(_) { ran = true })
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside]),
+                 Errors.BadParameterError)
+    Swag.require(graph.count() == 1 and not ran)
+
+    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
     expect graph.run()
     Swag.require(ran)
 }

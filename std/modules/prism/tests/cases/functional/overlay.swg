@@ -130,3 +130,65 @@ impl IOverlayRecorder for ProbeOverlay
     Swag.require(probe.context.framesInFlight == 2 and probe.context.frameIndex == 1)
     Swag.require(probe.context.frameSlot == 1 and probe.slot == 1)
 }
+
+struct OverlayDeclarationOrder
+{
+    buffer:      BufferHandle
+    delayAccess: bool
+}
+
+impl IRenderOverlay for OverlayDeclarationOrder
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let input = graph.importBuffer("overlay input", .buffer)
+        let pass  = graph.addScreenDraw("read overlay input", me)
+        if .delayAccess
+        {
+            discard graph.addOutputDraw("later declaration", me)
+        }
+
+        graph.use(pass, input, .StorageRead)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for OverlayDeclarationOrder
+{
+    mtd impl record(_: *CommandList) {}
+}
+
+// Declaring another stage closes the previous pass. Reject an invalid declaration before the
+// view submits commands, and allow the same view to render once the declaration is corrected.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene           = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+
+    var overlay = OverlayDeclarationOrder{buffer}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+
+    overlay.delayAccess = true
+    let before = device.batches.count
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
+                 Errors.BadParameterError,
+                 message: "render overlay pass 'read overlay input' must declare accesses immediately after adding the pass")
+    Swag.require(device.batches.count == before)
+
+    overlay.delayAccess = false
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(device.batches.count > before)
+}

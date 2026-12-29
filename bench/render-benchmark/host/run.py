@@ -18,6 +18,8 @@ TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
 RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
 MORPH_COUNTS = (0, 1, 16, 128, 4096)
+PREFIX_MODES = ('Graphics join', 'Graphics early', 'Queue join', 'Queue early',
+                'Graphics prefix first', 'Queue prefix first')
 FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
@@ -25,14 +27,16 @@ FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs'):
+    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
     command.extend(['--module-file', str(module / 'module.swg'), '-bc', 'release',
                     '-n', 'prism-host-replay', '--out-dir', str(output)])
     sources = sorted((module / 'src').rglob('*.swg'))
-    if scenario not in ('handoff', 'deformation', 'morphs'):
+    if scenario == 'queue-boundary':
+        sources.append(module / 'tests/helpers/deviceproxy.swg')
+    elif scenario not in ('handoff', 'deformation', 'morphs'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -269,6 +273,61 @@ def report_morphs(replays):
         print(f'| {count:,} | ' + ' | '.join(columns) + ' |')
 
 
+def prefix_samples(log):
+    groups = {(mode, delay): {} for mode in range(len(PREFIX_MODES)) for delay in range(2)}
+    frequency = workers = 0
+    independent = None
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('prefix clock '):
+            _, _, clock, _, count, _, independent = line.split()
+            frequency, workers = int(clock), int(count)
+        elif line.startswith('prefix '):
+            (mode, tick, delayed, batches, prefix, tail, submit, returned, complete, first_gpu,
+             last_gpu, span, tail_caller, prefix_caller, cpu_submit) = map(int, line.split()[1:])
+            if tick < 4:
+                continue
+            group = groups[mode, delayed]
+            if (frequency <= 0 or tick in group or batches != (1 if mode == 0 else 2) or delayed != tick % 2
+                    or not prefix <= submit <= returned <= complete or tail > complete
+                    or not first_gpu <= last_gpu or span < 0 or cpu_submit > complete
+                    or tail_caller not in (0, 1) or prefix_caller not in (0, 1)):
+                raise ValueError(f'{log}: invalid queue boundary sample for mode {mode}, tick {tick}')
+            clock_scale = 1_000_000 / frequency
+            missed = prefix < tail <= submit
+            group[tick] = (prefix * clock_scale, submit * clock_scale, first_gpu / 1000, last_gpu / 1000,
+                           span / 1000, cpu_submit * clock_scale, tail_caller, first_gpu / 1000 < tail * clock_scale,
+                           missed, tail_caller and missed)
+
+    if frequency <= 0 or independent not in ('true', 'false') or any(
+            ticks.keys() != set(range(4 + delay, 84, 2)) for (mode, delay), ticks in groups.items()):
+        raise ValueError(f'{log}: missing clock frequency, adapter capability or queue boundary samples')
+    return groups, workers, independent
+
+
+def report_prefix(replays):
+    environments = {(workers, independent) for _, workers, independent in replays}
+    if len(environments) != 1:
+        raise ValueError('worker count or queue capability changed across replay rounds')
+    workers, independent = environments.pop()
+    print(f'{workers} runtime workers, independent compute: {independent}, {len(replays)} rounds. '
+          'Median of run p50 / p95 in microseconds.')
+    print('| Delay | Mode | Batches | Prefix ready | First submit | GPU first | GPU last | GPU span | '
+          'CPU submit | Caller recorded tail | GPU ahead of tail | Missed windows on caller |')
+    print('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for delay in range(2):
+        for mode, name in enumerate(PREFIX_MODES):
+            runs = [list(groups[mode, delay].values()) for groups, _, _ in replays]
+            columns = [duration_summary([[row[metric] for row in run] for run in runs], (0.5, 0.95))
+                       for metric in range(6)]
+            count = sum(len(run) for run in runs)
+            caller = sum(row[6] for run in runs for row in run)
+            ahead = sum(row[7] for run in runs for row in run)
+            missed = sum(row[8] for run in runs for row in run)
+            missed_on_caller = sum(row[9] for run in runs for row in run)
+            print(f'| {delay * 20} ms | {name} | {1 if mode == 0 else 2} | ' + ' | '.join(columns) +
+                  f' | {caller}/{count} | {ahead}/{count} | {missed_on_caller}/{missed} |')
+
+
 def duration_summary(runs, percentiles):
     ordered = [sorted(run) for run in runs]
     values = [median([median(run) if percentile == 0.5 else run[math.ceil(percentile * len(run)) - 1]
@@ -318,7 +377,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs'), default='scheduling')
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -354,6 +413,8 @@ def main():
             replays.append(rig_samples(log))
         elif args.scenario == 'morphs':
             replays.append(morph_samples(log))
+        elif args.scenario == 'queue-boundary':
+            replays.append(prefix_samples(log))
         else:
             replay, workers = samples(log)
             replays.append(replay)
@@ -375,6 +436,9 @@ def main():
         return
     if args.scenario == 'morphs':
         report_morphs(replays)
+        return
+    if args.scenario == 'queue-boundary':
+        report_prefix(replays)
         return
 
     if len(counts) != 1:

@@ -391,9 +391,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
-- Next: Drive polygon.clipEars past MaxEarTests with concave faces. Include collinear, repeated,
-  reversed and self-intersecting contours. Record which source face reached addFan.
-- Evidence: A fan used after an impasse can fill the exterior of a concave polygon.
+- Next: Expose the source mesh and face of a fallback from FBX, USD and Blender imports.
+  Compare coverage and per-corner seams for bridged and self-intersecting contours.
+- Evidence: OBJ can report or reject a fallback with `ImportOptions.onPolygonFallback`.
+  An approximate fan can fill the exterior of a concave polygon.
 - Done when: Compare signed area, winding, per-corner seams and coverage against a trusted
   tessellation for simple polygons. Diagnose ambiguous geometry and allow strict cooks to reject
   lossy recovery.
@@ -449,16 +450,12 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.039 — Reproduce cooked outputs across build workers
 
 - Tags: #test #validate #build #3d #streaming
-- Progress: 60 CPU texture packs (RGBA8, BC7, cutout coverage, BC5 normals and mixed
-  color/data mips) had identical keys and pack hashes across two source roots and Linux
-  Release and DevMode builds. For identical BC5/BC4 normal planes, a second format profile
-  without BC7 now reuses the existing packs. The replay went from two duplicate publications
-  to zero and preserved the original BC7-capable profile's key.
-- Next: Vary buildIdentity, cooker version, simplifier, target format and decoder independently
-  on Linux and Windows. Audit raw structure bytes for padding, byte order and floating point
-  differences. Compare 1, 2, 4 and 8 workers.
-- Evidence: Mesh and texture recipes include the SWC build. Several mesh parameters use the
-  bytes of native records.
+- Next: Repeat the texture replay on Windows and with eight runtime workers. Vary the SWC
+  build, cooker version, simplifier, target format and decoder independently, and audit mesh
+  recipe records for padding, byte order and floating point differences.
+- Evidence: CPU texture keys and packs matched across source roots, Linux Release and DevMode
+  builds and one, two or four runtime workers. BC5/BC4 normal packs share a key across unused
+  fallback formats. Several mesh recipe parameters use the bytes of native records.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
@@ -522,3 +519,59 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   mip and motion flicker alongside build time, bytes, upload, transient memory and GPU duration.
   Select per-target defaults only at equal quality.
 - Related: std.prism.import.029, std.prism.geometry.117, std.prism.streaming.018
+
+### std.prism.import.044 — Open Unreal editor scenes through Prism
+
+- Tags: #feature #conformance #api #3d
+- Next: Extract the editor reader and its report from Scope into a Prism-owned importer with
+  explicit mount, cancellation, progress and resource ownership options. Exercise .umap, .uproject
+  and supported .uasset entries from a headless client.
+- Done when: Scene loading, a headless cook and Scope share one implementation and diagnostics. A
+  client without Gui, Scope, Unreal or a native Oodle library can open the supported Kraken corpus.
+  Closing, replacing or cancelling a scene releases its files after the last reader.
+- Related: app.scope.model.015, app.scope.model.017, app.scope.model.038, std.prism.validation.017.
+
+### std.prism.import.045 — Publish Unreal cells progressively to the active world
+
+- Tags: #feature #memory #concurrency #startup #3d #streaming
+- Next: Index actor descriptors, bounds, layer state, references and proxies before decoding mesh
+  and texture payloads. Queue the camera cell first and move the camera across a loaded and an
+  unloaded boundary during import.
+- Done when: A navigable proxy frame appears before the full dependency traversal finishes. Source
+  and HLOD exchange without gaps or double draws, shared assets survive adjacent cell eviction and
+  stale jobs cannot publish after a map change.
+- Related: app.scope.model.022, app.scope.model.035, std.prism.import.037.
+
+### std.prism.import.046 — Bound peak staging cost for dense Unreal sources
+
+- Tags: #optim #robustness #memory #3d #streaming
+- Next: Measure the largest single mesh and texture across mapped package, decompression,
+  MeshDescription expansion, tangents, channel packing, staging, cook, upload and GPU residency.
+  Repeat on disk and tmpfs with two simultaneous opens, cancellation and insufficient scratch
+  space.
+- Done when: Peak bytes and outstanding work respect declared host, staging and device budgets. A
+  resource larger than a budget is chunked or reported before exceeding it. Refusal, cancellation,
+  crash recovery and reopening leave no orphaned files or broken references.
+- Related: std.prism.import.002, std.prism.import.003, app.scope.model.035.
+
+### std.prism.import.047 — Reuse Unreal source cooks across opens and edits
+
+- Tags: #feature #robustness #build #3d #streaming
+- Next: Key geometry, textures and material products by source identity, content, dependent
+  exports, relevant custom versions, import settings and cook profile. Reopen after moving a
+  project, changing one shared material parent and replacing a bulk sidecar.
+- Done when: Warm opens skip unchanged source decodes despite random temporary names. Only affected
+  consumers change. A cancelled rebuild or corrupt cache cannot replace the last complete revision.
+  A packaged Prism world plays without its original Unreal installation.
+- Related: std.prism.import.039, std.prism.import.041, std.prism.import.042.
+
+### std.prism.import.048 — Validate untrusted Unreal dependency graphs before allocation
+
+- Tags: #test #security #robustness #archive #3d
+- Next: Mutate package tables, compressed lengths, source dimensions, section counts, external
+  actor links, soft paths, recursive material functions and plugin mounts in small local fixtures.
+  Include cycles, truncated mapped files and reparse points.
+- Done when: No read escapes selected content roots. Work, recursion, allocations and diagnostics
+  are bounded. Invalid inputs return a located error without a hang, crash, implicit download or
+  execution of project code.
+- Related: app.scope.model.018, app.scope.model.038, std.prism.import.046.

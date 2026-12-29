@@ -15,7 +15,9 @@ impl ViewportImageTile
     {
         if .renderer and .texture.isValid()
         {
-            .renderer.removeTexture(ref .texture)
+            var texture = .texture
+            .texture = {}
+            .renderer.removeTexture(ref texture)
         }
     }
 }

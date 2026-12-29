@@ -56,6 +56,7 @@ impl PropertiesCtrl
     // Creates a property editor and its requested navigation controls.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, flags = PropertiesCtrlFlags.SectionNavigation, id: maybe WndId = null)->*PropertiesCtrl
+        where result from parent
     {
         with let ed = Wnd.create!{PropertiesCtrl}(parent, "", position, id)
         {

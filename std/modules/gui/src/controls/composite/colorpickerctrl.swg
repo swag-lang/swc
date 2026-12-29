@@ -175,6 +175,7 @@ impl ColorPickerCtrl
     // Creates a color picker with channel planes, numeric editors, and an eyedropper.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle, flags = ColorPickerFlags.All, id: maybe WndId = null)->*ColorPickerCtrl
+        where result from parent
     {
         Swag.assert(parent != null)
         var pos = position

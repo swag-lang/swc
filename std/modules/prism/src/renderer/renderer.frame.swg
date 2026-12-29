@@ -758,7 +758,7 @@ private impl Renderer
         // While a frame owns the streamer, use only its observation at a safe boundary.
         // A scene job may change the catalog before that frame makes a new observation.
         slot.streamingIdle.reset()
-        let streamingIdle = not prepareScene and (inFlight ? previous.streamingIdle.isRaised() : .streamingAllowsOverlap())
+        let streamingIdle = not prepareScene and (inFlight ? previous.streamingIdle.isRaised() : .streamingAllowsOverlap(ref request.settings))
         if streamingIdle
         {
             discard slot.streamingIdle.raise()
@@ -857,6 +857,11 @@ private impl Renderer
                 try renderer.publishStreaming(profiler, viewDemandOnly)
             }
 
+            if not picking and input.settings.virtualTextureStreaming
+            {
+                try renderer.admitVirtualBaseColorPages(Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1))
+            }
+
             scope
             {
                 let requesting = profiler.beginJob("Request visible assets")
@@ -864,7 +869,7 @@ private impl Renderer
                 renderer.requestVisibleAssets(world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler)
             }
 
-            if not slot.streamingIdle.isRaised() and renderer.streamingAllowsOverlap()
+            if not slot.streamingIdle.isRaised() and renderer.streamingAllowsOverlap(ref input.settings)
             {
                 discard slot.streamingIdle.raise()
             }
@@ -988,8 +993,16 @@ private impl Renderer
     }
 
     // Checks the streaming controllers only at a frame boundary.
-    mtd streamingAllowsOverlap()->bool
-        => (not .meshStreaming and not .imageStreaming) or (not .hasStreamingDemand() and not .streamingNeedsService())
+    mtd streamingAllowsOverlap(settings: *const RenderSettings)->bool
+    {
+        // Publishing a virtual page at handover can invalidate the shadow and material preparation.
+        if settings.virtualTextureStreaming and .canStreamVirtualBaseColor()
+        {
+            return false
+        }
+
+        return (not .meshStreaming and not .imageStreaming) or (not .hasStreamingDemand() and not .streamingNeedsService())
+    }
 
     // Reports whether the preparation of a frame with `settings` may run beside the recording of
     // the frame before: when that frame's settings, environment, probe volume and screen-space

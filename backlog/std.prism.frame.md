@@ -382,18 +382,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   red/green atlas fixture renders the same pixels after incremental transfer and full extraction.
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
-- Related: std.prism.frame.002, std.prism.frame.020
-
-### std.prism.frame.020 — Scope game entity references to a world lifetime
-
-- Tags: #feature #test #robustness #api #3d
-- Progress: InstanceReference pairs the handle with a world lifetime that survives hand-off
-  relays and change-ring resets. Independent worlds, copies and re-extraction reject the old
-  reference even when the slot and generation match. Picking records the reference at capture,
-  and reusing a view for another world restarts its histories.
-- Next: Run the same delayed references through a host command queue and presented-frame picks.
-  Exercise CullRecord's 24-bit generation field at wrap.
-- Related: std.prism.frame.002, std.prism.frame.017, std.prism.import.033
+- Related: std.prism.frame.002
 
 ### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
 
@@ -432,7 +421,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.020, std.prism.frame.025, std.prism.frame.026
+- Related: std.prism.frame.025, std.prism.frame.026
 
 ### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
 

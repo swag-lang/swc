@@ -71,20 +71,21 @@ internal impl RenderCamera
         let pixels = Math.max(cast(f32, frame.outputWidth) * 0.5 * projection.m[0, 0],
                               cast(f32, frame.outputHeight) * 0.5 * projection.m[1, 1])
         if not eye.isFinite() or not Math.isFinite(pixels) or not isFiniteMatrix(output) or
-           not Math.isFinite(det) or det == 0 or not isFiniteMatrix(output.inverted())
+           not Math.isFinite(det) or det == 0 or not isFiniteMatrix(output.invertedWithDeterminant(det))
         {
             fail hostCameraError("a finite invertible view projection", viewNumber)
         }
 
-        frame.view       = view
-        frame.projection = projection
-        frame.eye        = eye
-        frame.forward    = -back
-        frame.right      = right
-        frame.nearPlane  = nearPlane
-        frame.farPlane   = farPlane
-        frame.lens       = orthographic ? {nearPlane, farPlane - nearPlane} : {}
-        frame.lodPixels  = pixels
+        frame.view             = view
+        frame.projection       = projection
+        frame.outputProjection = output
+        frame.eye              = eye
+        frame.forward          = -back
+        frame.right            = right
+        frame.nearPlane        = nearPlane
+        frame.farPlane         = farPlane
+        frame.lens             = orthographic ? {nearPlane, farPlane - nearPlane} : {}
+        frame.lodPixels        = pixels
     }
 }
 

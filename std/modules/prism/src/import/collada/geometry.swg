@@ -379,8 +379,13 @@ impl GeometryReader
             {
             case "polylist":
                 var next = 0_u64
-                for count in counts
+                for count, face in counts
                 {
+                    if face % CancellationBatch == CancellationBatch - 1
+                    {
+                        try checkImportCancellation("COLLADA")
+                    }
+
                     if count < 0 or cast(u64, count) > total - next
                     {
                         fail invalidError("COLLADA polygons of geometry \"%\" have more corners than indices", shown(geometry.name))
@@ -397,6 +402,11 @@ impl GeometryReader
             case "triangles":
                 for face in total / 3
                 {
+                    if face % CancellationBatch == CancellationBatch - 1
+                    {
+                        try checkImportCancellation("COLLADA")
+                    }
+
                     let first = face * 3 * inputs.stride
                     try .addFace(ref part, ref inputs, [first, first + inputs.stride, first + 2 * inputs.stride])
                 }

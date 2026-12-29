@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -114,6 +115,7 @@ struct Scene
         decals:             Array!{Decal}                 // World-space projections in paint order, last on top.
         waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:            Array!{Camera}                // Cameras placed by nodes.
+        drawAtmosphere:     bool                          // Use atmospheric directional lights to shade the visible sky.
         environmentIntensity: f32 = 1                    // Authored multiplier of the environment light, linear and nonnegative.
         environment:        Pixel.Image                   // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.

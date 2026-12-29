@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core, Core.Math
@@ -56,6 +57,9 @@ impl SceneReader
     //
     // `clip` receives the weights of the targets of a patch whose points are animated.
     mtd readPatch(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
+        where ends any SceneBuilder.scene.ignoredExtensions
+        where ends clip
+        where waits
     {
         var result: #returntype
         let builder = .builder

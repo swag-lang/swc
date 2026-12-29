@@ -61,6 +61,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
   XCB or Win32 window before opening a logical device. The result carries both headless and
   window requirements. The XCB fixture compares discovery with the adapter selected at startup.
+- Progress: Headless and window discovery accept `VulkanDeviceOptions` and apply its hardware,
+  queue and core requirements. The Lavapipe fixtures report the hardware prerequisite for
+  the software adapter both headless and on XCB. Selecting its UUID with the same requirement
+  produces the typed `NoHardwareDevice` startup error.
 - Progress: Discovery lists each adapter's advertised device extensions and specification
   revisions. An opened device lists the names enabled at creation. The native fixture compares
   the advertised facts with the physical query and checks that every enabled name is available.
@@ -345,6 +349,14 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   retain diagnostic histories from their own callbacks. Messages carry the recorder's
   monotonic tick and host thread. The native fixture checks that the debug callback records a
   timestamp inside the submitting call and identifies that thread.
+- Progress: Headless device opening can copy its startup validation report to the caller
+  before a failed attempt releases the device. A loader fixture emits a diagnostic during
+  `vkCreateInstance` and returns the original `NoDriver` startup error. The caller retains the
+  diagnostic's text, ID, severity and timestamp after cleanup and through a later attempt.
+  An owned `Prism.View` publishes that snapshot with its startup result. The host can read
+  `startupValidationReport()` after the background worker fails and keep the messages after
+  closing the view. A native run with a missing Vulkan driver manifest retains the loader's
+  diagnostic while the view retires its outstanding frame requests with `NoDriver`.
 - Evidence: Two threads concurrently post 96 labeled Vulkan messenger diagnostics while
   the host snapshots the same device. The final report keeps 64 records, insertion order
   and each writer's identity. The earlier 16-record snapshot retains its text and labels
@@ -392,6 +404,13 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   batch counts and no synchronization diagnostics. The automatic-allowance p95 through
   CPU graph join was 17.38 ms on the caller and 19.47 ms on the executor. The standalone
   control measured 17.94 and 19.71 ms in the same block.
+- Evidence: A second headless Lavapipe block matched 6,000 ticks with synchronization
+  validation enabled, three pool workers, two Lavapipe workers and equal batch counts.
+  The paired report separated 1,000 main-only and 200 main-and-map ticks per mode.
+  With the automatic allowance, the executor changed the median last-submit-to-join
+  interval by +49.3 µs and +56.6 µs respectively. The full commit-to-ticket-observation
+  changes were +382.4 µs and +441.6 µs. The standalone control's full interval changed by
+  +32.8 µs and −168.2 µs. Each value is the median of the two pair medians.
 - Done when: Publish p50/p95/p99 CPU critical path, locks, driver calls, whole GPU span,
   committed memory, presentation latency and slow frame traces. Record driver, clocks, thermals,
   enabled paths and unavailable counters. Set regression budgets from repeated runs on

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Collada
 
 using Core, Core.Math, Prism.Usd
@@ -272,6 +273,7 @@ impl MorphBinding
 // The nodes that joints can name, found once for each skeleton.
 struct JointFinder
 {
+    #[Swag.View]
     document: *const Document
 
     private

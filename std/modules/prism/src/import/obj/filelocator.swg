@@ -12,6 +12,7 @@ struct FileLocator
 {
     baseDirectory: String
     package:       maybe *const ZipPackage     // Holds the files in place of the directory.
+    sawAmbiguity:  bool     // Whether a name matched several files that differ from it in case only.
 
     // Entries of each directory searched without regard to case, by path relative to the base.
     private listings: HashTable!{String, Array!{String}}
@@ -130,6 +131,7 @@ impl FileLocator
             matches += 1
         }
 
+        .sawAmbiguity = .sawAmbiguity or matches > 1
         return matches == 1 ? result : String{}
     }
 }

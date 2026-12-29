@@ -2340,7 +2340,85 @@ impl MemoryChecker
         }
 
         .storeGoal = goal
+        if .showsElementBlock(store, ref goal)
+        {
+            // Its callers cannot tell which element this is: a function whose body they do not read is refused.
+            .blockViews |= 1_u64 << Math.min(goal.index, 63)
+            let signature = .signatures!.of(.index)
+            if not signature.isInferred or signature.isValue
+            {
+                .report(.StrictErrEscapingView, store.at)
+                return
+            }
+        }
+
         .judgeStoreIn(store, ref goal)
+    }
+
+    // Returns whether a store gives an element of a parameter a view of a block that the object of this parameter owns. One object stands for
+    // all the elements, so that no caller can tell from what the parameter shows that one element shows another.
+    private mtd showsElementBlock(store: *const MemoryStore, goal: *const MemoryRoot)->bool
+    {
+        if not (goal.flags & .Param) or goal.index >= .info!.paramCount
+        {
+            return false
+        }
+
+        // A call that has this effect passes it on to the parameter that receives what it writes.
+        if store.callee != NoValue and .signatures!.of(store.callee).blockViews != 0
+        {
+            return true
+        }
+
+        let words  = ref .graph.words
+        let target = .graph.find(store.target.region)
+        let source = .graph.find(store.source)
+        let program = unwrap .program
+        let types   = ref program.types
+        var type    = types.plainOf(program.params[.info!.firstParam + goal.index].type)
+        if types.kindOf(type) == .Pointer
+        {
+            type = types.plainOf(types.get(type).element)
+        }
+
+        let kind      = types.kindOf(type)
+        var isElement = kind == .Slice or kind == .BlockPointer or kind == .Array
+        for ref word in words where word.use == .Owned
+        {
+            isElement = isElement or .graph.find(word.target) == target
+        }
+
+        // The blocks that the elements own: what one of them owns is in the same region as what the others own.
+        var isBlock: bool
+        var at = .graph.regions[target].firstWord
+        while at != NoValue
+        {
+            if words[at].use == .Owned
+            {
+                isBlock = isBlock or .graph.find(words[at].target) == source
+            }
+
+            at = words[at].next
+        }
+
+        if not isBlock or not isElement
+        {
+            return false
+        }
+
+        // A value that moves takes its blocks along: only a view shows one.
+        at = .graph.regions[target].firstWord
+        while at != NoValue
+        {
+            if words[at].offset == store.target.first and words[at].use == .Owned
+            {
+                return false
+            }
+
+            at = words[at].next
+        }
+
+        return true
     }
 
     // Judges a store for the other places that it can go to, when a choice, or what a call gave, can be one of several: a clause for the nearest
@@ -3019,6 +3097,12 @@ impl MemoryChecker
 
             // An object behind a sealed interface keeps nothing of a caller: the one that holds the interface takes it to show nothing of
             // its own. What a whole object shows of itself stays its own.
+            // What `showsElementBlock` found is told by the signature.
+            if goal.index == root.index and .showsElementBlock(store, goal)
+            {
+                continue
+            }
+
             let sealed = .breaksSeal(store, goal) ? .sealedBy(store, goal) : Native.Invalid
             if sealed != Native.Invalid and (goal.index != root.index or not .isSealedParam(goal.index))
             {

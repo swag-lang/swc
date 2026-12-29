@@ -117,11 +117,11 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             {
                 sampleMaterials.add(channel.target)
                 let material = unwrap pose.material(channel.target)
-                Console.println("Sequence shader ", scene.materials[channel.target].name, " parameters ", material.materialShaderParameters)
+                Console.println("Sequence shader ", scene.materials[channel.target].name, " parameters ", material.materialShaderParameters, " extra ", material.extraShaderParameters)
             }
         }
         Console.println("Sequence shader channels ", shaderChannels)
-        Console.println("Sequence environment intensity ", pose.environmentIntensity())
+        Console.println("Sequence environment intensity ", pose.environmentIntensity(), " visible atmosphere ", scene.drawAtmosphere)
         for channel in clip.channels where channel.path.isTransform()
         {
             let transform = pose.nodePose(channel.target)
@@ -241,6 +241,17 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         }
 
         settings.volumetricFog.enabled = scene.fog.density > 0
+        if Env.variable("SWAGSCOPE_TEST_UNREAL_GEOMETRY_PREVIEW") == "1"
+        {
+            // Inspect the imported geometry and textures on a software Vulkan adapter before
+            // tracing indirect light or preparing long-distance shadow maps.
+            settings.globalIllumination.enabled = false
+            settings.screenSpace.enabled = false
+            settings.shadows.enabled = false
+            settings.volumetricFog.enabled = false
+            settings.bloom.intensity = 0
+        }
+
         opened.skyAppearance.apply(ref settings)
 
         if scene.environment.isValid()

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -20,6 +21,17 @@ enum MotionSlot: u32
     NearPlane
     FarPlane
     LightIntensity
+    LightExposure
+    LightColorR
+    LightColorG
+    LightColorB
+    ConeAngle
+    PenumbraAngle
+    ApertureHorizontal
+    ApertureVertical
+    OrthoWidth
+    FilmOffsetX
+    FilmOffsetY
     Count
 }
 
@@ -85,6 +97,8 @@ impl AnimationStore
     }
 
     mtd add(kind: CurveKind, name: string)->u32 fail
+        where .names keeps name
+        where ends .items
     {
         if name.count == 0 or .names.contains(name)
         {
@@ -113,11 +127,6 @@ impl AnimationStore
 
     mtd const publish(document: *Document, scene: *Scene, output: [..] const u32, zUp: bool, maxNodes: u64) fail
     {
-        if .items.isEmpty()
-        {
-            return
-        }
-
         var baker = AnimationBaker{store: me, document: document, scene: scene, zUp: zUp, maxNodes: maxNodes}
         try baker.build(output)
     }

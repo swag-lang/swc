@@ -643,7 +643,7 @@ impl MemoryChecker
     private mtd canGiveView(callee: u32)->bool
     {
         let signature = callee != NoValue ? .signatures!.of(callee) : null
-        if signature == null or signature.isInferred and not signature.isFound
+        if signature == null or signature.isInferred and not signature.isFound or signature.blockViews != 0
         {
             return true
         }

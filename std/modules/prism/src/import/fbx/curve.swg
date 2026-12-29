@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Fbx
 
 using Core, Core.Math
@@ -59,6 +60,7 @@ private const LastKeyVersion = 4005_s64
 // Reads the list of values that holds the keys of a take.
 private struct KeyReader
 {
+    #[Swag.View]
     graph:   *const ObjectGraph
     object:  u32
     element: u32

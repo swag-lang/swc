@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core
@@ -30,6 +31,7 @@ private func setOf(items: [..] const String)->HashSet!{String}
 // Reorders `items` as `order` lists them. An item that `order` does not name stays behind the one
 // it follows.
 func reorderItems(items: *Array!{String}, order: [..] const String)
+    where ends items
 {
     if order.count == 0 or items.isEmpty()
     {

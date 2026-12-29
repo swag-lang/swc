@@ -38,6 +38,7 @@ private struct BuiltMesh
     clusters:  Array!{Cluster}
     targets:   Array!{ShapeTarget}
     ownJoint:  bool     // Whether vertices follow the node placing the mesh.
+    sameGeometry: u32      // Entry of the same geometry built before this one, or `Missing`.
 }
 
 // The geometry of a mesh for one list of materials, before its materials join the scene.
@@ -87,6 +88,7 @@ struct SceneBuilder
     materials:  MaterialLibrary
     budget:     MeshBudget
     built:      Array!{BuiltMesh}
+    builtOf:    HashTable!{u32, u32}     // Latest entry of `built` of each geometry.
     placements: Array!{Placement}
     morphs:     Array!{MorphPlacement}
     slots:      u64     // Material slots the distinct meshes hold.
@@ -429,9 +431,10 @@ impl SceneBuilder
     // once for all the models that share both. Model `index` places it.
     private mtd meshOf(index, object: u32, slots: Array!{u32})->u32 fail
     {
-        for ref existing, known in .built where isSameMesh(existing.geometry, existing.materials, object, slots)
+        let known = .findBuilt(object, slots)
+        if known != Missing
         {
-            return cast(u32, known)
+            return known
         }
 
         .slots += slots.count
@@ -474,8 +477,29 @@ impl SceneBuilder
             .scene.meshes.add(#move mesh)
         }
 
-        .built.add(#move result)
-        return cast(u32, .built.count - 1)
+        let added = .addBuilt(#move result)
+        return added
+    }
+
+    // Returns the index in `built` of geometry `object` with the materials in `slots`, or `Missing`.
+    private mtd const findBuilt(object: u32, slots: Array!{u32})->u32
+    {
+        var known = .builtOf.getOrDefault(object, Missing)
+        while known != Missing and .built[known].materials != slots
+        {
+            known = .built[known].sameGeometry
+        }
+
+        return known
+    }
+
+    private mtd addBuilt(mesh: #move BuiltMesh)->u32
+    {
+        let index = cast(u32, .built.count)
+        mesh.sameGeometry = .builtOf.getOrDefault(mesh.geometry, Missing)
+        .builtOf[mesh.geometry] = index
+        .built.add(#move mesh)
+        return index
     }
 
     // Builds the polylines of geometry `object`, drawn with the first of the materials in `slots`,
@@ -516,8 +540,8 @@ impl SceneBuilder
             .scene.meshes.add(#move mesh)
         }
 
-        .built.add(#move result)
-        return cast(u32, .built.count - 1)
+        let added = .addBuilt(#move result)
+        return added
     }
 
     // Returns the built shape of geometry `object`, made ahead when it could be. The budget always
@@ -622,7 +646,7 @@ impl SceneBuilder
     // Reports whether the mesh of `object` with `slots` is built or about to be.
     private mtd const isKnown(object: u32, slots: Array!{u32})->bool
     {
-        for ref existing in .built where isSameMesh(existing.geometry, existing.materials, object, slots)
+        if .findBuilt(object, slots) != Missing
         {
             return true
         }

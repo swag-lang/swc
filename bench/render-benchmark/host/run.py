@@ -15,6 +15,12 @@ CHANGING_ALLOWANCE_MODES = (*MODES, 'shared-changing')
 ALLOWANCE_ORDER = (1, 2, 0)
 ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
+NATIVE_BASE_TIMINGS = ('recording scope end', 'tickets observed')
+NATIVE_TIMINGS = {
+    2: NATIVE_BASE_TIMINGS,
+    3: ('last list recorded', *NATIVE_BASE_TIMINGS),
+    5: ('last list recorded', 'recording scope end', 'last submit scope end', 'graph join', 'tickets observed'),
+}
 PARTITIONS = 8
 PARTITION_TIMINGS = ('Animation dispatch', 'Physics dispatch', 'Animation work', 'Physics work')
 RECORDING_VIEWS = ('Main', 'Map')
@@ -80,7 +86,7 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
                cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
                cadence_budget_bursts=False, submission_executor=False, native_family=False, timeout=None,
-               sparse_reader_cadence=False):
+               sparse_reader_cadence=False, cadence_recovery_bursts=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -88,6 +94,7 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_CADENCE_CONTENTION=str(int(cadence_contention)),
                PRISM_HOST_CADENCE_BUDGET_PAUSE=str(int(cadence_budget_pause)),
                PRISM_HOST_CADENCE_BUDGET_BURSTS=str(int(cadence_budget_bursts)),
+               PRISM_HOST_CADENCE_RECOVERY_BURSTS=str(int(cadence_recovery_bursts)),
                PRISM_HOST_CHANGING_ALLOWANCE=str(int(changing_allowance)),
                PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)), PRISM_HOST_NATIVE_FAMILY=str(int(native_family)),
                PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
@@ -326,9 +333,10 @@ def recording_estimates(log, replay):
 
 
 def native_scheduling_samples(log, replay):
-    _, modes = replay
+    clock, modes = replay
     by_mode = {mode: {} for mode in modes}
     list_ends = {}
+    boundaries = {}
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('host list end '):
             mode, tick, recorded = map(int, line.split()[3:])
@@ -336,6 +344,12 @@ def native_scheduling_samples(log, replay):
             if key in list_ends or recorded <= 0:
                 raise ValueError(f'{log}: invalid command-list end for {key}')
             list_ends[key] = recorded
+        elif line.startswith('host submit boundary '):
+            mode, tick, submitted, joined = map(int, line.split()[3:])
+            key = mode, tick
+            if key in boundaries or not 0 < submitted <= joined:
+                raise ValueError(f'{log}: invalid native submit or join for {key}')
+            boundaries[key] = submitted, joined
         elif line.startswith('host native '):
             mode, tick, scope_end, observed = map(int, line.split()[2:])
             if mode not in by_mode or tick in by_mode[mode] or not 0 < scope_end <= observed:
@@ -344,16 +358,28 @@ def native_scheduling_samples(log, replay):
 
     if any(by_mode[mode].keys() != ticks.keys() for mode, ticks in modes.items()):
         raise ValueError(f'{log}: incomplete native scheduling trace')
-    if list_ends:
+    if list_ends or boundaries:
         expected = {(mode, tick) for mode, ticks in modes.items() for tick in ticks}
         if list_ends.keys() != expected:
             raise ValueError(f'{log}: incomplete command-list end trace')
+        if boundaries and boundaries.keys() != expected:
+            raise ValueError(f'{log}: incomplete native submit and join trace')
         for mode, ticks in by_mode.items():
             for tick, (scope_end, observed) in ticks.items():
-                recorded = list_ends[mode, tick]
+                key = mode, tick
+                recorded = list_ends[key]
                 if recorded > scope_end:
-                    raise ValueError(f'{log}: command-list end is after its recording scope for {(mode, tick)}')
-                ticks[tick] = recorded, scope_end, observed
+                    raise ValueError(f'{log}: command-list end is after its recording scope for {key}')
+                submitted_joined = boundaries.get(key, ())
+                if submitted_joined:
+                    _, _, simulated, _, finished = modes[mode][tick]
+                    expected_join = (finished - simulated) * 1_000_000_000 // clock
+                    if submitted_joined[1] != expected_join:
+                        raise ValueError(f'{log}: native graph join disagrees with the host tick for {key}')
+                sample = (recorded, scope_end, *submitted_joined, observed)
+                if sample != tuple(sorted(sample)):
+                    raise ValueError(f'{log}: native timings are out of order for {key}')
+                ticks[tick] = sample
     return 1_000_000_000, by_mode
 
 
@@ -987,16 +1013,47 @@ def report_submission_trace(replays, modes, executor):
             print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
 
 
-def report_native_scheduling(replays, modes, owner=''):
+def native_scheduling_metrics(replays):
     widths = {len(row) for _, replay in replays for ticks in replay.values() for row in ticks.values()}
-    metrics = ('recording scope end', 'tickets observed')
-    if widths == {3}:
-        metrics = ('last list recorded', *metrics)
-    elif widths != {2}:
+    if len(widths) != 1 or not widths <= NATIVE_TIMINGS.keys():
         raise ValueError('native scheduling rounds do not share the same recording timestamps')
+    return NATIVE_TIMINGS[widths.pop()]
+
+
+def report_native_scheduling(replays, modes, owner=''):
     prefix = f'{owner} native scheduling' if owner else 'Native scheduling'
     print(f'\n{prefix}, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
-    report(replays, modes, metrics, percentiles=(0.5, 0.95, 0.99))
+    report(replays, modes, native_scheduling_metrics(replays), percentiles=(0.5, 0.95, 0.99))
+
+
+def report_paired_native(caller, executor, modes):
+    boundaries = ('commit', *native_scheduling_metrics(caller + executor))
+    metrics = [f'{start} to {end}' for start, end in zip(boundaries[:-1], boundaries[1:], strict=True)]
+    metrics.append('commit to tickets observed')
+    paired = []
+    for (clock_a, control), (clock_b, candidate) in zip(caller, executor, strict=True):
+        if clock_a != clock_b or control.keys() != candidate.keys():
+            raise ValueError('native submission pair has different clocks or scheduling modes')
+        differences = {}
+        for mode, ticks in control.items():
+            if ticks.keys() != candidate[mode].keys():
+                raise ValueError(f'native submission pair has different ticks for mode {mode}')
+            differences[mode] = {}
+            for tick, sample in ticks.items():
+                endpoints = [b - a for a, b in zip(sample, candidate[mode][tick], strict=True)]
+                intervals = tuple(after - before
+                                  for before, after in zip((0, *endpoints[:-1]), endpoints, strict=True))
+                differences[mode][tick] = (*intervals, endpoints[-1])
+        paired.append((clock_a, differences))
+
+    for with_map in (False, True):
+        filtered = [(clock, {mode: {tick: row for tick, row in ticks.items() if (tick % MAP_INTERVAL == 0) == with_map}
+                             for mode, ticks in replay.items()}) for clock, replay in paired]
+        count = sum(len(replay[0]) for _, replay in filtered)
+        views = 'Main and map' if with_map else 'Main only'
+        print(f'\n{views}, {count:,} matched ticks per mode. Executor minus caller in microseconds. '
+              'Median of pair p50 / p95 / p99.')
+        report(filtered, modes, metrics, percentiles=(0.5, 0.95, 0.99))
 
 
 def compare_scheduling_work(caller, executor, context):
@@ -1076,6 +1133,8 @@ def compare_submission_executors(artifact, output, args):
         report_submission_trace(dispatch[executor], modes, executor)
         if native[executor]:
             report_native_scheduling(native[executor], modes, label)
+    if native[False]:
+        report_paired_native(native[False], native[True], modes)
 
 
 def main():
@@ -1103,8 +1162,11 @@ def main():
                         help='compare secondary view ordering with aligned refreshes and one available slot')
     parser.add_argument('--cadence-budget-pause', action='store_true',
                         help='suspend secondary admissions for 24 ticks and report recovery')
-    parser.add_argument('--cadence-budget-bursts', action='store_true',
-                        help='compare regular secondary slots with bursts on and after aligned deadlines')
+    cadence_bursts = parser.add_mutually_exclusive_group()
+    cadence_bursts.add_argument('--cadence-budget-bursts', action='store_true',
+                                help='compare regular secondary slots with bursts on and after aligned deadlines')
+    cadence_bursts.add_argument('--cadence-recovery-bursts', action='store_true',
+                                help='redistribute eight secondary slots across the first eight wakes after a 24-tick pause')
     parser.add_argument('--retirement-stalls', action='store_true',
                         help='pause view admissions and correlate consecutive replaced requests')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
@@ -1143,6 +1205,8 @@ def main():
         parser.error('--cadence-budget-pause requires the cadence scenario')
     if args.cadence_budget_bursts and args.scenario != 'cadence':
         parser.error('--cadence-budget-bursts requires the cadence scenario')
+    if args.cadence_recovery_bursts and args.scenario != 'cadence':
+        parser.error('--cadence-recovery-bursts requires the cadence scenario')
     if args.retirement_stalls and args.scenario != 'view-retirement':
         parser.error('--retirement-stalls requires the view-retirement scenario')
     output = args.output.resolve()
@@ -1157,7 +1221,8 @@ def main():
         log = output / f'{args.scenario}.log'
         run_replay(artifact, log, args.workers, native_cadence=args.native_cadence, cadence_gaps=args.cadence_gaps,
                    cadence_contention=args.cadence_contention, cadence_budget_pause=args.cadence_budget_pause,
-                   retirement_stalls=args.retirement_stalls, cadence_budget_bursts=args.cadence_budget_bursts)
+                   retirement_stalls=args.retirement_stalls, cadence_budget_bursts=args.cadence_budget_bursts,
+                   cadence_recovery_bursts=args.cadence_recovery_bursts)
         rows = [line for line in log.read_text(encoding='utf-8').splitlines() if line.startswith('| ')]
         if rows:
             print('\n'.join(rows).replace('\n| Mode |', '\n\n| Mode |'))

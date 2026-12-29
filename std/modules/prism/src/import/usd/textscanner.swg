@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core, Core.Errors

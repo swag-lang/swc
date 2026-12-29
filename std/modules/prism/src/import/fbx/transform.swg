@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Fbx
 
 using Core, Core.Math

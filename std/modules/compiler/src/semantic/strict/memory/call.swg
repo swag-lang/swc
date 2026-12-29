@@ -240,6 +240,12 @@ impl MemoryChecker
         .isTelling = not signature.isInferred and unit.isOfModule() and unit.isStrict
         defer .isTelling = false
 
+        // The elements of an object that it receives can show the blocks of this object.
+        for i in params.count where signature.blockViews & 1_u64 << Math.min(i, 63) != 0
+        {
+            .keepOwnBlocks(at, params[i], callee)
+        }
+
         // What it keeps.
         for ref clause in signature.clauses where clause.kind == .Keeps
         {
@@ -1150,9 +1156,8 @@ impl MemoryChecker
         }
     }
 
-    // Lists what the views of an object show, when it has nothing else than views and plain data. Returns false for an object that owns a block,
-    // which can have a view of that block: the object is then what it can keep. One without such a block cannot show itself, since the
-    // function that would give it a view of its own fields is refused.
+    // Lists what the views of an object show: what it can keep of itself, beside the blocks that it owns, which the signature of the callee
+    // tells about. Returns false when the object has something else than views and owned blocks.
     private mtd listOwnViews(target: MemoryPlace, places: *Array!{MemoryPlace})->bool
     {
         if target.type == Native.Invalid
@@ -1164,19 +1169,67 @@ impl MemoryChecker
         .listWords(target.type, 0, ref words)
         for word in words
         {
-            if word.use != .View or word.offset == AnyOffset or word.type == Native.Invalid or word.target == Native.Invalid
+            if word.use != .View and word.use != .Owned or word.offset == AnyOffset or word.type == Native.Invalid or word.target == Native.Invalid
             {
                 return false
             }
         }
 
-        for word in words
+        for word in words where word.use == .View
         {
             let shown = .graph.words[.graph.wordAt(target.region, shifted(target.first, word.offset), ref .types)]
             places.add({region: shown.target, first: shown.shift, type: word.target})
         }
 
         return true
+    }
+
+    // Leaves in each view of an object, also in what it owns, a view of each block that it owns.
+    private mtd keepOwnBlocks(at: u32, object: MemoryPlace, callee: u32)
+    {
+        if object.region == NoValue or object.type == Native.Invalid
+        {
+            return
+        }
+
+        // A slice and a pointer show the object.
+        let types = ref .program!.types
+        var first = object
+        let kind  = types.kindOf(types.plainOf(object.type))
+        if kind == .Slice or kind == .Pointer or kind == .BlockPointer
+        {
+            let shown = .graph.words[.graph.wordAt(object.region, object.first, ref .types)]
+            first     = {region: shown.target, first: shown.shift, type: types.get(types.plainOf(object.type)).element}
+        }
+
+        var places: Array!{MemoryPlace}
+        var blocks: Array!{MemoryPlace}
+        places.add(first)
+        var i = 0_u64
+        while i < places.count and places.count < 32
+        {
+            let place = places[i]
+            i += 1
+            var words: Array!{AddressWord}
+            .listWords(place.type, 0, ref words)
+            for word in words where word.use == .Owned and word.offset != AnyOffset and word.type != Native.Invalid
+            {
+                let shown = .graph.words[.graph.wordAt(place.region, shifted(place.first, word.offset), ref .types)]
+                let block = MemoryPlace{region: shown.target, first: shown.shift, type: word.target}
+                blocks.add(block)
+                places.add(block)
+            }
+        }
+
+        if blocks.isEmpty()
+        {
+            return
+        }
+
+        for place in places
+        {
+            .keep(at, place, blocks.toSlice(), callee, KeptAt.Any)
+        }
     }
 
     // Leaves in a place of the caller the views that the callee keeps.

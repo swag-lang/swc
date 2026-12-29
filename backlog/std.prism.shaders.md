@@ -369,12 +369,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.090 — Enforce compiler compatibility on shader cache hits
 
 - Tags: #feature #test #robustness #gpu #build #compiler
-- Next: Seed the local, baked and shared tiers with an observable result from compiler A. Open
-  the same source with B, then revoke A. Repeat after restart with compilation enabled and
-  disabled, including a truncated pack and a slow shared tier.
-- Evidence: ShaderCache.open reads existing toolchain lists. find tries listed versions after a
-  current miss and cook accepts the first hit. A version bump alone need not force
-  recompilation.
+- Evidence: The same compute source returned A's 32-invocation group after opening a cache
+  with compiler B configured to produce 64. The regression test now observes a miss, one
+  compilation under B and the 64-invocation stage after reopening.
+- Progress: Compiling caches use their active compiler and explicitly compatible identities.
+  Compilerless installations default to the baked tier's identities when present. CPU and
+  Vulkan openings also accept an explicit list. Tests cover compatibility and revocation across
+  local, baked and shared tiers, including a writable cache that still lists A.
+- Next: Repeat with a truncated approved pack and a stalled shared lookup. Add diagnostics for
+  the identities considered and the tier that answered or declined the request.
 - Done when: Development uses B unless compatibility is declared. Shipping accepts only the
   build's approved identities. A revoked hit never reaches the driver. Diagnostics include
   source, requested and selected identities, tier and reason for recooking or refusal.
@@ -402,6 +405,19 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   diagnostics and mutable IR per request.
 - Evidence: Prism compileStage creates a fresh ShaderText per compile. The compiler supports
   concurrent compile calls over one loaded source set.
+- Evidence: On Linux with a four-CPU quota, 1, 16 and 128 real fallback specializations compiled
+  with identical SPIR-V SHA-256 digests after reusing parsed sources, at one, four and eight
+  workers. The 128 vertex variants used three ordered source sets and the fragments used one.
+  For 128 vertices, reuse changed median wall time from 921 to 865 ms at one worker, from
+  262 to 264 ms at four, and from 271 to 259 ms at eight. At four workers the accumulated split
+  and parse time dropped from 176 to 7 ms, CPU from 1.09 to 1.07 s, and peak RSS from 40 to
+  39 MiB. For 128 fragments, the median of three four-worker runs went from 11.43 to 11.73 s.
+  In the first four-worker pair, CPU went from 42.8 to 47.7 s and peak RSS from 197 to 182 MiB.
+- Progress: An instrumented replay preserved the digests of 16 vertex and 16 fragment stages.
+  For the serial fragments, splitting and parsing took 79 ms of 5.99 s, semantic lowering took
+  316 ms, IR constant marking and optimization took 5.12 s, and emission took 442 ms.
+  Keep fresh parsing for now. A production cache would add lifetime and invalidation work,
+  and the four-worker timings show no repeatable throughput gain on these variants.
 - Done when: Report wall time, CPU, peak RSS and eviction cost with 1 to 8 workers and mixed
   scenes. Keep reuse only with measured benefit, identical words and stable source locations
   after edits, failed parsing and eviction while readers are active.
@@ -529,9 +545,14 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   with the matching baked shaders and reproduces the reference pixel with zero stage compiles.
   An ordinary-only shader tier renders the ordinary material and reports the missing virtual
   fragment when the page pack is bound.
-- Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
-  disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
-  changes and optional paths on full and reduced feature profiles.
+- Progress: A High-quality player with only the published 915-pack tier switches from 1x to 4x
+  MSAA, composes a second camera, then cuts between the views at mixed sample counts. The
+  clean Vulkan installs found 140 shaders and published no packs, with zero compiles,
+  fallback binds or validation messages. Removing the `composeView` fragment leaves both
+  views drawable and reports the missing composition stage. The integration also compares
+  the complete Reference images against a compiler-enabled bake on a ray-query-disabled device.
+- Next: Extend the clean-install replay to weather and zone changes and more optional passes.
+  Compare feature profiles and track native pipeline builds and first faithful images independently.
 - Evidence: A baked neutral shader can conceal a missing specialization. Native pipeline
   creation can still occur with a complete stage pack.
 - Done when: Every required stage resolves from approved artifacts with zero Swag compiles.
@@ -885,6 +906,18 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   after nine loading frames with no validation errors or motion flags. The native stage checks
   reflected hit positions and radiance on both traversals and keeps the general ray-query trace
   available during preparation.
+- Progress: An unmapped scalar dielectric specular weight already lives in the traced surface.
+  It can use the factor variants while tinted and mapped specular keep the material lookup.
+  On Lavapipe 26.1.6, the instrumented cold reflection dispatch in the second view of
+  `probetraversal.swg` took 68.9 seconds before and 7.9 seconds after. The old serial test
+  reached its 820-second limit in the fourth view's software probe trace. With scalar factors
+  that dispatch took 15.5 seconds, and the two normal native cases finished in 215 seconds
+  with an empty Mesa cache. With a scalar specular weight of 0.375 in Thin Divider, the lit
+  and isolated views at 256 × 144 match exactly in display RGB and reconstructed indirect
+  radiance after 64 frames, with no Vulkan validation errors. The rotated Canopy Cyanfirst
+  control reaches nine loading frames across four launches. Its four moving views have a 95th
+  percentile RGB delta of one level, with isolated larger differences in repeat launches of
+  both versions.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

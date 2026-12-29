@@ -5,7 +5,7 @@ using Core, Core.Math, Core.Errors
 private const JointLimit = Swag.U16.Max
 
 // Every skinned mesh gives the scene a skin listing its joints, so meshes times joints is bounded.
-private const MaxSkinJoints = 1024_u64 * 1024
+const MaxSkinJoints = 1024_u64 * 1024
 
 // Each cluster indexes the points of its source, so clusters that share one source multiply them.
 private const MaxSkinPoints = 16_u64 * 1024 * 1024
@@ -22,6 +22,7 @@ struct SkinBinding
     weights:     JointInfluences
     ownJoint:    u32     // Slot after `joints`, which stands for the mesh itself when `needsOwn`.
     needsOwn:    bool
+    bindShape:   Matrix4x4     // World matrix of the shape at bind time, in meters.
 }
 
 private struct SkinnedMesh
@@ -426,7 +427,7 @@ private struct LogicalJoint
 
 private func bindSkin(source: *const SkinSource, inputs: *const HashTable!{u32, u32}, shape: *const Shape, meters: f32, missingJoint: *bool)->SkinBinding fail
 {
-    var result = SkinBinding{name: source.name}
+    var result = SkinBinding{name: source.name, bindShape: try toSceneBind(source.geometryBind, meters)}
     var joints: Array!{LogicalJoint}
     for slot, node in deref inputs
     {

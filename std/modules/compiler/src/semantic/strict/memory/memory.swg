@@ -362,6 +362,7 @@ struct MemoryChecker
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
+    blockViews:   u64                   // Parameters where an element can receive a view of a block that the object owns
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}
     foundParts:   Array!{FoundPart}
@@ -651,6 +652,7 @@ impl MemoryChecker
             signature.found   = .facts
             signature.isFound = not .graph.isOver()
             signature.leaves  = .leaves
+            signature.blockViews = .blockViews
             signature.runsModule = .hasSilentEnd or not .moduleCalls.isEmpty()
         }
     }
@@ -685,6 +687,7 @@ impl MemoryChecker
         .facts.clear()
         .ownViews.clear()
         .leaves = 0
+        .blockViews = 0
         .uses.clear()
         .threads.clear()
         .kept.clear()

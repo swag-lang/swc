@@ -52,6 +52,8 @@ struct SceneBuilder
 
     animation: PropertyAnimation     // Channels of the lights, cameras and materials read so far.
 
+    wideChildren: HashTable!{ChildKey, u32}     // Children of the prims that have too many to scan.
+
     vertexCount: u64     // Vertices built so far, held under `ImportOptions.maxVertices`.
     indexCount:  u64     // Indices built so far, held under `ImportOptions.maxIndices`.
 }
@@ -60,6 +62,20 @@ impl SceneBuilder
 {
     // Returns the seconds of time code `code` in the animation of the scene.
     mtd const seconds(code: f64)->f32 => cast(f32, (code - .timeStart) * .timeScale)
+
+    // Indexes the children of the prims that have many: a stage can hold thousands of siblings,
+    // and each path to one of them would otherwise be a search through all of them.
+    mtd indexChildren()
+    {
+        for ref prim, index in .stage.prims where prim.children.count > ScannedChildren
+        {
+            for child in prim.children
+            {
+                let key = ChildKey{cast(u32, index), .stage.prims[child].name.toString()}
+                .wideChildren.add(key, child, updateValue: false)
+            }
+        }
+    }
 
     // Returns the prim at the absolute path `path`, or `NoPrim`. A path through an instance
     // reaches the prim of its prototype.
@@ -80,11 +96,21 @@ impl SceneBuilder
                 end += 1
             }
 
-            var next = NoPrim
-            for child in .childrenOf(current) where .stage.prims[child].name == path[start until end]
+            var next     = NoPrim
+            let children = .childrenOf(current)
+            if children.count > ScannedChildren
             {
-                next = child
-                break
+                let prototype = .stage.prims[current].prototype
+                let owner     = prototype < .stage.prims.count ? prototype : current
+                next = .wideChildren.getOrDefault(ChildKey{owner, path[start until end]}, NoPrim)
+            }
+            else
+            {
+                for child in children where .stage.prims[child].name == path[start until end]
+                {
+                    next = child
+                    break
+                }
             }
 
             if next == NoPrim

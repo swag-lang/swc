@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -41,6 +42,8 @@ struct SkinSource
 impl SkinSource
 {
     mtd readAscii(name: string, reader: *Reader) fail
+        where ends .inverseBind
+        where ends .weights
     {
         let property = name.count and name[0] == '.' ? name[1 until] : name
         if .kind == .Tweak
@@ -107,6 +110,8 @@ impl SkinSource
     }
 
     mtd readBinary(chunk: BinaryChunk) fail
+        where ends .inverseBind
+        where ends .weights
     {
         if chunk.tag != "DBLE" and chunk.tag != "MATR" and chunk.tag != "DBL3" and chunk.tag != "FLT3"
         {

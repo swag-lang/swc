@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core
@@ -68,6 +69,7 @@ private const MaxScannedPairs = 32
 // Finds the rules of a map with many of them.
 private struct MapLookup
 {
+    #[Swag.View]
     map:      *const NamespaceMap
     bySource: HashTable!{String, u32}
     byTarget: HashTable!{String, u32}

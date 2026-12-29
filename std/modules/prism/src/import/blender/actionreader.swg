@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core
@@ -11,12 +12,14 @@ struct ActionBinding
 // of the offsets, repetition, and blending used to assemble a Blender NLA timeline.
 struct ActionReader
 {
+    #[Swag.View]
     document: *const Document
 }
 
 impl ActionReader
 {
     mtd const bindings(source: Record, scene: *Scene)->Array!{ActionBinding} fail
+        where ends scene.ignoredExtensions
     {
         var result: #returntype
         let pointer = try .document.pointerIf(source, "adt")
@@ -75,6 +78,7 @@ impl ActionReader
     }
 
     mtd const curves(action: Record, slot: u64, scene: *Scene)->Array!{Record} fail
+        where ends scene.ignoredExtensions
     {
         let layers = try .document.numberIf(action, "layer_array_num")
         if not layers

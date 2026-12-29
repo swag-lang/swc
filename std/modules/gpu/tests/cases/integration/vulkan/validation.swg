@@ -3,13 +3,81 @@
 
 using Core, Core.Time
 
+var g_StartupLoader: maybe *const Loader
+
+#[Swag.CallingConvention(.C)]
+func rejectStartupInstance(info: maybe *const VkInstanceCreateInfo, _: maybe *const VkAllocationCallbacks,
+                           _: maybe *VkInstance)->VkResult
+{
+    if let next = (unwrap info).pNext
+    {
+        let messenger = cast(*const VkDebugUtilsMessengerCreateInfoEXT, next)
+        let text = Format.toString("loader rejected %", "Vulkan 1.3")
+        let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Prism-Test-Startup".buffer,
+                                                       messageIdNumber: 52, pMessage: text.buffer}
+        discard messenger.pfnUserCallback!(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                           .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, messenger.pUserData)
+    }
+
+    return .VK_ERROR_INCOMPATIBLE_DRIVER
+}
+
+#[Swag.CallingConvention(.C)]
+func resolveStartupInstance(instance: VkInstance, name: [*] const u8)->maybe *const void
+{
+    if cast(string, cast(const cstring, name)) == "vkCreateInstance"
+    {
+        return cast(*const void, ref rejectStartupInstance)
+    }
+
+    return (unwrap g_StartupLoader).resolveInstance(instance, name)
+}
+
+// Keep loader diagnostics even if no instance was created and the opening device was released.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    g_StartupLoader = expect Loader.process()
+    defer g_StartupLoader = null
+    let loader = expect Loader.fromResolver(ref resolveStartupInstance)
+    var report: Gpu.VulkanValidationReport
+    var noDriver = false
+    let startedAt = Time.monotonicTicks()
+    catch
+    {
+        let device = try Gpu.VulkanDevice.openObserved({validation: true}, null, ref report, loader: ref loader)
+        Gpu.VulkanDevice.close(device)
+    } as error
+    {
+        if error is Gpu.VulkanStartupError as startup
+        {
+            noDriver = startup.reason == .NoDriver
+        }
+    }
+
+    let returnedAt = Time.monotonicTicks()
+    Swag.require(noDriver and report.layerVersion != 0 and report.received == 1 and report.messages.count == 1)
+    let retained = report
+    requireError(try Gpu.VulkanDevice.openObserved({}, null, ref report, loader: ref loader), Gpu.VulkanStartupError)
+    Swag.require(not report.layerVersion and not report.received and report.messages.isEmpty())
+
+    let message = ref retained.messages[0]
+    Swag.require(message.id == "Prism-Test-Startup" and message.number == 52 and message.text == "loader rejected Vulkan 1.3")
+    Swag.require(message.severity == .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT and
+                 message.types == .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT)
+    Swag.require(message.observedAt >= startedAt and message.observedAt <= returnedAt and
+                 message.thread == Env.Process.currentThreadId())
+}
+
 // A labeled application diagnostic passes through the native messenger into the device report.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Gpu.VulkanDevice.open({validation: true, compileShaders: false})
+    var opening: Gpu.VulkanValidationReport
+    let device = expect Gpu.VulkanDevice.open({validation: true, compileShaders: false}, ref opening)
     defer Gpu.VulkanDevice.close(device)
     let before = device.validationReport()
+    Swag.require(opening.layerVersion != 0 and opening.layerVersion == before.layerVersion and opening.received <= before.received)
     let queues = [VkDebugUtilsLabelEXT{pLabelName: "host submission".buffer, color: [1, 0, 0, 1]}]
     let commands = [VkDebugUtilsLabelEXT{pLabelName: "host pass".buffer, color: [0, 1, 0, 1]}]
     let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Prism-Test-Label".buffer,

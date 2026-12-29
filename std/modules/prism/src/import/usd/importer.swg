@@ -12,6 +12,7 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions, vari
         builder.scene.variants.add(variant.name)
     }
 
+    builder.indexChildren()
     builder.primNodes.resize(stage.prims.count)
     builder.primNodes.fill(NoNode)
 

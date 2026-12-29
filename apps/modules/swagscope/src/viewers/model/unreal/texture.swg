@@ -124,6 +124,11 @@ private func decodeTextureSource(source: *const TextureSource, bytes: [..] const
         return #move image
     }
 
+    if source.format == "TSF_BGRE8"
+    {
+        return try decodeBgreTexture(source.width, source.height, bytes)
+    }
+
     var format: Pixel.PixelFormat = .BGRA8
     switch source.format.toString()
     {
@@ -151,6 +156,39 @@ private func decodeTextureSource(source: *const TextureSource, bytes: [..] const
 
     var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
     copyUnrealTextureRows(bytes, image.pixels.toSlice(), stride, source.height, delta)
+    return #move image
+}
+
+// Unreal stores linear HDR panorama source pixels as blue, green, red and a shared exponent.
+func decodeBgreTexture(width, height: u32, bytes: [..] const u8)->Pixel.Image fail
+{
+    let count = cast(u64, width) * height
+    if not count or count > MaximumTexturePixels or count > bytes.count / 4
+    {
+        fail InvalidFormatError{"Invalid Unreal BGRE texture dimensions or payload."}
+    }
+
+    var exponentScale: [256] f32
+    for exponent in 1 until 256
+    {
+        exponentScale[exponent] = Math.exp2(cast(f32, exponent) - 136)
+    }
+
+    var image = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBF32)
+    let target = Swag.makeSlice(cast([*] Vector3, image.pixels.storage()), count)
+    for row in height
+    {
+        try checkCancellation()
+        let source = cast(u64, row) * width * 4
+        let destination = (cast(u64, height) - 1 - row) * width
+        for column in width
+        {
+            let at = source + column * 4
+            let scale = exponentScale[bytes[at + 3]]
+            target[destination + column] = Vector3{cast(f32, bytes[at + 2]), cast(f32, bytes[at + 1]), cast(f32, bytes[at])} * scale
+        }
+    }
+
     return #move image
 }
 

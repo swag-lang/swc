@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace ThreeDs
 
 using Core, Core.Math, Prism.Usd
@@ -15,8 +16,10 @@ struct Budget
 // Turns a mesh of the file into primitives, one per material.
 struct MeshBuilder
 {
+    #[Swag.View]
     mesh:    *const MeshEntry
     options: ImportOptions
+    #[Swag.View]
     budget:  *Budget
 }
 

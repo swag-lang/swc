@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Fbx
 
 using Core, Core.Math
@@ -58,6 +59,7 @@ private struct LinkTable
 #[Swag.NoCopy]
 struct ObjectGraph
 {
+    #[Swag.View]
     document:      *const Document
     objects:       Array!{Object}
     children:      LinkTable     // Objects connected into each object.
@@ -124,6 +126,11 @@ impl ObjectGraph
     // Indexes the `Objects` and `Connections` sections. A connection to an object the file does
     // not hold is dropped, as exporters write some to objects they leave out.
     mtd build() fail
+        where ends .children.links
+        where ends .objects
+        where ends .children.starts
+        where ends .parents.links
+        where ends .parents.starts
     {
         let document = .document
         .objects.add({})
@@ -210,6 +217,8 @@ impl ObjectGraph
         where ends .children.starts
         where ends .parents.links
         where ends .parents.starts
+        where .children.links keeps connections.buffer
+        where .parents.links keeps connections.buffer
     {
         .children.build(connections.toSlice(), .objects.count, byParent: true)
         .parents.build(connections.toSlice(), .objects.count, byParent: false)

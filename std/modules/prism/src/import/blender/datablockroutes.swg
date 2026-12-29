@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -92,6 +93,7 @@ impl MaterialStore
     // Resolves a curve of a material, or of its node tree when `inTree` is set. Only the sockets
     // that the static conversion reads as constants can be animated.
     mtd const animationRoute(address: u64, path: string, component: u64, inTree: bool, scene: *Scene)->DatablockRoute fail
+        where ends scene.ignoredExtensions
     {
         let record = try .document.record(try .document.requireBlock(address), "Material")
         let tree   = try .document.pointerIf(record, "nodetree")

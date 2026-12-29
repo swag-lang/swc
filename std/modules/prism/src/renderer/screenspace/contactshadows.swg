@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Math
@@ -24,6 +25,7 @@ impl ScreenContactShadows
 
     // Requests the pipeline and adopts it when ready on interactive devices.
     mtd prepare(device: IDevice, refined: bool, adoption: maybe Gpu.IPipelineAdoption) fail
+        where ends adoption
     {
         let handle = ref .pipelines[cast(u32, refined)]
         if not handle.isValid()

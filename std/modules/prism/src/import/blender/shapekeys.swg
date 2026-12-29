@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math, Core.Errors
@@ -23,6 +24,7 @@ struct ShapeKeys
 impl ShapeKeys
 {
     func read(document: *const Document, mesh, object: Record, vertices: u64, elements: *u64, scene: *Scene)->ShapeKeys fail
+        where ends scene.ignoredExtensions
     {
         var result: ShapeKeys
         let address = try document.pointerIf(mesh, "key")
@@ -50,7 +52,8 @@ impl ShapeKeys
             fail invalidError("Blender mesh shape key has an invalid element size")
         }
 
-        let count  = try document.count(key, "totkey", "totkey")
+        // Two bytes before 2.80.
+        let count  = try document.numberIf(key, "totkey")
         let refKey = try document.pointerIf(key, "refkey")
         var next   = try document.first(key, "block")
         if not count or count > document.blocks.count or not refKey
@@ -110,7 +113,11 @@ impl ShapeKeys
         return result
     }
 
-    mtd const apply(document: *const Document, primitive: *Primitive, vertices: [..] const u32, weights: *Array!{f32}, budget: u64) fail
+    // `surface` brings the offsets of the stored points to those of a subdivided mesh.
+    mtd const apply(document: *const Document, primitive: *Primitive, vertices: [..] const u32, weights: *Array!{f32}, budget: u64,
+                    points: u64, surface: maybe *const Usd.Subdivision = null) fail
+        where ends primitive.targets
+        where ends weights.buffer
     {
         if not .targetCount
         {
@@ -127,11 +134,41 @@ impl ShapeKeys
         for ref key, index in .keys where index != .baseIndex
         {
             let reference = .keys[key.relative].positions
+            var refined: Array!{Vector3}
+            if let subdivision = surface
+            {
+                var offsets: Array!{Vector3}
+                offsets.reserve(points)
+                for point in points
+                {
+                    var delta = document.reader.vectorAt(key.positions + point * 12) - document.reader.vectorAt(reference + point * 12)
+                    if key.mask.count
+                    {
+                        delta *= key.mask[point]
+                    }
+
+                    if not delta.isFinite()
+                    {
+                        fail invalidError("Blender shape key position delta is not finite")
+                    }
+
+                    offsets.add(delta)
+                }
+
+                refined = subdivision.evaluateVectors(offsets.toSlice())
+            }
+
             var target: MorphTarget
             target.positions.reserve(primitive.positions.count)
             for vertex in primitive.positions.count
             {
                 let source = vertices[vertex]
+                if surface
+                {
+                    target.positions.add(refined[source])
+                    continue
+                }
+
                 let a      = document.reader.vectorAt(key.positions + source * 12)
                 let b      = document.reader.vectorAt(reference + source * 12)
                 var delta  = a - b

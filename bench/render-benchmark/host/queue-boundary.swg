@@ -57,11 +57,12 @@ impl IDevice for QueueBoundaryProxy
 struct PrefixCopy
 {
     source, destination: GraphResource
-    sourceOffset: u64
-    query: Gpu.QueryPoolHandle
-    queryStart: u32
-    delay:      bool
-    thread:     u64
+    sourceOffset:        u64
+    query:               Gpu.QueryPoolHandle
+    queryStart:          u32
+    delay:               bool
+    recordWrites:        u32
+    thread:              u64
 }
 
 impl IRenderPass for PrefixCopy
@@ -73,11 +74,24 @@ impl IRenderPass for PrefixCopy
         {
             Threading.Thread.sleep(20_ms)
         }
+
+        for index in .recordWrites
+        {
+            discard graph.writeRecord(commands, index)
+        }
+
         commands.resetQueries(.query, .queryStart, 2)
         commands.writeTimestamp(.query, .queryStart)
         commands.copyBuffer(graph.buffer(.source), .sourceOffset, graph.buffer(.destination), 0, 4)
         commands.writeTimestamp(.query, .queryStart + 1)
     }
+}
+
+enum PrefixEnd
+{
+    Complete
+    Cancel
+    RecordOverflow
 }
 
 struct PrefixTiming
@@ -87,9 +101,10 @@ struct PrefixTiming
 
 func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.ITimestampCalibration, graph: *RenderGraph,
                    source, readback: BufferHandle, query: Gpu.QueryPoolHandle, queue: QueueKind, early, ordered, delayed: bool, mode, tick: u32,
-                   cancelAfterPrefix = false) fail
+                   ending = PrefixEnd.Complete) fail
 {
-    Swag.require(not cancelAfterPrefix or (early and ordered))
+    Swag.require(ending == .Complete or (early and ordered))
+    let records = ending == .RecordOverflow ? 1_u32 : 0_u32
     let gpu: IDevice = proxy
     proxy.calls = 0
     proxy.submitTicks = 0
@@ -97,15 +112,16 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     let input = graph.importBuffer("source", source)
     let middle = graph.createBuffer("intermediate", {size: 4, usage: .CopySource | .CopyDest})
     let output = graph.importBuffer("destination", readback, .CopyDest)
-    let first  = graph.addPass("prepare copy", .Copy, queue)
+    let first  = graph.addPass("prepare copy", .Copy, queue, recordSlots: records)
     graph.use(first, input, .CopySource)
     graph.use(first, middle, .CopyDest)
-    let tail = graph.addPass("finish copy", .Copy)
+    let tail = graph.addPass("finish copy", .Copy, recordSlots: records)
     graph.use(tail, middle, .CopySource)
     graph.use(tail, output, .CopyDest)
     let offset = cast(u64, tick % 4) * 4
-    var prefix = PrefixCopy{source: input, destination: middle, sourceOffset: offset, query: query}
-    var suffix = PrefixCopy{source: middle, destination: output, query: query, queryStart: 2, delay: delayed}
+    var prefix = PrefixCopy{source: input, destination: middle, sourceOffset: offset, query: query, recordWrites: records}
+    var suffix = PrefixCopy{source: middle, destination: output, query: query, queryStart: 2, delay: delayed,
+                            recordWrites: 2 * records}
     let entries: [2] IRenderPass = [ref prefix, ref suffix]
     let recorders: [..] const IRenderPass = entries
     let caller = Env.Process.currentThreadId()
@@ -138,8 +154,13 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     var finish: TaskNode
     if early
     {
-        finish = jobs.addCaller(func|graph, gpu, ref firstTicket, ref finalTicket, ref timing, queue|(_) fail
+        finish = jobs.addCaller(func|graph, gpu, ref firstTicket, ref finalTicket, ref timing, queue, records|(_) fail
         {
+            if records
+            {
+                try graph.records.flush(gpu, graph.passes.toSlice())
+            }
+
             let waits: [1] SubmitTicket = [firstTicket]
             finalTicket = try gpu.submit({lists: [ref graph.lists[1]], waits: queue == .Compute ? waits : []})
             timing.allSubmitted = Time.monotonicTicks()
@@ -162,13 +183,21 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     jobs.precede(tailRecord, finish)
     if early
     {
-        let submit = jobs.addCaller(func|graph, gpu, queue, ref firstTicket, cancelAfterPrefix|(job) fail
+        let submit = jobs.addCaller(func|graph, gpu, queue, ref firstTicket, ending, records|(job) fail
         {
+            if records
+            {
+                try graph.records.flush(gpu, graph.passes.toSlice())
+            }
+
             firstTicket = try gpu.submit({queue: queue, lists: [ref graph.lists[0]]})
-            if cancelAfterPrefix
+            if ending != .Complete
             {
                 graph.tickets.add(firstTicket)
-                job.graph().cancel()
+                if ending == .Cancel
+                {
+                    job.graph().cancel()
+                }
             }
         })
         jobs.precede(firstRecord, submit)
@@ -178,12 +207,22 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
             jobs.precede(submit, tailRecord)
         }
     }
-    try jobs.run()
-    if cancelAfterPrefix
+    if ending == .RecordOverflow
+    {
+        requireError(try jobs.run(), Errors.BadParameterError,
+                     message: "render graph pass 'finish copy' exceeded its reservation of 1 records for list 1")
+    }
+    else
+    {
+        try jobs.run()
+    }
+
+    if ending != .Complete
     {
         Swag.require(proxy.calls == 1 and firstTicket.isValid() and firstTicket.queue == queue)
-        Swag.require(not finalTicket.isValid() and not timing.tailReady and not suffix.thread)
+        Swag.require(not finalTicket.isValid() and (suffix.thread != 0) == (ending == .RecordOverflow))
         Swag.require(graph.submissions() == [firstTicket])
+        graph.records.finish(graph.submissions())
         try native.wait(firstTicket)
         Swag.require(native.isComplete(firstTicket))
         graph.release(gpu)
@@ -268,23 +307,28 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, .Compute,
                          early: true, ordered: true, delayed: false, mode: 5, tick: 0)
 
-    // Use real ownership boundaries for the cancellation check, or two graphics batches
+    // Use real ownership boundaries for the interruption checks, or two graphics batches
     // when the compute and graphics roles share a family.
     let distinctFamilies = features.asyncCompute and vulkan.queueFamily(.Compute) != vulkan.queueFamily(.Graphics)
-    let cancelQueue = distinctFamilies ? QueueKind.Compute : QueueKind.Graphics
-    let cancelMode  = distinctFamilies ? 5_u32 : 4_u32
+    let recoveryQueue    = distinctFamilies ? QueueKind.Compute : QueueKind.Graphics
+    let recoveryMode     = distinctFamilies ? 5_u32 : 4_u32
     failure.computeRole = distinctFamilies
     let priorMismatches = vulkan.stats().stateMismatches
-    expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, cancelQueue,
-                         early: true, ordered: true, delayed: false, mode: cancelMode, tick: 1, cancelAfterPrefix: true)
-    expect native.invalidateBuffer(output, 0, 4)
-    let unchanged = expect native.mapBuffer(output)
-    Swag.require(unchanged[until 4] == ReplayPayload[until 4])
-    expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, cancelQueue,
-                         early: true, ordered: true, delayed: false, mode: cancelMode, tick: 1)
+    for ending, index in [PrefixEnd.Cancel, PrefixEnd.RecordOverflow]
+    {
+        let tick = cast(u32, index) + 1
+        expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, recoveryQueue,
+                             early: true, ordered: true, delayed: false, mode: recoveryMode, tick: tick, ending: ending)
+        expect native.invalidateBuffer(output, 0, 4)
+        let unchanged    = expect native.mapBuffer(output)
+        let priorOffset  = index * 4
+        Swag.require(unchanged[until 4] == ReplayPayload[priorOffset until priorOffset + 4])
+        expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, recoveryQueue,
+                             early: true, ordered: true, delayed: false, mode: recoveryMode, tick: tick)
+    }
 
     let stats = vulkan.stats()
     Swag.require(not stats.validationMessages and stats.stateMismatches == priorMismatches,
-                 Format.toString("queue replay validation messages %, state mismatches before cancellation % and after %",
+                 Format.toString("queue replay validation messages %, state mismatches before interrupted cases % and after %",
                                  stats.validationMessages, priorMismatches, stats.stateMismatches))
 }

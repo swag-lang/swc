@@ -25,14 +25,15 @@ struct DeviceOptions
 // code that opens its own device, such as [[Prism.View]], run validated this way.
 func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
 
-internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->IDevice fail
+internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null,
+                                 startupValidation: maybe *Gpu.VulkanValidationReport = null)->IDevice fail
     where result from nothing
     where ends profile.startupWork
 {
     let validation = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
     let vulkan     = VulkanDeviceOptions{validation: validation, shaderFallbacks: options.shaderFallbacks, adapterId: options.adapterId,
                                          preferredCoreFeatures: options.preferredCoreFeatures}
-    let device: IDevice = try openObservedVulkanDevice(vulkan, onCompile, profile)
+    let device: IDevice = try openObservedVulkanDevice(vulkan, onCompile, profile, startupValidation: startupValidation)
     return device
 }
 
@@ -59,7 +60,8 @@ func openVulkanDevice(options: VulkanDeviceOptions = {})->*VulkanDevice fail => 
 func openCpuDevice(options: CpuDeviceOptions = {})->*CpuDevice fail
 {
     let directory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
-    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders)
+    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders,
+                                 options.compatibleShaderToolchains)
     return try CpuDevice.open(options, cache)
 }
 
@@ -70,9 +72,9 @@ internal func shadersOf(device: *const CpuDevice)->*ShaderCache
 
 impl ShaderCache
 {
-    // Opens the tiers of `options` and reads the compiler identities from the local ones.
+    // Opens the tiers of `options` with the eligible compiler identities.
     //
-    // With `compile` off, only the tiers answer.
+    // The enabled compiler can cook a missing stage under its own identity.
     mtd open(options: ShaderCacheOptions)
     {
         .open(options, rendererStageCompiler())
@@ -80,11 +82,19 @@ impl ShaderCache
 }
 
 // Opens a Vulkan device with Prism's cache and runtime shader compiler.
-internal func openObservedVulkanDevice(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Gpu.VulkanLoader = null)->*VulkanDevice fail
+internal func openObservedVulkanDevice(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null,
+                                       loader: maybe *const Gpu.VulkanLoader = null,
+                                       startupValidation: maybe *Gpu.VulkanValidationReport = null)->*VulkanDevice fail
     where result from nothing
     where ends profile.startupWork
 {
     let services = rendererDeviceServices(options, deviceProfile(profile), onCompile)
+    if let report = startupValidation
+    {
+        return try VulkanDevice.openObserved(options, services.shaders, report, services.directory, services.profile, loader,
+                                             pipelineStore: services.pipelines)
+    }
+
     return try VulkanDevice.openObserved(options, services.shaders, services.directory, services.profile, loader, pipelineStore: services.pipelines)
 }
 

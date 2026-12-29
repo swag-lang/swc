@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core, Core.Math
@@ -33,6 +34,7 @@ struct PointFrames
 //
 // The attributes `shaping` give a frame at each of their samples too, even where the points stay.
 func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, shaping: Array!{*const Property} = {})->PointFrames fail
+    where ends builder.scene.ignoredExtensions
 {
     var result: #returntype
     let element = ref builder.stage.prims[prim]

@@ -29,6 +29,7 @@ struct Document
     animationStore: AnimationStore
     skinStore:      SkinStore
     dag:            DagInstances
+    references:     References
     meters:         f32 = 0.01
     degrees:        f32 = 1
 
@@ -36,25 +37,26 @@ struct Document
     {
         children:          HashTable!{u32, HashTable!{string, u32}}     // Nodes by parent, then name.
         names:             HashTable!{string, Array!{u32}}
-        paths:             PathIndex                                    // Built by the partial paths read.
-        selected:          u32 = Missing
-        selectedShader:    u32 = Missing
-        selectedGenerator: u32 = Missing
-        selectedCurve:     u32 = Missing
-        selectedSkin:      u32 = Missing
+        paths:             PathIndex     // Built by the partial paths read.
+        selected:          u32    = Missing
+        selectedShader:    u32    = Missing
+        selectedGenerator: u32    = Missing
+        selectedCurve:     u32    = Missing
+        selectedSkin:      u32    = Missing
         zUp:               bool
         unresolvedScale:   bool
         drivenOffset:      bool
         rationalNurbs:     bool
         trimmedNurbs:      bool
+        evaluated:         string = ""     // Evaluation the import does not run.
     }
 }
 
 private struct MeshVariant
 {
     shape, binding, mesh: u32
-    skin:                 maybe *const SkinBinding
-    morph:                maybe *const MorphBinding
+    skin:  maybe *const SkinBinding
+    morph: maybe *const MorphBinding
 }
 
 impl Document
@@ -71,8 +73,18 @@ impl Document
             }
 
             let command = try .reader.take()
+            if command == "createNode" or
+               command == "select" or
+               command == "setAttr" or
+               command == "connectAttr" or
+               command == "parent"
+            {
+                try .loadReferences()
+            }
+
             switch command
             {
+            case "file":        try .readFileCommand()
             case "createNode":  try .readNode()
             case "setAttr":     try .readAttribute()
             case "select":      try .readSelection()
@@ -85,6 +97,49 @@ impl Document
 
             try .reader.finishCommand()
         }
+
+        try .loadReferences()
+    }
+
+    // Reads the units and up axis of a file without its content, and reports whether it holds
+    // animation curves.
+    mtd readSettings()->bool fail
+    {
+        var animated = false
+        try .reader.advance()
+        while .reader.token.kind != .End
+        {
+            if .reader.token.kind == .Semicolon
+            {
+                try .reader.advance()
+                continue
+            }
+
+            let command = try .reader.take()
+            switch command
+            {
+            case "currentUnit":
+                try .readUnits()
+
+            case "upAxis":
+                try .readUpAxis()
+
+            case "createNode":
+                if .reader.token.isArgument() and animationKind(.reader.token.text) != .None
+                {
+                    animated = true
+                }
+
+                try .reader.skipArguments()
+
+            default:
+                try .reader.skipArguments()
+            }
+
+            try .reader.finishCommand()
+        }
+
+        return animated
     }
 
     private mtd readNode() fail
@@ -105,6 +160,31 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        .references.selected = ""
+        if kind == "reference"
+        {
+            while .reader.token.isArgument()
+            {
+                let argument = try .reader.take()
+                if argument == "-n" or argument == "-name"
+                {
+                    .references.selected = .references.qualify(try .reader.take())
+                    .references.addNode(.references.selected)
+                }
+            }
+
+            return
+        }
+
+        if kind == "ikHandle"
+        {
+            .evaluated = "Maya IK handles need baking"
+        }
+        else if kind == "timeEditorClip" or kind == "animClip" or kind == "timeWarp"
+        {
+            .evaluated = "Maya animation editor clips and time warps need baking"
+        }
+
         let nurbs = kind == "nurbsCurve" ? NurbsKind.Curve :
                     kind == "nurbsSurface" ? NurbsKind.Surface : NurbsKind.None
         if kind != "transform" and
@@ -128,8 +208,8 @@ impl Document
             let argument = try .reader.take()
             switch argument
             {
-            case "-n", "-name":        name = try .reader.take()
-            case "-p", "-parent":      parentName = try .reader.take()
+            case "-n", "-name":        name = .references.qualify(try .reader.take())
+            case "-p", "-parent":      parentName = .references.qualify(try .reader.take())
             case "-ss", "-skipSelect": skipSelect = true
             default: break
             }
@@ -196,17 +276,23 @@ impl Document
         if parentName.count != 0
         {
             node.parent = .findNode(parentName)
-            if node.parent == Missing
+            if node.parent == Missing and .references.isUnread(parentName)
+            {
+                .references.note(Format.toString("Maya node % parented under an unread reference", name))
+            }
+            else if node.parent == Missing
             {
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("Maya cannot resolve parent '%' of node '%'", parentName, name))}
             }
 
-            node.depth = .nodes[node.parent].depth + 1
-            if node.depth > MaxHierarchyDepth
+            if node.parent != Missing
             {
-                fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+                node.depth = .nodes[node.parent].depth + 1
+                if node.depth > MaxHierarchyDepth
+                {
+                    fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+                }
             }
-
         }
 
         try .addChild(node.parent, name, index)
@@ -412,6 +498,16 @@ impl Document
         return index
     }
 
+    // Commands of a file never write to a node that a referenced file selected.
+    mtd deselect()
+    {
+        .selected          = Missing
+        .selectedShader    = Missing
+        .selectedGenerator = Missing
+        .selectedCurve     = Missing
+        .selectedSkin      = Missing
+    }
+
     private mtd readSelection() fail
     {
         .selected          = Missing
@@ -419,12 +515,14 @@ impl Document
         .selectedGenerator = Missing
         .selectedCurve     = Missing
         .selectedSkin      = Missing
+        .references.selected = ""
         while .reader.token.isArgument()
         {
             let isFlag = .reader.token.isFlag()
-            let name   = try .reader.take()
+            var name   = try .reader.take()
             if not isFlag
             {
+                name = .references.qualify(name)
                 .selected          = .findNode(name)
                 .selectedShader    = .materialGraph.find(name)
                 .selectedGenerator = .generators.find(name)
@@ -450,11 +548,11 @@ impl Document
             }
             else if source.count == 0
             {
-                source = text
+                source = .references.resolve(.references.qualify(text))
             }
             else if destination.count == 0
             {
-                destination = text
+                destination = .references.resolve(.references.qualify(text))
             }
         }
 
@@ -493,6 +591,12 @@ impl Document
             return
         }
 
+        if .references.selected.count != 0 and (name == ".ed" or name == ".edits")
+        {
+            try .readReferenceEdits()
+            return
+        }
+
         var index     = .selected
         var shader    = .selectedShader
         var generator = .selectedGenerator
@@ -501,7 +605,7 @@ impl Document
         let dot       = Utf8.indexOf(name, '.')
         if dot != Swag.U64.Max and dot > 0
         {
-            let owner = name[until dot]
+            let owner = .references.qualify(name[until dot])
             index     = .findNode(owner)
             shader    = .materialGraph.find(owner)
             generator = .generators.find(owner)
@@ -559,7 +663,7 @@ impl Document
         }
     }
 
-    private mtd readUnits() fail
+    mtd readUnits() fail
     {
         while .reader.token.isArgument()
         {
@@ -599,7 +703,7 @@ impl Document
         }
     }
 
-    private mtd readUpAxis() fail
+    mtd readUpAxis() fail
     {
         while .reader.token.isArgument()
         {
@@ -625,7 +729,8 @@ impl Document
             let input = connection.destination.attribute
             switch input
             {
-            case "is", "inverseScale", "isx", "isy", "isz", "inverseScaleX", "inverseScaleY", "inverseScaleZ":
+            case "is", "inverseScale", "isx", "isy", "isz",
+                 "inverseScaleX", "inverseScaleY", "inverseScaleZ":
                 let node = .findNode(connection.destination.node)
                 if node == Missing
                 {
@@ -680,7 +785,9 @@ impl Document
                 {
                     scene.noteIgnored("Maya segment scale compensation on a joint with pivots or shear")
                 }
-                else if placement.inverseScale.x == 0 or placement.inverseScale.y == 0 or placement.inverseScale.z == 0
+                else if placement.inverseScale.x == 0 or
+                        placement.inverseScale.y == 0 or
+                        placement.inverseScale.z == 0
                 {
                     scene.noteIgnored("Maya segment scale compensation of a zero scale")
                 }
@@ -696,6 +803,11 @@ impl Document
     // Names the construction history that would have to be baked, and the NURBS data left out.
     private mtd publishHistory(scene: *Scene)
     {
+        if .evaluated.count != 0
+        {
+            scene.noteIgnored(.evaluated)
+        }
+
         if .rationalNurbs
         {
             scene.noteIgnored("Maya rational NURBS weights")
@@ -715,7 +827,9 @@ impl Document
             }
 
             let index = .findNode(connection.destination.node)
-            if index == Missing or .nodes[index].shape == Missing or .shapes[.nodes[index].shape].intermediate
+            if index == Missing or
+               .nodes[index].shape == Missing or
+               .shapes[.nodes[index].shape].intermediate
             {
                 continue
             }
@@ -760,6 +874,7 @@ impl Document
         let bindings = try .materialGraph.publish(me, ref scene, options, baseDirectory, inputBytes)
         var output:    Array!{u32}
         var areaNodes: Array!{u32}
+        var domes:     Array!{u32}
         output.resize(.nodes.count)
         output.fill(Missing)
         var builder = MeshBuilder{options: options, meters: .meters}
@@ -782,6 +897,7 @@ impl Document
             {
                 result.matrix = result.matrix.multiplied(try node.placement.offsetMatrix(.meters))
             }
+
             if parent == Missing
             {
                 if .zUp
@@ -808,11 +924,6 @@ impl Document
             {
                 let source = .sourceNode(cast(u32, index))
                 let skin   = .skinStore.binding(source)
-                if skin and node.prototype != Missing
-                {
-                    scene.noteIgnored("Maya skin deformation on additional DAG paths")
-                }
-
                 let useSource = not bindings.isEmpty() and
                                 node.inheritMaterial and
                                 not bindings[index].hasAssignment()
@@ -828,8 +939,14 @@ impl Document
                     result.camera = cast(u32, scene.cameras.count)
                     scene.cameras.add(try view.buildCamera(node.name, .meters))
                 }
+                else if view.kind == .Ambient or view.kind == .Dome
+                {
+                    view.publishNotes(ref scene)
+                    domes.add(cast(u32, index))
+                }
                 else
                 {
+                    view.publishNotes(ref scene)
                     result.light = cast(u32, scene.lights.count)
                     scene.lights.add(view.buildLight(node.name, .degrees))
                     if view.kind == .Area
@@ -842,7 +959,11 @@ impl Document
             scene.nodes.add(#move result)
         }
 
-        if scene.meshes.isEmpty() and scene.cameras.isEmpty() and scene.lights.isEmpty()
+        try publishEnvironment(me, ref scene, domes.toSlice(), options, baseDirectory, inputBytes)
+        if scene.meshes.isEmpty() and
+           scene.cameras.isEmpty() and
+           scene.lights.isEmpty() and
+           not scene.environment.isValid()
         {
             fail UnsupportedFormatError{"Maya scene has no supported polygon mesh, camera or light"}
         }
@@ -859,11 +980,19 @@ impl Document
         .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
         try .animationStore.publish(me, ref scene, output.toSlice(), .zUp, options.maxNodes)
+
+        // The joint copies of the additional DAG paths also copy their baked motion.
+        try .skinStore.publishInstances(me, ref scene, output.toSlice(), options, .zUp)
+        for ref note in .references.notes
+        {
+            scene.noteIgnored(note.toString())
+        }
+
+        .dag.publishUnplaced(me, ref scene)
         return scene
     }
 
-    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding,
-                                  morph: maybe *const MorphBinding)->u32 fail
+    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding, morph: maybe *const MorphBinding)->u32 fail
     {
         let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
         let fallback = binding ? binding.fallback : NoMaterial
@@ -896,7 +1025,7 @@ impl Document
 
         if not geometry.curve.isEmpty()
         {
-            let mesh = cast(u32, scene.meshes.count)
+            let mesh  = cast(u32, scene.meshes.count)
             var lines = MarkSet{kind: .Lines}
             for point, index in geometry.curve
             {
@@ -932,7 +1061,7 @@ impl Document
 
         var parts = try builder.build(geometry, node.name, binding, skin, morph)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
-        var mesh  = NoMesh
+        var mesh = NoMesh
         if not parts.isEmpty()
         {
             mesh = cast(u32, scene.meshes.count)

@@ -94,7 +94,7 @@ impl MaterialGraph
 
     mtd const publish(document: *Document, scene: *Scene, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Array!{MeshMaterialBindings} fail
     {
-        var resolver = MaterialResolver{graph: me, images: {options: options, loadedBytes: inputBytes}}
+        var resolver = MaterialResolver{graph: me, degrees: document.degrees, images: {options: options, loadedBytes: inputBytes}}
         if baseDirectory
         {
             resolver.files.baseDirectory = baseDirectory
@@ -160,8 +160,105 @@ impl MaterialGraph
             }
         }
 
+        try .linkUvSets(document, scene, result, resolver.links)
         return result
     }
+
+    // Sets the texture coordinates of the slots that a UV chooser drives. A material is shared by
+    // its meshes, so one set serves them all.
+    private mtd const linkUvSets(document: *Document, scene: *Scene, bindings: Array!{MeshMaterialBindings}, links: Array!{UvLink}) fail
+    {
+        for ref link in links
+        {
+            try checkImportCancellation("Maya")
+            var sets: HashTable!{u32, u32}     // UV set picked for each mesh node.
+            for ref connection in .connections
+            {
+                let input = connection.destination.attribute
+                if connection.destination.node != link.chooser or
+                   not (Utf8.startsWith(input, "uvs[") or Utf8.startsWith(input, "uvSets["))
+                {
+                    continue
+                }
+
+                let node  = document.findNode(connection.source.node)
+                let index = uvSetIndex(connection.source.attribute)
+                if node != Missing and index != Missing and document.nodes[node].shape != Missing
+                {
+                    discard sets.add(node, index)
+                }
+            }
+
+            var picked = Missing
+            var mixed  = false
+            for ref binding, node in bindings
+            {
+                if binding.fallback != link.material and not binding.faces.contains(link.material)
+                {
+                    continue
+                }
+
+                let source = document.sourceNode(cast(u32, node))
+                let shape  = document.geometry(document.nodes[source].shape)
+                let file   = sets.getOrDefault(source, 0)
+
+                // The meshes keep their sets in the order of the file, without the empty ones.
+                var set = 0_u32
+                if file != 0
+                {
+                    set = shape.uv.isEmpty() ? 0 : 1
+                    var found = false
+                    for ref more in shape.moreUv
+                    {
+                        if more.index == file
+                        {
+                            found = true
+                            break
+                        }
+
+                        set += 1
+                    }
+
+                    if not found or set >= 4
+                    {
+                        scene.noteIgnored("Maya link to a UV set that the mesh does not keep")
+                        set = 0
+                    }
+                }
+
+                mixed  = mixed or (picked != Missing and picked != set)
+                picked = picked == Missing ? set : Math.max(picked, set)
+            }
+
+            if mixed
+            {
+                scene.noteIgnored("Maya UV sets linked differently on the meshes of one material")
+            }
+
+            if picked != Missing
+            {
+                scene.materials[link.material].textures[cast(u32, link.slot)].texCoord = picked
+            }
+        }
+    }
+}
+
+private func uvSetIndex(attribute: string)->u32
+{
+    let bracket = Utf8.indexOf(attribute, '[')
+    let closing = Utf8.indexOf(attribute, ']')
+    if bracket == Swag.U64.Max or closing == Swag.U64.Max or closing <= bracket
+    {
+        return Missing
+    }
+
+    let name = attribute[until bracket]
+    if name != "uvst" and name != "uvSet"
+    {
+        return Missing
+    }
+
+    return catch cast(u32, StrConv.toS64(attribute[bracket + 1 until closing])) orelse Missing
 }
 
 private func assignFaces(shape, geometry: *const Shape, binding: *MeshMaterialBindings, group: u64, material: u32) fail

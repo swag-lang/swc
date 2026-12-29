@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Shading
 
@@ -41,6 +42,7 @@ impl EnvironmentConstants
 // The environment as the forward passes read it. `isDark` tells that only the lights of the scene count.
 struct Sky
 {
+    #[Swag.View]
     record: *const EnvironmentConstants
     isDark: bool
 }

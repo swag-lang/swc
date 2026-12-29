@@ -378,6 +378,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: the reader uses saved components and selected mesh, light and decal template defaults.
   Native construction-script property overrides can reject a component. The component dispatcher
   has no spline-mesh deformation path or general path for a construction script's generated output.
+  City of Light opens its saved `UsdStageActor` through the native USD reader and parents the
+  stage beneath the saved root component. The authored desk scene imports with seven meshes
+  and zero missing dependencies. Stage root files must resolve inside the Unreal project.
   [Component reader](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)
   · [Native component fields](../apps/modules/swagscope/src/viewers/model/unreal/package.swg)
 - Next: compare a parent and child Blueprint with an instanced override, an attached component,
@@ -619,6 +622,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
   with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
   and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.
+  The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
+  imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
+  images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
 - Next: run a scaled actor and texture corpus across the limits, starting with Asian Village's
   4.7 million placed triangles. Record eager decode memory, time to first useful scene, cook
   publication and texture residency separately. Cancel during decode and cook, then reopen.
@@ -809,15 +815,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   actor/component locators retain numbered object identities. The sun also follows its authored
   rotation, verified against the Unreal direction at five source times including both ends of its
   revolution. The SkyLight track drives the native scene environment, reaching 1.65 in the
-  afternoon and 0.50 at midnight. The panorama still depicts the saved daytime sky. Sakura's
-  scalar `NightGlow` and vector `KeyDirection` collection curves drive 83 parameters of imported
-  Swag shaders, including windows and lamp glass. Graphs that need more than four collection
-  values retain their saved defaults for the inputs beyond the shader parameter capacity.
+  afternoon and 0.50 at midnight. Marked directional lights now drive the visible Prism
+  atmosphere without recooking the ambient panorama. At the same capture pose, the mean blue
+  channel of an unobstructed midnight sky patch fell from 215 to 179, versus 97 in Unreal.
+  Sakura's scalar `NightGlow` and vector `KeyDirection` collection curves drive 99 parameters
+  of imported Swag shaders, including windows and lamp glass. Three map material approximations
+  remain.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
-- Next: Animate the atmospheric panorama, expand the material shader parameter capacity, then exercise section
-  blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
-  settings, legacy bindings and a streamed level with external actors. Include an absent object
-  binding and a runtime event.
+- Evidence: float tracks can also preserve unweighted cubic Hermite keys. The reader converts
+  tangents from value per Unreal tick to value per second. A tested curve reaches its analytic
+  midpoint and holds its final value through the playback end.
+- Next: Match atmospheric scattering, clouds and recaptured indirect lighting. Exercise section
+  blends, mixed interpolation, weighted tangents, cubic transforms, a nested time range,
+  spawnables, visibility, playback settings, legacy bindings and a streamed level with external
+  actors. Include an absent object binding and a runtime event.
 - Done when: At fixed times, the same actors, lights, material values and layer selections appear
   in Scope and native Prism. Unsupported runtime events are reported without running arbitrary
   scripts.
@@ -847,6 +858,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   film slope, toe and shoulder. Scope now carries those values and the supported unbound
   overrides into Prism’s log film response. Compare the remaining AP1 gamut processing,
   custom clips and bounded color grading against explicit Unreal controls.
+  City of Light's serialized HDRIBackdrop uses a 4,096 × 2,048 BGRE8 source panorama that
+  Scope decodes as linear floating-point radiance and hands to Prism as its sky. Compare
+  remaining dome projection, ground and local lighting behavior with the Unreal reference.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.

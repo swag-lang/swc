@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core
@@ -26,6 +27,7 @@ impl Relocates
     // strongest layer comes first. Returns why a pair is not valid by itself, empty when it is.
     mtd add(source, target: string)->string
         where ends .pairs
+        where ends .bySource
     {
         if parentPath(source) == "/"
         {
@@ -48,6 +50,14 @@ impl Relocates
 
     // Drops the pairs that conflict with other ones, and returns them. The other pairs are ready.
     mtd finish()->Array!{PathPair}
+        where ends .byOriginParents
+        where ends .bySource
+        where ends .bySourceParent
+        where ends .byTarget
+        where ends .byTargetParent
+        where ends .origins
+        where ends .pairs
+        where ends .targetAncestors
     {
         var dropped: #returntype
         var kept:    Array!{PathPair}

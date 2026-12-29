@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -30,6 +31,8 @@ impl NurbsData
     // Reads `degree spans form rational dimension knots points` for a curve, and `degreeU degreeV
     // formU formV rational knotsU knotsV points` for a surface.
     mtd readAscii(reader: *Reader) fail
+        where ends .knots
+        where ends .points
     {
         var dimension = 3_u32
         var rational  = false
@@ -150,6 +153,7 @@ impl Document
     // Turns the NURBS surfaces into polygons, which materials and instances then treat as any
     // mesh, and samples the curves.
     mtd tessellate(options: ImportOptions) fail
+        where ends .shapes
     {
         var total: u64
         for ref shape in .shapes where shape.nurbs.kind != .None and not shape.intermediate

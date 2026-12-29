@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Collada
 
 using Core, Core.Math, Prism.Usd
@@ -184,6 +185,7 @@ impl Effect
 // Follows the parameters of an effect. The ones that the material sets hide those of the effect.
 struct EffectReader
 {
+    #[Swag.View]
     document:  *const Document
     instance:  u32
     effect:    u32

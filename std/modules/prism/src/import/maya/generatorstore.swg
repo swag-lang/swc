@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -40,6 +41,8 @@ struct GeneratorStore
 impl GeneratorStore
 {
     mtd addNode(kind: GeneratorKind, name: string)->u32 fail
+        where .names keeps name
+        where ends .items
     {
         if name.count == 0 or .names.contains(name)
         {
@@ -72,6 +75,13 @@ impl GeneratorStore
         => .names.getOrDefault(name.count != 0 and name[0] == ':' ? name[1 until] : name, Missing)
 
     mtd fill(index: u32, shape: *Shape, meters: f32, options: ImportOptions) fail
+        where ends shape.edges
+        where ends shape.groups
+        where ends shape.faces
+        where ends shape.moreUv
+        where ends shape.normals
+        where ends shape.positions
+        where ends shape.uv
     {
         let source = ref .items[index]
         if source.kind == .Cylinder and not source.hasFlatCaps()
@@ -103,6 +113,7 @@ impl GeneratorStore
     }
 
     mtd const publish(scene: *Scene)
+        where ends scene.ignoredExtensions
     {
         if .missingCylinderCaps
         {
@@ -382,6 +393,7 @@ private func addQuad(shape: *Shape, vertices: [4] u32, start, extent: Vector2, h
 impl Document
 {
     mtd generate(options: ImportOptions) fail
+        where ends .shapes
     {
         if .generators.items.isEmpty()
         {

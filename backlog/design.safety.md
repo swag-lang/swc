@@ -1170,3 +1170,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function without captures that keeps one is already refused with `strict_err_missing_clause`.
 - Done when: the two functions of that program are refused.
 - Related: design.safety.004, design.safety.008
+
+### design.safety.022 — Sorts of elements with an owned block and a view are still refused
+
+- Problem: a refusal. On 2026-12-29 a view of the block of another element became an inferred effect: a function that only its source calls
+  tells it to its callers (`memory.element_block_view.swg`), any other function is refused, and `values keeps values` only moves views. That
+  removed the `strict_err_escaping_view` of `sort.swg`. Seven `strict_err_ended_view` are left in it, which were there before.
+- Evidence: put `#global #[Swag.StrictSafety]` on `std/modules/core/src/slice/sort.swg`, add `where values keeps values` where it is asked,
+  and run `python tools/tool.py coverage --configuration release --workspace std --module core`: they are on the `#relocate` of
+  `insertionSort`, and on the calls of `insertionSort`, `quickSort` and `sortIn`.
+- Next: follow a value that is relocated into a local and back.
+- Done when: `sort.swg` is strict and the tests of `core` pass.
+- Related: design.safety.004, design.safety.008

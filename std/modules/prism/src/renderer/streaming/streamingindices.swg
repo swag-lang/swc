@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Dense iteration over active resources, indexed by their stable catalog slots.
@@ -25,6 +26,7 @@ internal impl StreamingIndices
     }
 
     mtd remove(index: u32)
+        where ends .items
     {
         let position = .positions[index]
         let last     = .items.popBack()
@@ -39,6 +41,8 @@ internal impl StreamingIndices
     }
 
     mtd clear()
+        where ends .items
+        where ends .positions
     {
         .items.clear()
         .positions.clear()

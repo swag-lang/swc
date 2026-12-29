@@ -41,6 +41,7 @@ impl Shading.MaterialConstants
             result.reflectionStrength = .reflectionSphereMap ? -reflection : reflection
             result.baseColor        = vectorOf(.baseColor)
             result.shaderParameters = vectorOf(.materialShaderParameters)
+            result.extraShaderParameters = vectorOf(.extraShaderParameters)
             result.emissive   = [.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0]
             result.surface    = [.metallic, .roughness, .normalScale, .occlusionStrength]
             result.dielectric = [.ior, .specular.factor, .alphaCutoff, .transmission]
@@ -576,6 +577,7 @@ struct ForwardPass
     renderer:         *const Renderer
     world:            *const RenderWorld
     frame:            Shading.FrameConstants
+    atmosphere:       Shading.AtmosphereConstants
     color:            GraphResource             // Scene color it draws into.
     screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
     visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
@@ -662,10 +664,9 @@ impl IRenderPass for ForwardPass
         // the draws and the buckets.
         if background and expanded.first <= drawn and end > drawn
         {
-            var constants = renderer.recordedDraws.constants
-            constants.frame = record
+            let atmosphere = .atmosphere.enabled != 0 ? graph.writeRecord(commands, .atmosphere) : 0
             commands.setPipeline(renderer.backgroundPipeline)
-            commands.setPushConstants(constants)
+            commands.setPushConstants(Shading.BackgroundPush{frame: record, atmosphere: atmosphere})
             commands.draw(3)
         }
 

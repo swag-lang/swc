@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core, Core.Math
@@ -22,6 +23,7 @@ private enum XformKind: u8
 // One operation of a transform stack.
 private struct XformOp
 {
+    #[Swag.View]
     property: *const Property
     kind:     XformKind
     axes:     string     // Axes of a translation, rotation or scale, in their order in the value.

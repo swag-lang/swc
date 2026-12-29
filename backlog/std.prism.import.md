@@ -15,9 +15,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   permissive preview and a strict build treat missing rigs and materials.
 - Done when: Fixtures exercise one unsupported feature and one missing dependency per codec that can
   keep its scene without it, and each report identifies the source object or resource.
-- Evidence: The USD, FBX, glTF, OBJ, COLLADA, STL and PLY importers list unreadable files and dropped
+- Evidence: The USD, FBX, glTF, OBJ, COLLADA, STL, PLY, 3DS and GoZ importers list unreadable files and dropped
   features, often without the object that uses them. Still silent: OBJ textures on faces without
-  texture coordinates and FBX deformers of line geometry. 3DS and ZBrush are not audited.
+  texture coordinates and FBX deformers of line geometry.
 - Evidence: Scope exposes a structured Unreal report. Unhandled visible classes, some failed
   component reads and an empty scene still need attributed reasons.
   [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
@@ -25,36 +25,26 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
 
-- Tags: #performance #streaming #memory #3d
-- Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
-  allocating pixels. Their charge is based on input bytes and texel counts.
-- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
-  temporary image index before reserving decode workspace.
-- Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
-  decoder tables, conversion scratch and delivered output. Compare the observed peak with
-  the reservation on each codec.
-- Done when: The reservation covers measured peaks and leaves enough room for other loads.
-  Use codec-specific estimates where measured costs fall outside the shared estimate.
+- Tags: #performance #memory #3d #streaming
+- Next: Measure large BasisLZ and UASTC KTX2 files through `decodeLevels`. When bytes-only decoding
+  accepts JPEG XR, give it its own estimate.
+- Done when: The reservation covers measured peaks for BasisLZ, UASTC and every codec that streaming
+  can decode.
+- Evidence: At 4096 by 4096, whole-image decodes reachable from bytes peak at 12 to 32 bytes per
+  pixel beyond the input, within the reservation. JPEG XR peaks at 40 and 48, but bytes-only probing
+  rejects it today.
+- Related: std.prism.import.003
 
 ### std.prism.import.003 — Bound the cost of importing dense scenes
 
 - Tags: #performance #memory #stress #3d
-- Evidence: the three codecs construct their triangle buffers eagerly. Blender can inflate a
-  complete compressed file before building geometry, and Maya retains sparse source data before
-  emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
-  peak RSS in the Release import probe.
-- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
-  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
-  builds the complete mesh.
-- Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
-  Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
-  Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within large decode steps and the time until
-  reservations return without another frame.
-- Done when: a reproducible density series measures time and peak RSS for raw and compressed
-  inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
-  no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
+- Next: Reduce peaks far above the output (OBJ, USDA, 3MF and many-mesh scenes) and explain the
+  higher FBX peak above 16,000 meshes. Measure GoZ, Blender, Maya, Draco, image sidecars, shared
+  placements and over-budget imports, and check cancellation inside whole-file reads and inflation.
+- Done when: A reproducible series covers time and peak RSS for those inputs, rejected and cancelled
+  imports leave no partial scene, and the dense scenes pass in Scope on a supported renderer.
+- Evidence: At 2 million triangles, Release imports take 50 ms to 1.5 s and peak at 98 to 600 MB;
+  OBJ peaks at 462 MB from 149 MB and 3MF at 502 MB from 17 MB.
 - Related: std.prism.streaming.040, std.prism.187
 
 ### std.prism.import.004 — Grow a reproducible native scene conformance corpus
@@ -87,21 +77,17 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Maya ASCII and Binary
 
-### std.prism.import.006 — Resolve Maya binary instances, skinning, and local scene references
+### std.prism.import.006 — Resolve Maya binary instances and remaining scene references
 
 - Tags: #feature #conformance #3d
-- Evidence: binary node creation reads the first parent. A secondary ASCII DAG path of a
-  skinned shape displays the bind geometry and reports the missing deformation. A local
-  reference probe retains one of two expected placements with no omission notice.
-- Next: find a native binary file with saved extra parents and decode those links into the
-  shared DAG traversal. Give skinned paths bindings that place the deformed geometry in
-  each instance's space. Resolve local scenes with a bounded resolver and retain reference
-  edits for supported transforms and material bindings.
-- Done when: paired native files preserve distinct transforms and shading bindings for the
-  same shape, including material slots identified by instance number. At two poses a joint
-  deforms all skinned paths in the correct spaces. Nested references preserve namespace
-  and edit order. A missing or cyclic reference reports its path and preserves independent
-  geometry.
+- Next: From native files, decode the extra parents of a binary instance and binary file references,
+  and confirm which `file` lines carry `-dr`, the reference edit layout and the placement of skinned
+  instances. Then convert referenced files with other units or up axis and apply reparenting edits.
+- Done when: A native ASCII and binary reference chain matches Maya, unloaded references and skinned
+  instances at two poses included, with distinct transforms and shading bindings per instance.
+- Evidence: ASCII instances and local ASCII references import, tested on hand-written files only.
+  Binary ones are only reported. The first path of a skinned shape ignores a world matrix that
+  differs from `geomMatrix`, which the other paths use.
 - Related: std.prism.import.005, std.prism.import.007
 
 ### std.prism.import.007 — Preserve affine and joint placement in Maya rigs
@@ -153,41 +139,37 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ### std.prism.import.011 — Preserve Maya texture sampling and authored shader inputs
 
-- Tags: #feature #materials #conformance #3d
-- Evidence: a subset of Maya shaders and direct file/bump links maps to Prism. The placement
-  parser uses repeat and offset and clamps when both axes are disabled. Nondefault texture UV
-  bindings, per-axis sampling, tiled images and more complex shader graphs are omitted.
-- Next: import per-slot UV names, independent wrap and rotation, packed scalar channels,
-  color-managed texture roles and supported standard-surface and Arnold inputs. Resolve
-  local project-relative paths and reuse the MaterialX and UDIM representations where they fit.
-- Done when: paired Maya fixtures match sampled base color, roughness, normal and opacity
-  on two UV sets, across a UDIM seam and under the authored wrap. Unavailable graphs and
-  resources have an explicit usable fallback.
+- Tags: #feature #conformance #materials #3d
+- Next: Confirm placement order, rotation direction, `uvChooser` links and Arnold attribute names on
+  native files in both encodings. Then pack UDIM tiles as the USD importer does, and add
+  transmission, sheen and `aiNormalMap` and `aiImage` inputs.
+- Done when: Maya fixtures match sampled base color, roughness, normal and opacity on two UV sets,
+  across a UDIM seam and under the authored wrap.
+- Evidence: UV links, rotation, per-axis wrap, color gain and coat maps follow rules recalled
+  without Maya. Tiled images keep tile 1001, meshes of one material share one UV set, and other
+  shading graphs are only listed.
 
 ### std.prism.import.012 — Preserve Maya timeline composition and driven properties
 
-- Tags: #feature #conformance #animation #3d
-- Evidence: the baker creates a scene timeline from directly connected time curves and a
-  limited unit-conversion chain. Animation layers, editor clips, driven keys, time warps and
-  constraint or IK graphs are omitted. The schedule covers authored keys, which can miss
-  repeated events on shorter channels along the clip.
-- Next: match layered additive and override channels in a small native scene. Add the common
-  driven and retimed paths that can be resolved without executing scripts. Compare weighted
-  tangents, half-frame keys, steps and pre/post infinity against Maya.
-- Done when: named clips preserve timing, layer blends and repeated events against reference
-  samples. Unsupported evaluation graphs are identified and have a predictable bake path.
+- Tags: #feature #conformance #3d #animation
+- Next: Author a layered and driven-key scene in both encodings. Decode layer weight, override and
+  mute, the rotation and scale blend nodes and the binary driven-curve and blend records.
+- Done when: Named clips keep timing, additive and override blends and repeated events against
+  reference samples, and every unsupported evaluation graph is identified.
+- Evidence: ASCII driven keys and scalar blend nodes bake and cyclic curves repeat. Layered
+  rotation and scale keep the base layer, and only one timeline clip is made. Binary IK, clip and
+  time warp nodes are not detected.
 
 ### std.prism.import.013 — Match Maya camera and light properties and environments
 
-- Tags: #feature #conformance #lighting #3d
-- Evidence: perspective and orthographic cameras, four light kinds, and selected optical and
-  intensity tracks import. Film gate behavior across aspect ratios, additional animated light
-  properties, aim graphs and dome or ambient lighting need broader coverage.
-- Next: compare native projection and attenuation at two view aspect ratios in each encoding.
-  Route supported exposure, color, angle, aspect and environment inputs through Prism's existing
-  camera and light data.
-- Done when: the test scenes reproduce the reference field of view, clipping, light direction,
-  photometric falloff and a textured dome. Routes that require unavailable evaluation are reported.
+- Tags: #feature #conformance #3d #lighting
+- Next: Compare projection, falloff and a textured sky dome with Maya at two view aspects in each
+  encoding, starting with the dome's texture orientation and rotation.
+- Done when: The scenes reproduce the reference field of view, clipping, light direction, falloff
+  and textured dome.
+- Evidence: The dome rotation is ignored, non-quadratic decay is only listed, ambient light is a
+  uniform environment that reflections also see, textured colors of other lights are dropped
+  without a note and binary sky domes are not read.
 
 ## Blender
 
@@ -260,84 +242,65 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.022 — Draw Blender non-mesh geometry and selected modifier output
 
 - Tags: #feature #conformance #3d
-- Evidence: the importer selects stored polygon meshes and skips loose points and edges,
-  curves and other drawable object types. A subdivision test imports 12 cage triangles in place
-  of 192 evaluated triangles without an omission notice. Objects parented to vertices or
-  driven along a curve can also lose their evaluated placement.
-- Next: carry loose geometry into `MarkSet`, tessellate authored curves and surface profiles
-  with bounded resolution, and support a chosen subdivision subset. Use authored vertices
-  and curve samples to recover supported attachment transforms. Distinguish native generated
-  meshes, unloaded simulation caches, hair, volumes and Geometry Nodes from stored source data.
-- Done when: the fixture renders loose marks and curve geometry and matches the supported
-  subdivision result including crease boundaries. A vertex attachment and a path-driven object
-  agree with reference placements. Remaining procedural geometry has a visible notice and a
-  documented bake route.
+- Next: Apply the Mirror modifier first. Then cover subdivision after another modifier, sharp edges
+  and custom normals on subdivided meshes, three-vertex parents, path-follow rotation and animation,
+  curve bevel objects and taper, and filled curves with holes.
+- Done when: A mirrored and subdivided fixture matches Blender, an animated path follower agrees with
+  reference placements, marks and curves are checked in a rendered image, and each remaining
+  procedural type keeps a notice with its bake route.
+- Evidence: Modifiers other than Subdivision Surface and Armature keep the stored mesh, so mirrored
+  models import half their surface with a notice. Surfaces, text, metaballs, hair, point clouds,
+  volumes, grease pencil and Geometry Nodes are only reported.
 
 ### std.prism.import.023 — Resolve Blender scene dependencies and world data
 
 - Tags: #feature #conformance #3d
-- Evidence: the loader opens the saved scene and reports linked libraries as ignored.
-  Blender world lighting and nonstandard cameras have incomplete representation. Three
-  Assimp corpus files from Blender 2.49, 2.50 and 2.76 open in Blender and fail Prism with
-  generic SDNA field or layout errors.
-- Next: document the supported scene/header/schema pairs, and bound resolution of local linked
-  objects and materials. Map an image-backed World to Prism's environment, and compare
-  camera gate and area light shape and intensity against Blender.
-- Done when: linked and nested local scene assets preserve sharing and overrides, unresolved
-  libraries identify a source path, and named cameras plus a textured World match the
-  documented projection and lighting. Validate older supported layouts with authentic files.
+- Next: Import the textures of pre-node materials (`Material.mtex`), legacy face vertex colors
+  (`mcol`) and legacy Auto Smooth. Then decide whether procedural and mirror-ball Worlds need
+  support.
+- Done when: The textured Assimp 2.48 and 2.79 files show their maps and vertex colors as Blender
+  does, and the remaining World kinds are imported or documented as reported only.
+- Evidence: These cases load with a notice and without the data.
 - Related: std.prism.import.004, std.prism.025
 
 ## ZBrush GoZ
 
-### std.prism.import.024 — Recover and validate authored GoZ map sidecars
+### std.prism.import.024 — Verify GoZ map conventions on genuine transfers
 
-- Tags: #conformance #materials #3d
-- Evidence: a portable relative path is matched by its exact spelling on Linux. An absolute
-  exporter path falls back to a sibling filename. That lookup can still miss a moved sidecar
-  whose spelling only matched on a case-insensitive volume.
-- Next: define deterministic recovery for Windows and POSIX transfers, including matched
-  case, duplicate basenames and inaccessible references. Compare the UV origin, polypaint
-  and normal-map direction on genuine transfers from both platforms and a GoB round trip.
-- Done when: moved bundles render the expected diffuse, normal and paint on a CPU reference
-  and in Scope. Ambiguous case-folded names do not choose an arbitrary texture.
-- Related: std.prism.import.001, std.prism.import.002, std.prism.import.004
+- Tags: #validate #conformance #materials #3d
+- Next: Compare UV origin, polypaint and normal-map direction on genuine transfers from Windows and
+  macOS and on a GoB round trip.
+- Done when: Moved bundles render the expected diffuse, normal and paint.
+- Evidence: V top-down and BGR paint follow the GoB add-on, not a file written by ZBrush.
 
-### std.prism.import.025 — Open complete GoZ multi-SubTool transfers
+### std.prism.import.025 — Verify GoZ multi-SubTool transfers against ZBrush
 
-- Tags: #feature #conformance #3d
-- Evidence: the codec reads a single mesh transfer. GoZ exchange workflows can write multiple
-  mesh files with a transfer list, whose parts share placement conventions.
-- Next: use a verified authored transfer list to define the local bundle entry point, path
-  handling, part labels, shared coordinates, and a unit and axis policy.
-- Done when: a three-SubTool transfer opens as one scene with correct part placement,
-  independent maps and polygroups. Duplicates, missing parts, aggregate budgets and
-  cancellation are covered without requiring the exporter to run.
+- Tags: #validate #conformance #3d
+- Next: Check the line format of a list written by ZBrush, its folder relative to the parts and
+  their shared placement and axes.
+- Done when: A genuine three-SubTool transfer opens with correct placement, maps and polygroups.
+- Evidence: `GoZ_ObjectList.txt` opens as one scene, following the GoB add-on. Parts are only looked
+  up below the list's folder, which may not be the layout of a real installation.
 
 ### std.prism.import.026 — Preserve GoZ mask, crease and subdivision information
 
 - Tags: #feature #conformance #geometry #3d
-- Evidence: the decoder names omitted masks, edge creases and subdivision levels. Numeric
-  polygroups become material primitives, and source faces are triangulated for rendering.
-- Next: identify how genuine transfers encode masks, crease strength, and the level included
-  in the saved mesh. Preserve source group and mask membership across partitions and reuse
-  crease-aware subdivision where the transfer has the required data.
-- Done when: an authored mask is inspectable on all copies of its original points, and a
-  creased example renders the reference boundaries with bounded subdivision. A transfer with
-  insufficient data reports which sculpt operation remains omitted.
+- Next: Decide how a `Primitive` carries a per-vertex mask. Confirm tag 30002 (one u16 per vertex,
+  65535 unmasked) and tag 5002 (16-byte records starting with the level) on a genuine transfer, and
+  decode creases (tag 40002) only from genuine data.
+- Done when: An authored mask is inspectable on every copy of its points, a creased example renders
+  the reference boundaries, and insufficient data names the omitted operation.
+- Evidence: The decoder names omitted masks, creases and subdivision levels without reading them.
 - Related: std.prism.194
 
 ### std.prism.import.027 — Preserve precision and scale in GoZ displacement
 
 - Tags: #feature #conformance #materials #3d
-- Evidence: texture-path displacement uses fixed 0.01 UV parallax and packs normalized scalar
-  height into eight-bit RGB. The file path supplies no depth, neutral height or vector basis.
-- Next: compare 16-bit and float scalar ramps with authored reference relief and carry their
-  precision into the renderer. Provide explicit scale and neutral height when the transfer
-  lacks them, and evaluate Prism's geometric displacement bake for a silhouette test.
-- Done when: a measured scalar ramp and shared UV seams reproduce the reference depth within
-  an agreed tolerance. Vector displacement has a verified producer-space contract and a
-  matching fixture before it is treated as supported.
+- Next: Keep 16-bit or float height through texture cooking and upload, which convert to RGBA8.
+  Give scale and neutral height explicitly, and test `Primitive.displaced` on a silhouette.
+- Done when: A measured ramp and shared UV seams reproduce the reference depth, and vector
+  displacement has a verified space and a fixture before it counts as supported.
+- Evidence: The scene image keeps the source samples, but parallax uses a fixed depth of 0.01.
 
 ### std.prism.import.028 — Establish the supported native ZBrush document workflow
 
@@ -570,3 +533,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   been checked against a saved file.
 - Evidence: `LookAtProperty` targets are now listed in `ignoredExtensions`; following them is open.
 - Related: std.prism.193, std.prism.import.001
+
+### std.prism.import.077 — Stream deferred TGA textures
+
+- Tags: #bug #validate #materials #3d #streaming
+- Next: Import a scene with a deferred `.tga` texture and let it stream. If it fails, pass the file
+  extension or the codec to the deferred decode.
+- Done when: A deferred TGA texture streams and matches the eager import.
+- Evidence: `Pixel.ImageReader.probe("", bytes)` and `Image.decode(bytes)` fail for TGA, and
+  `decodeWhole` and `textureSourceExtent` pass bytes only. Read in code, not reproduced end to end.
+- Related: std.prism.import.002
+

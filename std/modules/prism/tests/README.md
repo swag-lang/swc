@@ -11,6 +11,19 @@ tests resolve paths relative to their own module test tree.
 - `badaccessor.gltf` and `shortbuffer.gltf` cover malformed documents.
 - `triangle.tri` is the input for the test importer registered in `importer.swg`.
 
+## Blender files
+
+The `blend/*-5.3.blend` files are authored with Blender through its `bpy` package; the scripts'
+reference values are the assertions of the tests. `blend/library-5.3/` holds the libraries of
+`linked-5.3.blend` and `override-5.3.blend`; one library that the first one links is deliberately
+absent.
+
+The `blend/assimp-*.blend` files hold the layouts of Blender 2.48 to 2.76, which current Blender
+cannot write. They come from `test/models/BLEND` of
+[Open Asset Import Library](https://github.com/assimp/assimp) (commit `a4c3e1f`), under the license in
+`blend/assimp.LICENSE`: `BlenderDefault_248`, `BlenderDefault_250_Compressed` and
+`SuzanneSubdiv_252` unchanged, `AreaLight_269` and `BlenderDefault_276` compressed with `gzip -n -9`.
+
 ## USD layers
 
 - `usda/constructs.usda` and `usda/types.usda` cover the text grammar and every value type.
@@ -111,6 +124,21 @@ through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
 `cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
+
+### Vulkan startup diagnostics
+
+Run the missing-driver case in a dedicated process with the Khronos validation layer
+available. Set `VK_DRIVER_FILES` to a path where no driver manifest exists.
+
+```sh
+SWAG_PRISM_VALIDATION=1 VK_DRIVER_FILES=/tmp/prism-missing-icd.json \
+    python3 tools/tool.py std test prism --build-cfg release \
+    --test-tag integration.renderer.vulkan.startup.no_driver \
+    --test-file cases/integration/device.adapter.swg
+```
+
+The case checks the `NoDriver` result and retired frame requests. It copies the loader
+diagnostics with `View.startupValidationReport()` and checks the copy after the view closes.
 
 ### GPU-assisted validation
 

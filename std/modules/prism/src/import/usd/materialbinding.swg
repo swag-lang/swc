@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Usd
 
 using Core
@@ -15,6 +16,7 @@ const NoVariant = Swag.U32.Max
 // Finds the material that applies to one prim of a composed stage.
 struct MaterialBinding
 {
+    #[Swag.View]
     builder:   *const SceneBuilder
     variant:   u32 = NoVariant     // Index in `SceneBuilder.variants` of the look to read.
     ancestors: Array!{u32}         // The prim, then its ancestors up to the root, instances in the place of their prototypes.
@@ -171,6 +173,7 @@ impl MaterialBinding
     // Reports whether the collection at `target`, such as `/World.collection:metal`, holds the
     // path. `visited` lists the collections already read, since collections can include others.
     private mtd const collectionHolds(target: string, visited: *Array!{String})->bool
+        where ends visited.buffer
     {
         for known in deref visited where deref known == target
         {

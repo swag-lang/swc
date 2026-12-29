@@ -143,6 +143,8 @@ struct Renderer
     dataEntries:                         Array!{Descriptor}           // Texture table entry of each of `dataTextures`.
     imagePlaceholders:                   [4] ImageReplacement         // Shared neutral textures of file-backed images.
     packSources:                         Array!{*Streaming.Pack.Source}
+    virtualTextureMounts:                HashTable!{u32, *VirtualTextureMount} // Virtual base-color overrides by material index.
+    virtualTextureUsers:                 [3] SubmitTicket                    // Most recent atlas users, ordered on each queue.
     packFiles:                           maybe *Streaming.FileSource
     defaultMaterial:                     u32
     streamingProxyBound:                 f32  = -1

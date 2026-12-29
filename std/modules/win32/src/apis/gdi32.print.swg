@@ -21,6 +21,7 @@ struct DOCINFOW
 #[Swag.Foreign("Gdi32", callconv: Swag.CallConv.C), Swag.Discardable]
 {
     func CreateDCW(driver, device, port: LPCWSTR, mode: maybe *const DEVMODEW)->HDC
+        where result from nothing
     func StartDocW(dc: HDC, info: *const DOCINFOW)->s32
     func EndDoc(dc: HDC)->s32
     func AbortDoc(dc: HDC)->s32

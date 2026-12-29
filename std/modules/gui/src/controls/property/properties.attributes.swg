@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Pixel
@@ -97,7 +98,9 @@ impl Properties
 }
 
 // The resolver every generated label passes through; `null` shows the declared strings.
-private var g_TextResolver: maybe PropertyTextResolver
+#[Swag.GuardedBy("g_TextResolverLock")]
+private var g_TextResolver:     maybe PropertyTextResolver
+private var g_TextResolverLock: Swag.Mutex
 
 impl Properties
 {
@@ -125,7 +128,15 @@ impl Properties
     // ```
     func setTextResolver(resolver: maybe PropertyTextResolver)
     {
+        Swag.scopedLock(ref g_TextResolverLock)
         g_TextResolver = resolver
+    }
+
+    // Returns the installed resolver, which a call then runs outside the lock.
+    private func installedResolver()->maybe PropertyTextResolver
+    {
+        Swag.scopedLock(ref g_TextResolverLock)
+        return g_TextResolver
     }
 
     // Returns the text to show for a string declared by a property attribute.
@@ -136,7 +147,7 @@ impl Properties
     // as the built-in ones.
     func resolveText(text: string)->string
     {
-        let resolver = g_TextResolver
+        let resolver = installedResolver()
         if resolver
         {
             if let resolved = resolver(text)

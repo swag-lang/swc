@@ -104,6 +104,12 @@ using Core, Core.Math
 
     Swag.require(imported == 1)
 
+    let duplicated: [2] ViewTexture = [firstInputs[0], secondInputs[0]]
+    views[1].textures = duplicated
+    let submitted = device.submissions.count
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError, message: "a view binds each material slot at most once")
+    Swag.require(device.submissions.count == submitted)
+
     views[0].textures = secondInputs
     views[1].textures = secondInputs
     expect renderer.renderViews(ref world, views)

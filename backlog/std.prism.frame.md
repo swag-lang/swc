@@ -1264,6 +1264,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   the first p95 rose from 30.88 to 32.82 µs. The pinned control lowered p95 from 32.59 to
   28.59 µs and raised p99 from 93.13 to 95.67 µs. Both variants accepted and rejected the same
   inputs. The measurement covers preflight.
+- Progress: A view with at most eight bindings checks its own slots in a short local list.
+  Larger sets do one hash insertion per binding. Both paths report the same duplicate slot
+  and invalid dependency errors. Eight paired Release rounds matched 262,144 preflight
+  calls. At eight bindings per consumer in a 31-view chain, median run p95 fell from 4.44
+  to 3.00 µs. After one view declared 4,096 bindings, the same p95 fell from 296 to 3.00 µs.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

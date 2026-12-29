@@ -535,17 +535,21 @@ func guardWrites(body: *Body)
 // Longest chain of functions that give each other a parameter, for the calls that hold it.
 private const DeepestForward = 64_u32
 
+// Extra instructions inspected per caller when looking for private stack slots.
+private const PrivateBudget = 16384_u64
+
 // Tells what the functions of a program write, to know the values that a call holds for nothing.
 private struct BorrowReview
 {
     program: *Program
-    missing: HashSet!{u32}    // Functions of the module whose code comes later, about which nothing is known
-    writes:  Array!{bool}     // For each function of the module, whether it can write what its caller sees
+    sources: Array!{AddressRoots}      // Origins of the addresses, shared by all the calls to the same function
+    missing: HashSet!{u32}             // Functions of the module whose code comes later, about which nothing is known
+    writes:  Array!{bool}              // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
-    depth:   u32     // Number of functions being looked at
-    enter:   u32     // The function that tells the runtime that a call holds a value
-    guard:   u32     // The one that asks whether a write is free
-    leave:   u32     // The one that gives a value back
+    depth:   u32                       // Number of functions being looked at
+    enter:   u32                       // The function that tells the runtime that a call holds a value
+    guard:   u32                       // The one that asks whether a write is free
+    leave:   u32                       // The one that gives a value back
 }
 
 private impl BorrowReview
@@ -587,14 +591,13 @@ private impl BorrowReview
     mtd findWrites()
     {
         let functions = ref .program.module.functions
-        var origins: Array!{AddressRoots}
-        origins.resize(functions.count)
+        .sources.resize(functions.count)
         .writes.resize(functions.count)
         for ref code, i in functions
         {
             // One without code is not known.
             .writes[i] = code.code.isEmpty() or .missing.contains(cast(u32, i))
-            origins[i].find(code)
+            .sources[i].find(code)
         }
 
         var hasChanged = true
@@ -603,7 +606,7 @@ private impl BorrowReview
             hasChanged = false
             for ref code, i in functions where not .writes[i]
             {
-                for ref inst in code.code where .writesOutside(code, ref origins[i], inst)
+                for ref inst in code.code where .writesOutside(code, ref .sources[i], inst)
                 {
                     .writes[i] = true
                     hasChanged = true
@@ -623,7 +626,9 @@ private impl BorrowReview
             return known.value
         }
 
-        if .program.keptParams.contains(key) or .program.latest.contains(target) or .missing.contains(target)
+        if .program.keptParams.contains(key) or
+           .program.latest.contains(target) or
+           .missing.contains(target)
         {
             return false
         }
@@ -631,17 +636,15 @@ private impl BorrowReview
         // One that calls itself is not followed, nor a chain that is too long.
         .early.add(key, false)
         .depth += 1
-        let result = .depth <= DeepestForward and .looksEarly(ref .program.module.functions[target], param)
+        let result = .depth <= DeepestForward and .looksEarly(ref .program.module.functions[target], ref .sources[target], param)
         .depth -= 1
         .early.add(key, result)
         return result
     }
 
-    mtd looksEarly(code: *const IrFunction, param: u32)->bool
+    mtd looksEarly(code: *const IrFunction, roots: *const AddressRoots, param: u32)->bool
     {
-        var origins: AddressRoots
-        var after:   Array!{bool}
-        origins.find(code)
+        var after: Array!{bool}
         after.resize(code.blocks.count)
         var hasChanged = true
         while hasChanged
@@ -653,13 +656,13 @@ private impl BorrowReview
                 for j in block.first until block.first + block.count
                 {
                     let inst      = code.code[j]
-                    let isWriting = .writesOutside(code, ref origins, inst)
+                    let isWriting = .writesOutside(code, roots, inst)
 
                     // A copy ends with the value read, even onto itself.
-                    let isCopy = inst.op == .MemCopy and not isLate and origins.paramOf(inst.a) != param
+                    let isCopy = inst.op == .MemCopy and not isLate and roots.paramOf(inst.a) != param
                     if (isLate or isWriting or inst.op != .Load and inst.op != .Call) and
                        not isCopy and
-                       .uses(code, ref origins, inst, param, isLate)
+                       .uses(code, roots, inst, param, isLate)
                     {
                         return false
                     }
@@ -763,22 +766,134 @@ private impl BorrowReview
         return false
     }
 
-    // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
-    mtd review(code: *IrFunction)
+    // A caller can pass a private stack value to a function that writes elsewhere, even if it reads
+    // the value last. Check both ends of a direct call with no other work while the value is held.
+    mtd const isPrivate(code: *IrFunction, origins: *const AddressRoots, at: u64, place: u32, left: *u64)->bool
     {
-        var origins: AddressRoots
-        var free:    Array!{u32}
-        for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
+        let open    = code.code[at]
+        let call    = code.code[at + 1]
+        let address = code.arguments[open.b + 1]
+        let size    = code.arguments[open.b + 2]
+        let slot    = origins.slotOf(address)
+        let callee  = ref .program.module.functions[call.a]
+        let cost    = 2 * code.code.count + callee.code.count
+        if slot == NoValue or
+           at + 2 >= code.code.count or
+           code.code[at + 2].op != .Call or
+           code.code[at + 2].a != .leave or
+           code.arguments[code.code[at + 2].b] != code.arguments[open.b] or
+           callee.isReplaced or
+           callee.code.isEmpty() or
+           place >= callee.paramCount or
+           .missing.contains(call.a) or
+           .program.latest.contains(call.a) or
+           .program.keptParams.contains((cast(u64, call.a) << 32) | place) or
+           cost > deref left
         {
-            if origins.roots.isEmpty()
+            return false
+        }
+
+        deref left -= cost
+
+        // openBorrow copies the address into a fresh register. Require the whole stack slot, not
+        // a pointer computed from one, which can run past it.
+        var base = NoValue
+        var full = false
+        for ref inst in code.code where inst.dst != NoValue and inst.op != .Branch
+        {
+            if inst.dst == address
             {
-                origins.find(code)
+                if inst.op != .Copy or base != NoValue
+                {
+                    return false
+                }
+
+                base = inst.a
             }
 
+            if inst.dst == size
+            {
+                if inst.op != .Const or inst.imm != code.slots[slot].size
+                {
+                    return false
+                }
+
+                full = true
+            }
+        }
+
+        if base == NoValue or not full or base < code.paramCount
+        {
+            return false
+        }
+
+        // Only this argument gives the address to another function.
+        for ref inst, i in code.code
+        {
+            if inst.dst == base and (inst.op != .SlotAddress or inst.a != slot or inst.imm != 0)
+            {
+                return false
+            }
+
+            switch inst.op
+            {
+            case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot: return false
+            case .Call where i == at or inst.a == .guard:            continue
+            case .Load, .MemCopy, .MemZero: continue
+            case .Store where origins.slotOf(inst.b) != slot:        continue
+            case .Copy, .Add where origins.slotOf(inst.dst) == slot: continue
+            default: break
+            }
+
+            visitReads(code, inst)
+            {
+                if origins.slotOf(deref operand) == slot and (i != at + 1 or operand != ref code.arguments[call.b + place])
+                {
+                    return false
+                }
+            }
+        }
+
+        // The callee can only read through it.
+        let from = ref .sources[call.a]
+        if from.paramOf(place) != place
+        {
+            return false
+        }
+
+        for ref inst in callee.code
+        {
+            switch inst.op
+            {
+            case .Load:                                             continue
+            case .MemCopy where from.paramOf(inst.a) != place:      continue
+            case .Copy, .Add where from.paramOf(inst.dst) == place: continue
+            default:                                                break
+            }
+
+            visitReads(callee, inst)
+            {
+                if from.paramOf(deref operand) == place
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
+    mtd review(code: *IrFunction, roots: *const AddressRoots)
+    {
+        var free: Array!{u32}
+        var left = PrivateBudget
+        for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
+        {
             let opening = code.code[i]
             let address = code.arguments[opening.b + 1]
-            let record  = origins.slotOf(code.arguments[opening.b])
-            if .isQuiet(code, ref origins, i + 1, record)
+            let record  = roots.slotOf(code.arguments[opening.b])
+            if .isQuiet(code, roots, i + 1, record)
             {
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
@@ -808,7 +923,7 @@ private impl BorrowReview
                     }
                 }
 
-                if place != NoValue or .writesOutside(code, ref origins, inst)
+                if place != NoValue or .writesOutside(code, roots, inst)
                 {
                     break
                 }
@@ -823,7 +938,8 @@ private impl BorrowReview
             }
 
             let target = code.code[j].a
-            if not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
+            let safe   = not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
+            if safe or not isPair and j == i + 1 and .isPrivate(code, roots, i, place, ref left)
             {
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
@@ -832,7 +948,7 @@ private impl BorrowReview
 
         for ref inst in code.code where not free.isEmpty() and inst.op == .Call and inst.a == .leave
         {
-            if free.contains(origins.slotOf(code.arguments[inst.b]))
+            if free.contains(roots.slotOf(code.arguments[inst.b]))
             {
                 deref inst = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: inst.position}
             }
@@ -863,8 +979,8 @@ func settleBorrows(program: *Program)
     }
 
     judge.findWrites()
-    for ref code in program.module.functions
+    for ref code, i in program.module.functions
     {
-        judge.review(code)
+        judge.review(code, ref judge.sources[i])
     }
 }

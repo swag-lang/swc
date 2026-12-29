@@ -20,6 +20,23 @@ const Writes = """
 
     """
 
+func requireCall(module: *const IrModule, name: string, expected: bool)
+{
+    for ref code in module.functions where code.name == name
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            Swag.require(expected)
+            return
+        }
+
+        Swag.require(not expected)
+        return
+    }
+
+    Swag.require(false, name)
+}
+
 // A write to a global can only conflict with a value that some call holds. An object file does not see all its callers.
 #test
 {
@@ -36,20 +53,7 @@ const Writes = """
         }
 
         let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), options)
-        var found   = false
-        for code in lowered.module.functions where code.name == "fill"
-        {
-            found = true
-            var hasCall = false
-            for inst in code.code where inst.op == .Call
-            {
-                hasCall = true
-            }
-
-            Swag.require(hasCall != alone)
-        }
-
-        Swag.require(found)
+        requireCall(ref lowered.module, "fill", not alone)
         if alone
         {
             let directory = ElfDirectory.create()
@@ -85,4 +89,60 @@ const Writes = """
     Swag.require(process.exitCode() != 0)
     let message = process.standardError()
     Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+}
+
+// The second argument can only change the first when its address also left the caller.
+#test
+{
+    const Source   = """
+
+        struct Item { first, second: u64 }
+        #[Swag.NoInline]
+        func read(value: Item, target: *Item)->u64
+        {
+            target.first = 19
+            return value.first
+        }
+
+        """
+    const Apart    = """
+
+        #main
+        {
+            var item  = Item{11, 12}
+            var other = Item{21, 22}
+            Swag.print(read(item, ref other), other.first)
+        }
+
+        """
+    const Together = """
+
+        #main
+        {
+            var item = Item{11, 12}
+            let address = cast(u64, ref item)
+            Swag.print(read(item, cast(*Item, address)))
+        }
+
+        """
+    for separate in [true, false]
+    {
+        let parsed  = ParsedSources.from([Source, separate ? Apart : Together])
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+        requireCall(ref lowered.module, "read", not separate)
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        if separate
+        {
+            Swag.require(process.exitCode() == 0 and process.standardOutput() == "1119")
+        }
+        else
+        {
+            Swag.require(process.exitCode() != 0)
+            let message = process.standardError()
+            Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+        }
+    }
 }

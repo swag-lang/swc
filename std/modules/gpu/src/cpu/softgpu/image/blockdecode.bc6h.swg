@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -155,7 +156,7 @@ func bc6hFinish(value: s32, signed: bool)->u32
     return cast(u32, (value * 31) >> 6)
 }
 
-func decodeBc6h(block: [*] const u8, signed: bool, texels: [*] Math.Vector4)
+func decodeBc6h(block: [..] const u8, signed: bool, texels: [..] Math.Vector4)
 {
     var position = 2_u32
     var mode     = readBits(block, 0, 2)

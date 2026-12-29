@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -71,7 +72,7 @@ const Bc7Weights3: [8] u32  = [0, 9, 18, 27, 37, 46, 55, 64]
 const Bc7Weights4: [16] u32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 
 // Reads `count` bits starting at bit `position`, the lowest bit of the block first.
-func readBits(block: [*] const u8, position, count: u32)->u32
+func readBits(block: [..] const u8, position, count: u32)->u32
 {
     var result = 0_u32
     for bit in count
@@ -100,7 +101,7 @@ func bc7Expand(value, bits: u32)->u32
     return shifted | (shifted >> bits)
 }
 
-func decodeBc7(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeBc7(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     var position = 0_u32
     var mode     = 0_u32

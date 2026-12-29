@@ -324,6 +324,7 @@ func __hostRuntimeThreadLimit()->u32
 // GetSystemTimes includes idle time in kernel time. Above one processor group it cannot
 // be compared to process-wide CPU time, so retain memory admission without that CPU signal.
 func __hostWorkPressure()->Swag.WorkPressure
+    where never locks
 {
     var result: Swag.WorkPressure
     var idle, kernel, user, creation, exit, processKernel, processUser: u64

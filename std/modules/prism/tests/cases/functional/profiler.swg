@@ -802,3 +802,38 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(json.contains("\"submission_serial\":17,\"frame_request\":72,\"origin_revision\":41"))
     Swag.require(json.contains("\"submission_serial\":18,\"frame_request\":74,\"origin_revision\":42"))
 }
+
+// A view can publish the final GPU timing with its readback, without starting another frame.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(target)
+    var output: ViewOutput
+    let published = ref output.published
+    defer published.readback.release(gpu)
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    runFrame(gpu, ref graph, ref profiler, target, 0, submissionSerial: 17, frameRequest: 91, originRevision: 42)
+    published.reserveReadback()
+    published.current.request.serial = 91
+    published.startReadback(ref view, gpu, target)
+    published.publishReady(ref view, gpu, ref profiler)
+    Swag.require(not profiler.hasFrameStats() and view.status().completedFrame == 0 and device.waited == 0)
+
+    device.completeAll()
+    published.publishReady(ref view, gpu, ref profiler)
+    let stats = view.frameStats()
+    Swag.require(view.status().completedFrame == 91 and device.waited == 0)
+    Swag.require(stats.gpuTimed and stats.frameIndex == 0 and stats.submissionSerial == 17 and stats.frameRequest == 91)
+    Swag.require(stats.originRevision == 42 and stats.tickets[cast(u32, QueueKind.Graphics)] == graph.submissions()[0])
+    Swag.require(stats.tickets[cast(u32, QueueKind.Graphics)] != device.targetCopies[0].ticket)
+}

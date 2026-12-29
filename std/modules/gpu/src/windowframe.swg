@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // The color attachment of one acquired window image. A zero texture means no image is ready.

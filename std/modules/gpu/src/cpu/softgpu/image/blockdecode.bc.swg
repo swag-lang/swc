@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -16,10 +17,10 @@ func expand6(value: u32)->u32 => (value << 2) | (value >> 4)
 // above the second as 16-bit numbers, or `opaqueOnly`, the other two palette entries are the
 // thirds `(2a + b) / 3` and `(a + 2b) / 3`; otherwise the third is the average `(a + b) / 2` and
 // the fourth is transparent black. Divisions are integer divisions of the 8-bit values.
-func decodeBc1Color(block: [*] const u8, srgb, opaqueOnly: bool, texels: [*] Math.Vector4)
+func decodeBc1Color(block: [..] const u8, srgb, opaqueOnly: bool, texels: [..] Math.Vector4)
 {
-    let end0 = readU16(block)
-    let end1 = readU16(block + 2)
+    let end0 = cast(u32, Slice.loadAt!{u16}(block))
+    let end1 = cast(u32, Slice.loadAt!{u16}(block, 2))
     var red:   [4] u32
     var green: [4] u32
     var blue:  [4] u32
@@ -47,7 +48,7 @@ func decodeBc1Color(block: [*] const u8, srgb, opaqueOnly: bool, texels: [*] Mat
         alpha[3] = 0
     }
 
-    var selectors = Math.readLittleEndian!{u32}(block + 4)
+    var selectors = Slice.loadAt!{u32}(block, 4)
     for index in 16
     {
         let choice = selectors & 3
@@ -61,7 +62,7 @@ func decodeBc1Color(block: [*] const u8, srgb, opaqueOnly: bool, texels: [*] Mat
 // The block holds two endpoints and sixteen three-bit selectors. With the first endpoint above the
 // second there are six interpolated values, as `(k * a + (7 - k) * b) / 7` floor-divided; otherwise
 // four, as fifths, followed by zero and 255.
-func decodeBc4Channel(block: [*] const u8, values: [*] u32)
+func decodeBc4Channel(block: [..] const u8, values: [..] u32)
 {
     let end0 = cast(u32, block[0])
     let end1 = cast(u32, block[1])
@@ -87,8 +88,8 @@ func decodeBc4Channel(block: [*] const u8, values: [*] u32)
     }
 
     // Selectors are 48 bits starting at the third byte, the first texel in the lowest bits.
-    let low  = Math.readLittleEndian!{u32}(block + 2)
-    let high = readU16(block + 6)
+    let low  = Slice.loadAt!{u32}(block, 2)
+    let high = cast(u32, Slice.loadAt!{u16}(block, 6))
     for index in 16
     {
         let bit = cast(u32, index) * 3
@@ -110,15 +111,15 @@ func decodeBc4Channel(block: [*] const u8, values: [*] u32)
     }
 }
 
-func decodeBc1(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeBc1(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     decodeBc1Color(block, srgb, false, texels)
 }
 
 // BC2: sixteen four-bit alpha values, then BC1 color that always uses the four-color palette.
-func decodeBc2(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeBc2(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
-    decodeBc1Color(block + 8, srgb, true, texels)
+    decodeBc1Color(block[8 until 16], srgb, true, texels)
     for index in 16
     {
         let byte   = cast(u32, block[index / 2])
@@ -128,11 +129,11 @@ func decodeBc2(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
 }
 
 // BC3: BC4-style alpha, then BC1 color that always uses the four-color palette.
-func decodeBc3(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeBc3(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     var alpha: [16] u32
-    decodeBc4Channel(block, alpha.buffer)
-    decodeBc1Color(block + 8, srgb, true, texels)
+    decodeBc4Channel(block, alpha)
+    decodeBc1Color(block[8 until 16], srgb, true, texels)
     for index in 16
     {
         texels[index].w = cast(f32, alpha[index]) / 255
@@ -140,10 +141,10 @@ func decodeBc3(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
 }
 
 // BC4: one unsigned channel read as red; green and blue are zero and alpha one.
-func decodeBc4(block: [*] const u8, texels: [*] Math.Vector4)
+func decodeBc4(block: [..] const u8, texels: [..] Math.Vector4)
 {
     var red: [16] u32
-    decodeBc4Channel(block, red.buffer)
+    decodeBc4Channel(block, red)
     for index in 16
     {
         texels[index] = {cast(f32, red[index]) / 255, 0, 0, 1}
@@ -151,12 +152,12 @@ func decodeBc4(block: [*] const u8, texels: [*] Math.Vector4)
 }
 
 // BC5: two BC4 channels read as red and green.
-func decodeBc5(block: [*] const u8, texels: [*] Math.Vector4)
+func decodeBc5(block: [..] const u8, texels: [..] Math.Vector4)
 {
     var red:   [16] u32
     var green: [16] u32
-    decodeBc4Channel(block, red.buffer)
-    decodeBc4Channel(block + 8, green.buffer)
+    decodeBc4Channel(block, red)
+    decodeBc4Channel(block[8 until 16], green)
     for index in 16
     {
         texels[index] = {cast(f32, red[index]) / 255, cast(f32, green[index]) / 255, 0, 1}

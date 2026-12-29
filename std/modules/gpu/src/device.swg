@@ -1274,6 +1274,35 @@ interface IPipelineAdoption
         where ends me
 }
 
+// Describes a background pipeline request on the device that owns it.
+enum PipelineReadiness
+{
+    Unavailable     // This device cannot queue the given description.
+    Pending         // The job is queued or running.
+    Ready           // The result is ready for adoption.
+    Failed          // The job finished without a usable result.
+}
+
+// Optional device service for polling pipeline preparations without taking their results.
+//
+// A query may start a preparation. It never waits for a job or builds a pipeline on the caller.
+// A failed job stays failed on repeated polls. An explicit creation through [[Gpu.IDevice]]
+// reports construction errors. Adoption through [[Gpu.IPipelineAdoption]] or explicit creation
+// consumes the prepared job. A subsequent query may start a new one.
+interface IPipelineReadiness
+{
+    // Reports the status of the graphics pipeline described by `desc`.
+    //
+    // When `desc.attachments.samples` is nonzero, `.Ready` includes the attachment variant
+    // chosen by the device. A zero sample count defers format specialization to the first draw.
+    mtd graphicsPipelineStatus(desc: PipelineDesc)->PipelineReadiness
+        where ends me
+
+    // Reports the status of the compute pipeline described by `desc`.
+    mtd computePipelineStatus(desc: ComputePipelineDesc)->PipelineReadiness
+        where ends me
+}
+
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.
 struct CalibratedTimestamp
 {

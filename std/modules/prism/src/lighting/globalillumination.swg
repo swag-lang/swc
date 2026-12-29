@@ -44,8 +44,8 @@ struct GlobalIllumination
     hits:             BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:        Descriptor
     pipelines:        [7] PipelineHandle     // By ProbeStage.
-    tracePipelines:   [12] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
-    lightPipelines:   [6] PipelineHandle     // Deferred lighting for each hardware probe trace variant.
+    tracePipelines:   [14] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
+    lightPipelines:   [7] PipelineHandle     // Deferred lighting for each hardware probe trace variant.
     defersLight:      bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:     ProbeTraceVariant
     traceRayQuery:    bool
@@ -82,6 +82,15 @@ enum ProbeTraceVariant
     UnlitHardware
     MeshFactors
     HardwareMeshFactors
+    MeshSheetFactors
+    HardwareMeshSheetFactors
+}
+
+enum MeshProbeFactors
+{
+    None
+    Opaque
+    Sheets
 }
 
 private func probeLightIndex(variant: ProbeTraceVariant)->u32
@@ -93,6 +102,7 @@ private func probeLightIndex(variant: ProbeTraceVariant)->u32
     case .HardwareGlassFactors: return 3
     case .UnlitHardware:        return 4
     case .HardwareMeshFactors:  return 5
+    case .HardwareMeshSheetFactors: return 6
     default:                    return 0
     }
 }
@@ -282,8 +292,8 @@ impl GlobalIllumination
         .irradianceStore  = {}
         .visibilityStore  = {}
         .pipelines        = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines   = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]
-        .lightPipelines   = [{}, {}, {}, {}, {}, {}]
+        .tracePipelines   = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]
+        .lightPipelines   = [{}, {}, {}, {}, {}, {}, {}]
         .defersLight      = false
         .rayTintOffset    = 0
         .traceVariant     = .Software
@@ -472,7 +482,7 @@ impl GlobalIllumination
 
     // Returns the shaders of the trace of the probes, or with `lights` those of the pass that lights the hits the hardware
     // trace deferred.
-    func traceShaders(rayQuery, diffuse: bool, lights = false, factors = false, glass = false, unlit = false, emitterFactors = false)->ShaderSources
+    func traceShaders(rayQuery, diffuse: bool, lights = false, factors = false, glass = false, unlit = false, emitterFactors = MeshProbeFactors.None)->ShaderSources
     {
         const Rich            = Shading.TraceMode.Rigid | .Panes | .Shells | .Sheets
         const Plain           = Shading.TraceMode.Rigid | .Plain
@@ -504,7 +514,17 @@ impl GlobalIllumination
                             {compute: rayQuery ? HardwareGlass : SoftwareGlass, name: "probetrace.glass.factors.comp"}
         }
 
-        if emitterFactors
+        if emitterFactors == .Sheets
+        {
+            const SheetFactors  = Factors | .FactorMeshEmitters | .Sheets
+            const SheetSoftware = #run traceShader("traceProbes", SheetFactors)
+            const SheetHardware = #run traceShader("traceProbes", SheetFactors | .TopOnly)
+            const SheetLights   = #run traceShader("lightProbeHits", SheetFactors | .TopOnly)
+            return lights ? {compute: SheetLights, name: "probelight.sheets.factors.comp"} :
+                            {compute: rayQuery ? SheetHardware : SheetSoftware, name: "probetrace.sheets.factors.comp"}
+        }
+
+        if emitterFactors == .Opaque
         {
             const MeshFactors = Factors | .FactorMeshEmitters
             const MeshSoftware = #run traceShader("traceProbes", MeshFactors)
@@ -542,11 +562,12 @@ impl GlobalIllumination
 
     // Constant materials use coverage and surface factors, including the tint of clear glass.
     // An active panorama also tests visibility between probes and the viewer.
-    private func factorSurfaces(scene: *const RayScene, allowGlass: bool)->bool
+    private func factorSurfaces(scene: *const RayScene, allowGlass: bool, allowSheets = false)->bool
     {
         let panorama = scene.frame.environment.x > 0 and (scene.frame.counts.w & Shading.FramePanorama) != 0
         let glass    = allowGlass and scene.traceMaterials == .Panes and scene.factorGlassMaterials == scene.complexProbeMaterials
-        return (scene.complexProbeMaterials == 0 or glass) and not panorama and
+        let sheets   = allowSheets and scene.factorSheetMaterials == scene.complexProbeMaterials
+        return (scene.complexProbeMaterials == 0 or glass or sheets) and not panorama and
                scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0 and
                (scene.frame.counts.w & Shading.FrameViewTextures) == 0
     }
@@ -557,7 +578,17 @@ impl GlobalIllumination
     func emitterFactorTrace(scene: *const RayScene, preparing = false)->bool
     {
         let emitters = preparing ? scene.hasLights() : scene.frame.counts.x != 0
-        return emitters and scene.traceMaterials != .Panes and factorSurfaces(scene, false)
+        return emitters and scene.traceMaterials != .Panes and factorSurfaces(scene, false, allowSheets: true)
+    }
+
+    private func meshProbeFactors(scene: *const RayScene, preparing = false)->MeshProbeFactors
+    {
+        if not emitterFactorTrace(scene, preparing)
+        {
+            return .None
+        }
+
+        return scene.factorSheetMaterials != 0 ? .Sheets : .Opaque
     }
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines, and returns its shader name.
@@ -568,8 +599,8 @@ impl GlobalIllumination
     {
         let unlit   = scene.onlyUnlitSurfaces()
         let diffuse = not unlit and diffuseTrace(scene)
-        let emitters = not unlit and not diffuse and emitterFactorTrace(scene, preparing: true)
-        let factors  = not unlit and not diffuse and not emitters and factorTrace(scene)
+        let emitters = not unlit and not diffuse ? meshProbeFactors(scene, preparing: true) : MeshProbeFactors.None
+        let factors  = not unlit and not diffuse and emitters == .None and factorTrace(scene)
         let glass   = factors and scene.factorGlassMaterials != 0
         let shaders = traceShaders(rayQueries, diffuse, factors: factors, glass: glass, unlit: unlit, emitterFactors: emitters)
         device.prepareComputePipeline({shaders: shaders})
@@ -577,7 +608,7 @@ impl GlobalIllumination
         {
             device.prepareComputePipeline({shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass, unlit: unlit, emitterFactors: emitters)})
             // These modes can trace in software while the top level is being built.
-            if unlit or diffuse or factors or emitters
+            if unlit or diffuse or factors or emitters != .None
             {
                 device.prepareComputePipeline({shaders: traceShaders(false, diffuse, factors: factors, glass: glass, unlit: unlit, emitterFactors: emitters)})
             }
@@ -686,7 +717,7 @@ impl GlobalIllumination
         let unlit    = scene.onlyUnlitSurfaces()
         let diffuse  = not unlit and diffuseTrace(scene)
         let factors  = not unlit and not diffuse and factorTrace(scene)
-        let emitters = not unlit and not diffuse and emitterFactorTrace(scene)
+        let emitters = not unlit and not diffuse ? meshProbeFactors(scene) : MeshProbeFactors.None
         let glass    = factors and scene.factorGlassMaterials != 0
         var hardware = ProbeTraceVariant.Hardware
         var software = ProbeTraceVariant.Software
@@ -705,10 +736,10 @@ impl GlobalIllumination
             hardware = .HardwareGlassFactors
             software = .GlassFactors
         }
-        else if emitters
+        else if emitters != .None
         {
-            hardware = .HardwareMeshFactors
-            software = .MeshFactors
+            hardware = emitters == .Sheets ? .HardwareMeshSheetFactors : .HardwareMeshFactors
+            software = emitters == .Sheets ? .MeshSheetFactors : .MeshFactors
         }
         else if factors
         {
@@ -729,7 +760,7 @@ impl GlobalIllumination
             if awaitsTop or not queries.isValid()
             {
                 .traceRayQuery = false
-                if not unlit and not diffuse and not factors and not emitters and not .tracePipelines[cast(u32, software)].isValid()
+                if not unlit and not diffuse and not factors and emitters == .None and not .tracePipelines[cast(u32, software)].isValid()
                 {
                     return false
                 }

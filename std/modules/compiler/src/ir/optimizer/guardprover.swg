@@ -3501,9 +3501,9 @@ private impl GuardProver
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }
 
-    // A branch can leave the accumulator alone. All paths that change
-    // it must carry the same update.
-    mtd updateOnBackEdge(value, input, latch: u32)->u32
+    // A branch can leave the accumulator alone or restore its starting value.
+    // Either leaves at most the same number of updates since the last reset.
+    mtd updateOnBackEdge(value, input, latch: u32, initial: Folded)->u32
     {
         if input == NoValue
         {
@@ -3537,6 +3537,15 @@ private impl GuardProver
             if part == value
             {
                 continue
+            }
+
+            if initial.isKnown
+            {
+                let reset = .constantOf(part)
+                if reset.isKnown and reset.bits == initial.bits
+                {
+                    continue
+                }
             }
 
             if part == NoValue or update != NoValue and update != part
@@ -3618,9 +3627,11 @@ private impl GuardProver
             return limit
         }
 
-        let input  = .beforeCopy(.inputs[name.input + back])
-        let update = .updateOnBackEdge(value, input, latch)
-        let sum    = .definitionOf(update)
+        let seed    = .beforeCopy(.inputs[name.input + (1 - back)])
+        var initial = .constantOf(seed)
+        let input   = .beforeCopy(.inputs[name.input + back])
+        let update  = .updateOnBackEdge(value, input, latch, initial)
+        let sum     = .definitionOf(update)
         if not sum or sum.op != .Add or sum.a != value and sum.b != value
         {
             return limit
@@ -3628,8 +3639,6 @@ private impl GuardProver
 
         .findsSum = true
         defer .findsSum = false
-        let seed    = .beforeCopy(.inputs[name.input + (1 - back)])
-        var initial = .constantOf(seed)
         var divisor = NoValue
         var count   = .backEdges(name.block, latch, back, ref divisor)
         if count == Swag.U64.Max

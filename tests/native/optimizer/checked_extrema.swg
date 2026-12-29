@@ -84,3 +84,65 @@ func propagate(first, second: s64, delta: s32)
     Swag.require(caught.raised)
     Swag.require(values[2] == Swag.S32.Min and values[3] == 0)
 }
+
+var scores: [Width] s32
+var shifts: [3] s32
+var gains:  [3] s32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func updateScores()
+{
+    for i in 3
+    {
+        var index = cast(s32, Width - 1)
+        while index >= shifts[i]
+        {
+            let total = scores[index - shifts[i]] + gains[i]
+            if total > scores[index]
+            {
+                scores[index] = total
+            }
+
+            index -= 1
+        }
+    }
+}
+
+// Read the original lower elements even when source and destination overlap.
+// Include a short pass and an empty pass after the long one.
+#test
+{
+    shifts = [1, 66, 67]
+    gains  = [1, 3, Swag.S32.Max]
+    for i in Width
+    {
+        scores[i] = 0
+    }
+
+    updateScores()
+    for i in Width
+    {
+        Swag.require(scores[i] == (i == 0 ? 0 : i == Width - 1 ? 3 : 1))
+    }
+}
+
+#test
+{
+    shifts = [1, 1, 1]
+    gains  = [1, 1, 1]
+    for stop in Width - 1
+    {
+        for i in Width
+        {
+            scores[i] = i == stop ? Swag.S32.Max : 0
+        }
+
+        let caught = Swag.catchPanic(func() { updateScores() })
+        Swag.require(caught.raised)
+        for i in Width
+        {
+            let expected = i == stop ? Swag.S32.Max : i > stop + 1 ? 1 : 0
+            Swag.require(scores[i] == expected)
+        }
+    }
+}

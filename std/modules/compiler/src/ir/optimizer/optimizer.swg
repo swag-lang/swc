@@ -195,6 +195,7 @@ internal struct Optimizer
     previous:  StepReader
     products:  ProductNarrower
     safeLoops: LoopGuardMover
+    domains:   DomainGuard
     checked:   CheckedRows
     copies:    CopyCoalescer
     chains:    ChainShortener
@@ -396,6 +397,12 @@ internal impl Optimizer
             if .chains.run(function)
             {
                 .graph.forgetValues()
+            }
+
+            if .domains.run(function, .plan.places.toSlice())
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
             }
 
             .graph.build(function)

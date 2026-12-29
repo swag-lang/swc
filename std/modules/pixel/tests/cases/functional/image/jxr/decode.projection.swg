@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Jxr
 
 #test

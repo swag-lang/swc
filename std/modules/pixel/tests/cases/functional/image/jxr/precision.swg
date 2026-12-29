@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Synthetic 13×11 packed and fixed-point patterns encoded losslessly by jxrlib.

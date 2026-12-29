@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Command-stream goldens for curve flattening. A curve turns into segments before it reaches the

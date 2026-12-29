@@ -325,6 +325,14 @@ impl ShaderCache
 
         return #move result.words
     }
+
+    // Reads the SPIR-V of a cooked stage after verifying the pack and its producer.
+    // Fails when the pack is damaged or has no usable SPIR-V resource.
+    func readWords(path: string)->Array!{u32} fail
+    {
+        let bytes = try readResource(path, ShaderCooker, "spirv")
+        return try Gpu.decodeShaderWords(bytes.toSlice())
+    }
 }
 
 internal impl ShaderCache
@@ -539,13 +547,6 @@ internal impl ShaderCache
         text += "\n"
         catch Directory.create(directory, true)
         discard catch File.writeAllText(path, text)
-    }
-
-    // Returns the SPIR-V words of the shader pack `path`.
-    func readWords(path: string)->Array!{u32} fail
-    {
-        let bytes = try readResource(path, ShaderCooker, "spirv")
-        return try Gpu.decodeShaderWords(bytes.toSlice())
     }
 
     // Returns resource `name` of the pack `path` written by `cooker`.

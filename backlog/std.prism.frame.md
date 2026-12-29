@@ -375,6 +375,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   7,200 ticks and supplied 400 ticks per mode and quota. Whole-tick p99 was 2.42 ms fixed and
   10.32 ms changing for allowance one, 9.73 and 4.25 ms for allowance two, and 3.26 and 3.41 ms
   for the automatic allowance. Values are medians of run p99s.
+- Evidence: The host replay compares the final view's list estimates with measured recording
+  and backend translation, grouped by view and pass. Across 7,200 recording-device ticks,
+  14,400 lists had usable estimates. In the changing mode the forward pass's absolute error
+  p95 was 19.0 µs for the main view and 2.2 µs for the map. On validation-enabled Lavapipe,
+  720 output lists kept a zero estimate even though their recorded and translated work took
+  a pooled median of 68.8 µs and p95 of 150.4 µs.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -576,6 +582,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of two newer requests. The replaced serial is unavailable, and a pick on the new frame
   uses the new placement. Taking a ready result after a scene change consumes an unavailable
   result, as does a pick completed after its scene was replaced.
+  Deferred results keep the requested frame serial when the frame is unavailable. CPU cases
+  cover a scene replacement between completion and collection, a late reply, and cancellation
+  of a blocked caller. Vulkan checks a replaced borrowed frame and twelve unavailable owned
+  picks, then completes the retained pick in each mode.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
 - Progress: The owned worker stages at most eight picks at a time and drains unavailable
@@ -593,8 +603,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The view then retires the copy without invalidating or reading its discarded pixel. The
   owned and borrowed checks queue another pick behind the cancelled one and preserve the
   later request's frame and result.
-  The cancellation call tells the host whether it removed a pending or completed request.
-  Cancelling twice or after taking the result returns false.
+  The view rechecks a staged request before recording its tile and before reading its finished
+  copy. Requests cancelled after staging issue no commands. A scene replacement makes a
+  staged or submitted pick unavailable with its original frame serial. The recording device
+  checks that the expired copy is retired without invalidating the pixel, and a fresh pick
+  still records and completes. A borrowed Vulkan view retires a submitted and a queued pick
+  after a scene replacement with all presentation slots held, without issuing another GPU
+  submission. The cancellation call tells the host whether it removed a pending or completed
+  request. Cancelling twice or after taking the result returns false.
 - Progress: Pending picks use indexed slots linked in submission order. A removal reuses
   its slot without moving other requests. Completed replies stay available by serial and
   no longer pass through pending scans. The refill test cancels its previous boundary

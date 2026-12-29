@@ -53,7 +53,7 @@ internal impl ViewPickCopy
 
     mtd publish(view: *View, device: IDevice)
     {
-        if .result.available and not view.hasPendingPick(.serial)
+        if .result.available and not view.admitPendingPick(.serial)
         {
             .readback.ticket = {}
             return
@@ -421,14 +421,6 @@ internal impl ViewOutput
         {
             pickCopy.cancel()
         }
-        else
-        {
-            Sync.scopedLock(ref view.mutex)
-            if view.scene
-            {
-                pickCopy.cancel()
-            }
-        }
 
         pickCopy.publish(view, device)
         if failed
@@ -580,7 +572,8 @@ private func resolutionOf(renderer: *Renderer, width, height: u32)->ViewResoluti
     return {renderWidth: size.width, renderHeight: size.height, outputWidth: width, outputHeight: height}
 }
 
-internal func pickRenderedFrame(renderer: *Renderer,
+internal func pickRenderedFrame(view: *View,
+                                renderer: *Renderer,
                                 worlds: *ViewWorlds,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
@@ -588,6 +581,11 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 readback: *PickReadback)->ViewPick
     where ends worlds.pose.players
 {
+    if not view.admitPendingPick(pick.serial)
+    {
+        return {}
+    }
+
     let request = ref rendered.request
     var result  = ViewPick{frameRequest: request.serial, width: request.width, height: request.height}
     var world: maybe *RenderWorld = ref worlds.extracted

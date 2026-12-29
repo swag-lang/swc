@@ -57,14 +57,18 @@ using Core, Core.Math
     retained.request.settings.balanceLists = false
     var worlds:   ViewWorlds
     var readback: PickReadback
-    let request = PickRequest{frame: 1, x: 32, y: 32}
+    var view: View
+    view.frameSerial = 1
+    view.wake.init()
+    let serial = view.requestPick(32, 32, 1)
+    let request = PickRequest{serial: serial, frame: 1, x: 32, y: 32}
 
-    let empty = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    let empty = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref retained, request, ref readback)
     Swag.require(empty.available and empty.inBounds and not readback.ticket.isValid())
     Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "an empty pick changed the active settings")
 
     worlds.extracted.extract(ref scene)
-    let queued = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    let queued = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref retained, request, ref readback)
     Swag.require(queued.available and queued.inBounds and readback.ticket.isValid())
     Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "a queued pick changed the active settings")
     expect gpu.wait(readback.ticket)
@@ -72,7 +76,7 @@ using Core, Core.Math
     readback = {}
 
     device.submissionQuota = device.batches.count
-    let failed = pickRenderedFrame(ref renderer, ref worlds, false, ref retained, request, ref readback)
+    let failed = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref retained, request, ref readback)
     Swag.require(not failed.available and not failed.inBounds and not readback.ticket.isValid())
     Swag.check(renderer.settings.samples == 4 and renderer.settings.balanceLists, "a failed pick changed the active settings")
 }
@@ -241,7 +245,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(second.result.available and second.result.inBounds and second.result.frameRequest == 2)
     Swag.require(view.cancelPick(serials[0]) and not view.cancelPick(serials[1]))
     Swag.require(expect earlier.waitFor(5_s))
-    Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
+    Swag.require(not first.result.available and first.result.frameRequest == first.frame)
 }
 
 // Device loss retires blocking and asynchronous picks against the frames they selected.
@@ -325,6 +329,81 @@ private func waitForViewPick(thread: *const Threading.Thread)
     output.publishReadyPick(ref view, ref renderer, ref copy, next.value)
     Swag.require(view.takePick(retained, ref result) and result.frameRequest == 2 and result.available and result.width == 32)
     Swag.require(device.invalidates == 1 and not device.waited and not copy.pending())
+
+    let oldScene = view.requestPick(2, 2, 2)
+    let last = expect gpu.copyTargetToBuffer(target, buffer, 0)
+    copy.readback.ticket = last
+    copy.offer(ref view, oldScene, {frameRequest: 2, width: 32, height: 24, available: true, inBounds: true})
+    view.setScene(Scene{})
+    let replacing = unwrap view.scene
+    view.scene = null
+    Memory.delete(replacing)
+
+    device.completeAll()
+    copy.publish(ref view, gpu)
+    Swag.require(not copy.pending() and device.invalidates == 1, "an expired scene's completed copy must not read its pixel")
+    Swag.require(view.takePick(oldScene, ref result) and not result.available and result.frameRequest == 2)
+}
+
+// A request cancelled after staging cannot record or submit a pick tile.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var view: View
+    view.wake.init()
+    view.frameSerial = 4
+    var worlds: ViewWorlds
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    worlds.extracted.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var rendered = RenderedViewFrame{request: {serial: 4, width: 16, height: 16, camera: camera,
+                                               settings: {neutralLighting: true, samples: 1}}}
+    var copy: ViewPickCopy
+    defer copy.release(gpu)
+    let removed = view.requestPick(2, 2, 4)
+    let expired = view.requestPick(2, 2, 4)
+    var staged: [2] PickRequest
+    scope
+    {
+        Sync.scopedLock(ref view.mutex)
+        Swag.require(view.collectPendingPicks(0, view.pickSerial, staged) == staged.count)
+    }
+
+    let batches = device.batches.count
+    Swag.require(view.cancelPick(removed) and staged[0].serial == removed)
+    let cancelled = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref rendered, staged[0], ref copy.readback)
+    Swag.require(not cancelled.available and not copy.pending() and device.batches.count == batches)
+    var result: ViewPick
+    Swag.require(not view.takePick(removed, ref result))
+
+    view.setScene(Scene{})
+    let replacing = unwrap view.scene
+    view.scene = null
+    Memory.delete(replacing)
+    let obsolete = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref rendered, staged[1], ref copy.readback)
+    Swag.require(not obsolete.available and not copy.pending() and device.batches.count == batches)
+    Swag.require(view.takePick(expired, ref result) and not result.available and result.frameRequest == 4)
+
+    view.frameSerial = 5
+    rendered.request.serial = 5
+    rendered.request.sceneRevision = view.sceneRevision
+    let fresh = view.requestPick(2, 2)
+    scope
+    {
+        Sync.scopedLock(ref view.mutex)
+        Swag.require(view.collectPendingPicks(0, view.pickSerial, staged) == 1 and staged[0].serial == fresh)
+    }
+
+    let accepted = pickRenderedFrame(ref view, ref renderer, ref worlds, false, ref rendered, staged[0], ref copy.readback)
+    Swag.require(accepted.available and copy.pending() and device.batches.count > batches)
+    copy.offer(ref view, fresh, accepted)
+    copy.publish(ref view, gpu)
+    Swag.require(view.takePick(fresh, ref result) and result.available and result.frameRequest == 5)
+    Swag.require(view.pickSlots.isEmpty())
 }
 
 // An owned view can observe terminal device loss with only a pick copy in flight.
@@ -375,13 +454,13 @@ private func waitForViewPick(thread: *const Threading.Thread)
     record.picking        = {width: 4, height: 4}
     publisher.publish(ref view, record)
     Swag.require(view.pick(4, 4, 2).available)
-    let cached = view.requestPick(4, 4, 2)
+    let cached = view.requestPick(4, 4)
 
     var next: Scene
     view.setScene(#move next)
+    let unavailable = view.requestPick(2, 2, 1)
     var stale: ViewPick
-    Swag.check(view.takePick(cached, ref stale) and not stale.available, "a ready cached pick survived scene replacement")
-    Swag.check(not view.takePick(cached, ref stale), "taking the expired pick did not consume it")
+    Swag.check(view.takePick(unavailable, ref stale) and not stale.available and stale.frameRequest == 1)
     Swag.check(not view.pick(4, 4, 2).available, "the old cached snapshot survived scene replacement")
     Swag.check(view.takePickingFrame(2).size().width == 0, "the old picking buffer could still be taken")
 
@@ -389,11 +468,15 @@ private func waitForViewPick(thread: *const Threading.Thread)
     record.picking        = {width: 4, height: 4}
     publisher.publish(ref view, record)
     Swag.check(not view.pick(4, 4, 3).available, "an old frame published its picking snapshot after scene replacement")
+    Swag.check(view.takePick(cached, ref stale) and not stale.available and stale.frameRequest == 2,
+               "a cached pick must expire with the frame it selected")
+    Swag.check(not view.takePick(cached, ref stale), "taking the expired pick did not consume it")
 
     view.publishPick(pending, {frameRequest: 1, width: 4, height: 4, available: true, inBounds: true})
     var result: ViewPick
     let completed = view.takePick(pending, ref result)
-    Swag.check(completed and not result.available, "a late pick returned a result from the replaced scene")
+    Swag.check(completed and not result.available and result.frameRequest == 1,
+               "a late pick must expire with the frame it selected")
     Swag.check(not publisher.findPickFrame({frame: 1, sceneRevision: view.sceneRevision}))
     Swag.check(not publisher.findPickFrame({frame: 3, sceneRevision: view.sceneRevision}))
 

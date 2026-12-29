@@ -213,6 +213,18 @@ untimed views. The changing allowance had these p95 times in microseconds.
 | 0/3 | 72.0 | 35.9 | 43.5 | 8.6 |
 | 1/3 | 64.6 | 39.6 | 39.6 | 7.3 |
 
+The prediction table uses the lists left in the graph by the final view on each sampled tick.
+Their stored scheduling estimates come from the layout of those exact lists. Observed CPU work
+sums recording time and native command translation where the device reports it. Median error is
+observed work minus the prediction. Absolute error uses p95. The observed-work columns also
+include timed lists whose estimates are still zero.
+
+Two recording-device rounds with one worker held compared 14,400 mature list estimates and
+recorded another 7,200 output lists with a zero prediction. In the changing mode, absolute error
+p95 for forward recording was 19.0 µs in the main view and 2.2 µs in the map. One validation-enabled
+Lavapipe round collected 2,160 lists. The 720 output lists with zero predictions took a pooled
+median of 68.8 µs to record and encode, with p95 at 150.4 µs.
+
 ## Sparse world replication
 
 This replay places 128 live instances at the high end of pre-sized worlds with 131,072 or a

@@ -369,6 +369,42 @@ using Core, Core.Math
     Swag.require(volume.spacing[0] <= 0.02 and volume.spacing[2] == 4)
 }
 
+// A lone grid still covers the room when the central camera rays ask for a finer pitch.
+#test
+{
+    let room   = Bounds{min: {-2, -0.125, -1.125}, max: {2, 2.125, 1.125}}
+    let detail = ProbeFocus{{-0.4, 0.75, -0.76}, 2, 1.3, 1}
+    let eye    = Vector3{-1.45, 1.05, 0.78}
+    var settings = GlobalIlluminationSettings{cascades: 1}
+    settings.probeSpacing = sceneProbeSpacing(settings, room)
+    var volume: ProbeVolume
+    volume.setLayout(settings, automatic: true)
+    volume.adapt(detail, false, room)
+    volume.follow(eye, room)
+
+    let spacing = volume.spacing[0]
+    let low     = cast(f32, volume.origins[0][1]) * spacing
+    let high    = low + cast(f32, settings.probeCounts[1] - 1) * spacing
+    Swag.require(Math.abs(spacing - 0.45) < 1e-5)
+    Swag.require(low <= room.min.y and high >= room.max.y)
+
+    let moved = ProbeFocus{{-0.47, 0.81, -0.75}, 2.1, 1.35, 1}
+    for _ in 6
+    {
+        volume.adapt(moved, false, room)
+        Swag.require(volume.follow(eye, room) == 0)
+    }
+
+    Swag.require(volume.spacing[0] == spacing)
+
+    var emitters: ProbeVolume
+    emitters.setLayout(settings, automatic: true)
+    emitters.adapt(detail, true, room)
+    emitters.follow(eye, room)
+    Swag.require(Math.abs(emitters.spacing[0] - 0.28125) < 1e-5)
+    Swag.require(not emitters.compactCoverage)
+}
+
 // A measured far receiver alone can widen the grid even without scene bounds.
 // A brief glimpse must not invalidate the current layout.
 #test

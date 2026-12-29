@@ -1171,16 +1171,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the two functions of that program are refused.
 - Related: design.safety.004, design.safety.008
 
-### design.safety.022 — A view of the block of another element is lost, and sorts stay refused
+### design.safety.022 — Sorts of elements with an owned block and a view are still refused
 
-- Problem: a hole and a refusal with the same cause, the elements of a list are one object for the memory checker. A function without a clause
-  can give an element a view of a block that another element owns, and its caller sees nothing. In the other direction, a function that says
-  `values keeps values` is taken to keep the whole object as soon as an element owns a block, which refuses `heapSort` and `quickSort` for
-  elements with an owned block and a view.
-- Evidence: `tests/strict/open/memory.element_block_view.swg`, accepted although `things[0].view` is read after the text that it shows grew.
-  On 2026-12-29, keeping only the views of such an object and refusing own block views in the function that says `keeps` accepted the sorts,
-  and was not committed: a function that says it and writes through a function without a clause then passed, which is refused today.
-- Next: a function has to tell its callers when it writes a view of a block of an object into it, which `values keeps values` then excludes
-  from what it moves. Decide how this is said or inferred.
-- Done when: that program is refused, and `heapSort` is accepted for elements with a `String` and a view.
+- Problem: a refusal. On 2026-12-29 a view of the block of another element became an inferred effect: a function that only its source calls
+  tells it to its callers (`memory.element_block_view.swg`), any other function is refused, and `values keeps values` only moves views. That
+  removed the `strict_err_escaping_view` of `sort.swg`. Seven `strict_err_ended_view` are left in it, which were there before.
+- Evidence: put `#global #[Swag.StrictSafety]` on `std/modules/core/src/slice/sort.swg`, add `where values keeps values` where it is asked,
+  and run `python tools/tool.py coverage --configuration release --workspace std --module core`: they are on the `#relocate` of
+  `insertionSort`, and on the calls of `insertionSort`, `quickSort` and `sortIn`.
+- Next: follow a value that is relocated into a local and back.
+- Done when: `sort.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008

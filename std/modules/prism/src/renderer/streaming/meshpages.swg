@@ -1383,6 +1383,8 @@ private impl Renderer
             .meshLevels.add(GpuMeshLevel{})
         }
 
+        let profile = streaming.loader.readyProfile(cluster.request, "Publish streamed cluster page")
+        defer profile.finish()
         let chunk = ref .clusterPages.chunks[cluster.place.chunk]
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
         .meshLevels[cluster.slot] = {vertices: chunk.words, indices: chunk.words, storage: chunk.storage.index,

@@ -499,7 +499,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: saved camera transforms, aspect, orthographic dimensions and the serialized horizontal
-  FOV of cinematic cameras reach Prism. The reader does not evaluate filmback and lens settings,
+  FOV of cinematic cameras reach Prism. When Unreal omits the effective angle, the reader
+  can derive it from a saved filmback and focal length. The reader does not evaluate lens crop,
   focus tracking, or Level Sequence camera bindings and cuts.
   [Camera reader](../apps/modules/swagscope/src/viewers/model/unreal/camera.swg)
 - Next: save ordinary and cinematic cameras at the same transform and a short sequence with
@@ -770,9 +771,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #design #conformance #rendering #3d
 - Evidence: the published UE5.3 Sponza map has a real-time skylight and a directional light
-  with indirect intensity 4. Its manual exposure override belongs to a bounded 200 cm brush.
-  The camera aligned with the published reference is outside this brush. Keep that exposure
-  local when adding post-process volume support.
+  with indirect intensity 4. Its unbound post-process volume stores manual exposure with a
+  10.5 EV bias and requests the engine texture `/Engine/MapTemplates/lut/LUT_Afternoon`.
+  The published project does not include that engine asset.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.

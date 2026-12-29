@@ -884,22 +884,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   alignment and the controller cannot present mismatched widths.
 - Related: std.prism.geometry.043, std.prism.streaming.078
 
-### std.prism.geometry.075 — Recompute cluster residency only for hierarchies with changed pages
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: publication or eviction of one page sets a renderer-wide
-  dirty bit. The next GPU cut walks all hierarchies and their pages,
-  rebuilds placement records and propagates group residency even
-  though the table upload already knows which meshes changed.
-- Progress: Page publication and retirement queue the affected mesh for residency refresh.
-  The renderer deduplicates work for each mesh and uploads only the changed word ranges.
-  A topology rebuild refreshes the whole catalog. Failed writes leave the upload pending.
-- Validation: In a CPU replay with RecordingDevice, updating one page in a catalog of
-  4,096 hierarchies with 128 pages each takes under one microsecond at the timer's median
-  resolution, down from 6.46 ms over 512 alternating samples. A native Vulkan budget replay
-  verifies the small root remains available as the larger root is published and retired.
-- Related: std.prism.geometry.006, std.prism.streaming.116
-
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
 
 - Tags: #optim #gpu #3d #streaming

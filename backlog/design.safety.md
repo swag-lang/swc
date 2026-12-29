@@ -962,10 +962,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
   `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of
   functions that say `never locks`.
+- Decided: a source whose functions already make a strict caller answer for an address, by `Swag.NeedsTrust` or by a parameter without a type, is strict
+  with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
+- Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
+  generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
+  which the tests of `core` show. `thread/thread.linux` and the two `time/timer` sources only wait for a new step of the bootstrap.
+- Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
+  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
+  The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
-- Waiting files of `pixel`: `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
-  `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}` and `jbig2/huffmantext` meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
+- Read on 2026-12-29 with the collections of `core` marked and `--file tests/cases/functional/clauses.swg`: two limits of the checker of the memory, that no
+  source gets around, hold them. (1) Values that change places inside one slice: three `#relocate` between `values[a]`, a local and `values[b]`, under
+  `where values keeps values`, in a generic function whose element holds views, give "shows storage that 'values' ended" and "keeps something far behind
+  'values'", and a whole function with `Swag.Trusted` does not remove the second one for its callers. It holds `algorithms/generic`, `slice/sort`, the
+  `reverse` of `slice/treat`, `rand/rng`, `priorityqueue`, and part of `staticarray`, `orderedmap` and `deque`. (2) The end of a lock ends the views of `me`
+  in `SharedList!{maybe *Thing}`: `return .elementAt(index)` after the scope that locked is refused. `sharedlist` has no other error that its source cannot
+  answer: trusted blocks around the places of its blocks, `total.add(1)` for the store of its own load, `addOnce` calling `isSame` without the lock.
+- Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
+  `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
@@ -983,10 +998,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locks and atomics cannot go to two tasks, although one such object can.
 - Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
   is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
-- Waiting files of `video`: of the picture codecs, only `h264/transform.swg` is converted; the other H.264 pixel kernels still take pointers. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
+- Waiting files of `video`: of the picture codecs, only `h264/transform.swg` and `h264/intra.swg` are converted; the other H.264 pixel kernels still take pointers, and `h264/samples.swg` waits until the inter and high-depth kernels it dispatches to take slices. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
   through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
 - `pixel/src/poly/poly2tri.swg` is ready and not marked: once it is strict, `image/filter/applykernel.gpu.swg` and `image/stats/histogram.gpu.swg` are refused
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
+- Read again on 2026-12-29, with each file made strict alone. `pixel`: `sccimage.swg` (the reader is said to show what `TagBin.decodeTyped` ends), `text/typeface.swg`
+  (`const` methods end the cache `.work`), `metafile/decoder.swg` (the method of `IImageDecoder` has no `ends` clause), `metafile/wmf.swg` (a tile read from the record
+  cannot be proven apart from the canvas), `svg/{filter,mask}` (the painter is said to lose what `addImage` ends), `exr/batches.swg` (turns write one image, which needs
+  a splitter). `net`: `fetchqueue.swg` takes its lock by hand and keeps raw pointers to jobs and threads, and `client.linux.swg` gives functions to curl: both need
+  a new design. `audio`: the driver is a global that every task can write, on top of the open decision on `Voice` and `Bus`.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses

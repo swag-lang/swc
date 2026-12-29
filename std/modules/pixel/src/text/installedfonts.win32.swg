@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 
 using Core, Win32
@@ -15,7 +16,13 @@ private func openRegistryKey(root: HKEY, path: string)->HKEY
 {
     var result: HKEY
     let key = Utf16.toZeroTerminated(path)
-    if RegOpenKeyExW(root, key.buffer, 0, KEY_READ, ref result) != ERROR_SUCCESS
+    var status: LSTATUS
+    #[Swag.Trusted("The system reads a text that ends with a zero, writes one handle, and keeps no address")]
+    {
+        status = RegOpenKeyExW(root, key.buffer, 0, KEY_READ, ref result)
+    }
+
+    if status != ERROR_SUCCESS
     {
         return null
     }
@@ -33,7 +40,13 @@ private func addRegistryFontFiles(files: *Array!{InstalledFontFile}, root: HKEY,
         return
     }
 
-    defer RegCloseKey(key)
+    defer
+    {
+        #[Swag.Trusted("The key was opened above, and nothing else closes it")]
+        {
+            RegCloseKey(key)
+        }
+    }
     var name, text: Array!{u16}
     name.resize(RegistryNameCapacity)
     text.resize(RegistryPathCapacity)
@@ -43,7 +56,11 @@ private func addRegistryFontFiles(files: *Array!{InstalledFontFile}, root: HKEY,
         var nameCount: DWORD = RegistryNameCapacity
         var textSize:  DWORD = RegistryPathCapacity * #sizeof(u16)
         var kind:      DWORD
-        let status = RegEnumValueW(key, index, name.buffer, ref nameCount, null, ref kind, cast(maybe *BYTE, text.buffer), ref textSize)
+        var status: LSTATUS
+        #[Swag.Trusted("The system writes at most 'nameCount' units of name and 'textSize' bytes of data, which the two arrays have")]
+        {
+            status = RegEnumValueW(key, index, name.buffer, ref nameCount, null, ref kind, cast(maybe *BYTE, text.buffer), ref textSize)
+        }
         index += 1
         if status == ERROR_MORE_DATA
         {
@@ -130,12 +147,24 @@ internal func installedFontSubstitute(family: string)->String
         return {}
     }
 
-    defer RegCloseKey(key)
+    defer
+    {
+        #[Swag.Trusted("The key was opened above, and nothing else closes it")]
+        {
+            RegCloseKey(key)
+        }
+    }
     let name        = Utf16.toZeroTerminated(family)
     var text: [256] u16
     var size: DWORD = #sizeof([255] u16)
     var kind: DWORD
-    if RegQueryValueExW(key, name.buffer, null, ref kind, cast(*BYTE, ref text[0]), ref size) != ERROR_SUCCESS or kind != REG_SZ
+    var status: LSTATUS
+    #[Swag.Trusted("The system writes at most 'size' bytes, which 'text' has, and keeps no address")]
+    {
+        status = RegQueryValueExW(key, name.buffer, null, ref kind, cast(*BYTE, ref text[0]), ref size)
+    }
+
+    if status != ERROR_SUCCESS or kind != REG_SZ
     {
         return {}
     }

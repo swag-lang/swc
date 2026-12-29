@@ -296,7 +296,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         let before = device.stats()
         renderer.deviceThread = ref executor
         let prepare   = func||(_: Threading.TaskJob) fail {}
-        let completed = func||(failure: string) { Swag.require(failure == "") }
+        let completed = func||(failure: maybe any) { Swag.require(not failure) }
         let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: clear}
         expect renderer.renderPrepared(ref world, prepare, request, completed)
         expect renderer.renderPrepared(ref world, prepare, request, completed)

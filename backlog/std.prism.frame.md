@@ -526,6 +526,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
   6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
   1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
+- Progress: The CPU hand-off reads a dense scattered delta in slot order, then emits its
+  records, pose payload and journal in the original sequence. In four paired Release replays
+  with 8,192 edited slots and 32,768 log entries, capture p95 fell from 6.09 to 3.51 ms at
+  one million slots and from 5.13 to 4.35 ms at 131,072 slots. A 128-slot sparse edit at
+  one million slots took 43.54 to 43.70 µs at p50 and 81.47 to 95.12 µs at p95 across 1,584
+  warm observations per mode. The packet carried identical slot data.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

@@ -1,13 +1,14 @@
-// The operations of the vectors that take an address: the caller answers for the elements that are there. This source is not
-// strict for this reason. Strict code reads and writes a vector of a slice with [[Core.Slice.loadAt]] and [[Core.Slice.storeAt]].
+// The operations of the vectors that take an address: the caller answers for the elements that are there, so that their
+// bodies are trusted. Strict code reads and writes a vector of a slice with [[Core.Slice.loadAt]] and [[Core.Slice.storeAt]].
 #global export
 #global namespace Math
+#global #[Swag.StrictSafety]
 
 using Swag
 
 namespace Simd
 {
-    #[Swag.Inline, Swag.NeedsTrust("nothing says how many elements the address has")]
+    #[Swag.Inline, Swag.NeedsTrust("nothing says how many elements the address has"), Swag.Trusted("The caller answers for the elements at the address, which 'NeedsTrust' makes it say")]
     {
         // Reads one vector from memory; the pointer needs no particular alignment.
         //

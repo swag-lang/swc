@@ -165,27 +165,76 @@ private func waitForViewPick(thread: *const Threading.Thread)
     Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
 }
 
-// A caller already blocked on a pick is released as soon as the borrowed device is lost.
+// Device loss retires blocking and asynchronous picks against the frames they selected.
 #test
 {
     var view: View
     view.wake.init()
     view.ready.init()
-    view.serial      = 1
-    view.frameSerial = 1
-    var pick = WaitingPick{view: ref view, frame: 1}
+    view.serial      = 4
+    view.frameSerial = 4
+    let pendingFrame = view.request({}, 20, 12, {})
+    let explicitPick = view.requestPick(4, 5, 1)
+    let implicitPick = view.requestPick(4, 5)
+    var pick = WaitingPick{view: ref view, frame: 2}
     var caller: Threading.Thread
     expect caller.init(ref waitForViewPick, ref pick)
     expect caller.start()
     Threading.waitUntil("the blocking pick is queued", func|ref view|()->bool
     {
         Sync.scopedLock(ref view.mutex)
-        return view.picks.count == 1
+        return view.picks.count == 3
     })
 
     view.failDevice(String.from("device lost"))
     Swag.require(expect caller.waitFor(5_s))
-    Swag.require(not pick.result.available and view.picks.isEmpty())
+    Swag.check(not pick.result.available and pick.result.frameRequest == 2)
+    Swag.check(view.status().completedFrame == pendingFrame)
+
+    // A copy already in flight cannot replace the terminal reply with a hit.
+    view.publishPick(explicitPick, {frameRequest: 1, width: 20, height: 12, available: true, inBounds: true, hit: true, originRevision: 41})
+    var result: ViewPick
+    Swag.check(view.takePick(explicitPick, ref result) and result.frameRequest == 1 and not result.available and not result.originRevision)
+    Swag.check(not view.takePick(explicitPick, ref result))
+
+    view.setScene(Scene{})
+    Swag.check(view.takePick(implicitPick, ref result) and result.frameRequest == 4 and not result.available)
+    let laterPick = view.requestPick(4, 5, 3)
+    Swag.check(view.takePick(laterPick, ref result) and result.frameRequest == 3 and not result.available)
+    let latestPick = view.requestPick(4, 5)
+    Swag.check(view.takePick(latestPick, ref result) and result.frameRequest == pendingFrame and not result.available)
+    Swag.check(view.picks.isEmpty())
+}
+
+// An owned view can observe terminal device loss with only a pick copy in flight.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var output: ViewOutput
+    var view: View
+    view.ready.init()
+    view.wake.init()
+    view.serial      = 4
+    view.frameSerial = 4
+    view.completedTiming = {11, 12}
+    let picked = view.requestPick(2, 2, 3)
+    var copy = ViewPickCopy{serial: picked, readback: {ticket: {.Graphics, 1}},
+                            result: {frameRequest: 3, width: 20, height: 12, available: true, inBounds: true, originRevision: 41}}
+    Swag.require(not view.status().deviceLost)
+    output.published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
+    output.publishReadyPick(ref view, ref renderer, ref copy, 1)
+
+    let terminal = view.status()
+    Swag.require(terminal.deviceLost and terminal.failure.contains("wait for a pick copy"),
+                 "a lost pick wait did not retire the device")
+    Swag.require(terminal.completedFrame == 4 and terminal.completedTiming.requestedAt == 11 and terminal.completedTiming.publishedAt == 12)
+    var result: ViewPick
+    Swag.require(view.takePick(picked, ref result) and result.frameRequest == 3 and not result.available and not result.originRevision)
+    Swag.require(not copy.pending() and not device.waited)
+    let later = view.request({}, 20, 12, {})
+    Swag.require(view.status().deviceLost and view.status().completedFrame == later and not view.hasRequest())
 }
 
 // A cached snapshot, a late frame, and a queued pick can all outlive a scene replacement.

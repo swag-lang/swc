@@ -6,12 +6,24 @@
 
 using Core
 
+// The `area` in which the eight-bit intra prediction of a `width` by `height` block works: the block
+// with the row above it and the column left of it.
+#[Swag.Inline]
+func intraArea(dst: [*] u8, stride, width, height: u64)->[..] u8 => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
+
+// The 4x4 prediction of a plane given by address, for a picture of another format.
+#[Swag.Inline]
+func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
+{
+    intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+}
+
 #[Swag.Inline]
 func predict4x4!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     #static if T == u8
     {
-        intraPredict4x4(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
     }
     else
     {
@@ -24,7 +36,7 @@ func predict8x8!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopL
 {
     #static if T == u8
     {
-        intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        intraPredict8x8(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
     }
     else
     {
@@ -38,7 +50,7 @@ func reconstructIntra8x8!{T, C}(mode: u32, dst: [*] T, stride: u64, hasLeft, has
 {
     #static if T == u8
     {
-        reconstructIntra8Cabac(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, count, block)
+        reconstructIntra8Cabac(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, count, block[0 until 64])
     }
     else
     {
@@ -52,7 +64,7 @@ func predict16x16!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop: bool,
 {
     #static if T == u8
     {
-        intraPredict16x16(mode, dst, stride, hasLeft, hasTop)
+        intraPredict16x16(mode, intraArea(dst, stride, 16, 16), stride, hasLeft, hasTop)
     }
     else
     {
@@ -70,11 +82,11 @@ func predictChroma!{T, Height: u64}(mode: u32, dst: [*] T, stride: u64, hasLeft,
     }
     else if Height == 16
     {
-        intraPredictChroma422(mode, dst, stride, hasLeft, hasTop)
+        intraPredictChroma422(mode, intraArea(dst, stride, 8, 16), stride, hasLeft, hasTop)
     }
     else
     {
-        intraPredictChroma(mode, dst, stride, hasLeft, hasTop)
+        intraPredictChroma(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop)
     }
 }
 

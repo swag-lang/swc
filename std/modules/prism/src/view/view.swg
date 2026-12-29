@@ -587,7 +587,8 @@ impl View
     // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
     // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
     // Geometry and textures use their current residency. A pick does not present a frame or
-    // replace a view request.
+    // replace a view request. When the device is lost, outstanding picks and new requests
+    // complete as unavailable with the serial of their requested frame.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
@@ -604,9 +605,10 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed or .deviceFailed.isRaised()
+        let deviceLost = .deviceFailed.isRaised()
+        if deviceLost or not .frameSerial or .scene or .startupFailed
         {
-            pick.result = {frameRequest: .frameSerial}
+            pick.result = {frameRequest: deviceLost ? frame : .frameSerial}
             pick.ready  = true
         }
         else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
@@ -696,6 +698,11 @@ impl View
         }
 
         let pick = ref .picks[index]
+        if pick.ready
+        {
+            return
+        }
+
         let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
         if let completion = pick.completion
         {
@@ -720,7 +727,15 @@ impl View
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial and pick.ready
         {
-            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
+            if pick.request.sceneRevision == .sceneRevision
+            {
+                deref result = pick.result
+            }
+            else
+            {
+                deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
+            }
+
             .picks.removeAtOrdered(index)
             return true
         }
@@ -799,7 +814,7 @@ impl View
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution, completedTiming: .completedTiming}
+                resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised()}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -915,7 +930,7 @@ impl View
         .virtualShadows = stats
     }
 
-    // Returns the reason startup or the last requested frame failed, or an empty string.
+    // Returns the latest startup, frame or terminal device error, or an empty string.
     mtd frameFailure()->String
     {
         Sync.scopedLock(ref .mutex)
@@ -983,21 +998,30 @@ impl View
 internal impl View
 {
     // Retires queued requests when the device is lost.
-    mtd failDevice(message: #move String, failedRequest = 0_u64)
+    mtd failDevice(message: #move String)
     {
         Sync.scopedLock(ref .mutex)
+        .retireDeviceFailure(#move message, 0)
+    }
+
+    // Call with the view mutex held so the terminal state follows the frame result atomically.
+    mtd retireDeviceFailure(message: #move String, failedRequest: u64)
+    {
         if .deviceFailed.isRaised()
         {
             return
         }
 
-        // Keep the result already published for the request that found the loss. A newer
-        // queued request has no render result or timestamps, so retire it here.
+        // A rendered failure already carries its own error and timestamps. A loss found
+        // while idle or picking leaves the last completed frame's timestamps in place.
         if not failedRequest or failedRequest != .frameSerial or failedRequest != .serial
         {
-            .failure         = #move message
-            .frameSerial     = .serial
-            .completedTiming = {}
+            .failure = #move message
+            if .frameSerial != .serial
+            {
+                .frameSerial     = .serial
+                .completedTiming = {}
+            }
         }
 
         discard .deviceFailed.raise()
@@ -1005,7 +1029,6 @@ internal impl View
         .framePending     = false
         .drawnMeshRegions = 0
 
-        let unavailable = ViewPick{frameRequest: .frameSerial}
         for index in reversed(.picks.count)
         {
             let pick = ref .picks[index]
@@ -1014,6 +1037,7 @@ internal impl View
                 continue
             }
 
+            let unavailable = ViewPick{frameRequest: pick.request.frame}
             if let completion = pick.completion
             {
                 .picks.removeAtOrdered(index)
@@ -1195,6 +1219,8 @@ internal impl View
         {
             if view.deviceFailed.isRaised()
             {
+                renderer.finishFrames()
+                output.presenting.wait()
                 // Leave the view and its profiling state available until its owner closes it.
                 view.wake.wait()
                 if thread.requestEnd.isRaised()
@@ -1235,38 +1261,7 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
-            if pickCopy.pending()
-            {
-                var failed = false
-                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
-                {
-                    failed = true
-                }
-
-                if failed or signaled >= pickCopy.readback.ticket.value
-                {
-                    renderer.finishFrames()
-                    output.presenting.wait()
-                    if failed
-                    {
-                        pickCopy.cancel()
-                    }
-                    else
-                    {
-                        Sync.scopedLock(ref view.mutex)
-                        if view.scene
-                        {
-                            pickCopy.cancel()
-                        }
-                    }
-
-                    pickCopy.publish(view, device)
-                    if failed
-                    {
-                        pickCopy.release(device)
-                    }
-                }
-            }
+            output.publishReadyPick(view, ref renderer, ref pickCopy, signaled)
 
             if signaled != observed and not renderer.hasFrameInFlight()
             {
@@ -1603,7 +1598,7 @@ internal impl View
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
             frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
-            var overlapped = false
+            var overlapped, deviceLost = false
             if failure.isEmpty()
             {
                 catch
@@ -1631,9 +1626,9 @@ internal impl View
                     // A picking frame reads its picking target back at once, and a split frame is
                     // drawn before the next one prepares; another frame goes on meanwhile.
                     overlapped = not request.picking and panes.isEmpty()
-                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
+                    let completed: func||(maybe any) = func|view, vulkan, ref renderer, ref output|(failure: maybe any)
                     {
-                        output.complete(view, ref renderer, vulkan, failure)
+                        output.complete(view, ref renderer, vulkan, Errors.message(failure), failure and Gpu.isDeviceLoss(failure))
                     }
 
                     if not panes.isEmpty()
@@ -1680,12 +1675,13 @@ internal impl View
                 } as error
                 {
                     overlapped = false
+                    deviceLost = Gpu.isDeviceLoss(error)
                     failure    = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 
             // What the scene asked of the renderer goes on when no frame ran it.
-            if not work.isDone()
+            if not deviceLost and not view.deviceFailed.isRaised() and not work.isDone()
             {
                 renderer.finishFrames()
                 work.extract(ref worlds, profiler)
@@ -1703,7 +1699,7 @@ internal impl View
             {
                 // The frames before complete first, in order.
                 renderer.finishFrames()
-                output.complete(view, ref renderer, vulkan, failure)
+                output.complete(view, ref renderer, vulkan, failure, deviceLost)
             }
         }
     }

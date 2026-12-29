@@ -611,6 +611,63 @@ func turningFenceScene()->Scene
     return scene
 }
 
+func turningFenceError(gpu: IDevice, scale, degreesPerFrame: f32)->f32 fail
+{
+    const TargetWidth  = 480_u32
+    const TargetHeight = 270_u32
+    const Warmup       = 32_u32
+    const TurnFrames   = 20_u32
+    const ReferenceStep = 4_u32
+    var temporal = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    temporal.settings = {toneMapper: .PbrNeutral, samples: 1, shadows: {enabled: false},
+                         solarSky: {enabled: false}, environmentIntensity: 0,
+                         resolution: {maxPixels: 0, maxScale: scale, minScale: 0.25}}
+    temporal.settings.screenSpace.enabled = true
+    temporal.settings.screenSpace.antiAliasing.enabled = true
+    temporal.settings.screenSpace.occlusion.enabled = false
+    temporal.settings.screenSpace.diffuse.enabled = false
+    temporal.settings.screenSpace.reflections.enabled = false
+
+    var native = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    native.settings = temporal.settings
+    native.settings.screenSpace.enabled = false
+    native.settings.resolution.maxScale = 1
+    let scene = turningFenceScene()
+    try temporal.upload(ref scene)
+    try native.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = try gpu.createTarget({width: TargetWidth, height: TargetHeight})
+    defer gpu.destroyTarget(target)
+    let reference = try gpu.createTarget({width: TargetWidth * 3, height: TargetHeight * 3})
+    defer gpu.destroyTarget(reference)
+    let start = OrbitCamera{distance: 3.2, sceneRadius: 4, verticalFov: Angle.fromDegrees(39)}
+    let eye   = start.position()
+    let clear = Vector4{0, 0, 0, 1}
+    for _ in Warmup
+    {
+        try temporal.render(ref world, start, target, clear)
+    }
+
+    var error: f32
+    for step in 0_u32 to TurnFrames
+    {
+        var camera = start
+        camera.orbit(Angle.fromDegrees(degreesPerFrame * cast(f32, step)), Angle.fromDegrees(0))
+        camera.target = eye - camera.axes().back * camera.distance
+        try temporal.render(ref world, camera, target, clear)
+        if step != 0 and step % ReferenceStep == 0
+        {
+            try native.render(ref world, camera, reference, clear)
+            let actual   = try Prism.readTarget(gpu, target)
+            let expected = try Prism.readTarget(gpu, reference)
+            error += meanDistance(ref actual, ref expected) / (TurnFrames / ReferenceStep)
+        }
+    }
+
+    return error
+}
+
 // A pan across a fine fence retains its narrow bars rather than dropping them between jitter phases.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -624,58 +681,9 @@ func turningFenceScene()->Scene
         return
     }
 
-    const TargetWidth  = 480_u32
-    const TargetHeight = 270_u32
-    const Warmup       = 32_u32
-    const TurnFrames   = 20_u32
-    const ReferenceStep = 4_u32
-    var temporal = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
-    temporal.settings = {toneMapper: .PbrNeutral, samples: 1, shadows: {enabled: false},
-                         solarSky: {enabled: false}, environmentIntensity: 0,
-                         resolution: {maxPixels: 0, maxScale: 0.5, minScale: 0.25}}
-    temporal.settings.screenSpace.enabled = true
-    temporal.settings.screenSpace.antiAliasing.enabled = true
-    temporal.settings.screenSpace.occlusion.enabled = false
-    temporal.settings.screenSpace.diffuse.enabled = false
-    temporal.settings.screenSpace.reflections.enabled = false
+    let halfSize = expect turningFenceError(gpu, 0.5, 0.56)
+    Swag.check(halfSize < 8.1, Format.toString("the half-size panning fence differs from its supersampled reference by % levels", halfSize))
 
-    var native = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
-    native.settings = temporal.settings
-    native.settings.screenSpace.enabled = false
-    native.settings.resolution.maxScale = 1
-    let scene = turningFenceScene()
-    expect temporal.upload(ref scene)
-    expect native.upload(ref scene)
-    var world: RenderWorld
-    world.extract(ref scene)
-    let target = expect gpu.createTarget({width: TargetWidth, height: TargetHeight})
-    defer gpu.destroyTarget(target)
-    let reference = expect gpu.createTarget({width: TargetWidth * 3, height: TargetHeight * 3})
-    defer gpu.destroyTarget(reference)
-    let start = OrbitCamera{distance: 3.2, sceneRadius: 4, verticalFov: Angle.fromDegrees(39)}
-    let eye   = start.position()
-    let clear = Vector4{0, 0, 0, 1}
-    for _ in Warmup
-    {
-        expect temporal.render(ref world, start, target, clear)
-    }
-
-    var error: f32
-    for step in 0_u32 to TurnFrames
-    {
-        var camera = start
-        camera.orbit(Angle.fromDegrees(0.56 * cast(f32, step)), Angle.fromDegrees(0))
-        camera.target = eye - camera.axes().back * camera.distance
-        expect temporal.render(ref world, camera, target, clear)
-        if step != 0 and step % ReferenceStep == 0
-        {
-            expect native.render(ref world, camera, reference, clear)
-            let actual   = expect Prism.readTarget(gpu, target)
-            let expected = expect Prism.readTarget(gpu, reference)
-            error += meanDistance(ref actual, ref expected) / (TurnFrames / ReferenceStep)
-        }
-    }
-
-    // The old reconstruction averaged 8.61 display levels on the same captured frames.
-    Swag.check(error < 8.1, Format.toString("the panning fence differs from its supersampled reference by % levels", error))
+    let quarterSize = expect turningFenceError(gpu, 0.25, 0.33)
+    Swag.check(quarterSize < 11.4, Format.toString("the quarter-size panning fence differs from its supersampled reference by % levels", quarterSize))
 }

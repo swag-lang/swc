@@ -26,6 +26,9 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
 
     var horizontalFov = 90_f32
     var cineFov       = 0_f32
+    var focalLength:    f32
+    var filmback:       Vector2
+    var savedAspect:    bool
     var aspect        = 16_f32 / 9
     var orthoWidth    = 512_f32
     var orthoNear     = 0_f32
@@ -47,8 +50,21 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
                 cineFov = try value.float32()
             }
 
+        case "CurrentFocalLength":
+            if cinematic
+            {
+                focalLength = try value.float32()
+            }
+
+        case "Filmback":
+            if cinematic
+            {
+                filmback = try readFilmback(package, ref value)
+            }
+
         case "AspectRatio":
             aspect = try value.float32()
+            savedAspect = true
 
         case "bConstrainAspectRatio":
             constrained = property.truth
@@ -81,6 +97,13 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
         }
     }
 
+    let hasFilmback = filmback.x > 0 and filmback.y > 0 and
+                      Math.isFinite(filmback.x) and Math.isFinite(filmback.y)
+    if hasFilmback and not savedAspect
+    {
+        aspect = filmback.x / filmback.y
+    }
+
     if not Math.isFinite(aspect) or aspect <= 0
     {
         fail InvalidFormatError{"Invalid Unreal camera aspect ratio."}
@@ -103,9 +126,18 @@ func readMapCamera(package: *const Package, object: ObjectExport)->Prism.Camera 
     }
     else
     {
-        // The cinematic component saves the horizontal angle calculated by its lens.
-        let fov = cinematic and cineFov > 0 and cineFov < 180 ? cineFov : horizontalFov
-        let halfHorizontal = Angle.fromDegrees(fov * 0.5).radians
+        // Use Unreal's saved effective lens angle when present. Otherwise recover it without
+        // requiring a serialized FieldOfView, which may be absent from an editor package.
+        var halfHorizontal = Angle.fromDegrees(horizontalFov * 0.5).radians
+        if cineFov > 0 and cineFov < 180
+        {
+            halfHorizontal = Angle.fromDegrees(cineFov * 0.5).radians
+        }
+        else if hasFilmback and focalLength > 0 and Math.isFinite(focalLength)
+        {
+            halfHorizontal = Math.atan((filmback.x * 0.5) / focalLength)
+        }
+
         let halfVertical   = Math.atan(Math.tan(halfHorizontal) / aspect)
         if not (halfHorizontal > 0 and
                 halfHorizontal < Math.ConstF32.Pi / 2 and
@@ -130,6 +162,24 @@ func attachMapCamera(scene: *Prism.Scene, component: u32, camera: #move Prism.Ca
     scene.nodes[component].children.add(cast(u32, scene.nodes.count))
     scene.nodes.add(#move node)
     scene.cameras.add(#move camera)
+}
+
+private func readFilmback(package: *const Package, reader: *Archive)->Vector2 fail
+{
+    var filmback: Vector2
+    var property: Property
+    while try package.readProperty(reader, ref property)
+    {
+        var value = Archive{bytes: property.data}
+        switch package.name(property.nameIndex)
+        {
+        case "SensorWidth":  filmback.x = try value.float32()
+        case "SensorHeight": filmback.y = try value.float32()
+        default: break
+        }
+    }
+
+    return filmback
 }
 
 private func cameraActorLabel(package: *const Package, owner: ObjectExport)->String fail

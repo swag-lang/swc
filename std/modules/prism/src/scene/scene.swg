@@ -105,7 +105,7 @@ struct Scene
         textures:           Array!{Texture}               // Images read through samplers, referenced by materials.
         samplers:           Array!{Sampler}               // Filtering and wrapping modes of textures.
         images:             Array!{Pixel.Image}           // Decoded texture images; one that could not be read is empty.
-        compressedImages:   Array!{CompressedImage}       // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
+        compressedImages:   Array!{CompressedImage}       // Authored GPU blocks or mip tails, indexed like `images` when present.
         imageFiles:         Array!{ImageFile}             // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
         lights:             Array!{Light}                 // Lights placed by nodes.
         metering:           AutoExposure                  // When enabled, supplies EV limits, compensation, color gain and saturation to views using automatic exposure.

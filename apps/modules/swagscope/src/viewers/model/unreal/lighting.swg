@@ -190,6 +190,7 @@ struct LightingReader
     sky:              SkyGradient
     atmosphere:       SkyAppearance
     bakedSky:         Pixel.Image
+    hdriBackdrop:     bool
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
 }
@@ -310,6 +311,70 @@ impl LightingReader
         try readComponent(package, object, ref source.component)
         source.light.name = String.from(package.name(object.nameIndex))
         return #move source
+    }
+
+    mtd readHdriBackdrop(mounts: *ProjectMounts, package: *const Package, actor: ObjectExport) fail
+    {
+        if .bakedSky.isValid()
+        {
+            return
+        }
+
+        let reference = try package.objectReference(actor, "Cubemap")
+        if not reference
+        {
+            return
+        }
+
+        var source: Package
+        var owner = package
+        var index = cast(s64, reference) - 1
+        if reference < 0
+        {
+            source = try loadMountedAsset(mounts, package.importPath(reference))
+            owner = ref source
+            let name = Path.fileNameWithoutExtension(source.path) orelse ""
+            for object, i in source.exports where source.className(object) == "TextureCube" and
+                                                 source.name(object.nameIndex) == name
+            {
+                index = cast(s64, i)
+                break
+            }
+        }
+
+        if index < 0 or cast(u64, index) >= owner.exports.count or owner.className(owner.exports[cast(u64, index)]) != "TextureCube"
+        {
+            fail UnsupportedFormatError{"The HDRIBackdrop does not refer to a local texture cube."}
+        }
+
+        var decoded = try readTexture(owner, owner.exports[cast(u64, index)])
+        if cast(s64, decoded.image.width) != cast(s64, decoded.image.height) * 2
+        {
+            fail UnsupportedFormatError{"The HDRIBackdrop texture needs longitude-latitude source pixels."}
+        }
+
+        var intensity = 1_f32
+        var reader = try package.objectData(actor)
+        try package.beginObjectProperties(ref reader)
+        var property: Property
+        while try package.readProperty(ref reader, ref property)
+        {
+            if package.name(property.nameIndex) == "Intensity"
+            {
+                intensity = Math.max(0, try lightFloat(property.data))
+            }
+        }
+
+        .bakedSky = decoded.image.pixelFormat == .RGBF32 ? #move decoded.image : decoded.image.convertedSamplesTo(.RGBF32)
+        if intensity != 1
+        {
+            let pixels = Swag.makeSlice(cast([*] Vector3, .bakedSky.pixels.storage()), cast(u64, .bakedSky.width) * cast(u64, .bakedSky.height))
+            for ref color in pixels
+            {
+                deref color *= intensity
+            }
+        }
+        .hdriBackdrop = true
     }
 
     mtd readSceneLighting(scene: *Prism.Scene, package: *const Package, object: ObjectExport, kind: string) fail

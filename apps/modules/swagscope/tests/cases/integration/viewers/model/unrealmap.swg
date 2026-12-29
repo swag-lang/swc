@@ -241,6 +241,17 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         }
 
         settings.volumetricFog.enabled = scene.fog.density > 0
+        if Env.variable("SWAGSCOPE_TEST_UNREAL_GEOMETRY_PREVIEW") == "1"
+        {
+            // Inspect the imported geometry and textures on a software Vulkan adapter before
+            // tracing indirect light or preparing long-distance shadow maps.
+            settings.globalIllumination.enabled = false
+            settings.screenSpace.enabled = false
+            settings.shadows.enabled = false
+            settings.volumetricFog.enabled = false
+            settings.bloom.intensity = 0
+        }
+
         opened.skyAppearance.apply(ref settings)
 
         if scene.environment.isValid()

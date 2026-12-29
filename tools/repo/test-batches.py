@@ -203,6 +203,27 @@ def unstarted(files, started):
     return [file for file in files if file not in named]
 
 
+def shader_checks(platform, configuration):
+    """Return whether the functional pass of this host checks the shaders of the Prism tests.
+
+    A check reports what a shader does with its inputs, which no host or program configuration changes,
+    and it costs several times the shader. One pass of the four is enough: Release on Linux.
+    """
+    return platform.startswith('linux') and configuration == 'release'
+
+
+def functional_environment(environment, platform, configuration, checks=None):
+    """Return the environment of a functional pass. `checks` forces the shader checks on or off."""
+    result = dict(environment)
+    if checks is None:
+        checks = shader_checks(platform, configuration)
+    if checks:
+        result.pop('PRISM_CPU_UNCHECKED', None)
+    else:
+        result['PRISM_CPU_UNCHECKED'] = '1'
+    return result
+
+
 class Runner:
     def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None,
                  costs=None, missing=()):
@@ -341,6 +362,8 @@ def main(arguments=None):
     parser.add_argument('--vulkan', action='store_true', help='run the Vulkan integrations, in Release')
     parser.add_argument('--long', action='store_true', help='with --vulkan, run the tests too slow for a software driver')
     parser.add_argument('--module', action='append', default=[], metavar='WORKSPACE/NAME')
+    parser.add_argument('--shader-checks', action=argparse.BooleanOptionalAction,
+                        help='check the shaders of the functional tests of Prism; by default, in Release on Linux only')
     parser.add_argument('--workers', type=int)
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
     parser.add_argument('--timeout', type=int, default=3600, help='seconds one batch may take, its build included')
@@ -373,8 +396,13 @@ def main(arguments=None):
     missing = {f'needs.{name}' for name, available in probe_capabilities().items() if not available}
     for name in sorted(missing):
         print(f'SKIPPED tests tagged {name}: this host lacks {name[len("needs."):]}', flush=True)
-    runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag,
-                    vulkan_environment(os.environ) if args.vulkan else None, costs.get(pass_name), missing)
+    environment = vulkan_environment(os.environ) if args.vulkan else None
+    if tag is None:
+        environment = functional_environment(os.environ, sys.platform, args.build_cfg, args.shader_checks)
+        state = 'off' if 'PRISM_CPU_UNCHECKED' in environment else 'on'
+        print(f'shader checks of the Prism tests: {state}', flush=True)
+    runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag, environment,
+                    costs.get(pass_name), missing)
     broken = 0
     for workspace, module in select_modules(root, args.module):
         if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag, missing=missing):

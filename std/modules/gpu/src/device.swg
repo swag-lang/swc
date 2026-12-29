@@ -1293,8 +1293,8 @@ interface IPipelineReadiness
 {
     // Reports the status of the graphics pipeline described by `desc`.
     //
-    // State `.Ready` covers the formats and samples stated in `desc.attachments`. Without
-    // stated attachments, the adopted handle still specializes for a format on first use.
+    // When `desc.attachments.samples` is nonzero, `.Ready` includes the attachment variant
+    // chosen by the device. A zero sample count defers format specialization to the first draw.
     mtd graphicsPipelineStatus(desc: PipelineDesc)->PipelineReadiness
         where ends me
 

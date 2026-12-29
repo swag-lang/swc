@@ -248,6 +248,11 @@ impl FrameTrace
                                         job.parent,
                                         job.waits,
                                         job.critical)
+            if job.readyNs
+            {
+                args += Format.toString(",\"ready_us\":%", .microseconds(job.readyNs))
+            }
+
             if label != job.name
             {
                 args += ",\"job_name\":"

@@ -122,6 +122,14 @@ and physics. The timestamps use the frequency in `host clock`. For each partitio
 ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
 the intervals from predecessor work and leaves the readiness clock disabled.
 
+Each `host recording` row identifies the mode, host tick, view, submission serial, timed
+command-list pieces, dropped profiler jobs, the largest ready-to-record delay, and total
+recording CPU time for the timed pieces. Times are in microseconds. The delay spans a
+piece becoming runnable through the start of its recording measurement. The CPU total
+adds work across workers, so pieces recorded in parallel can add up to more than the
+elapsed recording span. Rows with zero timed pieces have no readiness sample. The
+standalone control uses a separate task graph, and single-list views record in place.
+
 ## Sparse world replication
 
 This replay places 128 live instances at the high end of pre-sized worlds with 131,072 or a

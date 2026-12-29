@@ -24,6 +24,7 @@ struct DepthOfFieldPush
     nearCoverage:  u32
     wideFarColor:  u32
     wideFarGuide:  u32
+    sharpness:     f32       // Sharpens the unfiltered contribution only.
 }
 
 private const BaseDefocusRadius     = 12.0_f32
@@ -655,7 +656,9 @@ func composeDefocus(push: DepthOfFieldPush)
         return
     }
 
-    var base       = Swag.min(push.color.fetch(cell), 65504)
+    let source     = Swag.min(push.color.fetch(cell), 65504)
+    var base       = source
+    var sharpShare = 1.0_f32
     let halfCell   = cell / 2
     let phase      = cell & 1
     let fullRadius = fetchTexel(push.fullCircles, halfCell)
@@ -693,16 +696,28 @@ func composeDefocus(push: DepthOfFieldPush)
 
         if total > 0.0001
         {
-            base = mix(base, sum / total, blur)
+            base       = mix(base, sum / total, blur)
+            sharpShare = 1 - blur
         }
         else if circle < -WideStart and foreground.w > 0.01
         {
             // Hidden background cannot be restored here. Use the filtered foreground
             // rather than leaking detail from the sharp sample beneath it.
-            base.xyz = mix(base.xyz, foreground.xyz * (base.w / foreground.w), blur * wideAperture(-circle))
+            let covered = blur * wideAperture(-circle)
+            base.xyz   = mix(base.xyz, foreground.xyz * (base.w / foreground.w), covered)
+            sharpShare = 1 - covered
         }
     }
 
-    let result = foreground + base * (1 - clamp(foreground.w, 0.0_f32, 1.0_f32))
+    let uncovered = 1 - clamp(foreground.w, 0.0_f32, 1.0_f32)
+    if push.sharpness > 0 and sharpShare > 0 and uncovered > 0 and source.w > 0
+    {
+        // Only the original color can carry resolved detail. Aperture samples, including
+        // foreground coverage, must never enter the sharpening filter.
+        let sharpened = sharpenColor(push.color, cell, push.size.xy - 1, source, push.sharpness)
+        base.xyz += (sharpened - source.xyz) * sharpShare
+    }
+
+    let result = foreground + base * uncovered
     Swag.Shader.store(push.outputColor.image(), cell, result)
 }

@@ -64,3 +64,23 @@ One monitor is suspended for 120 ticks. On resumption the host resets the view's
 cuts its camera to another location and waits for the first new output before sampling it.
 The host passes the elapsed time since the last draw to each scheduled view. The replay
 measures cadence and output age on a recording device with a fixed completion delay.
+
+## Release replay on Linux
+
+The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The
+runtime ran three pool workers, with the caller on the same CPU set. All 5,760 sampled
+ticks matched the work checks in the runner.
+
+Each cell gives the median of the runs' p50 and p99 in microseconds.
+
+| Mode | Animation delay | Physics delay | Simulation | Render tail | Whole tick |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standalone | 484 / 1,467 | 4 / 185 | 713 / 4,701 | 815 / 4,516 | 1,553 / 7,630 |
+| Shared, allowance 1 | 505 / 960 | 3 / 68 | 742 / 3,184 | 774 / 4,574 | 1,504 / 6,737 |
+| Shared, allowance 2 | 465 / 1,026 | 3 / 62 | 659 / 2,102 | 762 / 3,063 | 1,462 / 4,598 |
+| Shared, default | 460 / 1,157 | 2 / 52 | 677 / 2,506 | 773 / 3,196 | 1,478 / 4,726 |
+| Shared, background | 531 / 980 | 2 / 56 | 745 / 2,069 | 829 / 4,152 | 1,576 / 4,930 |
+
+With an allowance of two, whole-tick p99 fell from 7.63 to 4.60 ms. Background scheduling
+reduced simulation p99 slightly further in this workload and raised render-tail p99 from
+3.20 to 4.15 ms compared with the shared default.

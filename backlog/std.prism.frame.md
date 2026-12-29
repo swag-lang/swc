@@ -62,6 +62,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   partitioned animation and physics with independent route jobs and two view cadences.
   It compares synchronous rendering with hosted worker allowances and background
   priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Evidence: Eight Release rounds of the host replay on an EPYC 7763 with three pool
+  workers kept the same indexed instance and simulation totals. An allowance of two
+  reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
+  2.10 ms compared with synchronous rendering on the shared runtime.
 - Next: measure simulation p99, runnable delay and render tail in a captured game replay
   with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording

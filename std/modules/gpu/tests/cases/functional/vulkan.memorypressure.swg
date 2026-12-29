@@ -114,8 +114,16 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     g_MemoryCalls = 0
     g_PrimaryLimit = 0
     var requirements = VkMemoryRequirements{size: VulkanBlockSize, alignment: 256, memoryTypeBits: 0b011}
-    requireError(try memory.allocate(requirements, .Device, false), ResultError)
-    Swag.require(g_MemoryCalls == 1 and not memory.allocatedBytes and not memory.usedBytes)
+    var heaps: u32
+    catch { discard try memory.allocate(requirements, .Device, false) } as failure
+    {
+        if failure is ResultError as native where native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+        {
+            heaps = native.memoryHeaps
+        }
+    }
+
+    Swag.require(heaps == 1 and g_MemoryCalls == 1 and not memory.allocatedBytes and not memory.usedBytes)
 
     g_MemoryCalls = 0
     requirements.memoryTypeBits = 0b111

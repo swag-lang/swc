@@ -316,6 +316,8 @@ internal struct MeshUploadRetry
     level:      u32
     meshRoom:   u64
     deviceRoom: u64
+    heapMask:   u32
+    heapRoom:   [Gpu.MaxDeviceMemoryHeaps] u64
 }
 
 // One primitive of the scene the renderer streams.
@@ -3806,7 +3808,7 @@ internal impl Renderer
 
     // Let queued reads use the staging of a refused destination. The source or pack can replay
     // this load when device or mesh headroom grows. Eager cook input cannot be reopened here.
-    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery)
+    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, error: any)
     {
         let mesh = ref streaming.meshes[delivery.mesh]
         if mesh.uploadRetry or
@@ -3816,7 +3818,17 @@ internal impl Renderer
             return
         }
 
-        streaming.retryUploads.add({delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()})
+        var retry = MeshUploadRetry{delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()}
+        if error is Gpu.Vulkan.ResultError as failure
+        {
+            retry.heapMask = failure.memoryHeaps & ((1_u32 << .deviceMemory.heapCount) - 1)
+            for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
+            {
+                retry.heapRoom[index] = meshHeapRoom(heap)
+            }
+        }
+
+        streaming.retryUploads.add(retry)
         mesh.uploadRetry = cast(u32, streaming.retryUploads.count)
         streaming.forget(delivery.request)
         if delivery.level == MeshStreaming.Whole
@@ -3829,6 +3841,30 @@ internal impl Renderer
             slot.request = {}
             slot.ready   = false
         }
+    }
+
+    private func meshHeapRoom(heap: Gpu.DeviceMemoryHeap)->u64 => heap.budget - Math.min(heap.budget, heap.usage)
+
+    private mtd const hasMeshRetryRoom(retry: *const MeshUploadRetry, meshRoom, deviceRoom: u64)->bool
+    {
+        if retry.heapMask
+        {
+            for heap, index in .deviceMemory.heaps[until .deviceMemory.heapCount] where retry.heapMask & (1_u32 << cast(u32, index))
+            {
+                if meshHeapRoom(heap) > retry.heapRoom[index]
+                {
+                    return true
+                }
+            }
+
+            // Measured room on another heap cannot satisfy this allocation.
+            if .deviceMemory.measured
+            {
+                return false
+            }
+        }
+
+        return meshRoom > retry.meshRoom or deviceRoom > retry.deviceRoom
     }
 
     mtd retryBlockedMeshUploads(streaming: *MeshStreaming)
@@ -3851,22 +3887,24 @@ internal impl Renderer
         for _ in Math.min(streaming.retryUploads.count, 16)
         {
             streaming.nextUploadRetry %= streaming.retryUploads.count
-            let retry = streaming.retryUploads[streaming.nextUploadRetry]
-            if meshRoom <= retry.meshRoom and deviceRoom <= retry.deviceRoom
+            let retry = ref streaming.retryUploads[streaming.nextUploadRetry]
+            if not .hasMeshRetryRoom(retry, meshRoom, deviceRoom)
             {
                 streaming.nextUploadRetry += 1
                 continue
             }
 
-            streaming.clearUploadRetry(retry.mesh)
-            let mesh = ref streaming.meshes[retry.mesh]
-            if retry.level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
+            let meshIndex = retry.mesh
+            let level     = retry.level
+            streaming.clearUploadRetry(meshIndex)
+            let mesh = ref streaming.meshes[meshIndex]
+            if level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
             {
-                streaming.loadWhole(retry.mesh, mesh.wholeCooking, retry: mesh.retriedRead)
+                streaming.loadWhole(meshIndex, mesh.wholeCooking, retry: mesh.retriedRead)
             }
             else
             {
-                streaming.updateLevels(retry.mesh)
+                streaming.updateLevels(meshIndex)
             }
 
             // One return to the loader leaves headroom for independent work and gives it a new sample.

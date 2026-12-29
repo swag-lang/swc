@@ -1404,6 +1404,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   service and blocked the queued reader. The smaller mesh now becomes resident first,
   and the large mesh reopens its source after the updated memory sample arrives. Staging
   falls from the refused large delivery to 880 of 1,760 bytes, then returns to zero.
+- The Vulkan allocator reports the heaps that refused its allocation. A parked classic
+  mesh records the headroom on those heaps. With measured budgets it retries when one
+  of them gains room. In the two-heap replay, 128 MiB of headroom on the unrelated
+  heap leaves the mesh parked. The mesh begins reading again when the compatible heap
+  gains 128 MiB at the original aggregate budget. Without measured budgets, retries
+  also use tracked commitments and the existing logical budget signals.
 - Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
   headroom with compatible heap headroom and record sample age, intervening commitments and
   per-heap refusals in the streaming scheduler.

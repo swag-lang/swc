@@ -76,7 +76,7 @@ impl Renderer
     // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
     // call. An empty batch does nothing. If supplied, `submissions` holds one entry per view
-    // in the same order and is reset at the start of the call. The entry receives a serial
+    // in the same order and is cleared before validating the batch. The entry receives a serial
     // when the renderer accepts the view and a final submission status before this call returns.
     // [[Prism.ViewSubmission.pollReady]] checks its output. [[Prism.ViewSubmission.waitForUses]]
     // also retires work issued before a failed view, so the caller can reuse its targets.
@@ -111,8 +111,10 @@ impl Renderer
     // when it has one, or the thread that starts and waits for the graph.
     //
     // A nonzero `workers` sizes culling and recording for the available workers.
-    // Pool jobs run at `priority`. Cancellation skips untouched views and
-    // releases CPU ownership. Issued tickets remain in the reports.
+    // Pool jobs run at `priority`. Each batch clears its reports after its predecessors
+    // complete, including on cancellation. Read the reports after the completion job
+    // and before the next batch that uses the same storage. Cancellation skips untouched
+    // views and releases CPU ownership. Issued tickets remain in the reports.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -139,13 +141,9 @@ impl Renderer
         where graph keeps executor
         where ends graph
     {
-        for ref submission in submissions
-        {
-            deref submission = {}
-        }
-
         if submissions.count and submissions.count != views.count
         {
+            clearViewSubmissions(submissions)
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
         }
 
@@ -154,13 +152,15 @@ impl Renderer
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
         let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            if views.count
+            clearViewSubmissions(submissions)
+            if not job.isCancelled() and views.count
             {
                 try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
                                                world, views, submissions)
             }
         })
         graph.setPriority(frame, priority)
+        graph.keepOnCancel(frame)
         for predecessor in predecessors
         {
             graph.precede(predecessor, frame)
@@ -174,6 +174,14 @@ impl Renderer
         graph.precede(frame, done)
         graph.keepOnCancel(done)
         return done
+    }
+}
+
+private func clearViewSubmissions(submissions: [..] ViewSubmission)
+{
+    for ref submission in submissions
+    {
+        deref submission = {}
     }
 }
 

@@ -42,8 +42,11 @@ python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --basel
 ```
 
 Use a live reference for performance decisions. Driver order alternates across paths and
-repetitions. Each driver gets its own cache. Keep the system idle and examine outliers in both
-orders. One complete run writes thousands of PNGs. Each path keeps its command, raw timings
+repetitions. Each driver gets its own Prism cache under `cache/` through `LOCALAPPDATA` on
+Windows or `TMPDIR` on Linux. Keep the system idle and examine outliers in both
+orders. Use `--timeout` to allow more than the default 900 seconds for a capture when
+cold shader compilation or software rendering takes longer. One complete run writes
+thousands of PNGs. Each path keeps its command, raw timings
 and images under `<driver>/<view>/<motion>/<run>/`. The output also includes executable
 hashes, `runs.csv`, median `metrics.csv`, paired `reference.csv` and `regressions.txt`.
 A comparison exits nonzero for any flagged metric. A capture without a comparison only

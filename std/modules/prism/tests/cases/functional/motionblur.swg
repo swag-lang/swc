@@ -104,3 +104,44 @@ func shutterScene()->Scene
     let stopped = expect Prism.readTarget(gpu, display)
     Swag.require(stopped.pixelColor(WideWidth / 2 - 36, Height / 2).r == 0, "the trail clears when the card stops")
 }
+
+// A faster perpendicular card should not remove the other card's sweep from the crossing.
+#test
+{
+    const CrossWidth  = 256_u32
+    const CrossHeight = 144_u32
+    let camera = OrbitCamera{distance: 4, sceneRadius: 4}
+    let pixel  = 2 * camera.halfHeightAt(camera.distance) / cast(f32, CrossHeight)
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {0.88, 0.34, 0.057}, visibleEmissionOnly: true})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {0.074, 0.66, 0.81}, visibleEmissionOnly: true})
+    scene.meshes.add(shutterQuad(Vector4{-9.4, -26, 1.4, 26} * pixel, 0, 0))
+    scene.meshes.add(shutterQuad(Vector4{-45, -9.4, 45, 1.4} * pixel, 0.011, 1))
+    scene.nodes.add([Node{mesh: 0}, {mesh: 1}])
+    scene.roots.add([0_u32, 1])
+
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu:   IDevice = device
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.motionBlur = {enabled: true, shutterAngle: 180}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: CrossWidth, height: CrossHeight})
+    defer gpu.destroyTarget(display)
+    let amber = world.instanceOf(0)
+    let cyan  = world.instanceOf(1)
+    let clear = Vector4{0.003, 0.007, 0.012, 1}
+    expect renderer.render(ref world, camera, display, clear)
+    world.setTransform(amber, Matrix4x4.createTranslation({-66 * pixel, 0, 0}))
+    world.setTransform(cyan, Matrix4x4.createTranslation({0, 84 * pixel, 0}))
+    expect renderer.render(ref world, camera, display, clear)
+    world.setTransform(amber, Matrix4x4.createIdentity())
+    world.setTransform(cyan, Matrix4x4.createIdentity())
+    expect renderer.render(ref world, camera, display, clear)
+    let crossing = expect Prism.readTarget(gpu, display)
+    let sample   = crossing.pixelColor(CrossWidth / 2 - 13, CrossHeight / 2 - 12)
+    Swag.require(sample.r > 75 and sample.g > 85, "the shutter carries both motions through the crossing")
+}

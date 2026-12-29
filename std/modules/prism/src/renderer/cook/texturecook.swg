@@ -631,6 +631,12 @@ impl SrgbCurve
 
 private var g_SrgbTransfer = #run SrgbCurve.create()
 
+// The page cooker uses the same mip filter as the resident texture cooker.
+internal func halveTextureLevel(image: *const Pixel.Image, linearLight: bool)->Pixel.Image
+{
+    return halve(image, linearLight ? ref g_SrgbTransfer : null)
+}
+
 // Returns half the size of an RGBA8 image, at least one texel. Each box covers its full
 // normalized area, including fractional edge texels on odd levels.
 // Both buffers use the same row order, top first for raw packs and bottom first for encoders.

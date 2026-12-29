@@ -128,14 +128,10 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
     }
 
     var snapshot: ProfileSnapshot
-    snapshot.durationMs = 60_000
-    snapshot.collecting.store(snapshotNow())
-    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
-    let streaming = unwrap renderer.meshStreaming
-    streaming.loader.profileCapture = ref snapshot
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
     var stats    = renderer.meshStreamingStats()
     let streamed = streamedMesh(ref renderer, 0)
@@ -154,6 +150,12 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
             Swag.require(cluster.uploadReady)
         }
     }
+
+    // Trace newly requested detail once the initial coarse delivery has settled.
+    snapshot.durationMs = 60_000
+    snapshot.collecting.store(snapshotNow())
+    let streaming = unwrap renderer.meshStreaming
+    streaming.loader.profileCapture = ref snapshot
 
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)

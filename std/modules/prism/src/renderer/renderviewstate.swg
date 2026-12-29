@@ -39,6 +39,7 @@ struct RenderViewState
     meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
     shadowCulling:              ShadowCulling          // Buckets and lists of the shadow casters culled on the GPU, per frame slot.
     shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
+    shadowMeshPipelines:        PipelineCache          // Mesh shadow variants when the view bakes its bias.
     shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:            bool
     shadows:                    ShadowMaps                 // Shadow views of the current frame and their atlas.
@@ -140,6 +141,7 @@ impl RenderViewState
         .tracedReflections.release(device)
         .shadows.release(device)
         .shadowPipelines.release(device)
+        .shadowMeshPipelines.release(device)
         .globalIllumination.release(device)
         .post.release(device)
         .emissiveLighting.release(device)

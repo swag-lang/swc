@@ -268,6 +268,37 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     expect reports[0].waitForUses(gpu)
     Swag.require(expect reports[0].pollReady(gpu))
 
+    graph.reset()
+    var prepared = false
+    var cleaned  = false
+    let prepare  = graph.addCaller(func|ref prepared|(_) { prepared = true })
+    let finished = expect renderer.scheduleViews(ref graph, ref world, views, reports, [prepare], executor: ref executor)
+    let cleanup  = graph.addCaller(func|ref reports, ref cleaned|(job)
+    {
+        Swag.require(job.isCancelled())
+        Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
+        for ticket in reports[0].tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+
+        cleaned = true
+    })
+    graph.precede(finished, cleanup)
+    graph.keepOnCancel(cleanup)
+    let submissions = device.submissions.count
+    graph.start()
+    graph.cancel()
+    expect graph.join()
+    Swag.require(cleaned and not prepared and device.submissions.count == submissions)
+    Swag.require(not renderer.viewBatch.owner.isValid())
+
+    graph.reset()
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports, executor: ref executor)
+    expect graph.run()
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial + 1)
+    expect reports[0].waitForUses(gpu)
+
     requireError(try renderer.renderViews(ref world, empty, reports), Errors.BadParameterError)
     Swag.require(reports[0].status == .Skipped and reports[0].serial == 0)
     for ticket in reports[0].tickets

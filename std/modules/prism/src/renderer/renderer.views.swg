@@ -131,9 +131,12 @@ impl Renderer
     // frame still owns the renderer, entry raises [[Core.Errors.BadParameterError]] and
     // keeps the reports.
     // Read the reports after the completion job and before the next batch that uses the
-    // same storage. Cancellation skips untouched views and releases CPU ownership.
-    // Issued tickets remain in the reports, and
-    // submitted views keep their frame histories. Supply no reports or one per view.
+    // same storage. Mark a dependent cleanup job with [[Core.Threading.TaskGraph.keepOnCancel]]
+    // to read the reports even when the host graph is cancelled.
+    // Cancellation before batch entry leaves every report skipped, with no serial or tickets.
+    // Cancellation after entry skips untouched views and releases CPU ownership. Tickets issued
+    // by this batch remain in the reports, and submitted views keep their frame histories.
+    // Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
     // A started graph must be reset before a new batch can be added. A started graph or an

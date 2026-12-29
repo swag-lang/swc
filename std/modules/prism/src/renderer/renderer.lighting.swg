@@ -19,8 +19,8 @@ impl Renderer
 
 internal impl Renderer
 {
-    // Redraw the atlas with the new bias. Vulkan supplies it per pass, while the
-    // static pipeline path preserves the caster indices cached on primitives.
+    // Redraw the atlas with the new bias and update pipelines that bake that bias.
+    // Caster indices stay valid across a replacement.
     mtd refreshShadowBias() fail
     {
         let bias = Vector2{.settings.shadows.depthBias, .settings.shadows.slopeBias}
@@ -34,17 +34,24 @@ internal impl Renderer
         .shadowBiasValid       = false
         .shadows.retainedViews = 0
         .shadows.virtual.redrawDrawn()
-        if not (.device is VulkanDevice)
+        if not .device.features().dynamicDepthBias
         {
-            let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
-            for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
-            {
-                .device.destroyPipeline(cache.replace(index, try .compile(cache.key(index))))
-            }
+            let indexed = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+            let meshed  = .activeView.isValid() ? ref .viewState.shadowMeshPipelines : ref .meshPipelines
+            try .rebuildShadowBias(indexed, mesh: false)
+            try .rebuildShadowBias(meshed, mesh: true)
         }
 
         .shadowBias      = bias
         .shadowBiasValid = true
+    }
+
+    private mtd rebuildShadowBias(cache: *PipelineCache, mesh: bool) fail
+    {
+        for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow and cache.canonicalIndex(index) == index
+        {
+            .device.destroyPipeline(cache.replace(index, try .compile(cache.key(index), mesh)))
+        }
     }
 
     // Returns the cascades the frame draws for the directional light whose shadow it traces.

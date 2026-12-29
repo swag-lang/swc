@@ -1004,3 +1004,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: nothing until a source needs one of the two.
 - Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
 - Related: design.safety.005
+
+### design.safety.020 — A closure made in a closure cannot prove its captures apart
+
+- Problem: a closure that a closure makes can need two captured values apart. The outer closure has no clause and does not say in its turn that
+  its own captured values are, so the creation is refused with `strict_err_shared_capture`, although the function says `apart from`.
+- Evidence: `tests/strict/open/memory.nested_closure_apart.swg`. No source of the workspaces has the form.
+- Next: nothing until a source needs it.
+- Done when: that program is accepted, and the same without the clause of the function is refused.
+- Related: design.safety.004

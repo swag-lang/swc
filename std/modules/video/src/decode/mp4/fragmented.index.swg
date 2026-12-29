@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4) movie fragment random-access index.
 //! Supported: Version 0 and 1 `tfra` entries at the end of a completed file.
 //! Not supported: Indexes without a final `mfro`, and files still being recorded.
@@ -182,6 +183,7 @@ impl FragmentedIndex
     // Validation is bounded to the referenced fragment and media-data box, without walking
     // preceding top-level boxes.
     mtd point(index: u32)->FragmentedSeekPoint fail
+        where ends .source
     {
         if index >= .count
         {
@@ -237,6 +239,7 @@ impl FragmentedIndex
     // The query uses the track's decode-time ticks. On success, `point` receives a file offset
     // suitable for starting a fragment scan.
     mtd tryFindAtOrBefore(decodeTime: u64, point: *FragmentedSeekPoint)->bool fail
+        where ends .source
     {
         if not .count
         {
@@ -273,6 +276,7 @@ impl FragmentedIndex
     // Returns false after the final entry. The query uses the indexed track's decode-time ticks;
     // the result is suitable for starting a fragment scan when it names the first video sample.
     mtd tryFindAtOrAfter(decodeTime: u64, point: *FragmentedSeekPoint)->bool fail
+        where ends .source
     {
         var low  = 0_u32
         var high = .count

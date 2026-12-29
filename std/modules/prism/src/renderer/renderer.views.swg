@@ -131,7 +131,8 @@ impl Renderer
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
-    // An empty, expired or foreign predecessor also raises that error before adding any jobs.
+    // A started graph must be reset before a new batch can be added. A started graph or an
+    // empty, expired or foreign predecessor raises the same error before adding any jobs.
     //
     // For a prepared scene and view batch, schedule world extraction before
     // rendering and inspection of the reports after it.
@@ -161,6 +162,11 @@ impl Renderer
         if submissions.count and submissions.count != views.count
         {
             fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
+        }
+
+        if graph.isStarted()
+        {
+            fail Errors.BadParameterError{"reset the host task graph before adding a Prism view batch"}
         }
 
         for predecessor in predecessors where not graph.contains(predecessor)

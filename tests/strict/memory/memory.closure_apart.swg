@@ -132,3 +132,70 @@ func isMadeInside(packets: [..] Array!{u8}, raster: *Raster)
 
     run()     // swc-expected-error {{strict_err_shared_argument}}
 }
+
+// Wrong: another closure of the function gives the raster a view of a packet.
+func isMadeByAnother(packets: [..] Array!{u8})
+    where ends packets
+{
+    var none: Array!{u8}
+    var raster = Raster{none.toSlice()}
+    let source = cast(*Raster, ref raster)
+    let run = func|packets, source|()     // swc-expected-error {{strict_err_shared_capture}}
+    {
+        lane(packets, source)
+    }
+
+    let change = func|packets, source|()
+    {
+        source.bytes = packets[0].toSlice()
+    }
+
+    change()
+    run()     // swc-expected-error {{strict_err_shared_argument}}
+}
+
+func callsIt(run: func||(), raster: *Raster, bytes: [..] const u8)
+    where raster keeps bytes
+{
+    raster.bytes = bytes
+    run()
+}
+
+// Wrong: the function that gets the closure gives the raster a view of a packet before it runs it.
+func isChangedByCallee(packets: [..] Array!{u8})
+    where ends packets
+{
+    var none: Array!{u8}
+    var raster = Raster{none.toSlice()}
+    let source = cast(*Raster, ref raster)
+    let run = func|packets, source|()     // swc-expected-error {{strict_err_shared_capture}}
+    {
+        lane(packets, source)
+    }
+
+    callsIt(run, source, packets[0].toSlice())     // swc-expected-error {{strict_err_shared_argument}}
+}
+
+// Right: the closure stays with the group of the caller, which lends both until the join.
+func start(packets: [..] Array!{u8}, raster: *const Raster, tasks: *Swag.TaskGroup)
+    where ends packets
+    where packets apart from raster
+    where lends packets to tasks
+    where lends raster to tasks
+{
+    tasks.spawn(func|packets, raster|() fail
+    {
+        lane(packets, raster)
+    })
+}
+
+// Wrong: the caller gives the raster a view of a packet while the task has both.
+func writesAfterTheStart(packets: [..] Array!{u8}, raster: *Raster) fail
+    where ends packets
+    where packets apart from raster
+{
+    var tasks: Swag.TaskGroup
+    start(packets, raster, ref tasks)
+    raster.bytes = packets[0].toSlice()
+    try tasks.join()     // swc-expected-error {{strict_err_shared_argument}}
+}

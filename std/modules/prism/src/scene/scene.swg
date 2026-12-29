@@ -96,6 +96,7 @@ struct Scene
         roots:              Array!{u32}                   // Nodes without a parent, drawn in this order.
         meshes:             Array!{Mesh}                  // Geometry placed by nodes.
         materials:          Array!{Material}              // Surfaces used by primitives.
+        materialShaders:    Array!{MaterialShader}        // Swag sources referenced by the scene materials.
         bakedIrradiance:    Array!{BakedIrradiance}       // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
         bakedShadowMaps:    Array!{BakedShadowMap}        // Optional shadow bindings referenced by [[Prism.BakedIrradiance.shadowMap]].
         bakedLightVolume:   BakedLightVolume              // Optional indirect irradiance for receivers without an atlas lightmap.

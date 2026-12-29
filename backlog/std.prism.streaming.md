@@ -1422,13 +1422,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.172 — Scale publication work with the remaining frame time
 
 - Tags: #optim #validate #concurrency #gpu #rendering #3d #streaming
-- Next: Instrument advanceStreaming from enqueue through publishing.wait. Separate time
-  queued behind presentation, CPU admission, driver calls, transfer execution and proxy
+- Next: Match the device queue and caller wait spans to presentation. Split publication
+  into admission and driver work, then correlate it with transfer completion and proxy
   builds. Compare the current window with one based on frame slack and outstanding bytes
-  at 30, 60 and 120 Hz. Exercise interactive, fixed-step and service-only paths separately.
-- Evidence: StreamingFrameBudget.hasRoom checks 3 ms between publications when limited.
-  That represents 9%, 18% and 36% of those frame intervals. The proxy GPU allowance does
-  not bound general uploads or the duration of a single driver call.
+  at 30, 60 and 120 Hz. Measure interactive, fixed-step and service-only paths separately.
+- Evidence: A capture records the caller wait, the device queue interval and worker
+  publication independently, including polls between frames. The 3 ms limit is checked
+  between publications and covers 9%, 18% and 36% of those frame intervals.
 - Done when: Report p50/p95/p99 wait and frame times, missed presentations, bytes admitted
   and oldest visible base age. Lower tail latency without permanent starvation or longer
   time to useful detail. Preserve deterministic fixed-step output under repeated replays.

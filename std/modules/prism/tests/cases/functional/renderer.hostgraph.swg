@@ -220,6 +220,17 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     let empty = views[until 0]
     requireError(try renderer.scheduleViews(ref graph, ref world, empty, reports), Errors.BadParameterError)
     Swag.require(graph.count() == 0)
+
+    // A caller job keeps the graph active until the host joins it.
+    let host = graph.addCaller(func(_) {})
+    graph.start()
+    Swag.require(not graph.isDone())
+    requireError(try renderer.scheduleViews(ref graph, ref world, views, reports, [host]), Errors.BadParameterError)
+
+    expect graph.join()
+    Swag.require(graph.isDone())
+    requireError(try renderer.scheduleViews(ref graph, ref world, views, reports, [host]), Errors.BadParameterError)
+    Swag.require(graph.count() == 1)
     Swag.require(reports[0].status == .Submitted and reports[0].serial == previous.serial)
     for ticket, index in previous.tickets
     {

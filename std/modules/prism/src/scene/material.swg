@@ -346,6 +346,7 @@ struct Material
     public
     {
         name:                String                            // Name given by the source file, possibly empty.
+        materialShader:      u32 = NoMaterialShader            // Index in [[Prism.Scene.materialShaders]], or [[Prism.NoMaterialShader]].
         textures:            [TextureSlotCount] TextureRef     // Texture inputs, indexed by [[Prism.TextureSlot]].
         baseColor:           Vector4   = {1, 1, 1, 1}          // Linear base color and opacity.
         metallic:            f32       = 1                     // Metalness, from 0 (dielectric) to 1 (metal).

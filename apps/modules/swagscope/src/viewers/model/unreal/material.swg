@@ -219,7 +219,12 @@ impl MaterialLibrary
         let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
-        if albedo.vertexColor
+        if not input.baseColorShader.isEmpty() and not material.unlit
+        {
+            material.materialShader = scene.addMaterialShader(material.name.toString(), input.baseColorShader.toString())
+        }
+
+        if material.materialShader == Prism.NoMaterialShader and albedo.vertexColor
         {
             if albedo.singleChannel
             {

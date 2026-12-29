@@ -4,6 +4,21 @@
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
 const ReflectionMapIndex = 20_u32
 const HasVirtualBaseColor = false
+const HasMaterialShader   = false
+
+// Interface between a material asset's Swag function and the raster passes.
+struct MaterialShaderInput
+{
+    worldPosition, geometricNormal: F32x3
+    texCoords: [4] F32x2
+    vertexColor: F32x4
+}
+
+struct MaterialShaderSurface
+{
+    baseColor: F32x3
+    metallic, roughness, occlusion: f32
+}
 
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
 // of the quad can show other triangles.
@@ -855,6 +870,27 @@ impl MaterialReader
             mapped.variance = terrain.variance
         }
 
+        if .key.hasMap(.Occlusion)
+        {
+            if not .key.has(SurfaceKey.SharedOcclusion)
+            {
+                result.occlusion = .readLobe(.Occlusion).x
+            }
+
+            result.occlusion = 1 + values.w * (result.occlusion - 1)
+        }
+
+        #static if HasMaterialShader
+        {
+            let input = MaterialShaderInput{place, frame.normal, .texCoords, .color}
+            var surface = MaterialShaderSurface{result.baseColor, result.metallic, result.roughness, result.occlusion}
+            shadeMaterial(ref input, ref surface)
+            result.baseColor = surface.baseColor
+            result.metallic  = surface.metallic
+            result.roughness = surface.roughness
+            result.occlusion = clamp(surface.occlusion, 0.0_f32, 1.0_f32)
+        }
+
         result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)
         result.roughness = clamp(result.roughness, 0.0_f32, 1.0_f32)
         if .key.has(SurfaceKey.SurfaceLayers)
@@ -900,16 +936,6 @@ impl MaterialReader
             }
 
             result.f0 = Swag.min(result.f0 * tint, splat3(1))
-        }
-
-        if .key.hasMap(.Occlusion)
-        {
-            if not .key.has(SurfaceKey.SharedOcclusion)
-            {
-                result.occlusion = .readLobe(.Occlusion).x
-            }
-
-            result.occlusion = 1 + values.w * (result.occlusion - 1)
         }
 
         return result

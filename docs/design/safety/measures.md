@@ -598,3 +598,5 @@ accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in
 10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.
 
 **Runs of tiles of an array of the function (C45).** Same command and unit, before / after: `pixel` 10,844 / 10,843.
+
+**Every instance of a generic of the compiled module is judged (C51).** Same command and unit, before / after: `pixel` 12,109 / 12,103.

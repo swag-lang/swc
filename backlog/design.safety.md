@@ -914,3 +914,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   from its `opDrop`.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.009 — A closure forgets what the signature says of the parameters it captures
+
+- Tags: #safety #language
+- Problem: a function says `where packets apart from raster`, and the call `lane(part, raster)` inside the closure of a task is refused with
+  `strict_err_shared_argument`: the checker reads no `apart from` clause in the body of a closure. The same call outside the closure passes.
+- Evidence: `encodeFitsBatch` in `std/modules/pixel/src/image/encode/fits/fitswriter.swg` has a trusted block for this call.
+- Next: give the body of a closure what the clauses of its function say of the captured parameters.
+- Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
+- Related: design.safety.004, design.safety.005
+

@@ -907,13 +907,19 @@ private func nameGroups(program: *Program, findings: *Array!{StrictFinding})
     }
 }
 
-// Returns whether a body is an instance for a type that leads to a struct of another module whose source is not strict.
+// Returns whether a body is an instance of a generic of an imported module for a type that leads to a struct of another module whose source is not
+// strict.
 //
 // The fields of this struct say nothing of who owns what they show, and the source of the generic cannot answer for them. The program that asks for the
-// instance chose to have no checker.
+// instance chose to have no checker. A generic of the module that is compiled is judged for every type: its own source answers for its body.
 private func isOfPlainType(program: *const Program, function: u32)->bool
 {
-    let info  = ref program.functions[function]
+    let info = ref program.functions[function]
+    if not program.units[info.unit].isLazy
+    {
+        return false
+    }
+
     let owner = moduleOf(program, info.unit)
     var next  = instanceOf(program, info.container)
     while next != 0

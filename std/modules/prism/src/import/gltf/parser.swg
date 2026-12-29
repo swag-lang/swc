@@ -1569,6 +1569,7 @@ impl Parser
 
             for primitive, primitiveIndex in mesh.primitives
             {
+                try checkImportCancellation("glTF")
                 let user = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
                 if primitive.mode > TriangleFanMode
                 {

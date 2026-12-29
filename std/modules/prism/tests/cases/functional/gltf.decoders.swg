@@ -325,3 +325,86 @@ impl Gltf.IBufferViewDecoder for ShiftedViewDecoder
     Swag.require((expect firstFile.decode(firstViews)).positions[0].x == 0)
     Swag.require((expect alternateFile.decode(alternateViews)).positions[0].x == 0.5)
 }
+
+
+var g_DenseDecodeEntered: Swag.AtomicFlag
+var g_DenseDecodeCalls: u32
+
+// Wait inside only the first primitive. All later primitives could decode immediately, so the
+// importer must observe the task cancellation between them.
+struct CancellableTriangleDecoder {}
+
+impl Gltf.IPrimitiveDecoder for CancellableTriangleDecoder
+{
+    mtd impl extension()->string => "KHR_draco_mesh_compression"
+
+    mtd impl decodePrimitive(source: [..] const u8, requests: [..] const Gltf.AttributeRequest)->Gltf.DecodedPrimitive fail
+    {
+        discard Swag.atomicAdd(ref g_DenseDecodeCalls, 1)
+        if g_DenseDecodeEntered.raise()
+        {
+            while not Swag.isCancelled()
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        var original: TriangleDecoder
+        let decoder: Gltf.IPrimitiveDecoder = ref original
+        return try decoder.decodePrimitive(source, requests)
+    }
+}
+
+#[Swag.TestTag("gltf.cancel-dense-mesh")]
+#test
+{
+    if not Swag.workerCount()
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var json: String = #raw """
+        {"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"],
+        "buffers":[{"uri":"data:application/octet-stream;base64,AAAA","byteLength":3}],
+        "bufferViews":[{"buffer":0,"byteLength":3}],
+        "accessors":[{"componentType":5126,"count":3,"type":"VEC3"},{"componentType":5123,"count":3,"type":"SCALAR"}],
+        "meshes":[{"primitives":[
+        """
+    const Primitive = #raw """
+        {"attributes":{"POSITION":0},"indices":1,
+        "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":7}}}}
+        """
+    for index in 4096
+    {
+        if index
+        {
+            json.append(",")
+        }
+
+        json.append(Primitive)
+    }
+
+    json.append("]}],\"nodes\":[{\"mesh\":0}]}")
+    g_DenseDecodeEntered.reset()
+    g_DenseDecodeCalls = 0
+    Gltf.registerDecoder!{CancellableTriangleDecoder}()
+    defer Gltf.unregisterDecoder!{CancellableTriangleDecoder}()
+
+    var task: Swag.Task!{bool}
+    task.submit(func|ref json|()->bool
+    {
+        var error: Swag.Error
+        discard catch Scene.decode(json, "dense.gltf") into error
+        return error.value() is ImportCancelledError
+    })
+
+    Threading.waitUntil("the dense glTF decoder starts", func|ref task|()->bool => g_DenseDecodeEntered.isRaised() or task.isDone())
+    task.cancel()
+    Swag.require(expect task.take())
+    let calls = Swag.atomicGet(ref g_DenseDecodeCalls)
+    Swag.require(calls == 1, Format.toString("Prism decoded % primitives before returning cancellation", calls))
+
+    let recovered = expect Scene.decode(json, "dense.gltf")
+    Swag.require(recovered.triangleCount() == 4096)
+}

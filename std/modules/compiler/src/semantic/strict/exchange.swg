@@ -304,7 +304,7 @@ func saysExchange(program: *const Program, clauses: [..] const Clause)->bool
 }
 
 // Returns whether a value of a type has cases, whose views the exchange of two values would leave on another case.
-private func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
+func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
 {
     let types  = ref program.types
     let record = deref types.get(types.plainOf(type))

@@ -829,6 +829,20 @@ impl MemoryChecker
         .firstFound     = cast(u32, .foundParts.count)
         event.firstPart = .firstFound
         defer event.partCount = cast(u32, .foundParts.count) - event.firstPart
+        // A variable that holds for a block goes, and the block keeps what it has.
+        if event.kind == .Leaves and event.isStay
+        {
+            .push(place.region)
+            event.firstRegion = cast(u32, .ended.count)
+            for region in .queue
+            {
+                .ended.add(region)
+            }
+
+            event.regionCount = cast(u32, .ended.count) - event.firstRegion
+            return
+        }
+
         if event.kind == .Class
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)

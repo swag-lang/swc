@@ -80,10 +80,15 @@ private func decodeRuns(output: [..] u8, data: [..] const u8, depth: u32) fail
     var source: [..] const u8
     if data[0]
     {
+        let end = data.count
         var reader = Reader{bytes: data}
         storage = try reader.entropy(262144, depth + 1)
-        let tail = try reader.take(reader.bytes.count - reader.at)
-        storage.add(tail)
+        while reader.at < end
+        {
+            let command = try reader.big(1)
+            storage.add(cast(u8, command))
+        }
+
         source = storage.toSlice()
     }
     else

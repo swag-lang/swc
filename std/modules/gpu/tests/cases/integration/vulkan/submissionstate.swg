@@ -242,3 +242,95 @@ impl DeviceTable
     requireError(try gpu.submit({lists: lists}), ResultError)
     Swag.require(device.queues[0].submitted == before)
 }
+
+var g_RealConcurrentSubmit: maybe PFN_vkQueueSubmit2
+var g_LastConcurrentSignal: u64
+
+// Refuse a stale signal before it reaches Vulkan. The hook runs under submitLock.
+#[Swag.CallingConvention(.C)]
+func verifyConcurrentSignal(queue: VkQueue, count: u32, submits: maybe [*] const VkSubmitInfo2, fence: VkFence)->VkResult
+{
+    let info = (unwrap submits)[0]
+    let signal = (unwrap info.pSignalSemaphoreInfos)[0].value
+    if signal <= g_LastConcurrentSignal
+    {
+        return .VK_ERROR_OUT_OF_HOST_MEMORY
+    }
+
+    let result = (unwrap g_RealConcurrentSubmit)(queue, count, submits, fence)
+    if result == .VK_SUCCESS
+    {
+        g_LastConcurrentSignal = signal
+    }
+
+    return result
+}
+
+func issueConcurrentPackets(device: *VulkanDevice, started: *Swag.AtomicValue!{u32}, accepted: *u64, count: u64)
+{
+    discard started.add(1)
+    for _ in count
+    {
+        catch
+        {
+            discard try device.submitCommands(0, [], [])
+        }
+        {
+            return
+        }
+        deref accepted += 1
+    }
+}
+
+// Competing native-only submissions reserve distinct timeline values. No command
+// lists or device resources are recorded by these workers.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Submissions = 32_u64
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let before = device.queues[0].submitted
+    g_LastConcurrentSignal = before
+    g_RealConcurrentSubmit = Gpu.Diagnostics.exchangeQueueSubmitEntry(device, ref verifyConcurrentSignal)
+    defer discard Gpu.Diagnostics.exchangeQueueSubmitEntry(device, unwrap g_RealConcurrentSubmit)
+
+    var executors: [2] Swag.Executor
+    for ref executor in executors
+    {
+        executor.start()
+    }
+    defer
+    {
+        for ref executor in executors
+        {
+            executor.close()
+        }
+    }
+
+    var started: Swag.AtomicValue!{u32}
+    var acceptedA, acceptedB: u64
+    var graph: Threading.TaskGraph
+    let first = graph.add(func|device, ref started, ref acceptedA|(_)
+    {
+        issueConcurrentPackets(device, ref started, ref acceptedA, Submissions)
+    })
+    graph.pin(first, ref executors[0])
+    let second = graph.add(func|device, ref started, ref acceptedB|(_)
+    {
+        issueConcurrentPackets(device, ref started, ref acceptedB, Submissions)
+    })
+    graph.pin(second, ref executors[1])
+    device.submitLock.lock()
+    discard graph.addCaller(func|device, ref started|(_)
+    {
+        Threading.waitUntil("both native submitters are ready", func|ref started|()->bool => started.load() == 2)
+        device.submitLock.unlock()
+    })
+    expect graph.run()
+    expect device.finishUploads()
+    Console.printf("shared native queue: % and % submissions accepted\n", acceptedA, acceptedB)
+    Swag.require(acceptedA == Submissions and acceptedB == Submissions)
+    Swag.require(device.queues[0].submitted == before + Submissions * 2)
+    Swag.require(device.stats().validationMessages == 0)
+}

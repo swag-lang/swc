@@ -1,5 +1,6 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -83,7 +84,7 @@ using Core
         swapped.add(Swag.byteSwap(word))
     }
 
-    let restored = expect Gpu.Vulkan.Shader.wordsFromBytes(Swag.makeSlice(cast([*] const u8, swapped.buffer), swapped.count * 4))
+    let restored = expect Gpu.Vulkan.Shader.wordsFromBytes(Slice.asBytes(swapped.toSlice()))
     Swag.require(restored.count == words.count and restored[5] == words[5])
     requireError(try Gpu.Vulkan.Shader.Reflection.parse(words[0 until 4]))
 }

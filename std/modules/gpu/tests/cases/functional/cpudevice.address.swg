@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -13,7 +14,7 @@ using Core
     var words              = Gpu.SoftGpu.loadWords("device-address.spv")
     let pipeline           = expect device.createComputeOf(ComputePipelineDesc{shaders: {name: "test.AddressCompute"}, pushConstantBytes: 16}, {owned: words})
     let values:    [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
-    let bytes              = Swag.makeSlice(cast([*] const u8, values.buffer), 32)
+    let bytes              = Slice.asBytes(values)
     let source             = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage, deviceAddress: true}, bytes)
     let target             = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage, memory: .Upload, deviceAddress: true}, [])
     let addresses: [2] u64 = [gpu.bufferAddress(source), gpu.bufferAddress(target)]
@@ -28,6 +29,6 @@ using Core
     let mapped = expect gpu.mapBuffer(target)
     for i in 8
     {
-        Swag.require(deref cast(*const u32, mapped.buffer + i * 4) == (8 - cast(u32, i)) * 2)
+        Swag.require(Slice.loadAt!{u32}(mapped, i * 4) == (8 - cast(u32, i)) * 2)
     }
 }

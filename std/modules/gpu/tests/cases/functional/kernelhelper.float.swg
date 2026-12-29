@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // One overload uses unsigned arithmetic. Device specialization must preserve
 // the host's decision and take the strict contract from that exact callee.

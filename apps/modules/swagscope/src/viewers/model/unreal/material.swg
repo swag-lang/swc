@@ -255,9 +255,35 @@ impl MaterialLibrary
         let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
-        if not input.baseColorShader.isEmpty() and not material.unlit
+        let shader = ref input.baseColorShader
+        if not shader.source.isEmpty() and not material.unlit
         {
-            material.materialShader = scene.addMaterialShader(material.name.toString(), input.baseColorShader.toString())
+            var bound = true
+            for ref binding in shader.textures
+            {
+                let usage = binding.slot == .ShaderData0 ? ImageUsage.Data : ImageUsage.Color
+                let texture = .texture(scene, mounts, ref binding.value, usage)
+                if not texture.isPresent()
+                {
+                    bound = false
+                    break
+                }
+
+                material.setTexture(binding.slot, texture)
+            }
+
+            if bound
+            {
+                material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
+            }
+            else
+            {
+                for ref binding in shader.textures
+                {
+                    material.setTexture(binding.slot, {})
+                }
+                approximate = true
+            }
         }
 
         if material.materialShader == Prism.NoMaterialShader and input.phong.present and albedo.present and not material.unlit
@@ -351,9 +377,14 @@ impl MaterialLibrary
         if approximate
         {
             .incomplete.add(path)
-            let detail = input.unavailableParent.isEmpty() ?
+            var detail = input.unavailableParent.isEmpty() ?
                          String.from("Some Unreal material inputs could only be approximated.") :
                          Format.toString("Material parent '%' could not be opened. Previewed the saved instance parameters.", input.unavailableParent)
+            if not shader.blockedNode.isEmpty()
+            {
+                detail += Format.toString(" Base color shader translation stopped at '%'.", shader.blockedNode)
+            }
+
             .report.add(path, .Material, .Approximate, detail)
         }
 

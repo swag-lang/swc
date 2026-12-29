@@ -58,6 +58,7 @@ struct ViewStatus
     public
     {
         requestedFrame:   u64                // Most recent request serial, or zero before the first request.
+        pendingFrame:     u64                // Request serial waiting to enter the renderer, or zero when none is queued.
         completedFrame:   u64                // Last request the worker finished, including failed requests.
         startupFailed:    bool               // Whether the renderer failed to open.
         failure:          String             // Startup, frame or device failure, or an empty string.
@@ -76,6 +77,8 @@ struct ViewStatus
         lastSkippedReadbackFrame: u64        // Latest frame serial counted in `skippedReadbacks`, or zero before a skip.
         replacedUnreadFrames: u64            // Published CPU images replaced before [[Prism.View.takeFrame]].
         lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
+        borrowedFrameOffers: u32             // Published borrowed frames awaiting a take, including unfinished GPU submissions.
+        heldBorrowedFrames: u32              // Borrowed frames taken by the presenter and still held.
         skippedBorrowedFrames: u64           // Borrowed frame offers superseded by a frame taken by the presenter.
         lastSkippedBorrowedFrame: u64        // Highest serial counted in `skippedBorrowedFrames`, or zero before a skip.
         presentedFrame:   u64                // Current serial reported by [[Prism.View.setPresentedFrame]], or zero when released.

@@ -1022,6 +1022,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   joins per-view trace events by request. It reports median, p95 and p99 separately from the
   request and CPU submission to the host notification. Each distribution counts missing events
   independently. A completed draw can provide its request time even when its GPU timing is pending.
+- Progress: The view status identifies its pending render request and counts borrowed offers
+  awaiting the presenter and frames held by it. The snapshot reads exchange state without a
+  device query. The native fixture checks request replacement and consuming the newest offer.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.

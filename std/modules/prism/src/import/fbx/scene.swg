@@ -107,6 +107,8 @@ impl SceneBuilder
             .scene.noteIgnored(IgnoredLayers)
         }
 
+        .noteConstraints()
+
         .decodeImages()
         for index in .models.count
         {
@@ -296,9 +298,15 @@ impl SceneBuilder
         let geometric = ModelTransform.readGeometric(graph, model)
         for link in graph.childrenOf(model)
         {
+            if link.property == "LookAtProperty"
+            {
+                .scene.noteIgnored("FBX LookAtProperty targets of cameras and lights")
+            }
+
             switch graph.objects[link.object].kind
             {
             case .Geometry:
+                .noteDeformers(link.object)
                 switch graph.classOf(link.object)
                 {
                 case "Mesh", "NurbsSurface", "Line": try .placeMesh(index, link.object, slots, geometric)
@@ -312,6 +320,39 @@ impl SceneBuilder
 
             default:
                 break
+            }
+        }
+    }
+
+    // Says which deformers of geometry `geometry` move nothing in the scene.
+    private mtd noteDeformers(geometry: u32)
+    {
+        let graph   = .graph
+        let isPatch = graph.classOf(geometry) == "NurbsSurface"
+        for link in graph.childrenOf(geometry) where graph.objects[link.object].kind == .Deformer
+        {
+            let class = graph.classOf(link.object)
+            if class != "Skin" and class != "BlendShape"
+            {
+                .scene.noteIgnored(Format.toString("FBX % deformer", validName(class)))
+            }
+            else if isPatch
+            {
+                .scene.noteIgnored(Format.toString("FBX % deformer of a NURBS surface", validName(class)))
+            }
+        }
+    }
+
+    // Says which constraints of the file are left out: the models keep the transforms the file
+    // stores for them.
+    private mtd noteConstraints()
+    {
+        let graph = .graph
+        for ref object in graph.objects
+        {
+            if object.element != Missing and graph.document.elements[object.element].name == "Constraint"
+            {
+                .scene.noteIgnored(Format.toString("FBX % constraint", validName(object.class)))
             }
         }
     }

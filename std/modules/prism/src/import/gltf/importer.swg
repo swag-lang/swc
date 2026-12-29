@@ -16,7 +16,7 @@ hierarchy with its transforms, cameras, punctual lights, instances and visibilit
 meshes with positions, normals, tangents, vertex colors and every texture coordinate set a
 material reads; materials with every ratified material extension; textures with their samplers;
 and images, decoded with [[Pixel.Image.decode]]. Triangle strips and fans become triangle lists;
-primitives of points or lines are skipped. Sparse accessors are applied and quantized attributes
+primitives of points or lines become mark sets. Sparse accessors are applied and quantized attributes
 are decoded to floats.
 With [[Prism.ImportOptions.textureCompression]] set, each KTX2 or DDS image also keeps its block
 chain in [[Prism.Scene.compressedImages]]: transcoded to that format for a universal texture, as
@@ -30,7 +30,9 @@ The importer reads these extensions itself: `KHR_materials_emissive_strength`, `
 `KHR_animation_pointer`, `KHR_materials_pbrSpecularGlossiness`, `EXT_texture_webp`, `MSFT_texture_dds`, `KHR_texture_basisu`, `KHR_meshopt_compression`,
 `EXT_meshopt_compression` and `KHR_draco_mesh_compression`. Other texture formats are read
 through decoders registered with [[Prism.Gltf.registerDecoder]], which also replace the built-in
-ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]].
+ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]], as are
+joint sets beyond the fourth, the colors and texture coordinates of morph targets, and the morph
+targets of points and lines.
 
 The optional mesh extension `PRISM_mesh_wind` sets `branchBend` and `leafFlutter`, in mesh
 units, for [[Prism.Mesh.wind]]. Both default to zero and must be finite and nonnegative.

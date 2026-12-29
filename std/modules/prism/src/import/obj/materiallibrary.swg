@@ -11,11 +11,19 @@ private const CancellationLines = 4096_u64
 // An opacity, a transparency or an illumination model the library does not give.
 private const Unset = -1_f32
 
+// A texture line of a material that the importer does not read.
+private struct UnreadMap
+{
+    directive: String     // In lowercase.
+    name:      String     // File name as written.
+}
+
 // A material and the statements that need the whole of its description to be converted.
 private struct MaterialEntry
 {
     material:      Material
     maps:          Array!{MaterialMap}
+    unreadMaps:    Array!{UnreadMap}     // Texture lines that drive nothing a material holds.
     isDefined:     bool     // Whether a library describes it, rather than only a `usemtl`.
     hasShininess:  bool
     hasRoughness:  bool     // Whether `Pr` gives the roughness, which `Ns` then leaves alone.
@@ -51,6 +59,34 @@ private impl MaterialEntry
         }
 
         .maps.add(#move map)
+    }
+
+    // Says what of the look of the material is left out. `isLocal` tells that its images can be read.
+    mtd const noteOmissions(scene: *Scene, isLocal: bool)
+        where ends scene.ignoredExtensions
+    {
+        if not .isDefined
+        {
+            scene.noteIgnored(Format.toString("OBJ material '%' that no library describes", .material.name))
+        }
+
+        for ref unread in .unreadMaps
+        {
+            // Exporters repeat the diffuse texture for the ambient light, which then loses nothing.
+            let base = .map(.BaseColor)
+            if unread.directive != "map_ka" or not base or base.name != unread.name
+            {
+                scene.noteIgnored(Format.toString("OBJ % texture", unread.directive))
+            }
+        }
+
+        if not isLocal
+        {
+            for ref map in .maps
+            {
+                noteUnreadable(scene, map.name.toString())
+            }
+        }
     }
 
     // Converts the statements that depend on each other, once the library is read.
@@ -144,6 +180,7 @@ private impl MaterialEntry
             let texture = images.load(scene, files, map)
             if not texture.isPresent()
             {
+                noteUnreadable(scene, map.name.toString())
                 continue
             }
 
@@ -193,7 +230,13 @@ private impl MaterialEntry
         let bump = .map(.Bump)
         if bump and not result.texture(.Normal).isPresent()
         {
-            result.setTexture(.Normal, images.load(scene, files, bump))
+            let texture = images.load(scene, files, bump)
+            if not texture.isPresent()
+            {
+                noteUnreadable(scene, bump.name.toString())
+            }
+
+            result.setTexture(.Normal, texture)
             result.normalScale = bump.normalScale
         }
 
@@ -215,6 +258,8 @@ private impl MaterialEntry
                 material.roughness = 1
                 return
             }
+
+            noteUnreadable(scene, packed.name.toString())
         }
 
         let roughness = .map(.Roughness) orelse .map(.Shininess)
@@ -248,6 +293,12 @@ private impl MaterialEntry
 
         if not texture.isPresent()
         {
+            // Which of two images failed is not known.
+            for map in [roughness, metallic] where map
+            {
+                noteUnreadable(scene, map.name.toString())
+            }
+
             return
         }
 
@@ -267,12 +318,22 @@ private impl MaterialEntry
 // Roughness of a sheen, which the format gives no statement for.
 private const DefaultSheenRoughness = 0.5_f32
 
+// Says that the image `name` of a material is missing, damaged or over the limits.
+private func noteUnreadable(scene: *Scene, name: string)
+    where ends scene.ignoredExtensions
+{
+    if not Swag.isCancelled()
+    {
+        scene.noteIgnored(Format.toString("OBJ texture '%' that cannot be read", name))
+    }
+}
+
 private func largest(color: Vector3)->f32 => Math.max(color.x, Math.max(color.y, color.z))
 
 // The materials of a document: those its libraries describe and those its faces only name.
 //
 // Nothing a library holds makes the import fail, except the limits on what it can create. A library
-// or an image that cannot be read is left out, and a statement with a malformed value changes
+// or an image that cannot be read is left out and named in `Scene.ignoredExtensions`, and a statement with a malformed value changes
 // nothing, so the geometry still loads with the material as far as it is known.
 struct MaterialLibrary
 {
@@ -286,6 +347,7 @@ struct MaterialLibrary
         entries: Array!{MaterialEntry}
         indices: HashTable!{String, u32}
         loaded:  HashTable!{String, bool}     // Library names already tried.
+        missing: Array!{String}               // Library names that nothing could be read for.
     }
 }
 
@@ -349,12 +411,18 @@ impl MaterialLibrary
     // Reads the libraries a `mtllib` line names: one name that can hold spaces, or several of them.
     mtd load(names: String) fail
     {
-        if not .isLocal or .loaded.contains(names)
+        if .loaded.contains(names)
         {
             return
         }
 
         .loaded.add(names, true)
+        if not .isLocal
+        {
+            .missing.add(names)
+            return
+        }
+
         if try .loadFile(names)
         {
             return
@@ -364,12 +432,21 @@ impl MaterialLibrary
         let text  = names.toString()
         var start = 0_u64
         var found = false
+        var failed: Array!{String}
         for end in text.count + 1 where end == text.count or text[end] == ' ' or text[end] == '\t'
         {
             let name = Latin1.trim(text[start until end])
             if name.count > 0 and (end == text.count or Utf8.endsWith(name, Extension, .Latin1NoCase))
             {
-                found = (try .loadFile(name)) or found
+                if try .loadFile(name)
+                {
+                    found = true
+                }
+                else
+                {
+                    failed.add(String.from(name))
+                }
+
                 start = end
             }
         }
@@ -380,7 +457,19 @@ impl MaterialLibrary
         {
             var sibling = String.from(document)
             sibling += Extension
-            discard try .loadFile(sibling)
+            if try .loadFile(sibling)
+            {
+                return
+            }
+        }
+
+        if found
+        {
+            .missing.add(failed.toSlice())
+        }
+        else
+        {
+            .missing.add(names)
         }
     }
 
@@ -465,9 +554,19 @@ impl MaterialLibrary
     // them, marked in `untextured`, needs the material free of textures.
     mtd publish(scene: *Scene, textured, untextured: [..] const bool)->Array!{u32}
     {
+        for name in .missing
+        {
+            scene.noteIgnored(Format.toString("OBJ material library '%' that cannot be read", name))
+        }
+
         var result: #returntype
         for ref entry, index in .entries
         {
+            if textured[index] or untextured[index]
+            {
+                entry.noteOmissions(scene, .isLocal)
+            }
+
             entry.finish()
             scene.materials.add(entry.material)
             result.add(cast(u32, index))
@@ -522,6 +621,17 @@ private func readStatement(entry: *MaterialEntry, name, line: string, offset: u6
                                role == .OcclusionPacked or
                                role == .RoughnessPacked
             entry.setMap(#move map)
+        }
+
+        return
+    }
+
+    if Utf8.startsWith(name, "map_") or name == "disp" or name == "decal" or name == "refl"
+    {
+        let map = MaterialMap.parse(.None, line, offset, directory)
+        if not map.name.isEmpty()
+        {
+            entry.unreadMaps.add({String.from(name), map.name})
         }
 
         return

@@ -81,7 +81,8 @@ their authored selections, relocates, and instances, which share their meshes. A
 variant selections can be expressions of the `expressionVariables`, and value clips give their
 samples to the attributes. The files it refers to must be
 inside the base directory. One that cannot be read leaves its prims out and a message in
-[[Prism.Scene.ignoredExtensions]].
+[[Prism.Scene.ignoredExtensions]], which also names each texture that cannot be read and each bound
+material the stage does not define.
 
 The scene then holds the stage at its `startTimeCode`:
 

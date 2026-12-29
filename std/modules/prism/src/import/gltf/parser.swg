@@ -134,6 +134,10 @@ struct Parser
     dracoDecoder:      DecoderSelection     // Decoder chosen at import for a deferred primitive. An empty selection reads the registry.
     markTargets:       Array!{u64}          // Morph targets of each mesh made of points and lines alone, else zero.
     hasMarkTargets:    bool                 // Whether points or lines declare morph targets, which nothing moves.
+
+    hasMoreInfluences:  bool     // Whether a primitive has joint sets beyond those read.
+    hasTargetColors:    bool     // Whether a morph target offsets colors.
+    hasTargetTexCoords: bool     // Whether a morph target offsets texture coordinates.
 }
 
 impl Parser
@@ -180,6 +184,21 @@ impl Parser
         if .hasMarkTargets
         {
             result.noteIgnored("morph targets of points and lines")
+        }
+
+        if .hasMoreInfluences
+        {
+            result.noteIgnored("glTF joint influences beyond JOINTS_3")
+        }
+
+        if .hasTargetColors
+        {
+            result.noteIgnored("glTF morph target colors")
+        }
+
+        if .hasTargetTexCoords
+        {
+            result.noteIgnored("glTF morph target texture coordinates")
         }
 
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
@@ -1741,6 +1760,13 @@ impl Parser
                 if primitive.mode > TriangleFanMode
                 {
                     fail invalidError("glTF % has the unknown mode %", user, primitive.mode)
+                }
+
+                .hasMoreInfluences = .hasMoreInfluences or primitive.attributes.joints4 != Missing
+                for target in primitive.targets
+                {
+                    .hasTargetColors    = .hasTargetColors or target.color0 != Missing
+                    .hasTargetTexCoords = .hasTargetTexCoords or target.texCoord0 != Missing or target.texCoord1 != Missing
                 }
 
                 var converted = try .importPrimitive(primitive, user)

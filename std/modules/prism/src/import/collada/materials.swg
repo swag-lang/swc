@@ -117,6 +117,14 @@ impl MaterialLibrary
         let instance = document.child(element, "instance_effect")
         let profile  = effect.element == NoElement ? NoElement : document.child(effect.element, "profile_COMMON")
         let reader   = EffectReader{document, instance, effect.element, profile, document.child(profile, "technique")}
+        if effect.element == NoElement
+        {
+            .scene.noteIgnored(Format.toString("COLLADA material '%' without an effect that the document defines", document.label(element)))
+        }
+        else if profile == NoElement
+        {
+            .scene.noteIgnored(Format.toString("COLLADA effect of material '%' without a common profile", document.label(element)))
+        }
 
         var textures: [TextureSlotCount] TextureRef
 
@@ -186,10 +194,20 @@ impl MaterialLibrary
         if map.name.isEmpty() or not .hasFiles
         {
             result = {texture: .embeddedTexture(source.image, role), transform: map.transform}
+            if not result.isPresent() and map.name.isEmpty()
+            {
+                .scene.noteIgnored(Format.toString("COLLADA image '%' held in the document that cannot be read",
+                                                   .document.label(source.image)))
+            }
         }
         else
         {
             result = .images.load(.scene, ref .files, ref map)
+        }
+
+        if not result.isPresent() and not map.name.isEmpty() and not Swag.isCancelled()
+        {
+            .scene.noteIgnored(Format.toString("COLLADA texture '%' that cannot be read", map.name))
         }
 
         return .images.wrapped(.scene, result, source.wrapS, source.wrapT)

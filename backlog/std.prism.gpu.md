@@ -99,6 +99,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   it. The CPU implementation validates ticket ownership through the same service as its wait.
   A readback fixture accepts the ticket on its issuer and reports a typed error on a foreign
   device without consuming the slot.
+  A native view submission reports the same pending, completed and terminal results through
+  Vulkan and a wrapper forwarding the polling service. A wrapper with only `IDevice` keeps
+  the pending result false after loss and returns the terminal error through its wait. All
+  three paths continue to recognize the completion known before loss.
 - Progress: Fixed pipeline warmup uses optional `Gpu.IPipelinePreparation`. A Vulkan
   device and a forwarding implementation queue the same number of startup jobs. Omitting the
   service or disabling warmup keeps synchronous creation.

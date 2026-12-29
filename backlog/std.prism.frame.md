@@ -53,6 +53,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   that order draws on the same thread as its pinned host predecessor.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  Repeated host predecessors share an edge when they link the same batch again. The batch
+  still waits for each distinct producer and its children. The host fixture rejects a stale
+  handle even when valid handles repeat around it.
+- Evidence: Eight paired Release rounds measured 179,200 scheduled batches per version.
+  With 512 predecessor entries from four producers, median build p95 fell from 8.04 to
+  5.01 µs and run p95 fell from 4.00 to 0.14 µs per batch. Successor capacity across 16
+  batches fell from 8,192 to 64 pointers. With four distinct predecessors, build p95 rose
+  from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
+  At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
   dependent cleanup jobs run after cancellation without touching renderer state.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
@@ -71,8 +80,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   workers kept the same indexed instance and simulation totals. An allowance of two
   reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
   2.10 ms compared with synchronous rendering on the shared runtime.
-- Next: measure simulation p99, runnable delay and render tail in a captured game replay
-  with those same comparisons.
+- Evidence: The same replay captures partition readiness, submission, command recording and
+  ticket observation on headless Vulkan. Two Release rounds on Lavapipe with validation
+  enabled matched 1,440 ticks. The standalone and shared automatic p99s were 2.58 and
+  4.51 ms for simulation, 1.06 and 1.28 ms for animation dispatch, and 23.68 and 26.40 ms
+  for the CPU render tail. These are medians of run p99s on four logical CPUs.
+- Next: repeat the captured game replay on a physical GPU with fixed and changing worker
+  allowances under occupied host workers.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.
@@ -631,6 +645,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   presenter wakes deliver an image. The maximum simulated request delay grows from one to
   three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
   unread image replacements. The recording device drives the copy timeline without waits.
+- Evidence: The stalled view replay checks another 1,950 requests at 30, 60 and 120 Hz.
+  It matches 600 captured replacement events to the originating requests, including two
+  replacements in one status interval. All 150 chains end in a matching presentation
+  notification. The newest request takes one simulated half-tick to present and the first
+  request in its chain takes seven. At 30 Hz, 50 wakes keep the previous image.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

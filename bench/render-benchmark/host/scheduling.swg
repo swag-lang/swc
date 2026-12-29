@@ -66,8 +66,9 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
     }
 }
 
-func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)
+func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission)->u64
 {
+    var finished: u64
     for request, index in views
     {
         let stats = unwrap renderer.frameStats(request.view)
@@ -75,8 +76,18 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
         let origin = cast(f64, stats.startNs) / 1000
         var pieces: u32
         var maxDelay, recording: f64
-        for job in stats.jobs where job.readyNs
+        for job in stats.jobs
         {
+            if job.name == "record" and not job.parent
+            {
+                finished = max(finished, stats.startNs + cast(u64, job.endMs * 1000000))
+            }
+
+            if not job.readyNs
+            {
+                continue
+            }
+
             let ready = cast(f64, job.readyNs) / 1000
             let start = origin + job.startMs * 1000
             Swag.require(job.parent and not job.waits and start >= ready)
@@ -96,12 +107,19 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
                        maxDelay,
                        recording)
     }
+
+    return finished
 }
 
-func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
+func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDevice) fail
 {
-    var device:   RecordingDevice
-    let gpu:      IDevice = ref device
+    var device: RecordingDevice
+    var gpu:    IDevice = ref device
+    if let vulkan = native
+    {
+        gpu = vulkan
+    }
+
     var scene:    Scene
     var mesh:     Mesh
     var triangle: Primitive
@@ -151,6 +169,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
     {
         device.batches.clear()
         device.submissions.clear()
+        let previous = native?.stats() orelse Gpu.VulkanDeviceStats{}
+        let ticket   = native?.graphicsTicket() orelse Gpu.SubmitTicket{}
         graph.reset()
         let phase       = cast(f32, tick) * 0.075
         let tickViews   = requests[until (tick % 6 ? 1 : 2)]
@@ -265,6 +285,25 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
         try graph.run()
         let finished = Time.monotonicTicks()
+        var observed: u64
+        if native
+        {
+            for ref report in tickReports
+            {
+                try report.waitForUses(gpu)
+            }
+
+            observed = Time.monotonicTicks()
+            if traceViews and tick >= warmup
+            {
+                for ref view in tickViews
+                {
+                    let state = unwrap renderer.stateOf(view.view)
+                    Swag.require(not (try state.frameProfiler.poll(gpu)))
+                }
+            }
+        }
+
         var animationDelay, physicsDelay: u64
         for partition in trace
         {
@@ -279,6 +318,14 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
             {
                 instances += max(command.instances, 1)
             }
+        }
+
+        var submissions = device.submissions.count
+        if let vulkan = native
+        {
+            instances   = vulkan.stats().drawnInstances - previous.drawnInstances
+            submissions = vulkan.graphicsTicket().value - ticket.value
+            Swag.require(instances and submissions)
         }
 
         var positions, pathCost: f64
@@ -327,7 +374,15 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                                    threads[index].animation, threads[index].physics)
                 }
 
-                traceRecording(ref renderer, mode, tick, tickViews, tickReports)
+                let recorded = traceRecording(ref renderer, mode, tick, tickViews, tickReports)
+                if native
+                {
+                    let commitNs = Gpu.monotonicTicksToNanoseconds(simulated)
+                    Swag.require(recorded >= commitNs and recorded <= Gpu.monotonicTicksToNanoseconds(rendered))
+                    let ticketsNs = Gpu.monotonicTicksToNanoseconds(observed - simulated)
+                    Console.printf("host native % % % %\n", cast(u32, mode), tick, recorded - commitNs, ticketsNs)
+                }
+
                 if tickViews.count > 1
                 {
                     traceViewStages(ref renderer, mode, tick, tickViews, tickReports)
@@ -343,7 +398,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                            rendered - simulated,
                            finished - released,
                            instances,
-                           device.submissions.count,
+                           submissions,
                            positions,
                            pathCost)
         }
@@ -409,9 +464,29 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
     let modes: [6] ReplayMode = [.Standalone, .SharedOneWorker, .SharedTwoWorkers, .SharedDefault, .SharedBackground, .SharedChanging]
     let count   = changing ? modes.count : modes.count - 1
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1"
+    var native: maybe *VulkanDevice
+    if Env.variable("PRISM_HOST_NATIVE_SCHEDULING") == "1"
+    {
+        let cache = expect Path.absolute("shader-cache")
+        expect Directory.create(cache, recurse: true)
+        native = expect openVulkanDevice({cacheDirectory: cache, shaderFallbacks: false, rayQueries: false,
+                                          validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
+    }
+
+    defer if let device = native
+    {
+        VulkanDevice.close(device)
+    }
+
     for index in count
     {
         let mode = modes[reverse ? count - index - 1 : index]
-        expect replay(mode, warmup, samples)
+        expect replay(mode, warmup, samples, native)
+    }
+
+    if let device = native
+    {
+        let stats = device.stats()
+        Swag.require(not stats.validationMessages and not stats.stateMismatches)
     }
 }

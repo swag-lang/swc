@@ -514,7 +514,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     var ran     = false
     let inside  = graph.add(func|ref ran|(_) { ran = true })
 
-    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside, outside]),
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside, inside, outside]),
                  Errors.BadParameterError)
     requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [TaskNode{}]),
                  Errors.BadParameterError)
@@ -523,16 +523,22 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside])
     graph.reset()
     let rebuilt = graph.add(func|ref ran|(_) { ran = true })
-    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside]),
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt, inside, rebuilt]),
                  Errors.BadParameterError)
     Swag.require(graph.count() == 1 and not ran)
 
-    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
-    Swag.require(graph.count() == 2)
-    var inspected = false
-    let inspect = graph.addCaller(func|ref ran, ref inspected|(_)
+    var childRan = false
+    let another = graph.addCaller(func|ref childRan|(job)
     {
-        Swag.require(ran)
+        discard job.spawnCaller(func|ref childRan|(_) { childRan = true })
+    })
+    let predecessors = [rebuilt, another, rebuilt, another]
+    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: predecessors)
+    Swag.require(graph.count() == 3)
+    var inspected = false
+    let inspect = graph.addCaller(func|ref ran, ref childRan, ref inspected|(_)
+    {
+        Swag.require(ran and childRan)
         inspected = true
     })
     graph.precede(completed, inspect)

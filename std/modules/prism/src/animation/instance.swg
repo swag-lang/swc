@@ -61,6 +61,7 @@ struct AnimationInstance
     showing:       bool                 // Whether `shown` was computed.
     materials:     Array!{Material}     // Materials the clips animate, in the order of the rig's.
     lights:        Array!{Light}        // Lights of the scene.
+    environmentLight: f32 = 1          // Intensity of the posed environment.
     cameras:       Array!{Camera}       // Cameras of the scene.
     toggled:       bool                 // Whether a node was shown or hidden since its items were placed.
 }
@@ -70,7 +71,7 @@ impl AnimationInstance
     // Creates an instance of `rig` in its rest pose, with no player. The rig must outlive it.
     func create(rig: *const AnimationRig)->AnimationInstance
     {
-        var result = AnimationInstance{rig: rig}
+        var result = AnimationInstance{rig: rig, environmentLight: rig.environmentIntensity}
         result.root.setIdentity()
         let nodeCount = rig.parents.count
         result.translations.resize(nodeCount)
@@ -264,6 +265,9 @@ impl AnimationInstance
     // Returns light `light` of the scene in the current pose, without its name.
     mtd const light(light: u32)->Light => .lights.isEmpty() ? (unwrap .rig).lights[light] : .lights[light]
 
+    // Returns the environment intensity in the current pose.
+    mtd const environmentIntensity()->f32 => .environmentLight
+
     // Returns camera `camera` of the scene in the current pose, without its name.
     //
     // The node that places it gives its position, with [[Prism.AnimationInstance.nodeWorld]].
@@ -338,6 +342,7 @@ private impl AnimationInstance
             case .Material: numbers = materialNumbers(ref .materials[track.target], track.path, track.slot)
             case .Light:    numbers = lightNumbers(ref .lights[track.target], track.path)
             case .Camera:   numbers = cameraNumbers(ref .cameras[track.target], track.path)
+            case .Environment: numbers = cast([*] f32, ref .environmentLight)
             }
 
             for component in track.components
@@ -588,6 +593,11 @@ private impl AnimationInstance
     mtd write(world: *RenderWorld)->bool
     {
         let rig = unwrap .rig
+        if .bound and rig.animatesEnvironment
+        {
+            world.environmentIntensity = .environmentLight
+        }
+
         for index in rig.livelyItems
         {
             let item   = ref rig.items[index]

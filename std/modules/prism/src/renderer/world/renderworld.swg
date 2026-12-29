@@ -402,6 +402,7 @@ struct RenderWorld
     windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
+    environmentIntensity: f32 = 1        // Authored environment light in the current scene pose.
     lightingRevision: u64                 // Identifies the current direct lights.
     fogRevision:      u64                 // Identifies the current fog volumes.
 
@@ -440,6 +441,7 @@ impl RenderWorld
     mtd extract(scene: *const Scene)
     {
         .clear()
+        .environmentIntensity = scene.environmentIntensity
 
         // Readers compare every slot of a new world anyway: the log starts once it is filled.
         .extracting = true
@@ -974,6 +976,7 @@ impl RenderWorld
         .fogVolumes.generations.clear()
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
+        .environmentIntensity = 1
         .lightingRevision     = 0
         .fogRevision          = 0
         .materials.clear()

@@ -569,13 +569,15 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     expect extraReport[0].waitForUses(gpu)
 }
 
-// A rejected dependency leaves the host and foreign graphs ready to build and run.
+// Empty batches order host jobs and cleanup even when the device executor is stopped.
 #test
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world:  RenderWorld
+    var stopped: Swag.Executor
+    let batches = device.batches.count
 
     var foreign: TaskGraph
     let outside = foreign.add(func(_) {})
@@ -602,7 +604,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
         discard job.spawnCaller(func|ref childRan|(_) { childRan = true })
     })
     let predecessors = [rebuilt, another, rebuilt, another]
-    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: predecessors)
+    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: predecessors, executor: ref stopped)
     Swag.require(graph.count() == 3)
     var inspected = false
     let inspect = graph.addCaller(func|ref ran, ref childRan, ref inspected|(_)
@@ -612,12 +614,13 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     })
     graph.precede(completed, inspect)
     expect graph.run()
-    Swag.require(inspected)
+    Swag.require(inspected and not stopped.isStarted())
+    Swag.require(device.batches.count == batches and not renderer.viewBatch.owner.isValid())
 
     graph.reset()
     ran = false
     let failed = graph.addCaller(func(_) fail { fail HostPhysicsFailure{3} })
-    let cancelled = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [failed])
+    let cancelled = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [failed], executor: ref stopped)
     let cleanUp = graph.addCaller(func|ref ran|(job)
     {
         Swag.require(job.isCancelled())

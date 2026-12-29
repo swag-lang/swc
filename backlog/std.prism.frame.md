@@ -488,6 +488,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   overlays. Indexed work, submission counts and peak heap bytes matched. With one worker
   and one view, fixed-total-pixel p95 fell from 374 to 308 µs. With eight views holding a
   shared overlay and fixed per-view pixels, it rose from 1.94 to 3.60 ms. Keep separate jobs.
+- Evidence: Four paired Release rounds at each of one and three workers compared forward
+  and reversed independent camera order. The 20,800 batches kept request and submission IDs
+  associated with the same cameras, and matched 224 pairs of projections and ordered draw lists.
+  At eight views with fixed total pixels, forward and reverse batch p95 were 7.81 and 5.27 ms
+  with one worker and 4.90 and 5.19 ms with three. Both orders kept 24 lists and a 1 MiB heap.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

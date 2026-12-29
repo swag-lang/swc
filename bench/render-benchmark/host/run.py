@@ -34,7 +34,7 @@ PREFIX_MODES = ('Graphics join', 'Graphics early', 'Queue join', 'Queue early',
 ENCODING_MODES = ('Serial', 'Threshold 1,024', 'Parallel')
 ENCODING_SHAPES = tuple((lists, commands, mode) for lists in (1, 4, 16)
                         for commands in (1023, 1024, 1025, 8192) for mode in range(len(ENCODING_MODES)))
-FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay')
+FAMILY_MODES = ('Independent', 'Producer chain', 'Shared overlay', 'Reversed independent')
 FAMILY_SHAPES = tuple((size, count, mode) for size in range(2) for count in (1, 2, 4, 8)
                       for mode in range(1 if count == 1 else len(FAMILY_MODES)))
 RECORD_LAYOUT_CASES = {

@@ -623,7 +623,8 @@ impl TagBin
         }
     }
 
-    #[Swag.NoDoc]
+    #[Swag.NoDoc,
+      Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd beginSequence(typeElem: maybe typeinfo, data: maybe *const void, count: u64)->bool fail
         where ends .frames
         where ends .bytes

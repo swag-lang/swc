@@ -53,6 +53,7 @@ impl Json
 public impl Json
 {
     // Begins a JSON array and writes its values at once when they are native.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
         where ends .output.firstBucket
     {
@@ -87,6 +88,7 @@ public impl Json
 public impl Xml
 {
     // Begins a sequence and returns whether it wrote all native values.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
         where ends .sequenceCounts
         where ends .sequenceStructDepths

@@ -973,6 +973,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   `VulkanDevice.deviceLossReportPath()` returns an owned path to that device's saved
   archive. Two devices sharing a directory return separate paths after the compatibility
   report is replaced. An unwritable cache leaves the archive path empty.
+  `View.deviceLossReportPath()` gives the host the archive of an owned or borrowed view
+  without a driver query. The borrowed view keeps the same path after retiring more
+  requests on the lost device and while a replacement device opens.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

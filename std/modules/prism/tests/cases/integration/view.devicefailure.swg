@@ -77,6 +77,7 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let view = expect View.openBorrowed(device)
     defer View.close(view)
     defer g_ViewPollResult = .VK_SUCCESS
+    Swag.require(view.deviceLossReportPath().isEmpty())
 
     let gpu: IDevice = device
     let target = expect gpu.createTarget({width: 4, height: 4})
@@ -121,7 +122,9 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
         Swag.require(false, "the borrowed view did not report device loss while polling")
     }
 
-    let status = view.status()
+    let status  = view.status()
+    let archive = view.deviceLossReportPath()
+    Swag.require(not archive.isEmpty() and archive == device.deviceLossReportPath())
     Swag.check(status.completedFrame == frame and status.deviceLost and not status.failure.isEmpty())
     Swag.check(not status.deviceLossFrame and status.deviceLossObservedAt >= beforeLoss and
                status.deviceLossObservedAt <= Time.monotonicTicks())
@@ -161,6 +164,7 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let replacement = openTestDevice()
     defer closeTestDevice(replacement)
     let next: IDevice = replacement
+    Swag.check(replacement.deviceLossReportPath().isEmpty() and view.deviceLossReportPath() == archive)
     requireError(try report.pollReady(next), Errors.BadParameterError)
     requireError(try report.waitForUses(next), Errors.BadParameterError)
     expect next.wait(expect next.submit({lists: lists}))
@@ -225,7 +229,8 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed and terminal.deviceLost)
     Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
-    let report = expect File.readAllText(Path.combine(testShaderDirectory(), "vulkan-device-lost.txt"))
+    let archive     = view.deviceLossReportPath()
+    let report      = expect File.readAllText(archive)
     let correlation = Format.toString("frame request %", failed)
     Swag.require(Utf8.contains(report, correlation.toString()), "the GPU report did not identify the failed view request")
     Swag.require(terminal.completedTiming.requestedAt >= posted and
@@ -238,6 +243,7 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     Swag.require(latest.completedFrame == retired and not view.hasRequest())
     Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
     Swag.require(latest.deviceLossFrame == failed and latest.deviceLossObservedAt == terminal.deviceLossObservedAt)
+    Swag.require(view.deviceLossReportPath() == archive)
 }
 
 struct OwnedDeviceLossOverlay {}

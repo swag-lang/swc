@@ -50,6 +50,7 @@ interface IEncoder
         where ends any ConcatBuffer.firstBucket
 
     // Writes the value of type `type` stored at `data`.
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd write(data: [*] const void, type: typeinfo) fail
         where ends me
         where ends any ConcatBuffer.firstBucket
@@ -57,6 +58,7 @@ interface IEncoder
     // Writes the `count` bytes at `data` as one byte sequence.
     //
     // `data` can be null only when `count` is zero.
+    #[Swag.NeedsTrust("nothing says how many bytes the address has")]
     mtd writeBufferU8(data: maybe [*] const u8, count: u64) fail
         where ends me
         where ends any ConcatBuffer.firstBucket
@@ -718,6 +720,7 @@ impl IEncoder for Encoder
         .serializer.endSection()
     }
 
+    #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd impl write(data: [*] const void, type: typeinfo) fail
         where ends me
         where ends .serializer.output
@@ -726,6 +729,7 @@ impl IEncoder for Encoder
         try .writeValue(data, type)
     }
 
+    #[Swag.NeedsTrust("nothing says how many bytes the address has")]
     mtd impl writeBufferU8(data: maybe [*] const u8, count: u64) fail
         where ends .serializer
         where ends .serializer.output

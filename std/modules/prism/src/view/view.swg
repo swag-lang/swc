@@ -963,6 +963,22 @@ impl View
         return .negotiatedDevice
     }
 
+    // Returns an owned path to the saved loss archive of the view's Vulkan device.
+    //
+    // Available for an owned or borrowed view. Returns an empty string until a device is
+    // associated with the view and [[Gpu.VulkanDevice.deviceLossReportPath]] has a saved path.
+    // This call can wait for an in-progress loss report to be saved.
+    mtd deviceLossReportPath()->String
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        if let device = .shaderDevice
+        {
+            return device.deviceLossReportPath()
+        }
+
+        return {}
+    }
+
     // Returns the worker's request serials and failure state in one snapshot.
     //
     // A completed request can be waiting for presentation in the host.

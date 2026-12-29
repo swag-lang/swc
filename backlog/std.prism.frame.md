@@ -937,6 +937,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Batch validation reports the consumer and producer positions for a self-read
   or forward dependency. A three-view cycle leaves all views skipped and issues no work.
   The same views can submit in producer order after the dependency is corrected.
+- Progress: Batch preflight verifies unique view and destination identities as it inserts them.
+  A duplicate, self-read or forward read keeps its original diagnostic and issues zero work.
+- Evidence: A Release recording-device replay compared 630,784 preflight calls across
+  independent views and chains, from one to 512 views. A 31-view chain's median run p95 fell
+  from 1.41 to 1.31 µs, and from 1.40 to 1.32 µs in the pinned replay. At 512 chained views
+  the first p95 rose from 30.88 to 32.82 µs. The pinned control lowered p95 from 32.59 to
+  28.59 µs and raised p99 from 93.13 to 95.67 µs. Both variants accepted and rejected the same
+  inputs. The measurement covers preflight.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

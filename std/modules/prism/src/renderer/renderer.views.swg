@@ -623,12 +623,19 @@ private impl Renderer
         for request, index in views
         {
             let state = .stateOf(request.view)
-            if not state or .viewHandles.contains(request.view.slot)
+            if not state
             {
                 fail Errors.BadParameterError{"each draw needs a distinct live view"}
             }
 
-            if .viewOutputs.tryFind(request.target.id)
+            // Each accepted request contributes one view and owns its destination index.
+            discard .viewHandles.add(request.view.slot)
+            if .viewHandles.count != index + 1
+            {
+                fail Errors.BadParameterError{"each draw needs a distinct live view"}
+            }
+
+            if .viewOutputs.add(request.target.id, index, updateValue: false).value != index
             {
                 fail Errors.BadParameterError{"each view needs a distinct destination target"}
             }
@@ -655,8 +662,6 @@ private impl Renderer
                 }
             }
 
-            discard .viewHandles.add(request.view.slot)
-            discard .viewOutputs.add(request.target.id, index)
             let target = try .device.targetDesc(request.target)
             let frame  = ref .cameraFrames[index]
             frame.outputWidth  = target.width

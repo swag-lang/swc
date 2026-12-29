@@ -170,8 +170,8 @@ impl MeshCook
     internal func decodeBytes(file: *const PrimitiveFile)->u64
     {
         let indices = Math.max(file.indexCount, file.vertexCount)
-        let splits  = not file.hlod and file.recipe.tangentSet != Gltf.Missing
-        let vertices = splits ? indices : file.vertexCount
+        let splits  = file.generatesTangents()
+        let vertices = splits ? Cook.addWorkingBytes(file.vertexCount, file.indexCount, 1) : file.vertexCount
         var codec = file.recipe.dracoDecoder.type != null
         var bytes = 8 * 1024 * 1024_u64
         for range in file.ranges
@@ -206,8 +206,7 @@ impl MeshCook
     internal func workingBytes(file: *const PrimitiveFile, paged: bool)->u64
     {
         let indices  = Math.max(file.indexCount, file.vertexCount)
-        let splits   = not file.hlod and file.recipe.tangentSet != Gltf.Missing
-        let vertices = splits ? indices : file.vertexCount
+        let vertices = file.generatesTangents() ? Cook.addWorkingBytes(file.vertexCount, file.indexCount, 1) : file.vertexCount
         let bytes    = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, paged ? 256 : 320)
         return Math.max(decodeBytes(file), Cook.addWorkingBytes(bytes, indices, paged ? 64 : 48))
     }

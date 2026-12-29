@@ -104,6 +104,42 @@ impl ThreadExecutors
     }
 }
 
+// Analyzes the variables that `Swag.BoundTo` and the clauses `on` and `waits` name, before the checkers, which change nothing.
+//
+// A module that imports another one analyzes a variable of it when its own code names it. An attribute names it by a text, and a
+// clause by a word that is not an expression.
+func resolveExecutors(program: *Program)
+{
+    let word = program.names.intern("BoundTo")
+    var names: HashSet!{NameId}
+    for i in cast(u32, program.attributeUses.count) where program.attributeUses[i].known == word
+    {
+        discard names.add(nameGiven(program, program.attributeUses[i], 0))
+    }
+
+    for ref clause in program.clauses where (clause.kind == .On or clause.kind == .Waits) and clause.name != 0
+    {
+        discard names.add(clause.name)
+    }
+
+    if names.isEmpty()
+    {
+        return
+    }
+
+    // Resolving a variable can add symbols.
+    var i = 0_u32
+    while i < program.symbols.count
+    {
+        if program.symbols[i].kind == .Global and names.contains(program.symbols[i].name)
+        {
+            resolveSymbol(program, i)
+        }
+
+        i += 1
+    }
+}
+
 // Returns whether a type is the executor of the runtime.
 func isExecutor(program: *const Program, type: TypeId)->bool
 {

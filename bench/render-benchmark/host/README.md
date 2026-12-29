@@ -164,6 +164,18 @@ The host passes the elapsed time since the last draw to each scheduled view. The
 warms its pipelines before timing. It uses a headless presentation clock and counts readiness
 from tickets. It excludes window composition and scanout.
 
+Add `--cadence-gaps` to skip host wakes at ticks 48 through 51 and 216 through 218.
+Simulation tick numbering carries across the gaps. A visible feed that was due on a
+skipped tick counts a missed refresh. Sample age is measured at the wakes where the host
+can observe a completed submission. The resumed feed must sample a ticket accepted after
+its camera cut even when competing feeds draw first.
+
+With these seven skipped wakes, the recording-device control makes 353 main submissions,
+and the oldest observed main sample is five ticks old. Cadence admits 358 secondary
+submissions, compared with 1,645 at full rate. Secondary stale samples rise from four to
+23. Three Lavapipe runs also admit 358 secondary submissions each. The main view
+submits 348 to 353 times with cadence, with oldest sample age of five ticks in each run.
+
 ## Final minimap frame after simulation stops
 
 The native Vulkan replay fills both available world packets before the final producer call.

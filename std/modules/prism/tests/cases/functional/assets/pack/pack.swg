@@ -837,6 +837,17 @@ impl Streaming.ISource for PackSpanSource
     var source: Streaming.Pack.Source
     source.open(index, "local.pack", ref memory, localCook: true)
     requireError(try source.readResource("data"), Errors.InvalidFormatError)
+
+    var loader = Streaming.Loader.create({manual: true})
+    var upload: [64] u8
+    for checked in [true, false]
+    {
+        let request = loader.requestInto({source: ref source, resource: "data", size: parts[0].count,
+                                          verifyBorrowedChunks: checked}, upload, func||() {})
+        loader.waitFor(request)
+        Swag.require(loader.state(request) == (checked ? Streaming.RequestState.Failed : .Ready))
+        loader.release(request)
+    }
 }
 
 // The staged writer preserves the final index order, descriptors, multipart raw ranges and

@@ -1879,7 +1879,7 @@ func changeWorld(thread: *const Threading.Thread)
 
 #test
 {
-    var scene = Scene{environmentIntensity: 2}
+    var scene = Scene{environmentIntensity: 2, drawAtmosphere: true}
     var sampler = AnimationSampler{components: 1}
     sampler.times.add([0_f32, 1_f32])
     sampler.values.add([2_f32, 0_f32])
@@ -1895,7 +1895,7 @@ func changeWorld(thread: *const Threading.Thread)
     pose.bind(ref source)
     var handoff: WorldHandoff
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
-    Swag.require(mirror.environmentIntensity == 2)
+    Swag.require(mirror.environmentIntensity == 2 and mirror.drawAtmosphere)
 
     // An environment-only pose must publish even though no direct light or node moved.
     pose.players.add({clip: 0, time: 0.75, weight: 0.5})
@@ -1908,5 +1908,5 @@ func changeWorld(thread: *const Threading.Thread)
     pose.evaluate(ref source)
     Swag.require(pose.environmentIntensity() == 2)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
-    Swag.require(mirror.environmentIntensity == 2)
+    Swag.require(mirror.environmentIntensity == 2 and mirror.drawAtmosphere)
 }

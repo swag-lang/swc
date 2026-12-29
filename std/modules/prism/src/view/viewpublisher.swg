@@ -313,6 +313,12 @@ internal impl ViewPublisher
             rendered.players.add(record.players.toSlice())
         }
 
+        if view.framePending
+        {
+            view.replacedUnreadFrames += 1
+            view.lastReplacedUnreadFrame = view.frameSerial
+        }
+
         view.frame            = #move record.frame
         view.picking          = currentScene ? #move record.picking : PickingBuffer{}
         view.frameSerial      = record.request.serial

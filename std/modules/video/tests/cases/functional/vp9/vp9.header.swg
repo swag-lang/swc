@@ -417,7 +417,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     grid.resize(columns, rows)
     segments.resize(cast(u64, columns) * rows)
     var state = Vp9.FrameState{layout: ref layout, frame: ref frame, planes: Vp9.framePlanes(ref frame), bitDepth: 8,
-                               grid: ref grid, segments: segments.storage(),
+                               grid: ref grid, segments: segments.toSlice(),
                                columns: columns, rows: rows, intraOnly: true}
     state.compressed = expect Vp9.readCompressedHeader(packet[layout.compressedOffset until end], ref layout, ref state.context)
     state.prepare()

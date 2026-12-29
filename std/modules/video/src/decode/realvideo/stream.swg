@@ -1,5 +1,6 @@
 #global namespace RealVideo
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel
 
@@ -36,6 +37,8 @@ impl Stream
     // Configures the decoder from a container's setup headers and installs the samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
         where ends .sampleAtRank
+        where ends .config
+        where ends .frames
     {
         if not config.count
         {
@@ -66,6 +69,7 @@ impl Stream
     // Installs a window and starts over from its first picture.
     mtd installFrames(frames: #move Array!{SampleEntry})
         where ends .sampleAtRank
+        where ends .frames
     {
         .frames = #move frames
         .rebuildOrder()
@@ -81,6 +85,7 @@ impl Stream
     // Replaces the container window while keeping the configured decoder.
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
         where ends .sampleAtRank
+        where ends .frames
     {
         .installFrames(#move frames)
     }
@@ -141,6 +146,10 @@ impl Stream
     //
     // The reference held then is still right when it is shown before the damaged picture.
     mtd fill(source: *ByteSource)
+        where ends me
+        where ends source.window
+        where me apart from source
+        where source.window apart from me
     {
         if .damage.isEmpty()
         {
@@ -185,13 +194,20 @@ impl Stream
 internal impl IPictureTrack for Stream
 {
     mtd impl replace(frames, _: [..] const SampleEntry) fail
+        where ends .sampleAtRank
+        where ends .frames
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)
         try .replaceFrames(#move owned)
     }
 
-    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+    mtd impl append(frames, _: [..] const SampleEntry) fail
+        where ends .sampleAtRank
+        where ends .frames
+    {
+        try .appendFrames(frames)
+    }
 
     mtd const impl frameCount()->u64 => .sampleAtRank.count
 
@@ -233,6 +249,7 @@ internal impl IPictureTrack for Stream
     }
 
     mtd impl releasePending()
+        where ends .queue.pictures
     {
         .queue.count = 0
         .started     = false
@@ -249,6 +266,11 @@ internal impl IPictureDecoder for Stream
 
     // Decodes forward until the picture of the current rank is reconstructed.
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where ends me
+        where ends source.window
+        where me apart from source
+        where source.window apart from me
+        where ends target
     {
         if .nextRank >= .sampleAtRank.count
         {
@@ -306,5 +328,12 @@ internal impl IPictureDecoder for Stream
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }
 
-    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
+    {
+        try decodeWidened(me, source, target)
+    }
 }

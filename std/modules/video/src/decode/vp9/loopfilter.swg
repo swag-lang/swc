@@ -3,6 +3,7 @@
 //
 #global namespace Vp9
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -200,21 +201,45 @@ private func transposeBytes(rows: *const ([8] Simd.U8x16))->[4] Simd.U8x16
             Simd.interleaveLow(evenHigh, oddHigh), Simd.interleaveHigh(evenHigh, oddHigh)]
 }
 
-#[Swag.Inline]
-private func loadColumns!{T}(pixel: [*] const T, stride: u32, lines: [*] Simd.S16x8)
+// The rows of a whole plane, which [[filterVertical]] and [[filterHorizontal]] read as they do the area of
+// one superblock.
+struct PlaneRows!{T}
 {
+    #[Swag.View]
+    values: [..] T
+    stride: u64     // In samples.
+}
+
+impl PlaneRows
+{
+    #[Swag.Inline]
+    mtd const count()->u64 => .values.count / .stride
+
+    #[Swag.Inline]
+    mtd const opIndex(row: u64)->[..] T
+        where result from .values
+    {
+        return .values[row * .stride to]
+    }
+}
+
+#[Swag.Inline]
+private func loadColumns!{T, R}(plane: R, x, y: u64, lines: *LoopLines, first: u32)
+{
+    // A plane with fewer than eight rows left repeats its last one. Each lane filters its own row.
+    let last = plane.count() - 1
     #static if T == u16
     {
         var words: [8] Simd.U16x8
         for index in 8_u32
         {
-            words[index] = Simd.load(pixel + cast(u64, index) * stride)
+            words[index] = Slice.loadAt!{Simd.U16x8}(plane[min(y + index, last)], x)
         }
 
         Simd.transpose8x8(ref words)
         for index in 8_u32
         {
-            lines[index] = cast #bit(Simd.S16x8, words[index])
+            (deref lines)[first + index] = cast #bit(Simd.S16x8, words[index])
         }
 
         return
@@ -223,32 +248,33 @@ private func loadColumns!{T}(pixel: [*] const T, stride: u32, lines: [*] Simd.S1
     var rows: [8] Simd.U8x16
     for index in 8_u32
     {
-        rows[index] = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, pixel + cast(u64, index) * stride)[0]))
+        rows[index] = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(plane[min(y + index, last)], x)))
     }
 
     let columns = transposeBytes(ref rows)
     for index in 4_u32
     {
-        lines[2 * index]     = cast #bit(Simd.S16x8, Simd.widenLow(columns[index]))
-        lines[2 * index + 1] = cast #bit(Simd.S16x8, Simd.widenHigh(columns[index]))
+        (deref lines)[first + 2 * index]     = cast #bit(Simd.S16x8, Simd.widenLow(columns[index]))
+        (deref lines)[first + 2 * index + 1] = cast #bit(Simd.S16x8, Simd.widenHigh(columns[index]))
     }
 }
 
 #[Swag.Inline]
-private func storeColumns!{T}(pixel: [*] T, stride: u32, lines: [*] const Simd.S16x8)
+private func storeColumns!{T, R}(plane: R, x, y: u64, lines: *const LoopLines, first: u32)
 {
+    let count = plane.count()
     #static if T == u16
     {
         var words: [8] Simd.U16x8
         for index in 8_u32
         {
-            words[index] = cast #bit(Simd.U16x8, lines[index])
+            words[index] = cast #bit(Simd.U16x8, (deref lines)[first + index])
         }
 
         Simd.transpose8x8(ref words)
-        for index in 8_u32
+        for index in 8_u32 where y + index < count
         {
-            Simd.store(pixel + cast(u64, index) * stride, words[index])
+            Slice.storeAt(plane[y + index], x, words[index])
         }
 
         return
@@ -257,66 +283,68 @@ private func storeColumns!{T}(pixel: [*] T, stride: u32, lines: [*] const Simd.S
     var columns: [8] Simd.U8x16
     for index in 8_u32
     {
-        columns[index] = Simd.packUnsigned(lines[index], lines[index])
+        columns[index] = Simd.packUnsigned((deref lines)[first + index], (deref lines)[first + index])
     }
 
     let rows = transposeBytes(ref columns)
     for index in 4_u32
     {
         let pair = cast #bit(Simd.U64x2, rows[index])
-        cast([*] u64, pixel + cast(u64, 2 * index) * stride)[0]     = pair[0]
-        cast([*] u64, pixel + cast(u64, 2 * index + 1) * stride)[0] = pair[1]
+        for line in 2_u64 where y + 2 * index + line < count
+        {
+            Slice.storeAt(plane[y + 2 * index + line], x, pair[line])
+        }
     }
 }
 
-// Filters the eight samples along the vertical edge on the left of `pixel`.
-func filterVertical!{T, Width: u32}(pixel: [*] T, stride: u32, limits: *const LoopThresholds)
+// Filters the eight samples along the vertical edge on the left of the sample `x`, `y` of `plane`, which
+// gives the samples of a row by index: a [[PlaneRows]] or the area of a superblock.
+func filterVertical!{T, Width: u32, R}(plane: R, x, y: u64, limits: *const LoopThresholds)
 {
     var lines: LoopLines
     #static if Width == 16
     {
-        loadColumns!{T}(pixel - 8, stride, ref lines[0])
-        loadColumns!{T}(pixel, stride, ref lines[8])
+        loadColumns!{T}(plane, x - 8, y, ref lines, 0)
+        loadColumns!{T}(plane, x, y, ref lines, 8)
     }
     else
     {
-        loadColumns!{T}(pixel - 4, stride, ref lines[4])
+        loadColumns!{T}(plane, x - 4, y, ref lines, 4)
     }
 
     let reach = filterLines!{T, Width}(ref lines, limits)
     if Width == 16 and reach == 7
     {
-        storeColumns!{T}(pixel - 8, stride, ref lines[0])
-        storeColumns!{T}(pixel, stride, ref lines[8])
+        storeColumns!{T}(plane, x - 8, y, ref lines, 0)
+        storeColumns!{T}(plane, x, y, ref lines, 8)
     }
     else if reach
     {
-        storeColumns!{T}(pixel - 4, stride, ref lines[4])
+        storeColumns!{T}(plane, x - 4, y, ref lines, 4)
     }
 }
 
-// Filters the eight samples along the horizontal edge above `pixel`.
-func filterHorizontal!{T, Width: u32}(pixel: [*] T, stride: u32, limits: *const LoopThresholds)
+// Filters the eight samples along the horizontal edge above the sample `x`, `y` of `plane`.
+func filterHorizontal!{T, Width: u32, R}(plane: R, x, y: u64, limits: *const LoopThresholds)
 {
     const First = Width == 16 ? 0_u32 : 4_u32
     var lines: LoopLines
-    let top = pixel - 8 * cast(s64, stride)
     for index in First until 16 - First
     {
-        lines[index] = loadEight!{T}(Swag.makeSlice(cast([*] const T, top + cast(u64, index) * stride), 8))
+        lines[index] = loadEight!{T}(plane[y + index - 8][x until x + 8])
     }
 
     let reach = filterLines!{T, Width}(ref lines, limits)
     for index in 8 - reach until 8 + reach
     {
-        let output = top + cast(u64, index) * stride
+        let output = plane[y + index - 8]
         #static if T == u8
         {
-            Simd.storeLow8(output, Simd.packUnsigned(lines[index], lines[index]))
+            Slice.storeAt(output, x, cast #bit(Simd.U64x2, Simd.packUnsigned(lines[index], lines[index]))[0])
         }
         else
         {
-            Simd.store(output, cast #bit(Simd.U16x8, lines[index]))
+            Slice.storeAt(output, x, cast #bit(Simd.U16x8, lines[index]))
         }
     }
 }
@@ -338,7 +366,7 @@ struct LoopRow
 }
 
 // Collects the edges of luma, or of chroma with the given shifts, in the superblock at a cell.
-func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool, shiftX = 0_u32, shiftY = 0_u32)->[8] LoopRow
+func collectLoopRows(grid: *const BlockGrid, column, row: u32, chroma: bool, shiftX = 0_u32, shiftY = 0_u32)->[8] LoopRow
 {
     let rows    = min(8_u32, grid.rows - row)
     let columns = min(8_u32, grid.columns - column)
@@ -351,7 +379,7 @@ func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool, shiftX = 
         for unit in (columns + shiftX) >> shiftX
         {
             let x     = unit << shiftX
-            let block = grid.at(column + x, row + y)
+            let block = grid.cellAt(column + x, row + y)
             let level = block.filterLevel
             if not level
             {
@@ -409,12 +437,12 @@ func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool, shiftX = 
     return result
 }
 
-private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] LoopRow), count: u32, firstColumn, firstRow, lastInner: bool, limits: *const ([64] LoopThresholds))
+private func filterLoopRows!{T}(area: Threading.WaveArea!{T}, rows: *const ([8] LoopRow), count: u32, firstColumn, firstRow, lastInner: bool, limits: *const ([64] LoopThresholds))
 {
     for index in count
     {
         let row       = ref (deref rows)[index]
-        let start     = samples + cast(u64, index * 8) * stride
+        let y         = cast(u64, area.rowsAbove() + index * 8)
         let border    = firstColumn ? 0xFE_u8 : 0xFF_u8
         let edges     = LoopEdges{row.vertical.sixteen & border, row.vertical.eight & border, row.vertical.four & border}
         var remaining = cast(u32, edges.sixteen | edges.eight | edges.four | row.inner)
@@ -422,25 +450,25 @@ private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] L
         {
             let unit      = Swag.trailingZeros(remaining)
             let bit       = 1_u8 << unit
-            let pixel     = start + unit * 8
+            let x         = cast(u64, area.columnsBefore() + unit * 8)
             let threshold = ref (deref limits)[row.levels[unit]]
             remaining &= remaining - 1
             if edges.sixteen & bit
             {
-                filterVertical!{T, 16}(pixel, stride, threshold)
+                filterVertical!{T, 16}(area, x, y, threshold)
             }
             else if edges.eight & bit
             {
-                filterVertical!{T, 8}(pixel, stride, threshold)
+                filterVertical!{T, 8}(area, x, y, threshold)
             }
             else if edges.four & bit
             {
-                filterVertical!{T, 4}(pixel, stride, threshold)
+                filterVertical!{T, 4}(area, x, y, threshold)
             }
 
             if row.inner & bit
             {
-                filterVertical!{T, 4}(pixel + 4, stride, threshold)
+                filterVertical!{T, 4}(area, x + 4, y, threshold)
             }
         }
     }
@@ -448,7 +476,7 @@ private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] L
     for index in count
     {
         let row       = ref (deref rows)[index]
-        let start     = samples + cast(u64, index * 8) * stride
+        let y         = cast(u64, area.rowsAbove() + index * 8)
         let edges     = firstRow and not index ? LoopEdges{} : row.horizontal
         let inner     = index + 1 < count or lastInner ? row.inner : 0_u8
         var remaining = cast(u32, edges.sixteen | edges.eight | edges.four | inner)
@@ -456,25 +484,25 @@ private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] L
         {
             let unit      = Swag.trailingZeros(remaining)
             let bit       = 1_u8 << unit
-            let pixel     = start + unit * 8
+            let x         = cast(u64, area.columnsBefore() + unit * 8)
             let threshold = ref (deref limits)[row.levels[unit]]
             remaining &= remaining - 1
             if edges.sixteen & bit
             {
-                filterHorizontal!{T, 16}(pixel, stride, threshold)
+                filterHorizontal!{T, 16}(area, x, y, threshold)
             }
             else if edges.eight & bit
             {
-                filterHorizontal!{T, 8}(pixel, stride, threshold)
+                filterHorizontal!{T, 8}(area, x, y, threshold)
             }
             else if edges.four & bit
             {
-                filterHorizontal!{T, 4}(pixel, stride, threshold)
+                filterHorizontal!{T, 4}(area, x, y, threshold)
             }
 
             if inner & bit
             {
-                filterHorizontal!{T, 4}(pixel + 4 * cast(u64, stride), stride, threshold)
+                filterHorizontal!{T, 4}(area, x, y + 4, threshold)
             }
         }
     }
@@ -483,23 +511,19 @@ private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] L
 // Samples that the filter of an edge changes before it.
 private const EdgeReach = 8_u32
 
-// Planes of a frame, split into the superblocks that change them.
-private struct LoopAreas!{T}
-{
-    luma, blue, red: Threading.WaveAreas!{T}
-}
-
 private struct LoopFilterWork
 {
+    #[Swag.View]
     frame:  *const Surface
-    grid:   *BlockGrid
+    #[Swag.View]
+    grid:   *const BlockGrid
     limits: [64] LoopThresholds
 }
 
 impl LoopFilterWork
 {
     // Filters a superblock, which changes samples of the row above, and of the one on its left.
-    private mtd filterSuperblock!{T}(areas: *const LoopAreas!{T}, cell: *const Threading.WaveCell)
+    private mtd const filterSuperblock!{T}(lumaArea, blueArea, redArea: Threading.WaveArea!{T}, cell: *const Threading.WaveCell)
     {
         let frame  = .frame
         let grid   = .grid
@@ -507,7 +531,7 @@ impl LoopFilterWork
         let row    = cell.row() * 8
         let rows   = min(8_u32, grid.rows - row)
         let luma   = collectLoopRows(grid, column, row, false)
-        filterLoopRows!{T}(cornerOf(areas.luma[cell]), frame.strideLuma, ref luma, rows, column == 0, row == 0, true, ref .limits)
+        filterLoopRows!{T}(lumaArea, ref luma, rows, column == 0, row == 0, true, ref .limits)
 
         // The last row of halved chroma in an odd frame holds four samples, which leaves it no middle edge.
         let shiftX     = frame.format.shiftX
@@ -515,16 +539,12 @@ impl LoopFilterWork
         let chroma     = collectLoopRows(grid, column, row, true, shiftX, shiftY)
         let chromaRows = (rows + shiftY) >> shiftY
         let lastInner  = row + rows < grid.rows or not shiftY or not (rows & 1)
-        for samples in [cornerOf(areas.blue[cell]), cornerOf(areas.red[cell])]
+        for area in [blueArea, redArea]
         {
-            filterLoopRows!{T}(samples, frame.strideChroma, ref chroma, chromaRows, column == 0, row == 0, lastInner, ref .limits)
+            filterLoopRows!{T}(area, ref chroma, chromaRows, column == 0, row == 0, lastInner, ref .limits)
         }
     }
 }
-
-// Returns the address of the first sample of the superblock itself.
-#[Swag.Inline]
-private func cornerOf!{T}(area: Threading.WaveArea!{T})->[*] T => area[area.rowsAbove()].buffer + area.columnsBefore()
 
 // Filters a complete frame on up to `workers` threads.
 func filterFrame(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
@@ -551,15 +571,20 @@ private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8,
     let shiftY = frame.format.shiftY
     var front: Threading.Wavefront
     front.init((grid.columns + 7) / 8, (grid.rows + 7) / 8)
-    let areas = LoopAreas!{T}{
-        luma: front.areasOf(samplesOf!{T}(ref frame.luma), frame.strideLuma, 64, 64, EdgeReach, EdgeReach),
-        blue: front.areasOf(samplesOf!{T}(ref frame.chromaB), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach),
-        red: front.areasOf(samplesOf!{T}(ref frame.chromaR), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach)}
-    let shared = ref work
-    let planes = ref areas
-    front.run(workers, func|shared, planes|(cell) { shared.filterSuperblock!{T}(planes, cell) })
-}
+    let luma = front.areasOf(mutableSamplesOf!{T}(frame.luma.toSlice()), frame.strideLuma, 64, 64, EdgeReach, EdgeReach)
+    let blue = front.areasOf(mutableSamplesOf!{T}(frame.chromaB.toSlice()), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach)
+    let red  = front.areasOf(mutableSamplesOf!{T}(frame.chromaR.toSlice()), frame.strideChroma, 64 >> shiftX, 64 >> shiftY, EdgeReach, EdgeReach)
+    let shared: *const LoopFilterWork = ref work
+    front.run(workers, func|shared, const luma, const blue, const red|(cell)
+    {
+        var lumaArea, blueArea, redArea: Threading.WaveArea!{T}
+        #[Swag.Trusted("The lanes run the cells that touch one after the other, so no other cell has these areas meanwhile")]
+        {
+            lumaArea = luma[cell]
+            blueArea = blue[cell]
+            redArea  = red[cell]
+        }
 
-private func samplesOf!{T}(plane: *Array!{u8})->[..] T
-    where result from plane
-        => Swag.makeSlice(cast([*] T, plane.storage()), plane.count / #sizeof(T))
+        shared.filterSuperblock!{T}(lumaArea, blueArea, redArea, cell)
+    })
+}

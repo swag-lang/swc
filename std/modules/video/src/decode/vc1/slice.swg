@@ -5,6 +5,7 @@
 //
 #global namespace Vc1
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -82,9 +83,9 @@ impl SliceDecoder
         let isField  = header.coding == .Field
         let isBottom = isField and header.isBottom
         let motion   = frame.vectors.toSlice()[frame.vectorBase(isBottom) to]
-        let luma     = frame.planes[0].toSlice()
-        let blue     = frame.planes[1].toSlice()
-        let red      = frame.planes[2].toSlice()
+        let luma     = mutableSamplesOf(ref frame.planes[0])
+        let blue     = mutableSamplesOf(ref frame.planes[1])
+        let red      = mutableSamplesOf(ref frame.planes[2])
         let forward  = header.isBidirectional() ? decoder.grids[Forward].toSlice() : motion
         let backward = decoder.grids[Backward].toSlice()
         var result   = SliceDecoder{
@@ -109,7 +110,7 @@ impl SliceDecoder
             let stride = frame.stride(plane)
             if isBottom
             {
-                result.targets[plane] = frame.planes[plane].toSlice()[stride to]
+                result.targets[plane] = mutableSamplesOf(ref frame.planes[plane])[stride to]
             }
 
             result.strides[plane] = isField ? stride * 2 : stride

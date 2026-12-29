@@ -5,6 +5,7 @@
 //
 #global namespace Vc1
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel
 
@@ -158,6 +159,26 @@ struct Frame
 // Returns `count` macroblocks, or as many as half their samples take, section 8.1.1.3.
 func halvedCount(count: u64, isHalved: u32)->u64 => isHalved ? (count + 1) / 2 : count
 
+// The samples of one plane.
+private func samplesOf(plane: *const Array!{u8})->[..] const u8
+    where result from plane
+{
+    return plane.toSlice()
+}
+
+func mutableSamplesOf(plane: *Array!{u8})->[..] u8
+    where result from plane
+{
+    return plane.toSlice()
+}
+
+// The level map of one plane.
+private func mapOf(levels: *const LevelMap, plane: u64)->*const ([256] u8)
+    where result from levels
+{
+    return plane ? ref levels.chroma : ref levels.luma
+}
+
 impl Frame
 {
     mtd const stride(plane: u64)->u64 => plane ? .columns * 8 : .columns * 16
@@ -232,9 +253,10 @@ impl Frame
 
     // Returns a plane as prediction reads it.
     mtd const reference(plane: u64)->Reference
+        where result from me
     {
         let shift = plane ? 1_u32 : 0_u32
-        let samples = .planes[plane].toSlice()
+        let samples = samplesOf(ref .planes[plane])
         return Reference{
             samples: samples,
             stride: .stride(plane),
@@ -242,13 +264,7 @@ impl Frame
             height: (.edgeHeight + cast(s32, shift)) >> shift,
             isInterlaced: .coding != .Progressive,
             isMapped: .levels[0].isUsed or .levels[1].isUsed,
-            maps: [.map(0, plane), .map(1, plane)]}
-    }
-
-    private mtd const map(field, plane: u64)->*const ([256] u8)
-    {
-        let levels = ref .levels[field]
-        return plane ? ref levels.chroma : ref levels.luma
+            maps: [mapOf(ref .levels[0], plane), mapOf(ref .levels[1], plane)]}
     }
 
     // Applies a change of levels to one field, or to the whole frame, section 8.3.8.

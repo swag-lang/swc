@@ -16,6 +16,7 @@ private struct TextParser
     corners:    Array!{Vector3}     // Vertices of the current facet.
     cutter:     PolygonCutter
     statements: u64     // Statements read, to pace the checks for cancellation.
+    facets:     u64     // Facets of the current solid.
 }
 
 private impl TextParser
@@ -28,6 +29,7 @@ private impl TextParser
             switch .reader.keyword()
             {
             case .Solid:
+                .facets = 0
 
                 // The previous solid ends here when its `endsolid` is missing.
                 try .builder.endSolid()
@@ -157,6 +159,8 @@ private impl TextParser
     mtd addPolygon(normal: Vector3) fail
     {
         try .builder.checkFacets(.corners.count - 2)
+        let facet = .facets
+        .facets += 1
         if .corners.count == 3
         {
             discard .builder.addFacet(normal, .corners[0], .corners[1], .corners[2])
@@ -164,6 +168,9 @@ private impl TextParser
         }
 
         .cutter.cut(.corners.toSlice())
+        var issue: PolygonIssue
+        issue.add(facet, .cutter.fallback)
+        try issue.report(ref .builder.scene, .builder.options, "STL", .builder.name)
         for triangle in .cutter.triangles.count / 3
         {
             let a = .corners[.cutter.triangles[triangle * 3]]

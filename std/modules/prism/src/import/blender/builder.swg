@@ -657,7 +657,7 @@ impl Builder
             return binding.value.mesh
         }
 
-        var source = try MeshSource.read(.document, record)
+        var source = try MeshSource.read(.document, record, ref .scene)
         var weights: JointInfluences
         if skin.rig != NoNode
         {
@@ -684,7 +684,13 @@ impl Builder
         let remaining    = maxVertices - .usedVertices
         var assigned, shapeVertices: Array!{u32}
         let shapeSources = (shapes.targetCount or skin.rig != Swag.U32.Max) ? ref shapeVertices : null
-        var primitive    = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources)
+        var issue: PolygonIssue
+        var primitive = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources, ref issue)
+        if issue.reason != .None
+        {
+            try issue.report(ref .scene, .options, "Blender", try .document.idName(record))
+        }
+
         if primitive.indices.isEmpty()
         {
             skin.rig = Swag.U32.Max
@@ -707,7 +713,7 @@ impl Builder
         {
             if not slots.isEmpty()
             {
-                primitive.material = try .materialStore.material(slots[0], ref .scene)
+                primitive.material = try .materialStore.material(slots[0], source.uvSets.toSlice(), ref .scene)
             }
 
             try .appendPrimitive(ref mesh, #move primitive, maxVertices)
@@ -719,7 +725,7 @@ impl Builder
             for slot in parts.count where not parts[slot].indices.isEmpty()
             {
                 var part = #move parts[slot]
-                part.material     = try .materialStore.material(slots[slot], ref .scene)
+                part.material     = try .materialStore.material(slots[slot], source.uvSets.toSlice(), ref .scene)
                 try .appendPrimitive(ref mesh, #move part, maxVertices)
             }
         }

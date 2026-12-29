@@ -76,6 +76,20 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) < 1e-3 * exp
     Swag.require(cutter.fallback == .None and cutter.triangles.isEmpty())
 }
 
+// A contour that crosses itself is not trusted, even when every ear is found: a lopsided bow tie,
+// a star that goes around twice.
+#test
+{
+    var cutter: PolygonCutter
+    let bow: [?] Vector3 = [{0, 0, 0}, {2, 2, 0}, {2, 0, 0}, {0, 1, 0}]
+    cutter.cut(bow)
+    Swag.require(cutter.fallback == .SelfIntersecting)
+
+    let star: [?] Vector3 = [{0, 3, 0}, {-2, -3, 0}, {3, 1, 0}, {-3, 1, 0}, {2, -3, 0}]
+    cutter.cut(star)
+    Swag.require(cutter.fallback == .SelfIntersecting)
+}
+
 // Triangles and quads are cut in the order of their corners, along every axis and in both windings.
 #test
 {

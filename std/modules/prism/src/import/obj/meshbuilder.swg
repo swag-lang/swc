@@ -37,6 +37,7 @@ struct MeshBuilder
     private
     {
         cutter:         PolygonCutter
+        issue:          PolygonIssue        // First face of the primitive being built cut approximately.
         outline:        Array!{Vector3}     // Positions of the corners of the face being cut.
         cornerVertices: Array!{u32}         // Vertex of each corner of that face, or `NoIndex`.
         smoothNormals:  Array!{SmoothNormal}
@@ -88,7 +89,9 @@ impl MeshBuilder
         meshes.resize(.document.meshNames.count)
         for part, index in parts where starts[index] != starts[index + 1]
         {
+            .issue = {}
             var primitive = try .buildPrimitive(part, order[starts[index] until starts[index + 1]])
+            try .issue.report(scene, .document.options, "OBJ", .document.meshNames[part.mesh])
             if not primitive.indices.isEmpty()
             {
                 meshes[part.mesh].primitives.add(#move primitive)
@@ -219,6 +222,8 @@ impl MeshBuilder
         {
             try report(faceIndex, .cutter.fallback)
         }
+
+        .issue.add(faceIndex, .cutter.fallback)
 
         .cornerVertices.resize(corners.count)
         .cornerVertices.fill(NoIndex)

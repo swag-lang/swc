@@ -155,6 +155,10 @@ const RoundedFloat = 1_u64
 // captured, 8 bytes into it.
 const ClosureCall = 1_u32
 
+// Marks a direct call of the compiler's byte comparison after equality failed.
+// It only reads those bytes, cannot trap and returns a nonzero difference.
+internal const DifferenceCall = 2_u32
+
 // Stands for a value that is absent, such as the result of a call to a function without one.
 const NoValue = Swag.U32.Max
 

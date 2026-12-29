@@ -116,6 +116,61 @@ using Core
     Swag.require(checked == 4)
 }
 
+// A wrapper may return zero for empty input and delegate the order to the byte comparison.
+// Only a caller that tests for zero can skip the search for the first differing byte.
+#test
+{
+    let source =
+        """
+            #[Swag.Inline]
+            func order(a, b: *u8, n: u64)->s32
+            {
+                if n == 0 { return 0 }
+                return Swag.memcmp(a, b, n)
+            }
+
+            func same(a, b: *u8, n: u64)->bool => order(a, b, n) == 0
+            func other(a, b: *u8, n: u64)->bool => 0 != order(a, b, n)
+            func shifted(a, b: *u8, n: u64)->bool => order(a, b, n) == 3
+            func both(a, b: *u8, n: u64)->s32
+            {
+                let value = order(a, b, n)
+                return value == 0 ? 99 : value
+            }
+
+            #main
+            {
+                var a, b: [129] u8
+                a[127] = 3
+                b[128] = 5
+                for n in [0_u64, 127, 128, 129]
+                {
+                    Swag.print(same(ref a[0], ref b[0], n), other(ref a[0], ref b[0], n),
+                               shifted(ref a[0], ref b[0], n), both(ref b[0], ref a[0], n), " ")
+                }
+            }
+            """
+    expectOutput(source, "truefalsefalse99 truefalsefalse99 falsetruetrue-3 falsetruetrue-3 ")
+
+    let file = SourceFile.fromText("test.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    var program = lowerSources([LoweringSource{ref file, ref unit}])
+    Swag.require(program.errorCount == 0)
+    optimizeModule(ref program.module)
+    Swag.require(verifyModule(ref program.module).isValid())
+    var checked: u32
+    for ref function, i in program.module.functions where function.name == "same" or function.name == "other"
+    {
+        checked += 1
+        Swag.require(countOf(ref program.module, cast(u32, i), .MemEqual) == 1)
+        Swag.require(countOf(ref program.module, cast(u32, i), .Call) == 0)
+        Swag.require(countOf(ref program.module, cast(u32, i), .Load) == 0)
+    }
+
+    Swag.require(checked == 2)
+}
+
 // Gives what was there, for each size and sign, and accepts that nothing reads it.
 #test
 {

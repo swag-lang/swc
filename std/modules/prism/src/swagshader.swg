@@ -4,6 +4,7 @@ using Core, Core.Math
 
 // The file that every shader starts with.
 const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
+const SwagCullRecords = #run swagFile("cullrecords.swg", #include("shaders/cullrecords.swg"))
 
 // The vertex stages of the passes that cover the screen, and the file that declares what they give.
 const SwagFullScreen    = #run swagFile("fullscreen.swg", #include("shaders/fullscreen.swg"))

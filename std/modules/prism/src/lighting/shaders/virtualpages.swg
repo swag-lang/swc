@@ -893,8 +893,8 @@ private impl VirtualCullPush
 
     mtd const isBoxIn(axes: *const PageAxes, instance: u32)->bool
     {
-        let boxes = bufferAt!{F32x4}(.boxes)
-        return axes.reaches(boxes[instance * 2].xyz, boxes[instance * 2 + 1].xyz)
+        let record = cullRecordAt(.boxes, instance)
+        return axes.reaches(record.center.xyz, record.extent.xyz)
     }
 
     mtd const countCasters(count: u32)
@@ -1036,7 +1036,6 @@ private impl VirtualCullPush
     mtd const boundRun(run: *const CutRun, count: u32, axes: *const PageAxes)->struct {low, high: F32x2, isBounded: bool}
     {
         let cut   = bufferAt!{u32}(.cut)
-        let boxes = bufferAt!{F32x4}(.boxes)
         var low   = splat2(3.4e38)
         var high  = splat2(-3.4e38)
         var last  = NoDraw
@@ -1049,13 +1048,14 @@ private impl VirtualCullPush
             }
 
             last = instance
-            let extent = boxes[instance * 2 + 1].xyz
+            let record = cullRecordAt(.boxes, instance)
+            let extent = record.extent.xyz
             if extent.x < 0
             {
                 return {low, high, false}
             }
 
-            let box   = axes.project(boxes[instance * 2].xyz, extent)
+            let box   = axes.project(record.center.xyz, extent)
             let reach = box.reach + 1e-5 * (Swag.abs(box.middle) + box.reach + 1)
             low  = Swag.min(low, box.middle - reach)
             high = Swag.max(high, box.middle + reach)
@@ -1154,9 +1154,9 @@ private impl VirtualCullPush
         let instance = cut[job.instances + draw]
         if job.chunk == NoDraw
         {
-            let boxes  = bufferAt!{F32x4}(.boxes)
-            let extent = boxes[instance * 2 + 1].xyz
-            let box    = axes.project(boxes[instance * 2].xyz, extent)
+            let record = cullRecordAt(.boxes, instance)
+            let extent = record.extent.xyz
+            let box    = axes.project(record.center.xyz, extent)
             let reach  = box.reach + 1
             return {box.middle, extent.x < 0 ? splat2(3.4e38) : reach + 1e-5 * (Swag.abs(box.middle) + reach + 1)}
         }

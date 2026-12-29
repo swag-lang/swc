@@ -240,7 +240,7 @@ impl Renderer
             if culledOnGpu
             {
                 result.culled = culled.entry
-                result.boxes  = .drawTable().cullBuffer.descriptor.index
+                result.boxes  = .drawTable().cullBinding()
             }
 
             if clusters.count
@@ -248,7 +248,7 @@ impl Renderer
                 result.cut = .gpuCulling.captured().entry
                 if .drawTable().cullRecords.count == d.world.slotCount()
                 {
-                    result.boxes = .drawTable().cullBuffer.descriptor.index
+                    result.boxes = .drawTable().cullBinding()
                 }
             }
 

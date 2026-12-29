@@ -507,7 +507,7 @@ impl Renderer
             .levels    = hierarchy ? table.tree.levels : 0
             .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.binding(),
-                                                  cullTable: table.cullBuffer.descriptor.index,
+                                                  cullTable: table.cullBinding(),
                                                   boxes: table.primitiveBoxes.descriptor.index,
                                                   meshes: table.meshPrimitives.descriptor.index,
                                                   input: buffer.inputDescriptor.index,

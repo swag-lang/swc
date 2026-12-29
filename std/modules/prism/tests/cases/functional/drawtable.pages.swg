@@ -42,9 +42,9 @@ using Core, Core.Math
     device.bufferQuota = Swag.U32.Max
     expect table.upload(gpu, ref world)
     Swag.require(added.slot == Slots and table.records.count == Slots + 1)
-    Swag.require(table.pages.count == 2 and table.binding() & Shading.PagedDrawRecords != 0)
+    Swag.require(table.drawPages.entries.count == 2 and table.binding() & Shading.PagedDrawRecords != 0)
     Swag.require(matrixOf(table.records[added.slot].model).transformPoint({}) == Vector3{17, 0, 0})
-    let page = table.pages[1]
+    let page = table.drawPages.entries[1]
     Swag.require(device.tables[cast(u32, page.kind)][page.index].offset == Slots * #sizeof(Shading.DrawConstants))
 
     let buffer  = table.buffer.buffer

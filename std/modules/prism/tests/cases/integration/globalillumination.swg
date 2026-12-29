@@ -149,7 +149,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     Swag.require(pixel.r < 10 and pixel.g < 10 and pixel.b < 10, "outdoor probes light a sealed room")
 }
 
-// The red cloth is black under its sheen. It sees only the ceiling, even with a bright sky.
+// The black cloth sees only the glowing ceiling. An outside sky cannot light its sheen, even while the ceiling is lit.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -165,16 +165,32 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let camera = giCamera({}, 1.2)
-    var pixels: [2] Pixel.Color
-    for glow, index in [0_f32, 4_f32]
+    var pixels: [4] Pixel.Color
+    for index in 4
     {
-        var scene = cornellRoom(glow)
+        let blue  = index >= 2
+        var scene = cornellRoom(index == 0 ? 0 : 4)
+        let sheen = blue ? Vector3{1, 1, 1} : Vector3{1, 0, 0}
         scene.materials[0] = Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
-                                      sheen: {color: {1, 0, 0}, roughness: 0.8}}
+                                      sheen: {color: sheen, roughness: 0.8}}
+        if blue
+        {
+            scene.materials[3].emissive = {0, 0, 1}
+        }
+
         var renderer = expect giRenderer(gpu, [6, 6, 6], 0.5)
         renderer.settings.emissiveLights       = false
-        renderer.settings.environmentIntensity = glow == 0 ? 1 : 0
+        renderer.settings.environmentIntensity = index == 0 or index == 2 ? 1 : 0
         var sky = uniformEnvironment(1)
+        if blue
+        {
+            let colors = cast([*] f32, sky.pixels.storage())
+            for i in cast(u64, sky.width) * cast(u64, sky.height)
+            {
+                colors[i * 3 + 1] = 0
+                colors[i * 3 + 2] = 0
+            }
+        }
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
@@ -191,6 +207,11 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     Console.printf("cloth red under sky % and ceiling %\n", pixels[0].r, pixels[1].r)
     Swag.require(pixels[0].r < 5, "the sky lights the sheen through a closed ceiling")
     Swag.require(pixels[1].r > 20 and pixels[1].g < 5, "the sheen loses the indirect light from the ceiling")
+    Console.printf("cloth under blue ceiling with red sky % % %, and without sky % % %\n",
+                   pixels[2].r, pixels[2].g, pixels[2].b, pixels[3].r, pixels[3].g, pixels[3].b)
+    Swag.require(pixels[2].b > 20 and pixels[3].b > 20, "the blue ceiling does not light the sheen")
+    Swag.require(pixels[2].r <= pixels[3].r + 4 and Math.abs(cast(s32, pixels[2].b) - cast(s32, pixels[3].b)) <= 4,
+                 "the red sky tints the cloth inside the closed room")
 }
 
 // An emitter outside a closed room lights its floor only when the ceiling transmits. The

@@ -19,9 +19,7 @@ using Core, Core.Math
 struct DrawTable
 {
     buffer:   ElementArray                      // Each instance's `Shading.DrawConstants`.
-    pages:    Array!{Descriptor}                // Subranges of `buffer` when one descriptor cannot cover it.
-    directory: ElementArray                     // Page shift followed by the indices of `pages`.
-    usesPages: bool                             // The current records need the page directory.
+    drawPages: RecordPages                       // Descriptors of the draw records when paged.
     records:  Array!{Shading.DrawConstants}     // Staging of `buffer`, as last uploaded, kept between frames.
     revision: u64                               // Transform revision mirrored by the table.
     cursor:   ChangeCursor                      // Change log of the world the table mirrors, read up to here.
@@ -31,6 +29,7 @@ struct DrawTable
 
     // What the instance culling pass reads.
     cullBuffer:     ElementArray           // Each instance's `CullRecord`.
+    cullPages:      RecordPages            // Descriptors of the culling records when paged.
     cullRecords:    Array!{CullRecord}     // Staging of `cullBuffer`, as last uploaded.
     cullDirty:      DirtyRecords           // Records of `cullRecords` to write to `cullBuffer`.
     tree:           InstanceTree           // The hierarchy of boxes over the slots of `cullRecords`.
@@ -45,6 +44,33 @@ struct DrawTable
     catalogMeshes:  u64                    // Meshes included in that upload.
     catalogStale:   bool                   // Whether the two arrays above must be written again.
     cullCurrent:    bool                   // Whether the three arrays above hold the culling of `records`.
+}
+
+// Descriptors of aligned subranges of one record buffer. The directory begins
+// with the page shift and one vector later lists the descriptors.
+struct RecordPages
+{
+    directory: ElementArray
+    entries:   Array!{Descriptor}
+    active:    bool
+}
+
+impl RecordPages
+{
+    mtd const binding(buffer: *const ElementArray)->u32
+        => .active ? .directory.descriptor.index | Shading.PagedDrawRecords : buffer.descriptor.index
+
+    mtd release(device: IDevice)
+    {
+        for entry in .entries
+        {
+            device.destroyDescriptor(entry)
+        }
+
+        .entries.clear()
+        .directory.release(device)
+        .active = false
+    }
 }
 
 // First changed draw record and one past the last, zero when nothing changed.
@@ -70,6 +96,7 @@ impl DrawTable
     const CullHeadroom = 1024 * 1024_u64 / #sizeof(Vector4)
     const CopyPrefixMin = 1024 * 1024_u64 / #sizeof(Vector4)
     const DrawElements = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+    const CullElements = #sizeof(CullRecord) / #sizeof(Vector4)
     const DrawMirrorHeadroom = 16 * 1024 * 1024_u64 / #sizeof(Shading.DrawConstants)
     const CullMirrorHeadroom = 4 * 1024 * 1024_u64 / #sizeof(CullRecord)
     const BackgroundTreeSlots = 32768_u64
@@ -101,8 +128,11 @@ impl DrawTable
             .abandonTreeBuild()
         }
 
-        let drawPages = requiresPages(count, device.features().maxStorageBufferBytes)
-        if revision and revision == .revision and culling == .cullCurrent and drawPages == .usesPages
+        let range = device.features().maxStorageBufferBytes
+        let drawPages = requiresPages(count, range)
+        let cullPages = culling and requiresPages(count, range, #sizeof(CullRecord))
+        if revision and revision == .revision and culling == .cullCurrent and
+           drawPages == .drawPages.active and cullPages == .cullPages.active
         {
             if culling
             {
@@ -150,12 +180,11 @@ impl DrawTable
             let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
             let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
-            try .writeDrawRecords(device, records)
+            try writeRecordStorage(device, ref .buffer, ref .drawPages, ref .dirty, records, DrawElements, DrawHeadroom)
         }
 
         if culling
         {
-            const PerCull = #sizeof(CullRecord) / #sizeof(Vector4)
             if not .cullDirty.isClean() or count != previousCullCount
             {
                 .cullRevision += 1
@@ -165,8 +194,8 @@ impl DrawTable
             try .uploadHierarchy(device, world, profiler, parent, dense)
             let writing = profiler?.beginJob("write cull records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
-            let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
-            try writeRecords(device, ref .cullBuffer, ref .cullDirty, culls, PerCull, CullHeadroom)
+            let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * CullElements)
+            try writeRecordStorage(device, ref .cullBuffer, ref .cullPages, ref .cullDirty, culls, CullElements, CullHeadroom)
             try .writeCatalog(device, world)
         }
         else
@@ -180,73 +209,72 @@ impl DrawTable
         .cursor   = world.changeCursor()
     }
 
-    func requiresPages(slots, range: u64)->bool
-    {
-        return range != 0 and slots > range / #sizeof(Shading.DrawConstants)
-    }
+    func requiresPages(slots, range: u64, recordBytes: u64 = #sizeof(Shading.DrawConstants))->bool
+        => range != 0 and slots > range / recordBytes
 
-    mtd const binding()->u32
-    {
-        if .usesPages
-        {
-            return .directory.descriptor.index | Shading.PagedDrawRecords
-        }
+    mtd const binding()->u32 => .drawPages.binding(ref .buffer)
 
-        return .buffer.descriptor.index
-    }
+    mtd const cullBinding()->u32 => .cullPages.binding(ref .cullBuffer)
 
-    private mtd writeDrawRecords(device: IDevice, records: [..] const Vector4) fail
+    private func writeRecordStorage(device: IDevice, buffer: *ElementArray, pages: *RecordPages, dirty: *DirtyRecords, records: [..] const Vector4, stride, headroom: u64) fail
     {
         let range = device.features().maxStorageBufferBytes
-        let paged = requiresPages(records.count / DrawElements, range)
+        let paged = requiresPages(records.count / stride, range, stride * #sizeof(Vector4))
         if not paged
         {
-            if .directory.descriptor.isValid() and records.count <= .buffer.count and not .buffer.descriptor.isValid()
+            if pages.directory.descriptor.isValid() and records.count <= buffer.count and not buffer.descriptor.isValid()
             {
-                let bytes = .buffer.count * #sizeof(Vector4)
-                .buffer.descriptor = try device.createBufferDescriptor(.buffer.buffer, 0, range ? Math.min(range, bytes) : bytes)
+                let bytes = buffer.count * #sizeof(Vector4)
+                buffer.descriptor = try device.createBufferDescriptor(buffer.buffer, 0, range ? Math.min(range, bytes) : bytes)
             }
 
-            let grew = records.count > .buffer.count
-            try writeRecords(device, ref .buffer, ref .dirty, records, DrawElements, DrawHeadroom)
-            if grew and .directory.descriptor.isValid()
+            let grew = records.count > buffer.count
+            try writeRecords(device, buffer, dirty, records, stride, headroom)
+            if grew and pages.directory.descriptor.isValid()
             {
-                .releaseDrawPages(device)
+                pages.release(device)
             }
 
-            .usesPages = false
+            pages.active = false
             return
         }
 
-        if .directory.descriptor.isValid() and records.count <= .buffer.count
+        if pages.directory.descriptor.isValid() and records.count <= buffer.count
         {
-            try .dirty.write(device, ref .buffer, records, DrawElements)
-            .usesPages = true
+            try dirty.write(device, buffer, records, stride)
+            pages.active = true
             return
         }
 
-        // A power-of-two count of records keeps addressing cheap. Sixteen records align
-        // the start of every range to 256 bytes, the largest Vulkan storage offset alignment.
-        let slots = range / #sizeof(Shading.DrawConstants)
-        if slots < 16
+        // A power-of-two count keeps indexing cheap. Every page starts at a
+        // 256-byte boundary, the maximum Vulkan storage offset alignment.
+        let recordBytes = stride * #sizeof(Vector4)
+        let slots       = range / recordBytes
+        var pageSlots   = 1_u64
+        var shift       = 0_u32
+        while pageSlots * recordBytes % 256 != 0
         {
-            fail Errors.OverflowError{"the storage buffer range is too short for aligned draw record pages"}
+            pageSlots *= 2
+            shift     += 1
         }
 
-        var pageSlots = 16_u64
-        var shift = 4_u32
+        if slots < pageSlots
+        {
+            fail Errors.OverflowError{"the storage buffer range is too short for aligned record pages"}
+        }
+
         while pageSlots <= slots / 2
         {
             pageSlots *= 2
             shift     += 1
         }
 
-        let capacity = records.count + Math.min(DrawHeadroom, records.count / 4)
+        let capacity = records.count + Math.min(headroom, records.count / 4)
         var kept     = 0_u64
         var copyDevice: maybe *VulkanDevice
         if device is VulkanDevice as vulkan
         {
-            kept = copyPrefix(ref .buffer, ref .dirty, DrawElements)
+            kept = copyPrefix(buffer, dirty, stride)
             if kept >= CopyPrefixMin
             {
                 copyDevice = vulkan
@@ -276,7 +304,7 @@ impl DrawTable
         let storage = try ElementArray.allocate(device, capacity, bytes, minimumCapacity: records.count)
         replacement.buffer = storage.buffer
         replacement.count  = storage.capacity
-        let pageElements = pageSlots * DrawElements
+        let pageElements = pageSlots * stride
         let pageCount    = (storage.capacity + pageElements - 1) / pageElements
         var entries: Array!{Vector4}
         entries.resize(1 + (pageCount + 3) / 4)
@@ -294,16 +322,17 @@ impl DrawTable
         try directory.write(device, entries.toSlice())
         if copyDevice
         {
-            try replacement.writeAfterCopy(copyDevice, .buffer.buffer, records, kept)
+            try replacement.writeAfterCopy(copyDevice, buffer.buffer, records, kept)
         }
 
-        .releaseDrawStorage(device)
-        .buffer    = replacement
-        .directory = directory
-        .pages     = #move descriptors
-        .usesPages = true
-        .dirty.whole = false
-        .dirty.indices.clear()
+        pages.release(device)
+        buffer.release(device)
+        deref buffer    = replacement
+        pages.directory = directory
+        pages.entries   = #move descriptors
+        pages.active    = true
+        dirty.whole     = false
+        dirty.indices.clear()
     }
 
     private func copyPrefix(buffer: *const ElementArray, dirty: *const DirtyRecords, stride: u64)->u64
@@ -356,7 +385,8 @@ impl DrawTable
             .treeBuild = null
         }
 
-        .releaseDrawStorage(device)
+        .drawPages.release(device)
+        .buffer.release(device)
         .releaseCulling(device)
         .records.clear()
         .cullRecords.clear()
@@ -366,30 +396,13 @@ impl DrawTable
         .dirty.markAll()
     }
 
-    private mtd releaseDrawStorage(device: IDevice)
-    {
-        .releaseDrawPages(device)
-        .buffer.release(device)
-    }
-
-    private mtd releaseDrawPages(device: IDevice)
-    {
-        for descriptor in .pages
-        {
-            device.destroyDescriptor(descriptor)
-        }
-
-        .pages.clear()
-        .directory.release(device)
-        .usesPages = false
-    }
-
     // Releases the GPU copy of what the instance culling pass reads, to be written whole again.
     private mtd releaseCulling(device: IDevice)
     {
         .abandonTreeBuild()
         .treeDeferred = false
         .treePrefix   = 0
+        .cullPages.release(device)
         .cullBuffer.release(device)
         .tree.release(device)
         .primitiveBoxes.release(device)

@@ -502,8 +502,9 @@ private impl InstanceCullPush
             discard Swag.Shader.atomicAdd(ref .output[.scratch], 1)
         }
 
-        let box         = bufferAt!{F32x4}(.cullTable)[slot * 2]
-        let extent      = bufferAt!{F32x4}(.cullTable)[slot * 2 + 1]
+        let record      = cullRecordAt(.cullTable, slot)
+        let box         = record.center
+        let extent      = record.extent
         let mesh        = cast #bit (u32, box.w)
         let flags       = cast #bit (u32, extent.w)
         let isShadow    = .phase == .ShadowViews

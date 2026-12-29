@@ -1277,7 +1277,7 @@ impl Renderer
     // Returns the text of a stage of the culling.
     private func instanceCullSwag(entry: string)->string
     {
-        return kept(swagStage(entry, [SwagCommon, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))]))
+        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))]))
     }
 
     // Returns the stage of the reset or of the culling.
@@ -1736,7 +1736,7 @@ impl Renderer
             .levels    = hierarchy ? table.tree.levels : 0
             .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.binding(),
-                                                  cullTable: table.cullBuffer.descriptor.index,
+                                                  cullTable: table.cullBinding(),
                                                   boxes: table.primitiveBoxes.descriptor.index,
                                                   meshes: table.meshPrimitives.descriptor.index,
                                                   input: buffer.inputDescriptor.index,

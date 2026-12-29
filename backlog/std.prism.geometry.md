@@ -1177,9 +1177,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   same allocation. Dedicated material variants preserve direct addressing below the
   limit. Sparse writes keep their existing ranges across descriptor boundaries.
   The one-million-cube Vulkan replay now renders 35 frames and saves its capture.
+  Cull records now use the same aligned descriptor ranges for camera and shadow
+  culling. At a 128 KiB range Vulkan renders 4,097 slots, one beyond the old limit.
+  The descriptors and allocation are reused through mutations on both sides of
+  the boundary and through shrinking and regrowing, with identical coverage.
 - Next: compare this layout with separate optional data and cell-relative transforms.
-  Sweep live fractions, slot turnover, frames in flight and views. Measure the next
-  limiting resource, including the cull-record buffer on devices with shorter bindings.
+  Sweep live fractions, slot turnover, frames in flight and views. Measure GPU fetch
+  time and the next limiting resource after both tables can span descriptor ranges.
 - Done when: Report bytes per live and allocated slot, peak copies, dirty upload bytes
   and GPU fetch time. Keep every binding in range and preserve picking IDs, previous
   transforms, normals under nonuniform scale and generation checks through slot reuse.

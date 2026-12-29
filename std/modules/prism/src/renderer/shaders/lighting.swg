@@ -771,11 +771,12 @@ impl LitSurface
             return radiance * probes.coverage
         }
 
-        let around  = .sky.diffuse(.bentNormal)
-        let bright  = Swag.vecDot(around, Luminance)
-        let visible = bright > 0 ? clamp(Swag.vecDot(radiance, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
-        let local   = Swag.max(radiance - around * visible, splat3(0))
-        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), environment * (visible * open) + local, probes.coverage)
+        let sky     = probes.diffuseSky / Pi
+        let bright  = Swag.vecDot(.sky.diffuse(.bentNormal), Luminance)
+        let visible = bright > 0 ? clamp(Swag.vecDot(sky, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
+        let local   = Swag.max(radiance - sky * probes.displayGain, splat3(0))
+        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)),
+                   environment * (visible * open * probes.displayGain) + local, probes.coverage)
     }
 
     // Returns the light that the surroundings send through the surface to the viewer.
@@ -802,12 +803,13 @@ impl LitSurface
         if hasProbes and field.volume != 0
         {
             let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
-            let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or .key.has(SurfaceKey.Sheen)
+            let sheen      = .key.has(SurfaceKey.Sheen)
+            let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or sheen
             // Interpolate sky-lit diffuse light in linear units so a dark probe does not draw its cell into a contact shadow.
             // Keep the square-root filter where probes supply direct mesh light, which can arrive through a few bright probes.
             var source = field
             source.isLinear = field.isLinear or (sky.intensity() > 0 and field.constants().schedule.z != 0)
-            probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
+            probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true, sheen})
             if baked.w == 0 and screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the

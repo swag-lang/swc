@@ -12,6 +12,7 @@ internal impl Renderer
     mtd writeDrawSlots(slot: u32, shadowViews: u64) fail
         where ends .drawSlots.buffers
     {
+        .opaqueRuns.clear()
         var count = .drawKeys.count
         for index in shadowViews
         {
@@ -37,8 +38,10 @@ internal impl Renderer
             return cast(u32, first)
         }
 
-        var used = cast(u64, .drawKeys.count)
-        discard fill(slots, items, .drawKeys.toSlice(), 0)
+        let keys = .drawKeys.toSlice()
+        let planned = .planOpaqueRuns(slots, items, keys)
+        var used = keys.count
+        discard fill(slots, items, keys[planned until keys.count], planned)
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
@@ -51,6 +54,50 @@ internal impl Renderer
         }
 
         try .drawSlots.flush(.device, slot, count)
+    }
+
+    // Writes the slots of compatible classic draws in one pass with planning
+    // their instance runs. Returns the number of slots already written.
+    private mtd planOpaqueRuns(slots: [..] u32, items: [..] const DrawItem, keys: [..] const u64)->u64
+    {
+        if not .drawSlots.entry or not .settings.drawsPerList or
+           keys.count / .settings.drawsPerList < 2 or .visibilityFrame or .meshFrame
+        {
+            return 0
+        }
+
+        // Keep the list in raw draws when the runs provide little compression.
+        let most = Math.max(keys.count / 32, 1)
+        var first = 0_u64
+        while first < keys.count
+        {
+            let draw = keys[first] & DrawIndexMask
+            let state = ref .drawPipelines[draw]
+            if state.level != NoLevel or .opaqueRuns.count == most
+            {
+                .opaqueRuns.clear()
+                return first
+            }
+
+            .opaqueRuns.add(cast(u32, first))
+            let primitive = items[draw].primitive
+            slots[first] = items[draw].instance
+            first += 1
+            while first < keys.count
+            {
+                let next = keys[first] & DrawIndexMask
+                if items[next].primitive != primitive or not sameInstanceDraw(state, ref .drawPipelines[next])
+                {
+                    break
+                }
+
+                slots[first] = items[next].instance
+                first += 1
+            }
+        }
+
+        .opaqueRuns.add(cast(u32, keys.count))
+        return first
     }
 
     // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its

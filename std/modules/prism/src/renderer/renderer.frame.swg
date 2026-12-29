@@ -990,6 +990,7 @@ private impl Renderer
         swap(ref .drawItems, ref slot.items)
         swap(ref .drawPipelines, ref slot.pipelines)
         swap(ref .drawKeys, ref slot.keys)
+        swap(ref .opaqueRuns, ref slot.opaqueRuns)
         swap(ref .transparentKeys, ref slot.transparentKeys)
         if slot.shadowKeys.count < .shadows.views.count * 3
         {

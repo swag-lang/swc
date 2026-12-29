@@ -1191,18 +1191,21 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.106 — Reduce fragmentation of opaque instance batches
 
 - Tags: #optim #validate #gpu #rendering #3d
-- Next: Instrument renderer.draws.swg and forwardpass.swg at every break between runs.
-  Compare one prototype with 64 interleaved prototypes at equal visible counts. Vary
-  materials, mirrored transforms, wind, LOD and fade phase independently. Compare the
-  current sort with compatible groups inside coarse front-to-back depth bins.
-  Compare one long compatible run with that run split at command-list boundaries.
-  Count lost instance merges, pipeline and index rebinds, and indirect records skipped
-  with and without indirectCount. Repeat with skinned and morphed characters using
-  the [Fox controls](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws).
-  Separate lower recording cost from any change in frame period and p95.
-- Evidence: Adjacent draws must agree on primitive, pipeline and per-pass state to merge.
-  Better grouping can increase shaded fragments when it changes depth order.
-- Done when: Report run length distribution, pipeline changes, empty indirect commands,
+- Progress: the classic opaque depth and forward passes partition dense compatible runs
+  as whole recording items. Their instance slots and GPU-cull buckets keep their sorted
+  positions. The slot upload and command recording share one run plan.
+- Evidence: at 65,537 visible instances with fixed list sizes, one prototype went from
+  32 to one indexed draw per camera pass. With 64 interleaved prototypes the passes went
+  from 95 to 64 draws. Three paired 16,385-instance Vulkan replays with 24 timed samples
+  per variant reduced median CPU time through submission from 2.97 to 2.22 ms and
+  from 4.98 to 3.84 ms.
+  The corresponding total-frame medians were 47.09 to 47.27 ms and 49.03 to 48.14 ms.
+  The paired images match. A warm adaptive replay showed a smaller CPU improvement.
+- Next: profile state fragmentation from wind, LOD and fade phase, and repeat with the
+  [Fox controls](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws).
+  Compare compatible groups within coarse front-to-back depth bins, including shadows
+  and empty indirect commands, on integrated and discrete hardware.
+- Done when: Report run lengths, pipeline changes, empty indirect commands,
   recording, submission, overdraw and total time for depth, shading and shadows. Adopt a
   change only with a repeatable frame gain and matching pixels, ordered transparency,
   transmission depth and picking.

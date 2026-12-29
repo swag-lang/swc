@@ -123,3 +123,79 @@ using Core, Core.Math
     Swag.require(Math.abs(readFloats(gpu, continuous.post.exposure, 0, 4)[0] - restarted) < 0.002)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// A hard camera cut meters the new scene on the first frame; the next continuous
+// frame and the separate view retain their own adaptation.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, pacing: .Fixed, cook: {enabled: false}, preparePipelines: false,
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    var scene = texturedSquares(2, {})
+    scene.nodes[0].translation = {0, 0, -1.5}
+    scene.nodes[1].translation = {0, 0, 1.5}
+    scene.materials[0] = {baseColor: {0, 0, 0, 1}, emissive: {4, 4, 4}, visibleEmissionOnly: true, doubleSided: true}
+    scene.materials[1] = {baseColor: {0, 0, 0, 1}, emissive: {0.05, 0.05, 0.05}, visibleEmissionOnly: true, doubleSided: true}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let changingTarget = expect gpu.createTarget({width: 96, height: 64})
+    let steadyTarget   = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(changingTarget)
+    defer gpu.destroyTarget(steadyTarget)
+    let lens       = Camera{verticalFov: Angle.fromDegrees(52), nearPlane: 0.1, farPlane: 20}
+    let projection = lens.projectionMatrix(1.5)
+    let bright     = RenderCamera{view: Matrix4x4.createLookAt({}, {0, 0, -1}, Vector3.UnitY), projection: projection}
+    let dark       = RenderCamera{view: Matrix4x4.createLookAt({}, {0, 0, 1}, Vector3.UnitY), projection: projection}
+    let timing     = RenderViewTiming{simulationSeconds: 1.0_f32 / 60, displaySeconds: 1.0_f32 / 60}
+
+    var settings = cpuRenderSettings()
+    settings.exposure                    = {1}
+    settings.environmentIntensity        = 0
+    settings.autoExposure                = {enabled: true, localStrength: 0, adaptationSpeed: 2}
+    settings.screenSpace.enabled         = true
+    settings.screenSpace.occlusion       = {radius: 0.1, slices: 1, steps: 2}
+    settings.screenSpace.diffuse.enabled = false
+    settings.screenSpace.reflections.enabled = false
+    settings.screenSpace.antiAliasing.enabled = false
+    var views: [2] RenderView = [
+        {view: renderer.createView(), explicitCamera: ref bright, target: changingTarget, settings, timing: ref timing},
+        {view: renderer.createView(), explicitCamera: ref dark, target: steadyTarget, settings, timing: ref timing}]
+    expect renderer.renderViews(ref world, views)
+
+    let changing = unwrap renderer.stateOf(views[0].view)
+    let steady   = unwrap renderer.stateOf(views[1].view)
+    let brightEv = readFloats(gpu, changing.post.exposure, 0, 4)[0]
+    let darkEv   = readFloats(gpu, steady.post.exposure, 0, 4)[0]
+    Swag.require(brightEv - darkEv > 5)
+
+    views[0].explicitCamera = ref dark
+    expect renderer.renderViews(ref world, views)
+    let onCut = readFloats(gpu, changing.post.exposure, 0, 4)[0]
+    Console.println(Format.toString("Exposure at the dark cut %, fresh dark %, previous bright %", onCut, darkEv, brightEv))
+    Swag.check(Math.abs(onCut - darkEv) < 0.01, "the first dark frame kept exposure from the bright view")
+    Swag.check(Math.abs(readFloats(gpu, steady.post.exposure, 0, 4)[0] - darkEv) < 0.002)
+
+    views[0].settings.autoExposure.compensation = 1
+    expect renderer.renderViews(ref world, views)
+    let continuous = readFloats(gpu, changing.post.exposure, 0, 4)[0]
+    Swag.check(Math.abs(continuous - (darkEv - PostProcess.adaptation(timing.displaySeconds, 2))) < 0.002,
+               "the frame after a cut must resume normal adaptation")
+
+    views[0].explicitCamera = ref bright
+    views[0].settings.autoExposure.compensation = 0
+    expect renderer.renderViews(ref world, views)
+    Swag.check(Math.abs(readFloats(gpu, changing.post.exposure, 0, 4)[0] - brightEv) < 0.01,
+               "the first bright frame kept exposure from the dark view")
+    Swag.check(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

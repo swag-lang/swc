@@ -2332,9 +2332,9 @@ internal impl Renderer
                 }
             }
 
+            let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
             if d.blurMotion and me.temporal.outputValid
             {
-                let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
                 lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
                                             me.screenSpace.viewDescriptor.index, me.clampEntry.index, recorders)
             }
@@ -2359,7 +2359,7 @@ internal impl Renderer
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, lit, me.settings, outputPass, recorders)
+                me.post.declare(graph, lit, me.settings, outputPass, recorders, cut)
             }
             else
             {

@@ -639,7 +639,14 @@ private func hasUvSet(mesh: *const Prism.Mesh, uv: u32)->bool
 {
     for ref primitive in mesh.primitives
     {
-        if primitive.texCoords(uv).count != primitive.positions.count
+        if not primitive.deferred.isEmpty()
+        {
+            if not primitive.deferred.hasTexCoords(uv)
+            {
+                return false
+            }
+        }
+        else if primitive.texCoords(uv).count != primitive.positions.count
         {
             return false
         }
@@ -655,7 +662,7 @@ private func readVector4(reader: *Archive)->Vector4 fail
 
 private func skipArray(reader: *Archive, stride: u64) fail
 {
-    try reader.skip(cast(u64, try reader.count(cast(u32, MaximumPackageBytes / stride))) * stride)
+    try reader.skip(cast(u64, try reader.count(cast(u32, MaximumLightingArrayBytes / stride))) * stride)
 }
 
 private func cubeByteCount(side: u32)->u64

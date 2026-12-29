@@ -33,6 +33,7 @@ struct MeshBuilder
 {
     options: ImportOptions
     meters:  f32
+    issue:   PolygonIssue     // First face of the last mesh built that was cut approximately.
 
     private
     {
@@ -58,6 +59,7 @@ impl MeshBuilder
 
         .edgeCorners.clear()
         .links.clear()
+        .issue = {}
         var primitive: Primitive
         if not shape.uv.isEmpty()
         {
@@ -82,6 +84,7 @@ impl MeshBuilder
             let firstVertex = primitive.positions.count
             let firstIndex  = primitive.indices.count
             try .addFace(shape, name, ref shape.faces[index], ref primitive)
+            .issue.add(index, .cutter.fallback)
             if skin and firstVertex != primitive.positions.count
             {
                 for corner in .corners

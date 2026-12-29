@@ -6,19 +6,24 @@ using Core, Core.Math
 // bounds the time one hostile face can take.
 private const MaxEarTests = 4_u64 * 1024 * 1024
 
+// Distance from the line of an edge, in units of the polygon extent, under which a corner is on it
+// when looking for crossings: the rounding of single precision corners stays below.
+private const CrossingTolerance = 1e-5
+
 // Cuts planar polygons, convex or not, into triangles that index their corners.
 //
 // Keep one value for a whole file: its buffers are reused from one polygon to the next.
 struct PolygonCutter
 {
     triangles: Array!{u32}     // Three corner indices per triangle, in the winding of the polygon.
-    fallback:  PolygonFallback // Why the last cut used a fan after ear clipping.
+    fallback:  PolygonFallback // Why the triangles of the last cut may not be the surface of the polygon.
 
     private
     {
         offsets: Array!{Vector3}     // Corners relative to the first one, scaled to the unit cube.
         points:  Array!{Vector2}     // The same projected along the polygon normal.
         active:  Array!{u32}         // Corners the ears already cut have not removed.
+        edges:   Array!{u32}         // Edges by their first corner, sorted to look for crossings.
     }
 }
 
@@ -27,10 +32,13 @@ impl PolygonCutter
     // Replaces `triangles` with those of the polygon `corners`.
     //
     // A polygon with fewer than three corners, or without area, gives none. One that crosses itself
-    // may be cut only partway and finished as a fan. `fallback` records this, including when
-    // the work limit is reached with corners left. Every corner must be finite.
+    // may be cut only partway and finished as a fan. `fallback` records that the triangles are
+    // not trusted: a fan, a contour that crosses or folds over itself, or a work limit reached.
+    // A contour whose signed area is exactly zero gives no triangle and no fallback. Every corner
+    // must be finite.
     mtd cut(corners: [..] const Vector3)
         where ends .active
+        where ends .edges
         where ends .offsets
         where ends .points
         where ends .triangles
@@ -66,6 +74,10 @@ impl PolygonCutter
         if count > 3
         {
             .clipEars()
+            if .fallback == .None
+            {
+                .findCrossing()
+            }
         }
     }
 
@@ -234,9 +246,69 @@ impl PolygonCutter
             slot = removed
         }
 
-        if turn(.points[.active[0]], .points[.active[1]], .points[.active[2]]) > 0
+        let a = .points[.active[0]]
+        let b = .points[.active[1]]
+        let c = .points[.active[2]]
+        if turn(a, b, c) > 0
         {
             .addTriangle(.active[0], .active[1], .active[2])
+        }
+        else if side(a, b, c) < 0 and side(b, c, a) < 0 and side(c, a, b) < 0
+        {
+            // Ears never turn the last triangle of a simple outline over.
+            .fallback = .SelfIntersecting
+        }
+    }
+
+    // Records two edges that cross inside both, which ear clipping does not always run into.
+    // Edges that only touch, as those of a bridge to a hole, do not count.
+    private mtd findCrossing()
+    {
+        let count = .points.count
+        .edges.reserve(count)
+        .edges.count = count
+        for ref edge, index in .edges
+        {
+            deref edge = cast(u32, index)
+        }
+
+        // Only edges whose spans overlap along x can cross.
+        let points = .points.toSlice()
+        .edges.sort(func|points|(a, b: u32)->s32
+        {
+            let next = func(index: u32, count: u64)->u64 => index + 1 < count ? index + 1 : 0
+            return Math.min(points[a].x, points[next(a, points.count)].x) <=> Math.min(points[b].x, points[next(b, points.count)].x)
+        })
+
+        var tests = 0_u64
+        for first, rank in .edges
+        {
+            let a     = .points[first]
+            let b     = .points[first + 1 < count ? first + 1 : 0]
+            let right = Math.max(a.x, b.x)
+            for after in rank + 1 until count
+            {
+                let second = .edges[after]
+                let c      = .points[second]
+                let d      = .points[second + 1 < count ? second + 1 : 0]
+                if Math.min(c.x, d.x) > right
+                {
+                    break
+                }
+
+                tests += 1
+                if tests > MaxEarTests
+                {
+                    .fallback = .EarTestLimit
+                    return
+                }
+
+                if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+                {
+                    .fallback = .SelfIntersecting
+                    return
+                }
+            }
         }
     }
 
@@ -262,6 +334,66 @@ impl PolygonCutter
     }
 }
 
+// The first face of a mesh, in file order, that could not be cut into triangles exactly.
+struct PolygonIssue
+{
+    face:   u64 = Swag.U64.Max     // Index of the face in its source mesh.
+    reason: PolygonFallback
+}
+
+impl PolygonIssue
+{
+    // Records what `PolygonCutter.fallback` says about `face`.
+    mtd add(face: u64, reason: PolygonFallback)
+    {
+        if reason != .None and face < .face
+        {
+            .face   = face
+            .reason = reason
+        }
+    }
+
+    // Rejects the import of `mesh`, read as `format`, when it is strict.
+    mtd const check(options: ImportOptions, format, mesh: string) fail
+    {
+        if .reason != .None and options.rejectPolygonFallback
+        {
+            var why = ""
+            switch .reason
+            {
+            case .EarTestLimit:     why = "the work limit is reached"
+            case .NoEar:            why = "the contour has no usable ear"
+            case .SelfIntersecting: why = "the contour crosses itself"
+            case .None:             break
+            }
+
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("% mesh '%' face % cannot be triangulated exactly: %", format, mesh, .face, why))}
+        }
+    }
+
+    // Lists the mesh in the features of `scene` that were not reproduced.
+    mtd const note(scene: *Scene, format, mesh: string)
+        where ends scene.ignoredExtensions
+    {
+        if .reason == .None
+        {
+            return
+        }
+
+        let feature = mesh.count ? Format.toString("approximate triangulation of % mesh '%'", format, mesh) :
+                                   Format.toString("approximate triangulation of % polygons", format)
+        scene.noteIgnored(feature.toString())
+    }
+
+    // Does what [[check]] and [[note]] do.
+    mtd const report(scene: *Scene, options: ImportOptions, format, mesh: string) fail
+        where ends scene.ignoredExtensions
+    {
+        try .check(options, format, mesh)
+        .note(scene, format, mesh)
+    }
+}
+
 // Returns twice the signed area of a triangle, positive when it turns counter-clockwise. A sliver
 // within the rounding of its corners counts as flat.
 private func turn(a, b, c: Vector2)->f64
@@ -270,4 +402,15 @@ private func turn(a, b, c: Vector2)->f64
     let right  = (cast(f64, b.y) - a.y) * (cast(f64, c.x) - a.x)
     let result = left - right
     return Math.abs(result) <= 1e-12 ? 0 : result
+}
+
+// Returns the side of the line `a` `b` on which `c` lies: 1 to the left, -1 to the right, and 0 when
+// it is too close to tell.
+private func side(a, b, c: Vector2)->s32
+{
+    let area   = turn(a, b, c)
+    let x      = cast(f64, b.x) - a.x
+    let y      = cast(f64, b.y) - a.y
+    let margin = CrossingTolerance * CrossingTolerance * (x * x + y * y)
+    return area * area <= margin ? 0 : area > 0 ? 1 : -1
 }

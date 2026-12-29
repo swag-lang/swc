@@ -56,12 +56,13 @@ public impl SceneFormat
     }
 }
 
-// Why a polygon was finished as a triangle fan.
+// Why the triangles of a source polygon may not be its surface.
 public enum PolygonFallback
 {
-    None          // No fallback.
-    EarTestLimit  // Testing more ear candidates would exceed the work budget.
-    NoEar         // The remaining contour has neither a usable ear nor a flat corner.
+    None             // No fallback.
+    EarTestLimit     // Clipping or checking the contour would exceed the work budget.
+    NoEar            // The remaining contour has neither a usable ear nor a flat corner; it is a fan.
+    SelfIntersecting // The contour crosses or folds over itself.
 }
 
 // Controls resource budgets and policies for scene import.
@@ -113,10 +114,17 @@ public struct ImportOptions
         // in control.
         deferExternalAboveBytes: u64
 
-        // Called synchronously when an OBJ face is finished with an approximate triangle fan.
+        // Called synchronously when an OBJ face cannot be cut into triangles exactly.
         // `face` is the zero-based index among source faces with at least three corners.
         // A handler can report the fallback or fail to reject the import.
         onPolygonFallback: maybe func||(face: u32, reason: PolygonFallback) fail
+
+        // Whether an import fails, naming the mesh and the face, when a source polygon cannot be
+        // cut into triangles exactly. Otherwise the approximate triangles are kept and
+        // [[Prism.Scene.ignoredExtensions]] lists the mesh. It covers the importers that cut
+        // polygons: OBJ, FBX, USD, Blender, COLLADA, PLY, text STL, Maya and GoZ. USD subdivision
+        // surfaces are tessellated rather than cut, and are not covered.
+        rejectPolygonFallback: bool
     }
 
     documentPath: string = ""     // File the document was read from, set by `Scene.load`; empty when it was given in memory.

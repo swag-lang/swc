@@ -91,6 +91,8 @@ struct GeometryReader
     private
     {
         cutter:    PolygonCutter
+        faces:     u64              // Polygons of the mesh being read.
+        issue:     PolygonIssue     // The first of them cut approximately.
         holeTests: u64 = MaxHoleTests       // Pairs of corners that may still be compared.
         sources:   Array!{Source}           // Sources of the mesh being read.
         sourceOf:  HashTable!{u32, u32}     // Index in `sources` of each `source` element.
@@ -126,6 +128,8 @@ impl GeometryReader
             return result
         }
 
+        .faces = 0
+        .issue = {}
         for child in document.children(mesh)
         {
             switch document.name(child)
@@ -136,6 +140,7 @@ impl GeometryReader
             }
         }
 
+        try .issue.report(.scene, .options, "COLLADA", result.name)
         .sources.clear()
         .sourceOf.clear()
         return result
@@ -496,6 +501,8 @@ impl GeometryReader
         }
 
         .cutter.cut(.outline.toSlice())
+        .issue.add(.faces, .cutter.fallback)
+        .faces += 1
         let used = .cutter.triangles.count
         if used > .budget.indices
         {

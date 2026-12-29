@@ -125,6 +125,47 @@ func anchorAsset(anchor, path: string)->String
     return asset.isMember ? String.join(outer, "[", asset.inner, "]") : outer
 }
 
+// Returns the file of `package` that the relative path `path` names, or an empty string.
+//
+// A path that is not relative to its layer is searched from the root of the package too.
+private func findMember(package: *const Package, path: string)->String
+{
+    var member = normalizeAsset(path)
+    while not package.lookup.contains(member)
+    {
+        let separator = Utf8.indexOf(member, '/')
+        if separator == Swag.U64.Max or member.startsWith("..")
+        {
+            return {}
+        }
+
+        member.remove(0, separator + 1)
+    }
+
+    return member
+}
+
+// Returns the canonical spelling of the path `path` of the package `package`, empty when it names no file.
+private func memberName(package: *const Package, path: string, depth: u32)->String
+{
+    if depth == MaxPackageNesting
+    {
+        return {}
+    }
+
+    let asset  = splitAsset(path)
+    let member = findMember(package, asset.outer)
+    if member.isEmpty() or not asset.isMember
+    {
+        return member
+    }
+
+    let content = unwrap package.find(member)
+    let inner   = catch Package.open(content) orelse {}
+    let name    = memberName(ref inner, asset.inner, depth + 1)
+    return name.isEmpty() ? name : String.join(member, "[", name, "]")
+}
+
 // Returns the content of the file `path` of the package `package`, which can name nested packages.
 //
 // `name` is the path of the package, for messages.
@@ -136,22 +177,13 @@ private func readMember(package: *const Package, path, name: string, depth: u32)
     }
 
     let asset  = splitAsset(path)
-    var member = normalizeAsset(asset.outer)
-    var found  = try package.read(member)
-
-    // A path that is not relative to its layer is searched from the root of the package too.
-    while not found
+    let member = findMember(package, asset.outer)
+    if member.isEmpty()
     {
-        let separator = Utf8.indexOf(member, '/')
-        if separator == Swag.U64.Max or member.startsWith("..")
-        {
-            fail invalidError("USD package \"%\" has no file \"%\"", name, path)
-        }
-
-        member.remove(0, separator + 1)
-        found = try package.read(member)
+        fail invalidError("USD package \"%\" has no file \"%\"", name, path)
     }
 
+    let found = try package.read(member)
     var result: #returntype
     if asset.isMember
     {
@@ -263,6 +295,28 @@ impl IAssetSource for FileSource
     }
 }
 
+impl IAssetNaming for FileSource
+{
+    mtd impl resolveName(path: string)->String
+    {
+        let asset = splitAsset(path)
+        if not asset.isMember
+        {
+            return path
+        }
+
+        // What cannot be opened keeps its path, and `read` says why.
+        let index = catch .openPackage(asset.outer) orelse Swag.U64.Max
+        if index == Swag.U64.Max
+        {
+            return path
+        }
+
+        let name = memberName(ref .packages[index].package, asset.inner, 0)
+        return name.isEmpty() ? String.from(path) : String.join(.packages[index].path, "[", name, "]")
+    }
+}
+
 impl IReadAhead for FileSource
 {
     // A package stays open once read, so its files are not read ahead.
@@ -321,6 +375,15 @@ impl PackageSource
 impl IAssetSource for PackageSource
 {
     mtd impl read(path: string)->Array!{u8} fail => try .readAsset(path)
+}
+
+impl IAssetNaming for PackageSource
+{
+    mtd impl resolveName(path: string)->String
+    {
+        let name = isExternalAsset(path) ? String{} : memberName(ref .package, path, 0)
+        return name.isEmpty() ? String.from(path) : name
+    }
 }
 
 impl IReadAhead for PackageSource

@@ -237,15 +237,30 @@ private impl Renderer
             discard try .stepStreaming(profiler, true, false)
         }
 
-        let prepare = jobs.device(func|renderer, world, views, profiler|(_) fail
+        var virtualPages = false
+        if .canStreamVirtualBaseColor()
+        {
+            for ref view in views where view.settings.virtualTextureStreaming
+            {
+                virtualPages = true
+                break
+            }
+        }
+
+        let prepare = jobs.device(func|renderer, world, views, profiler, virtualPages|(_) fail
         {
             let mark = profiler.beginJob("prepare view batch")
             defer profiler.endJob(mark)
+            if virtualPages
+            {
+                try renderer.admitVirtualBaseColorPages(views, renderer.cameraFrames.toSlice())
+            }
+
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
-        let needsDemand = .hasStreamingDemand()
+        let needsDemand = .hasStreamingDemand() or virtualPages
         let worldSlots  = world.slotCount()
         var culling     = false
         var seeding: maybe *const ClusterSeedSet

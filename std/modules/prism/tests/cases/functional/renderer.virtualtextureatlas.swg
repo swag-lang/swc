@@ -135,7 +135,15 @@ func renderVirtualColor(gpu: IDevice, renderer: *Renderer, world: *const RenderW
     return [image.pixels[at], image.pixels[at + 1], image.pixels[at + 2]]
 }
 
-func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false)
+enum VirtualTextureDelivery
+{
+    Manual
+    Serviced
+    Automatic
+    Corrupted
+}
+
+func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Manual)
 {
     var scene = texturedSquare({})
     scene.textures[0].image = NoImage
@@ -160,7 +168,7 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
     var files = documentFiles()
     let path = files.write("virtual-base-color.swagpack", [])
     expect Cook.VirtualTexture.cook(path.toString(), ref source, {usage: .Color})
-    if corrupt
+    if delivery == .Corrupted
     {
         let index = expect Streaming.Pack.Index.load(path.toString())
         let resource = index.find("page/0/0/0")
@@ -175,6 +183,7 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
+    renderer.settings.virtualTextureStreaming = delivery == .Automatic
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
@@ -190,7 +199,22 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
     let coarse = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(coarse[0] > 24 and coarse[1] > 24 and coarse[2] <= 2,
                  Format.toString("virtual tail RGB %/%/%", coarse[0], coarse[1], coarse[2]))
-    if asynchronous and gpu.features().fragmentStores
+    if delivery == .Automatic and gpu.features().fragmentStores
+    {
+        let mount = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
+        let deadline = Time.monotonicMilliseconds() + 3000
+        while Time.monotonicMilliseconds() < deadline and not mount.atlas.isResident({0, 0, 0})
+        {
+            discard renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+            if not mount.atlas.isResident({0, 0, 0})
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+        }
+
+        Swag.require(mount.atlas.isResident({0, 0, 0}))
+    }
+    else if delivery != .Manual and gpu.features().fragmentStores
     {
         let reading = expect renderer.streamVirtualBaseColorPages()
         Swag.require(reading.requested == 1 and reading.outstanding == 1 and reading.published == 0)
@@ -210,7 +234,7 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
             }
         }
 
-        if corrupt
+        if delivery == .Corrupted
         {
             Swag.require(published.failed == 1 and published.outstanding == 0 and not published.published)
             let fallback = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
@@ -265,7 +289,7 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    exerciseVirtualMaterial(device, asynchronous: true)
+    exerciseVirtualMaterial(device, .Serviced)
 }
 
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -273,7 +297,23 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    exerciseVirtualMaterial(device, asynchronous: true)
+    exerciseVirtualMaterial(device, .Serviced)
+}
+
+// An opted-in draw services and publishes its own missing pages as frames advance.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualMaterial(device, .Automatic)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseVirtualMaterial(device, .Automatic)
 }
 
 // A damaged page remains absent, and a hot camera does not keep retrying its corrupt bytes.
@@ -281,7 +321,7 @@ func exerciseVirtualMaterial(gpu: IDevice, asynchronous = false, corrupt = false
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    exerciseVirtualMaterial(device, asynchronous: true, corrupt: true)
+    exerciseVirtualMaterial(device, .Corrupted)
 }
 
 // A second queue may still read a layer after the first queue completes.

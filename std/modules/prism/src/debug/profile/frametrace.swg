@@ -8,8 +8,9 @@ using Core
 // thread, and its GPU passes in the process "Prism GPU", one track per queue. The passes start
 // at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
 // [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
-// start of the first frame added. Event arguments carry the frame index, the submission serial
-// for a view batch, job relationships, and GPU clock calibration. Each trace accepts frames with
+// start of the first frame added. Frame events carry the batch submission serial, the view
+// request serial, the simulation tick, and the queue tickets when available. Other arguments
+// describe job relationships and GPU clock calibration. Each trace accepts frames with
 // increasing indices from one profiler.
 //
 // ```swag
@@ -163,6 +164,22 @@ impl FrameTrace
         if stats.submissionSerial
         {
             frameArgs += Format.toString(",\"submission_serial\":%", stats.submissionSerial)
+        }
+
+        if stats.frameRequest
+        {
+            frameArgs += Format.toString(",\"frame_request\":%", stats.frameRequest)
+        }
+
+        if stats.simulationTick.known
+        {
+            frameArgs += Format.toString(",\"simulation_tick\":%", stats.simulationTick.value)
+        }
+
+        const TicketNames = ["graphics_ticket", "compute_ticket", "transfer_ticket"]
+        for ticket, queue in stats.tickets where ticket.isValid()
+        {
+            frameArgs += Format.toString(",\"%\":%", TicketNames[queue], ticket.value)
         }
 
         if shadows

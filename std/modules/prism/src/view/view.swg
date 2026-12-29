@@ -714,7 +714,7 @@ impl View
         return #move .picking
     }
 
-    // Returns a copy of the measures of the last frame whose GPU results came back.
+    // Returns a copy of the latest published frame timings.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
     // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
@@ -1556,7 +1556,8 @@ internal impl View
                             background: request.background,
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
-                            overlays: drawn.toSlice()}
+                            overlays: drawn.toSlice(),
+                            frameRequest: request.serial}
                         try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
                     }
                     else

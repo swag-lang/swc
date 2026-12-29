@@ -48,9 +48,9 @@ def build(compiler, output, scenario):
     return output / ('prism-host-replay.test.exe' if os.name == 'nt' else 'prism-host-replay.test')
 
 
-def run_replay(artifact, log, workers, reverse=False, trace_views=False):
+def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
-               PRISM_HOST_TRACE_VIEWS=str(int(trace_views)))
+               PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)))
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=120, check=True)
@@ -380,19 +380,22 @@ def main():
     parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
     parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
+    parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--workers', type=int, default=3, help='runtime pool worker ceiling')
     args = parser.parse_args()
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
     if args.trace_views and args.scenario != 'scheduling':
         parser.error('--trace-views requires the scheduling scenario')
+    if args.native_cadence and args.scenario != 'cadence':
+        parser.error('--native-cadence requires the cadence scenario')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
 
     if args.scenario == 'cadence':
         log = output / 'cadence.log'
-        run_replay(artifact, log, args.workers)
+        run_replay(artifact, log, args.workers, native_cadence=args.native_cadence)
         for line in log.read_text(encoding='utf-8').splitlines():
             if line.startswith('| '):
                 print(line)

@@ -3,6 +3,7 @@
 //! Not supported: Vectors that point outside the reference picture, which the format forbids.
 //! Role: This file owns motion vectors: reading them, predicting them, and compensating with them.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 
@@ -43,66 +44,77 @@ private func halveAway(value: s32)->s32 => (value + cast(s32, value > 0)) >> 1
 // Averages a line into what the destination holds, rounded up, when `Blend` is set: the mean of
 // two references, clause 7.6.7.
 #[Swag.Inline]
-private func writeLine!{Width: u64, Blend: bool}(target: [*] u8, pixels: Simd.U8x16)
+private func writeLine!{Width: u64, Blend: bool}(target: [..] u8, at: u64, pixels: Simd.U8x16)
 {
     #static if Width == 16
     {
         #static if Blend
         {
-            Simd.store(target, Simd.average(Simd.load(target), pixels))
+            Slice.storeAt(target, at, Simd.average(Slice.loadAt!{Simd.U8x16}(target, at), pixels))
         }
         else
         {
-            Simd.store(target, pixels)
+            Slice.storeAt(target, at, pixels)
         }
     }
     else
     {
         #static if Blend
         {
-            Simd.storeLow8(target, Simd.average(Mpeg4.loadPixels(target), pixels))
+            storeLow8(target, at, Simd.average(loadPixels(target, at), pixels))
         }
         else
         {
-            Simd.storeLow8(target, pixels)
+            storeLow8(target, at, pixels)
         }
     }
 }
 
 #[Swag.Inline]
-private func loadLine!{Width: u64}(source: [*] const u8)->Simd.U8x16
+private func loadLine!{Width: u64}(source: [..] const u8, at: u64)->Simd.U8x16
 {
     #static if Width == 16
     {
-        return Simd.load(source)
+        return Slice.loadAt!{Simd.U8x16}(source, at)
     }
     else
     {
-        return Mpeg4.loadPixels(source)
+        return loadPixels(source, at)
     }
+}
+
+// Eight samples from `at`, repeated in both halves of the vector.
+#[Swag.Inline]
+func loadPixels(source: [..] const u8, at: u64)->Simd.U8x16 => cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(source, at)))
+
+// Writes the low eight samples of `pixels` from `at`.
+#[Swag.Inline]
+func storeLow8(target: [..] u8, at: u64, pixels: Simd.U8x16)
+{
+    Slice.storeAt(target, at, cast #bit(Simd.U64x2, pixels)[0])
 }
 
 // Sums two horizontal neighbours of a line into sixteen-bit lanes.
 #[Swag.Inline]
-private func sumLine!{Width: u64}(source: [*] const u8)->Simd.U16x16
+private func sumLine!{Width: u64}(source: [..] const u8, at: u64)->Simd.U16x16
 {
-    return Simd.widen(loadLine!{Width}(source)) + Simd.widen(loadLine!{Width}(source + 1))
+    return Simd.widen(loadLine!{Width}(source, at)) + Simd.widen(loadLine!{Width}(source, at + 1))
 }
 
 // Predicts `rows` lines of `Width` samples, interpolating where the vector falls between samples,
 // clause 7.6.4. `isHalfX` and `isHalfY` read one more sample and one more line.
-private func interpolate!{Width: u64, Blend: bool}(target: [*] u8, targetStride: u64, source: [*] const u8, sourceStride, rows: u64, isHalfX, isHalfY: bool)
+private func interpolate!{Width: u64, Blend: bool}(target: [..] u8, targetStride: u64, source: [..] const u8, sourceStride, rows: u64, isHalfX, isHalfY: bool)
 {
     if isHalfX and isHalfY
     {
         // Each line is summed across once and serves the row above it and the row below.
         let bias  = Simd.splatWide(2_u16)
-        var above = sumLine!{Width}(source)
+        var above = sumLine!{Width}(source, 0)
         for row in rows
         {
-            let below   = sumLine!{Width}(source + (row + 1) * sourceStride)
+            let below   = sumLine!{Width}(source, (row + 1) * sourceStride)
             let samples = cast #bit(Simd.S16x16, (above + below + bias) >> 2)
-            writeLine!{Width, Blend}(target + row * targetStride, Simd.packUnsigned(samples))
+            writeLine!{Width, Blend}(target, row * targetStride, Simd.packUnsigned(samples))
             above = below
         }
 
@@ -114,8 +126,8 @@ private func interpolate!{Width: u64, Blend: bool}(target: [*] u8, targetStride:
         let step = isHalfX ? 1_u64 : sourceStride
         for row in rows
         {
-            let line = source + row * sourceStride
-            writeLine!{Width, Blend}(target + row * targetStride, Simd.average(loadLine!{Width}(line), loadLine!{Width}(line + step)))
+            let line = row * sourceStride
+            writeLine!{Width, Blend}(target, row * targetStride, Simd.average(loadLine!{Width}(source, line), loadLine!{Width}(source, line + step)))
         }
 
         return
@@ -123,7 +135,7 @@ private func interpolate!{Width: u64, Blend: bool}(target: [*] u8, targetStride:
 
     for row in rows
     {
-        writeLine!{Width, Blend}(target + row * targetStride, loadLine!{Width}(source + row * sourceStride))
+        writeLine!{Width, Blend}(target, row * targetStride, loadLine!{Width}(source, row * sourceStride))
     }
 }
 
@@ -165,7 +177,8 @@ impl SliceDecoder
 
         if count == 1
         {
-            .predictors[1, direction] = .predictors[0, direction]
+            let single = .predictors[0, direction]
+            .predictors[1, direction] = single
         }
     }
 
@@ -329,8 +342,10 @@ impl SliceDecoder
         }
 
         let lumaStride = frame.strides[0]
-        let lumaTarget = frame.planes[0].storage() + (target.first + cast(u64, y) * target.step) * lumaStride + cast(u64, x)
-        let lumaSource = reference.planes[0].storage() + (source.first + cast(u64, down) * source.step) * lumaStride + cast(u64, across)
+        let lumaAt     = (target.first + cast(u64, y) * target.step) * lumaStride + cast(u64, x)
+        let lumaFrom   = (source.first + cast(u64, down) * source.step) * lumaStride + cast(u64, across)
+        let lumaTarget = frame.planes[0].toSlice()[lumaAt until frame.planes[0].count]
+        let lumaSource = reference.planes[0].toSlice()[lumaFrom until reference.planes[0].count]
         interpolate!{16, Blend}(lumaTarget, target.step * lumaStride, lumaSource, source.step * lumaStride, cast(u64, lines), isHalfX, isHalfY)
 
         // Chroma vectors are the luma ones divided towards zero on every subsampled axis, clause
@@ -346,9 +361,9 @@ impl SliceDecoder
         for plane in 1_u64 to 2
         {
             interpolate!{8, Blend}(
-                frame.planes[plane].storage() + targetAt,
+                frame.planes[plane].toSlice()[targetAt until frame.planes[plane].count],
                 target.step * chromaStride,
-                reference.planes[plane].storage() + sourceAt,
+                reference.planes[plane].toSlice()[sourceAt until reference.planes[plane].count],
                 source.step * chromaStride,
                 cast(u64, lines >> shiftY),
                 (chromaX & 1) != 0,

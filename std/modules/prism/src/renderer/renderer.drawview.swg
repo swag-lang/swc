@@ -2492,6 +2492,7 @@ internal impl Renderer
 
         let passes      = unwrap d.passes
         passes.simulationTick = request.simulationTick
+        passes.frameRequest   = request.frameRequest
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
         let virtualFeedback = d.virtualTextureSlot
@@ -2502,7 +2503,7 @@ internal impl Renderer
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
-            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
             return
         }
 
@@ -2514,7 +2515,7 @@ internal impl Renderer
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
         })
         let renderGraph = ref .graph
         for _ in pieces

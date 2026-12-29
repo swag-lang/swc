@@ -125,6 +125,31 @@ private func eventsOf(text: string)->String
     }
 }
 
+// A native timeout retains tests that had already finished and counts the timeout as a failure.
+#test
+{
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("w/modules/m/module.swg", Setup)
+    work.add("w/modules/m/tests/t.swg", """
+
+        using Core
+        #test {}
+        #test { Swag.check(false, "completed failure") }
+        #test
+        {
+            for
+            {
+                Threading.Thread.sleep(50_ms)
+            }
+        }
+
+        """)
+    let actual = work.run("test -w w -e native -bc release --run-timeout 1")
+    requireText(actual, "error[cmd_err_native_artifact_failed]")
+    requireText(actual, "test error: 1 passed, 2 did not pass")
+}
+
 // Nothing starts a process before a test stops.
 #test
 {

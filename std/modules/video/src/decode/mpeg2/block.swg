@@ -6,6 +6,7 @@
 // The inverse transform is not specified bit for bit. This decoder uses the one the MPEG-4 Part 2
 // decoder uses, whose integer arithmetic is that of the `simple` transform of FFmpeg.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 
@@ -51,16 +52,15 @@ impl SliceDecoder
     // Reads one coded block and leaves its samples or its residual in `samples`, clause 7.2.
     mtd readBlock!{Intra: bool}(component: u64) fail
     {
-        let block   = ref .block
         let scan    = .scan
         let scale   = .quantiserScale
         let isMpeg1 = .isMpeg1
         #static if Intra
         {
-            let weights = component ? ref .weights.intraChroma : ref .weights.intra
+            let weights: *const WeightMatrix = component ? ref .weights.intraChroma : ref .weights.intra
             let table   = .picture.intraVlcFormat ? ref CoefficientsOne : ref CoefficientsZero
             let dc      = try .readDc(component)
-            (deref block)[0] = cast(s16, dc)
+            .block[0] = cast(s16, dc)
 
             var sum    = dc
             var at     = 1_u64
@@ -68,7 +68,7 @@ impl SliceDecoder
         }
         else
         {
-            let weights = component ? ref .weights.interChroma : ref .weights.inter
+            let weights: *const WeightMatrix = component ? ref .weights.interChroma : ref .weights.inter
             let table   = ref CoefficientsZero
 
             var sum    = 0_s32
@@ -163,7 +163,7 @@ impl SliceDecoder
 
             value = Math.min(value, CoefficientCeil + cast(s32, isNegative))
             value = isNegative ? -value : value
-            (deref block)[position] = cast(s16, value)
+            .block[position] = cast(s16, value)
             sum   += value
             at    += 1
         }
@@ -172,31 +172,35 @@ impl SliceDecoder
         if not isMpeg1 and (sum & 1) == 0
         {
             // Mismatch control, clause 7.4.4.
-            (deref block)[LastPosition] ^= 1
+            .block[LastPosition] ^= 1
         }
 
-        Mpeg4.inverseTransformPaired(block, ref .samples)
-        Memory.clear(block, #sizeof([64] s16))
+        Mpeg4.inverseTransformPaired(ref .block, ref .samples)
+        let zero = Simd.splatWide(0_s16)
+        for part in 4_u64
+        {
+            Slice.storeAt(.block, part * 16, zero)
+        }
     }
 
     // Writes the samples of an intra block, or adds a residual to the prediction.
-    mtd const writeBlock!{Intra: bool}(target: [*] u8, stride: u64)
+    mtd const writeBlock!{Intra: bool}(target: [..] u8, stride: u64)
     {
         for pair in 4_u64
         {
-            let rows   = Simd.loadWide(.samples.buffer + pair * 16)
-            let first  = target + pair * 2 * stride
+            let rows   = Slice.loadAt!{Simd.S16x16}(.samples, pair * 16)
+            let first  = pair * 2 * stride
             let second = first + stride
             var upper  = Simd.lowHalf(rows)
             var lower  = Simd.highHalf(rows)
             #static if not Intra
             {
-                upper = Simd.addSaturating(upper, cast #bit(Simd.S16x8, Simd.widenLow(Mpeg4.loadPixels(first))))
-                lower = Simd.addSaturating(lower, cast #bit(Simd.S16x8, Simd.widenLow(Mpeg4.loadPixels(second))))
+                upper = Simd.addSaturating(upper, cast #bit(Simd.S16x8, Simd.widenLow(loadPixels(target, first))))
+                lower = Simd.addSaturating(lower, cast #bit(Simd.S16x8, Simd.widenLow(loadPixels(target, second))))
             }
 
-            Simd.storeLow8(first, Simd.packUnsigned(upper, upper))
-            Simd.storeLow8(second, Simd.packUnsigned(lower, lower))
+            storeLow8(target, first, Simd.packUnsigned(upper, upper))
+            storeLow8(target, second, Simd.packUnsigned(lower, lower))
         }
     }
 }

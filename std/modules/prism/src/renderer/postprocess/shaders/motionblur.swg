@@ -18,8 +18,11 @@ struct MotionBlurPush
     cut:           Sampled
 }
 
-private const MinMotionRadius = 0.5_f32
-private const MotionTileSize  = 16_s32
+private const MinMotionRadius  = 0.5_f32
+private const MotionTileSize   = 16_s32
+private const MotionTapLimit   = 24_s32
+private const LongMotionRadius = cast(f32, MotionTapLimit) * 0.5
+private const PairedMotionTaps = 18_s32
 
 private struct MotionSurface
 {
@@ -186,14 +189,32 @@ private func sceneDepth(view: *const ScreenView, stored: f32)->f32
     return stored < 1 ? view.linearDepth(stored) : 1e9
 }
 
-private func integrateMotion(push: *const MotionBlurPush, view: *const ScreenView, pixel: F32x2, center: MotionSurface, source: F32x4, guide: F32x2, count: s32, moving: bool)->F32x4
+// Once a shutter stratum exceeds one pixel, offset its tap inside the stratum
+// instead of repeating the same phase across the image. A lateral pair uses
+// complementary phases from the same spatial hash.
+private func shutterPhase(pixel, guide: F32x2, strength: f32)->f32
+{
+    if strength <= 0
+    {
+        return 0
+    }
+
+    let cell = cast(U32x2, pixel)
+    let quad = cell >> 1
+    let noise = unitOf(mixBits(quad.x ^ (quad.y * #wrap 0x9E3779B9_u32)))
+    let lane = (Swag.abs(guide.x) >= Swag.abs(guide.y) ? cell.y : cell.x) & 1
+    return ((noise + cast(f32, lane)) * 0.5 - 0.5) * strength
+}
+
+private func integrateMotion(push: *const MotionBlurPush, view: *const ScreenView, pixel: F32x2, center: MotionSurface, source: F32x4, guide: F32x2, phaseShare: f32, count: s32, moving: bool)->F32x4
 {
     let centerDepth = sceneDepth(view, center.stored)
     let inverse     = 1.0_f32 / cast(f32, count)
+    let phase       = shutterPhase(pixel, guide, phaseShare)
     var change: F32x4
     for i in count
     {
-        let offset = guide * ((cast(f32, i) + 0.5) * (2 * inverse) - 1)
+        let offset = guide * ((cast(f32, i) + 0.5 + phase) * (2 * inverse) - 1)
         let donor  = motionSurface(push, pixel + offset)
         var weight = 1.0_f32
         if moving and donor.stored < center.stored
@@ -319,6 +340,79 @@ private func crossingMotion(push: *const MotionBlurPush, view: *const ScreenView
     return result * inverse
 }
 
+private struct MotionEstimate
+{
+    color:      F32x4
+    guide:      F32x2
+    depth:      f32
+    phaseShare: f32
+}
+
+private func sharesLongShutter(push: *const MotionBlurPush, view: *const ScreenView, cell: S32x2, source: F32x4,
+                              center: MotionSurface, guide: F32x2)->bool
+{
+    let horizontal = Swag.abs(guide.x) >= Swag.abs(guide.y)
+    let other      = horizontal ? cast(S32x2, [cell.x, cell.y ^ 1]) : cast(S32x2, [cell.x ^ 1, cell.y])
+    if Swag.vecAny(other >= push.size.xy) or Swag.vecAny(source != Swag.min(push.color.fetch(other), 65504))
+    {
+        return false
+    }
+
+    let partner = motionSurface(push, cast(F32x2, other) + 0.5)
+    return center.stored == partner.stored and Swag.vecAll(guide == shutterTravel(push, view, partner))
+}
+
+private func motionEstimate(push: *const MotionBlurPush, cell: S32x2, source: F32x4, horizontalRank, verticalRank: u32)->MotionEstimate
+{
+    let view        = screenView(push.view)
+    let pixel       = cast(F32x2, cell) + 0.5
+    let center      = motionSurface(push, pixel)
+    let localTravel = shutterTravel(push, ref view, center)
+    let localRadius = Swag.vecLength(localTravel)
+    let moving      = localRadius >= MinMotionRadius
+    var guide       = localTravel
+    var radius      = localRadius
+    if not moving
+    {
+        guide = horizontalRank >= verticalRank ? NeighborhoodMotion[horizontalRank & 63].xy
+                : NeighborhoodMotion[verticalRank & 63].zw
+        radius = Swag.vecLength(guide)
+    }
+
+    if horizontalRank != 0 and verticalRank != 0 and radius > 1.25
+    {
+        let alongX = moving ? Swag.abs(guide.x) >= Swag.abs(guide.y) : horizontalRank >= verticalRank
+        let second = alongX ? NeighborhoodMotion[verticalRank & 63].zw
+                     : NeighborhoodMotion[horizontalRank & 63].xy
+        let secondSize = Swag.vecLength(second)
+        if secondSize > 1.25 and Swag.abs(Swag.vecDot(guide, second)) < 0.85 * radius * secondSize
+        {
+            let steps = clamp(cast(s32, Swag.ceil(Swag.max(radius, secondSize))), 3, 12)
+            let mixed = crossingMotion(push, ref view, pixel, guide, second, center, source, steps, moving)
+            return {mixed}
+        }
+    }
+
+    var count = clamp(cast(s32, Swag.ceil(radius * 2)), 3, MotionTapLimit)
+    // At long travel, a compatible moving pair covers each stratum twice.
+    // Keep the full budget when a receiver has to reconstruct on its own.
+    if moving and radius >= 2 * LongMotionRadius and center.stored < 1 and sharesLongShutter(push, ref view, cell, source, center, guide)
+    {
+        count = PairedMotionTaps
+    }
+
+    let phaseShare = clamp(radius / LongMotionRadius - 1, 0.0_f32, 1.0_f32)
+    let change     = integrateMotion(push, ref view, pixel, center, source, guide, phaseShare, count, moving)
+
+    // At the minimum radius, avoid a visible switch between no blur and reconstruction.
+    let strength = moving ? smoothstep(MinMotionRadius, 1.25, radius) : 1
+    return {source + change * strength, guide, center.stored, phaseShare}
+}
+
+private const ShutterColorChanged = 0x80000000_u32
+private groupshared var LongShutterSignature: [64] U32x4
+private groupshared var LongShutterColor:     [64] F32x4
+
 // Reconstruct from the local span and admit a second direction where the two
 // are distinct enough to cross. Keep the guided tap budget for the two paths.
 #[Swag.Shader.Compute(8, 8)]
@@ -365,54 +459,65 @@ func resolveMotion(push: MotionBlurPush)
 
     Swag.Shader.workgroupBarrier()
     let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
-    if Swag.vecAny(cell >= push.size.xy)
-    {
-        return
-    }
-
-    let source         = Swag.min(push.color.fetch(cell), 65504)
-    var result         = source
+    let inside         = Swag.vecAll(cell < push.size.xy)
     let horizontalRank = NeighborhoodHorizontalWinner
     let verticalRank   = NeighborhoodVerticalWinner
-    if horizontalRank != 0 or verticalRank != 0
+    let longest        = Swag.max(horizontalRank, verticalRank) >> 6
+    let longGroup      = longest > cast(u32, LongMotionRadius * 256)
+    var estimate: MotionEstimate
+    var source: F32x4
+    if inside
     {
-        let view        = screenView(push.view)
-        let pixel       = cast(F32x2, cell) + 0.5
-        let center      = motionSurface(ref push, pixel)
-        let localTravel = shutterTravel(ref push, ref view, center)
-        let localRadius = Swag.vecLength(localTravel)
-        let moving      = localRadius >= MinMotionRadius
-        var guide       = localTravel
-        var radius      = localRadius
-        if not moving
+        source = Swag.min(push.color.fetch(cell), 65504)
+        estimate = {source}
+        if longest != 0
         {
-            guide = horizontalRank >= verticalRank ? NeighborhoodMotion[horizontalRank & 63].xy
-                    : NeighborhoodMotion[verticalRank & 63].zw
-            radius = Swag.vecLength(guide)
+            estimate = motionEstimate(ref push, cell, source, horizontalRank, verticalRank)
         }
+    }
 
-        if horizontalRank != 0 and verticalRank != 0 and radius > 1.25
+    if longGroup
+    {
+        // All lanes publish, including lanes past the edge of a partial workgroup.
+        var signature: U32x4
+        var horizontal, changed: bool
+        if estimate.phaseShare > 0
         {
-            let alongX = moving ? Swag.abs(guide.x) >= Swag.abs(guide.y) : horizontalRank >= verticalRank
-            let second = alongX ? NeighborhoodMotion[verticalRank & 63].zw
-                         : NeighborhoodMotion[horizontalRank & 63].xy
-            let secondSize = Swag.vecLength(second)
-            if secondSize > 1.25 and Swag.abs(Swag.vecDot(guide, second)) < 0.85 * radius * secondSize
+            let guide  = estimate.guide
+            horizontal = Swag.abs(guide.x) >= Swag.abs(guide.y)
+            changed    = Swag.vecAny(estimate.color != source)
+            let depth  = (cast(u32, estimate.depth * 262144) << 1) | cast(u32, horizontal)
+            // Match source texels at the precision of the HDR buffer. The high bit
+            // of the depth key indicates whether a changed estimate was written.
+            signature = [Swag.Shader.packHalf2x16(guide), depth, Swag.Shader.packHalf2x16(source.xy), Swag.Shader.packHalf2x16(source.zw)]
+            if changed
             {
-                let steps = clamp(cast(s32, Swag.ceil(Swag.max(radius, secondSize))), 3, 12)
-                let mixed = crossingMotion(ref push, ref view, pixel, guide, second, center, source, steps, moving)
-                Swag.Shader.store(push.destination.image(), cell, mixed)
-                return
+                signature.y |= ShutterColorChanged
+                LongShutterColor[lane] = estimate.color
             }
         }
 
-        let count  = clamp(cast(s32, Swag.ceil(radius * 2)), 3, 24)
-        let change = integrateMotion(ref push, ref view, pixel, center, source, guide, count, moving)
-
-        // At the minimum radius, avoid a visible switch between no blur and reconstruction.
-        let strength = moving ? smoothstep(MinMotionRadius, 1.25, radius) : 1
-        result += change * strength
+        LongShutterSignature[lane] = signature
+        Swag.Shader.workgroupBarrier()
+        if estimate.phaseShare > 0
+        {
+            // Combine the phases only along the lateral pair and on a compatible
+            // receiver. Crossing paths return a zero phase share.
+            let other = lane ^ (horizontal ? 8 : 1)
+            var paired = LongShutterSignature[other]
+            let pairedChanged = (paired.y & ShutterColorChanged) != 0
+            signature.y &= ~ShutterColorChanged
+            paired.y    &= ~ShutterColorChanged
+            if (changed or pairedChanged) and Swag.vecAll(signature == paired)
+            {
+                let color = pairedChanged ? LongShutterColor[other] : source
+                estimate.color = mix(estimate.color, color, estimate.phaseShare * 0.5)
+            }
+        }
     }
 
-    Swag.Shader.store(push.destination.image(), cell, result)
+    if inside
+    {
+        Swag.Shader.store(push.destination.image(), cell, estimate.color)
+    }
 }

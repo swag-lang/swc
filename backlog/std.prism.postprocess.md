@@ -798,6 +798,21 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   crossing and 77.67 to 79.06 ms with only one bar moving at 1080p (32 measured frames
   per version and scene). A 4K camera pan measures 1576.44 to 1592.60 ms (18 frames per
   version). The one-bar and 4K pan renders match before and after, pixel for pixel.
+  Long single-path sweeps now stagger tap positions when a shutter stratum spans more
+  than one output pixel. Compatible lateral receivers combine complementary phases in
+  2 KiB of workgroup memory. The shared estimate requires matching packed source color,
+  depth and motion. The workgroup stores color only where a phase estimate changes it.
+  Two moving pixels with the same color, depth and motion can use 18 taps each for longer
+  sweeps. The existing limit for independent reconstruction is 24 color taps per pixel.
+  In a 3,840 × 512 Vulkan pan across thin lights with a 180-degree shutter, mean absolute
+  linear RGB error in the light panel falls from 0.292 to 0.161 percentage points against
+  96 integrated Prism subframes. RMS error falls from 0.737 to 0.416 points. The emitter
+  regression checks that the reconstructed trail fills the gaps between old tap positions.
+  In two alternating lavapipe runs per variant at 3840 × 2160 with ten timed frames each,
+  median reconstruction goes from 1,403 to 1,378 ms and p95 from 1,531 to 1,660 ms.
+  Whole GPU frame medians go from 3,886 to 4,069 ms, with paired medians of 3,749 to
+  3,856 ms and 4,199 to 4,131 ms. The 1280 × 720, 45-degree shutter control matches
+  pixel for pixel.
 - Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
   quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
   fallbacks.

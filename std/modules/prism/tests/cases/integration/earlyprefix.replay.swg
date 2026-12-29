@@ -94,11 +94,20 @@ func replayFrame(view: *View, camera: OrbitCamera, present = true)
     Threading.waitUntil("profile armed", func|view|()->bool => view.profileStatus().phase == .Recording)
     const Captured = 30
     const Drain    = 2
+    var capturedRequests:      [Captured] u64
+    var pending, intermediate: u64
     for i in Captured
     {
         Swag.require(handoff.publishFrame(ref world, [], i))
         tail.delayed = i % 2 == 1
+        if i == 1
+        {
+            pending      = view.request(camera, 64, 48, {0, 0, 0, 1})
+            intermediate = view.request(camera, 64, 48, {0, 0, 0, 1})
+        }
+
         replayFrame(view, camera, present: i != 1)
+        capturedRequests[i] = view.status().completedFrame
     }
 
     // Publish the delayed GPU timings of the final measured frames before stopping.
@@ -122,11 +131,17 @@ func replayFrame(view: *View, camera: OrbitCamera, present = true)
     let metadata = String.from(expect File.readAllText(Path.combine(status.directory, "capture.json")))
     let expected = Format.toString("\"presentation_events\":%,\"skipped_presentation_events\":0", Captured + Drain - 1)
     Swag.require(metadata.contains(expected.toString()))
+    Swag.require(metadata.contains("\"replaced_request_events\":2,\"skipped_replaced_request_events\":0"))
     let timeline = String.from(expect File.readAllText(status.timeline))
     Swag.require(timeline.contains("\"name\":\"Host requested frame\",\"cat\":\"request\",\"ph\":\"I\""))
+    Swag.require(timeline.contains("\"name\":\"Host replaced pending frame\",\"cat\":\"request_replaced\",\"ph\":\"I\""))
+    let firstReplacement  = Format.toString("\"frame_request\":%,\"replacement_request\":%", pending, intermediate)
+    let secondReplacement = Format.toString("\"frame_request\":%,\"replacement_request\":%", intermediate, capturedRequests[1])
+    Swag.require(timeline.contains(firstReplacement.toString()))
+    Swag.require(timeline.contains(secondReplacement.toString()))
     for tick in [0_u64, 1, Captured - 1]
     {
-        let identity = Format.toString("\"frame_request\":%,\"simulation_tick\":%", lastWarmRequest + 1 + tick, tick)
+        let identity = Format.toString("\"frame_request\":%,\"simulation_tick\":%", capturedRequests[tick], tick)
         Swag.require(timeline.contains(identity.toString()))
     }
 

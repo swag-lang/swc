@@ -17,6 +17,10 @@ ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
+SPARSE_SLOTS = (131_072, 1_000_000)
+SPARSE_MIRRORS = (1, 2, 4)
+SPARSE_LIVE = 128
+SPARSE_EDITS = (1, SPARSE_LIVE)
 TRANSFORM_MODES = ('Individual', 'Caller column', 'Worker column')
 TRANSFORM_DENSITIES = (1, 13, 50, 100)
 RIG_LOADS = ('Unrelated', 'Sparse', 'Last joint each', 'Half', 'Dense', 'All')
@@ -44,7 +48,8 @@ RECORD_LAYOUT_CASES = {
 
 def build(compiler, output, scenario):
     module = REPO / 'std/modules/prism'
-    if scenario in ('handoff', 'family', 'transforms', 'deformation', 'morphs', 'queue-boundary', 'record-layout', 'native-encoding'):
+    if scenario in ('handoff', 'sparse-world', 'family', 'transforms', 'deformation', 'morphs',
+                    'queue-boundary', 'record-layout', 'native-encoding'):
         command = [str(compiler), 'build', '--artifact-kind', 'test']
     else:
         command = [str(compiler), 'test', '--engine', 'native', '--artifact-kind', 'executable']
@@ -53,7 +58,7 @@ def build(compiler, output, scenario):
     sources = sorted((module / 'src').rglob('*.swg'))
     if scenario == 'queue-boundary':
         sources.append(module / 'tests/helpers/deviceproxy.swg')
-    elif scenario not in ('handoff', 'deformation', 'morphs', 'native-encoding'):
+    elif scenario not in ('handoff', 'sparse-world', 'deformation', 'morphs', 'native-encoding'):
         sources.append(module / 'tests/helpers/recordingdevice.swg')
     sources.append(HERE / f'{scenario}.swg')
     for path in sources:
@@ -147,6 +152,44 @@ def handoff_samples(log):
     if frequency <= 0 or any(ticks.keys() != expected for ticks in by_mode.values()):
         raise ValueError(f'{log}: missing clock frequency or handoff samples')
     return frequency, by_mode
+
+
+def sparse_world_samples(log):
+    shapes = {(slots, mirrors) for slots in SPARSE_SLOTS for mirrors in SPARSE_MIRRORS}
+    cold = {}
+    deltas = {(*shape, edits): {} for shape in shapes for edits in SPARSE_EDITS}
+    frequency = 0
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host clock '):
+            frequency = int(line.split()[2])
+        elif line.startswith('sparse cold '):
+            slots, live, mirrors, source, reserved, payload, publish, receive = map(int, line.split()[2:])
+            shape = slots, mirrors
+            if shape not in shapes or shape in cold or live != SPARSE_LIVE:
+                raise ValueError(f'{log}: invalid sparse world snapshot for {shape}')
+            cold[shape] = source, reserved, payload, publish, receive
+        elif line.startswith('sparse delta '):
+            slots, mirrors, edits, tick, payload, publish, receive = map(int, line.split()[2:])
+            shape = slots, mirrors, edits
+            if shape not in deltas or tick in deltas[shape]:
+                raise ValueError(f'{log}: invalid sparse world delta for {shape} at tick {tick}')
+            deltas[shape][tick] = payload, publish, receive
+
+    expected = set(range(100))
+    if frequency <= 0 or cold.keys() != shapes or any(samples.keys() != expected for samples in deltas.values()):
+        raise ValueError(f'{log}: missing clock frequency or sparse world samples')
+    for (slots, mirrors), (source, reserved, payload, publish, receive) in cold.items():
+        single_source, single_reserved, single_payload, _, _ = cold[(slots, 1)]
+        if min(source, reserved, payload) <= 0 or min(publish, receive) < 0:
+            raise ValueError(f'{log}: invalid sparse world snapshot sizes for {(slots, mirrors)}')
+        if (source, reserved, payload) != (single_source, single_reserved * mirrors, single_payload * mirrors):
+            raise ValueError(f'{log}: sparse world snapshot payload changed for {(slots, mirrors)}')
+    for (slots, mirrors, edits), samples in deltas.items():
+        single = deltas[(slots, 1, edits)]
+        for tick, (payload, publish, receive) in samples.items():
+            if payload <= 0 or min(publish, receive) < 0 or payload != single[tick][0] * mirrors:
+                raise ValueError(f'{log}: sparse world delta payload changed at tick {tick}')
+    return frequency, cold, deltas
 
 
 def family_samples(log):
@@ -466,6 +509,35 @@ def duration_summary(runs, percentiles):
     return ' / '.join(f'{value:.1f}' for value in values)
 
 
+def report_sparse_world(replays):
+    print(f'Each case ran {len(replays)}× with {SPARSE_LIVE} live placements per world.')
+    print('Cold snapshots. Median times across rounds.')
+    print('| Slots | Mirrors | Source MiB | Mirror MiB | Payload MiB | Publish ms | Receive µs |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for shape in sorted(replays[0][1]):
+        sizes = {cold[shape][:3] for _, cold, _ in replays}
+        if len(sizes) != 1:
+            raise ValueError(f'sparse world snapshot sizes changed across rounds for {shape}')
+        source, reserved, payload = (value / (1024 * 1024) for value in sizes.pop())
+        publish = median(cold[shape][3] * 1000 / frequency for frequency, cold, _ in replays)
+        receive = median(cold[shape][4] * 1_000_000 / frequency for frequency, cold, _ in replays)
+        slots, mirrors = shape
+        print(f'| {slots:,} | {mirrors} | {source:.2f} | {reserved:.2f} | {payload:.2f} | {publish:.2f} | {receive:.2f} |')
+
+    print('\nWarm deltas. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Slots | Mirrors | Edited | Payload bytes | Publish | Receive |')
+    print('| ---: | ---: | ---: | ---: | ---: | ---: |')
+    for shape in sorted(replays[0][2]):
+        sizes = {row[0] for _, _, deltas in replays for row in deltas[shape].values()}
+        if len(sizes) != 1:
+            raise ValueError(f'sparse world delta payload changed across samples for {shape}')
+        timing = ' | '.join(duration_summary([[row[metric] * 1_000_000 / frequency for row in deltas[shape].values()]
+                                             for frequency, _, deltas in replays], (0.5, 0.95, 0.99))
+                            for metric in (1, 2))
+        slots, mirrors, edits = shape
+        print(f'| {slots:,} | {mirrors} | {edits} | {sizes.pop():,} | {timing} |')
+
+
 def report_family(replays):
     counts = {workers for _, _, workers in replays}
     if len(counts) != 1:
@@ -508,7 +580,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'family', 'transforms', 'deformation',
+    parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'sparse-world', 'family', 'transforms', 'deformation',
                                               'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
@@ -558,6 +630,8 @@ def main():
                    worker_occupancy=args.worker_occupancy, changing_allowance=args.changing_allowance)
         if args.scenario == 'handoff':
             replays.append(handoff_samples(log))
+        elif args.scenario == 'sparse-world':
+            replays.append(sparse_world_samples(log))
         elif args.scenario == 'family':
             replays.append(family_samples(log))
         elif args.scenario == 'transforms':
@@ -580,6 +654,10 @@ def main():
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
         report(replays, HANDOFF_MODES, HANDOFF_TIMINGS)
+        return
+
+    if args.scenario == 'sparse-world':
+        report_sparse_world(replays)
         return
 
     if args.scenario == 'family':

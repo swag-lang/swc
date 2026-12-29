@@ -144,7 +144,8 @@ private struct ProbeTracer!{Mode: TraceMode}
 impl ProbeTracer
 {
     // The sheets, the panes and the emitters of a scene ask for more than an opaque and diffuse one.
-    private const IsRich = (Mode & .Plain) == .None
+    private const IsUnlit = (Mode & .UnlitScene) != .None
+    private const IsRich = (Mode & .Plain) == .None and not IsUnlit
     private const FactorsOnly = (Mode & .CoverageFactors) != .None
 
     // Returns the share of the light that crosses a segment.
@@ -547,7 +548,7 @@ impl ProbeTracer
         }
         else
         {
-            const Parts = SurfaceParts.Transmission | .SharedEmission | .FrontOnly | (FactorsOnly ? .MaterialFactors : .None)
+            const Parts = SurfaceParts.Transmission | .SharedEmission | .FrontOnly | (IsUnlit ? .BaseColorOnly : (FactorsOnly ? .MaterialFactors : .None))
             let surface = scene.surface!{Parts}(hit, direction, 0.02 * hit.distance, ray.isPlacing)
             if isFirst
             {
@@ -593,11 +594,11 @@ impl ProbeTracer
                 }
             }
 
-            if request.wanted != LitSky and surface.isUnlit and not surface.isRejected
+            if request.wanted != LitSky and (IsUnlit or surface.isUnlit) and not surface.isRejected
             {
                 light.direct = surface.baseColor
             }
-            else if request.wanted == LitSky or not surface.isRejected
+            else if not IsUnlit and (request.wanted == LitSky or not surface.isRejected)
             {
                 if request.wanted != LitSky
                 {
@@ -647,7 +648,7 @@ impl ProbeTracer
             }
         }
 
-        if not isFirst
+        if not IsUnlit and not isFirst
         {
             if leg == LegBehind
             {
@@ -766,7 +767,7 @@ impl ProbeTracer
 #[Swag.Shader.Compute(32)]
 func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 {
-    const IsRich = (Mode & .Plain) == .None
+    const IsRich = (Mode & (.Plain | .UnlitScene)) == .None
     var tracer = ProbeTracer!{Mode}.of(ref push)
     let passes = ProbePasses{tracer.field, push.rays}
     let rays   = tracer.field.constants().rays
@@ -811,6 +812,11 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 #[Swag.Shader.Compute(32)]
 func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
 {
+    if (Mode & .UnlitScene) != .None
+    {
+        return
+    }
+
     let slot = Swag.Shader.globalInvocationId().x
     let hits = bufferAt!{U32x4}(push.hits)
     if slot >= hits[0].w

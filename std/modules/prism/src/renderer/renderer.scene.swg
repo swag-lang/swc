@@ -307,7 +307,7 @@ impl Renderer
                                                      (.rayStructures.isBuilt() or not vulkan.features().rayQuery)
             {
                 let factors = GlobalIllumination.factorTrace(ref .rayScene) and not .rayScene.hasLights()
-                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials, factors: factors)
+                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials, factors: factors, unlit: .rayScene.onlyUnlitSurfaces())
             }
 
             if let vulkan = .deferredPipelines where .settings.screenSpace.enabled and
@@ -316,7 +316,7 @@ impl Renderer
                                                      probesUsed
             {
                 let factors = GlobalIllumination.factorTrace(ref .rayScene) and not .rayScene.hasLights()
-                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials, factors: factors)
+                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials, factors: factors, unlit: .rayScene.onlyUnlitSurfaces())
             }
 
             if let vulkan = .deferredPipelines where probesUsed

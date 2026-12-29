@@ -19,6 +19,7 @@ enum TraceMode: u32
     CoverageFactors = 0x400     // Coverage uses material and vertex alpha without texture maps.
     VirtualBaseColor = 0x800    // Reflected hits sample virtual base-color maps.
     UnlitScene = 0x1000     // Traced surfaces use base color without scattering light.
+    FactorMeshEmitters = 0x2000 // Sample mesh emitters when the surfaces use material factors.
 }
 
 // A ray that goes on past this cosine between its surface and a face takes the face for that surface.

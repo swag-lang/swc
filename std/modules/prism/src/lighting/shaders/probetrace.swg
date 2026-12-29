@@ -147,6 +147,7 @@ impl ProbeTracer
     private const IsUnlit = (Mode & .UnlitScene) != .None
     private const IsRich = (Mode & .Plain) == .None and not IsUnlit
     private const FactorsOnly = (Mode & .CoverageFactors) != .None
+    private const SamplesMesh = IsRich and (not FactorsOnly or (Mode & .FactorMeshEmitters) != .None)
 
     // Returns the share of the light that crosses a segment.
     //
@@ -248,7 +249,7 @@ impl ProbeTracer
                 {
                     // The emissive pass gives the light of the emitters to the image. Sample it at the hit for the first bounce: the
                     // volume gives the others.
-                    if not IsRich or FactorsOnly or (request.wanted & LitMesh) == 0
+                    if not SamplesMesh or (request.wanted & LitMesh) == 0
                     {
                         continue
                     }
@@ -782,7 +783,7 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 
     let probe    = passes.probeOf(slot)
     let grid     = tracer.field.gridOf(probe)
-    let hasMesh  = IsRich and (Mode & .CoverageFactors) == .None and push.scene.frame().counts.x != 0
+    let hasMesh  = IsRich and ((Mode & .CoverageFactors) == .None or (Mode & .FactorMeshEmitters) != .None) and push.scene.frame().counts.x != 0
     let isDirect = hasMesh and tracer.field.constants().schedule.z != 0
     let isFixed  = at.x < rays.y
     tracer.unboundedSamples = isFixed ? 0 : push.unboundedSamples

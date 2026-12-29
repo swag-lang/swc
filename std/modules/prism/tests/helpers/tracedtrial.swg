@@ -57,7 +57,7 @@ impl TracedTrial
     }
 
     // Prepares the scene. The rays go through acceleration structures when the device has ray queries.
-    func create(device: *CpuDevice, layers: TracedLayers = .None, materialFactors = false, studio = false, unlit = false)->TracedTrial
+    func create(device: *CpuDevice, layers: TracedLayers = .None, materialFactors = false, studio = false, unlit = false, emitters = false)->TracedTrial
     {
         let gpu: IDevice = device
         var result       = TracedTrial{device: device, renderer: expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})}
@@ -86,7 +86,8 @@ impl TracedTrial
         {
             for ref material in scene.materials
             {
-                deref material = Material{baseColor: material.baseColor, metallic: material.metallic,
+                let emission = emitters ? material.emissive * material.emissiveStrength : Vector3{}
+                deref material = Material{baseColor: material.baseColor, metallic: material.metallic, emissive: emission,
                                           roughness: material.roughness, doubleSided: material.doubleSided}
             }
         }

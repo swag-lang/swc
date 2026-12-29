@@ -145,16 +145,21 @@ impl Gpu.ISubmissionTicketPolling for HostPollingDevice
 
 struct HostTexturePush
 {
-    texture, sampler: u32
+    texture, sampler, offset: u32
+}
+
+func hostTextureMips(texture, sampler: u32)->Shading.F32x4
+{
+    let base = Shading.sampleTexture(texture, sampler, [0.5, 0.5], 0)
+    let mip  = Shading.sampleTexture(texture, sampler, [0.5, 0.5], 1)
+    return [base.x, mip.y, 0, 1]
 }
 
 #[Swag.Shader.Fragment]
-func sampleHostTexture(push: HostTexturePush)->Shading.F32x4
-{
-    let base = Shading.sampleTexture(push.texture, push.sampler, [0.5, 0.5], 0)
-    let mip  = Shading.sampleTexture(push.texture, push.sampler, [0.5, 0.5], 1)
-    return [base.x, mip.y, 0, 1]
-}
+func sampleHostTexture(push: HostTexturePush)->Shading.F32x4 => hostTextureMips(push.texture, push.sampler)
+
+#[Swag.Shader.Fragment]
+func sampleIndirectHostTexture(push: HostTexturePush)->Shading.F32x4 => hostTextureMips(push.texture + push.offset, push.sampler)
 
 struct SampleHostTexture
 {
@@ -163,6 +168,8 @@ struct SampleHostTexture
     ready:    SubmitTicket
     pipeline: PipelineHandle
     entries:  HostTexturePush
+    indirect: bool
+    scoped:   bool
 }
 
 impl IRenderOverlay for SampleHostTexture
@@ -174,7 +181,16 @@ impl IRenderOverlay for SampleHostTexture
         graph.sample(pass, input)
         let binding = OverlayShaderBinding.forTexture(input, .sampled)
         try graph.validateShaderAccess(pass, Swag.Shader.of(Shading.coverScreen), ref .entries, [])
-        try graph.validateShaderAccess(pass, Swag.Shader.of(sampleHostTexture), ref .entries, [binding])
+        if .indirect
+        {
+            let candidates = [binding]
+            try graph.validateShaderAccess(pass, Swag.Shader.of(sampleIndirectHostTexture), ref .entries, [],
+                                           indirectBindings: candidates[until .scoped ? 1 : 0])
+        }
+        else
+        {
+            try graph.validateShaderAccess(pass, Swag.Shader.of(sampleHostTexture), ref .entries, [binding])
+        }
     }
 
     mtd impl release(_: IDevice) {}
@@ -191,8 +207,8 @@ impl IOverlayRecorder for SampleHostTexture
 }
 
 // Transfer writes two mips for a graphics overlay that samples one channel from each.
-// The view returns the texture for a mip overwrite, and the next view samples the retained mip
-// together with the new one. Both views submit before either target is read back.
+// The view returns the texture for a mip overwrite. The next view samples the retained mip
+// and the new one through an indirect index after its scope is accepted.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -214,10 +230,17 @@ impl IOverlayRecorder for SampleHostTexture
     let second = expect gpu.createTarget({width: 16, height: 12})
     defer gpu.destroyTarget(second)
     defer gpu.destroyTarget(target)
-    let pipeline = expect gpu.createPipeline({shaders: {Swag.Shader.of(Shading.coverScreen), Swag.Shader.of(sampleHostTexture), name: "test.sampleHostTexture"},
-                                              cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: 8,
-                                              attachments: {color: .Rgba8, samples: 1}})
+    let direct   = Swag.Shader.of(sampleHostTexture)
+    let indirect = Swag.Shader.of(sampleIndirectHostTexture)
+    Swag.require(direct.hasResourceInfo and not indirect.hasResourceInfo and indirect.hasResourceTableInfo)
+    var desc = PipelineDesc{shaders: {Swag.Shader.of(Shading.coverScreen), direct, name: "test.sampleHostTexture"},
+                            cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: #sizeof(HostTexturePush),
+                            attachments: {color: .Rgba8, samples: 1}}
+    let pipeline = expect gpu.createPipeline(desc)
     defer gpu.destroyPipeline(pipeline)
+    desc.shaders = {Swag.Shader.of(Shading.coverScreen), indirect, name: "test.sampleIndirectHostTexture"}
+    let indirectPipeline = expect gpu.createPipeline(desc)
+    defer gpu.destroyPipeline(indirectPipeline)
 
     var renderer = studioRenderer(gpu)
     var scene = screenCube()
@@ -261,8 +284,17 @@ impl IOverlayRecorder for SampleHostTexture
     rewrite.barriers([toCopy, Barrier.ofBuffer(replacement, .AnyRead, .CopySource)])
     rewrite.copyBufferToTexture(replacement, 0, {texture, level: 1})
     rewrite.barrier(release)
-    overlay.ready = expect gpu.submit({queue: .Transfer, lists: [ref rewrite], waits: [returned]})
-    views[0].target = second
+    overlay.ready   = expect gpu.submit({queue: .Transfer, lists: [ref rewrite], waits: [returned]})
+    overlay.pipeline = indirectPipeline
+    overlay.entries  = {sampled.index - 1, samplerEntry.index, 1}
+    overlay.indirect = true
+    views[0].target  = second
+    let before = device.graphicsTicket()
+    let error  = Format.toString("render overlay pass 'sample host texture' shader '%' needs an indirect scope for binding 0", indirect.name)
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError, message: error)
+    Swag.require(reports[0].status == .Failed and device.graphicsTicket() == before)
+
+    overlay.scoped = true
     expect renderer.renderViews(ref world, views, reports)
     Swag.require(reports[0].status == .Submitted)
 

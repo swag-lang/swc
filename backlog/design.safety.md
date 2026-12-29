@@ -142,6 +142,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
   (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
   store into an interface has to prove, which no clause says today.
+  Proposed on 2026-12-29, not decided. A proof at the store into the interface field is not enough: the object behind it can receive a view
+  later, in a function that does not know that the two are linked. The fact has to be about the types that can be behind it: a mark on the
+  interface, such as `#[Swag.SelfContained]`, under which the view fields of a type that implements it never receive data of a caller.
+  They take what the object owns, a variable of the program or a constant, or the object of another marked interface, and only the source
+  of the type writes them, as for a view of its own field. It is checked at each store of this source, so `Viewer` of
+  `memory.interface_after_end.swg` is refused at `viewer.seen = ...`, and an entry of a function assumes that such an interface shows
+  nothing of what its holder owns. An interface without the mark keeps today's refusal. For `pixel` it asks the mark on `Gpu.IDevice` and on
+  `IShaderStore`, which `CpuDevice.shaderCache` shows; `VulkanDevice.loader` can come from a caller and needs an answer (own it, or a trusted
+  store). It removes the 12 refusals of `.device` in `rendergpu{,.interface,.video}.swg` and 8 trusted blocks; not checked on a prototype.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,

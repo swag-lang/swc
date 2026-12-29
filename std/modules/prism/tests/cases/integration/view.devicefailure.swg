@@ -225,6 +225,9 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed and terminal.deviceLost)
     Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
+    let report = expect File.readAllText(Path.combine(testShaderDirectory(), "vulkan-device-lost.txt"))
+    let correlation = Format.toString("frame request %", failed)
+    Swag.require(Utf8.contains(report, correlation.toString()), "the GPU report did not identify the failed view request")
     Swag.require(terminal.completedTiming.requestedAt >= posted and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     Swag.require(terminal.deviceLossFrame == failed and terminal.deviceLossObservedAt >= terminal.completedTiming.publishedAt)

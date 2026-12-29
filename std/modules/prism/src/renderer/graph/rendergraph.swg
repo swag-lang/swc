@@ -1163,7 +1163,7 @@ impl RenderGraph
     //
     // Fails when the device fails to run a pass. A failure retires pooled storage and the view's
     // history images. [[RenderGraph.submissions]] still reports the work accepted by the device.
-    mtd endExecution(device: IDevice, recorders: [..] const IRenderPass) fail
+    mtd endExecution(device: IDevice, recorders: [..] const IRenderPass, trace: Gpu.SubmitTraceContext = {}) fail
     {
         defer #fail .releaseFrameStorage(device)
         if .recordInPlace
@@ -1182,7 +1182,7 @@ impl RenderGraph
             defer .endJob(submitting)
             defer .records.finish(.tickets.toSlice())
             try .records.flush(device, .passes.toSlice())
-            try .submit(device)
+            try .submit(device, trace)
         }
         .learnCosts(Time.monotonicTicks() - .startTicks)
         .swapHistories()
@@ -2070,7 +2070,7 @@ private impl RenderGraph
     }
 
     // Batch consecutive lists between cross-queue waits and signals.
-    mtd submit(device: IDevice) fail
+    mtd submit(device: IDevice, trace: Gpu.SubmitTraceContext) fail
     {
         .passTickets.clear()
         .passTickets.resize(.passes.count)
@@ -2145,7 +2145,8 @@ private impl RenderGraph
 
             let firstList = .passes[index].firstList
             let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
-            let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(), timings: timings})
+            let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(),
+                                                        timings: timings, trace: trace})
             .tickets.add(ticket)
             // Keep the accepted work even if a later submission fails.
             .history.uses[cast(u32, ticket.queue)] = ticket

@@ -19,7 +19,7 @@ struct VulkanAllocation
     block:    u32
     coherent: bool
     placed:   bool
-    heapIndex: u8    // Heap of a dedicated commitment. A pooled range uses its block.
+    heapIndex: u8    // Physical heap of the owning allocation.
 }
 
 // A free range inside a block.
@@ -61,6 +61,8 @@ struct VulkanMemory
     committedByHeap:    [MaxDeviceMemoryHeaps] u64    // Same commitments, partitioned by physical heap.
     allocations:        u64      // Allocations made through `vkAllocateMemory`, including those since freed.
     usedBytes:          u64      // Bytes handed out to resources.
+    usedByHeap:         [MaxDeviceMemoryHeaps] u64
+    retiringByHeap:     [MaxDeviceMemoryHeaps] u64
     budget:             u64
     renderReserve:      u64
     streaming:          bool
@@ -253,7 +255,7 @@ impl VulkanMemory
     mtd allocateHeap(size: u64)->VulkanAllocation fail
     {
         var result = try .allocateMemory(size, try .heapType())
-        .usedBytes += size
+        .accountRange(ref result)
         return result
     }
 
@@ -289,6 +291,12 @@ impl VulkanMemory
         .peakAllocatedBytes         = Math.max(.peakAllocatedBytes, .allocatedBytes)
     }
 
+    mtd accountRange(allocation: *const VulkanAllocation)
+    {
+        .usedBytes                        += allocation.size
+        .usedByHeap[allocation.heapIndex] += allocation.size
+    }
+
     // Returns a range to its block, or frees a dedicated allocation.
     mtd free(allocation: VulkanAllocation)
     {
@@ -297,7 +305,8 @@ impl VulkanMemory
             return
         }
 
-        .usedBytes -= allocation.size
+        .usedBytes                        -= allocation.size
+        .usedByHeap[allocation.heapIndex] -= allocation.size
         if not allocation.block
         {
             .releaseCommitment(allocation.memory, allocation.size, allocation.heapIndex)
@@ -391,7 +400,7 @@ private impl VulkanMemory
         if result.memory != cast(VkDeviceMemory, 0)
         {
             result.coherent = coherent
-            .usedBytes += size
+            .accountRange(ref result)
         }
 
         return result
@@ -470,12 +479,13 @@ private impl VulkanMemory
                 block.free.removeAtOrdered(index)
             }
 
-            .usedBytes    += size
-            result.memory = block.memory
-            result.offset = start
-            result.size   = size
-            result.mapped = block.mapped ? block.mapped + start : null
-            result.block  = blockIndex + 1
+            result.memory    = block.memory
+            result.offset    = start
+            result.size      = size
+            result.mapped    = block.mapped ? block.mapped + start : null
+            result.block     = blockIndex + 1
+            result.heapIndex = cast(u8, .properties.memoryTypes[block.typeIndex].heapIndex)
+            .accountRange(result)
             return true
         }
 

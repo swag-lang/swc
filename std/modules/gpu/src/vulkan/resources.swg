@@ -734,7 +734,8 @@ impl VulkanDevice
 
         for allocation in item.allocations where not allocation.placed
         {
-            .counters.retiringBytes += allocation.size
+            .counters.retiringBytes                      += allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] += allocation.size
         }
 
         if item.tableKind
@@ -859,7 +860,8 @@ impl VulkanDevice
     {
         for allocation in garbage.allocations where not allocation.placed
         {
-            .counters.retiringBytes -= allocation.size
+            .counters.retiringBytes                      -= allocation.size
+            .memory.retiringByHeap[allocation.heapIndex] -= allocation.size
             .memory.free(allocation)
         }
 
@@ -1059,6 +1061,15 @@ impl VulkanDevice
         .uploads = cast(VkCommandBuffer, 0)
         .uploadsClosed = false
 
+        // The implicit upload batch is the only GPU reader of these staging chunks.
+        var stagingRetirement: VulkanRetirement
+        stagingRetirement.values[0] = .uploadsSubmitted
+        for ref chunk in .chunks where chunk.active
+        {
+            chunk.active     = false
+            chunk.retirement = stagingRetirement
+        }
+
         // What was released while the uploads were recorded retires with them.
         let retirement = .retirement()
         for ref item in .garbage where item.afterUploads
@@ -1178,14 +1189,6 @@ impl VulkanDevice
         for buffer, index in commands
         {
             queue.busy.add(VulkanBusyCommands{buffer, submitted, index < lanes.count ? lanes[index] : 0})
-        }
-
-        // What this submission used is retired with it.
-        let retirement = .retirement()
-        for ref chunk in .chunks where chunk.active
-        {
-            chunk.active     = false
-            chunk.retirement = retirement
         }
 
         return submitted

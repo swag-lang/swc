@@ -2051,10 +2051,16 @@ private impl ValueNumbering
                 let bits   = left.isKnown ? left.bits : right.bits
                 if .facts[number].op == .Select
                 {
-                    let answer = .compareSelection(inst, number, bits, left.isKnown)
+                    let previous = deref inst
+                    let answer   = .compareSelection(inst, number, bits, left.isKnown)
                     if answer != NoValue
                     {
                         return answer
+                    }
+
+                    if inst.op != previous.op or inst.a != previous.a or inst.b != previous.b
+                    {
+                        continue
                     }
                 }
                 else if .facts[number].op == .Sub
@@ -2100,19 +2106,38 @@ private impl ValueNumbering
         return NoValue
     }
 
-    // A loop starting at zero needs no entry test when both possible limits are positive.
-    mtd compareSelection(inst: *const IrInst, number: u32, bits: u64, isLeft: bool)->u32
+    // A comparison with a nested choice is constant when it holds for every possible result or for none.
+    mtd compareArm(inst: *const IrInst, number: u32, bits: u64, isLeft: bool, depth = 0_u32)->Folded
     {
-        let choice = .facts[number]
-        let a      = .constantOf(choice.a)
-        let b      = .constantOf(choice.b)
-        if not a.isKnown or not b.isKnown
+        const MaxDepth = 3_u32
+        let value = .constantOf(number)
+        if value.isKnown
         {
-            return NoValue
+            return foldBinary(inst.op, inst.type, isLeft ? bits : value.bits, isLeft ? value.bits : bits)
         }
 
-        let yes = foldBinary(inst.op, inst.type, isLeft ? bits : a.bits, isLeft ? a.bits : bits)
-        let no  = foldBinary(inst.op, inst.type, isLeft ? bits : b.bits, isLeft ? b.bits : bits)
+        let choice = .facts[number]
+        if choice.op != .Select or depth == MaxDepth
+        {
+            return {}
+        }
+
+        let yes = .compareArm(inst, choice.a, bits, isLeft, depth + 1)
+        if not yes.isKnown
+        {
+            return {}
+        }
+
+        let no = .compareArm(inst, choice.b, bits, isLeft, depth + 1)
+        return no.isKnown and yes.bits == no.bits ? yes : Folded{}
+    }
+
+    // A loop starting at zero needs no entry test when all possible limits are positive.
+    mtd compareSelection(inst: *IrInst, number: u32, bits: u64, isLeft: bool)->u32
+    {
+        let choice = .facts[number]
+        let yes    = .compareArm(inst, choice.a, bits, isLeft)
+        let no     = .compareArm(inst, choice.b, bits, isLeft)
         if not yes.isKnown or not no.isKnown
         {
             return NoValue
@@ -2124,7 +2149,12 @@ private impl ValueNumbering
         }
 
         let condition = cast(u32, choice.imm)
-        return yes.bits == 1 and .facts[condition].isBool ? condition : NoValue
+        if not .facts[condition].isBool
+        {
+            return NoValue
+        }
+
+        return yes.bits == 1 ? condition : .invert(inst, condition)
     }
 
     // Compares two values in place of their order, `(y < x) - (x < y)`, and a constant.

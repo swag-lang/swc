@@ -421,3 +421,50 @@ func requireConflict(source: string)
         Swag.require(calls == Expected[i])
     }
 }
+
+// Later slots of a busy caller benefit from the same privacy proof as the first.
+// Keep the two initialization checks only on the one whose address escapes.
+#test
+{
+    var source = String.from("""
+
+        struct Item { first, second: u64 }
+        var saved: u64
+        #[Swag.NoInline]
+        func save(item: *Item) { saved = cast(u64, item) }
+        #[Swag.NoInline]
+        func set(item: *Item) { item.first = 19 }
+        #[Swag.NoInline]
+        func read(value: Item)->u64 => value.first + value.second
+        func sum(i: u64)->u64
+        {
+            var total = 0_u64
+
+        """)
+    const Items = 16_u32
+    for i in Items
+    {
+        source.appendFormat("var v% = Item{i, 5}\nset(ref v%)\n", i, i)
+        if i == Items - 2
+        {
+            source.appendFormat("save(ref v%)\n", i)
+        }
+
+        source.appendFormat("total += read(v%)\n", i)
+    }
+
+    source.append("return total\n}\n#main { Swag.print(sum(7)) }")
+    let parsed  = ParsedSources.from([source.toString()])
+    let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    var calls: u32
+    for ref code in lowered.module.functions where code.name == "sum"
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            calls += 1
+        }
+    }
+
+    Swag.require(calls == 2 * Items + 3, Format.toString("%", calls).toString())
+}

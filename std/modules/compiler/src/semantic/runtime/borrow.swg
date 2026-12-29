@@ -550,6 +550,8 @@ private struct BorrowReview
     missing: HashSet!{u32}             // Functions of the module whose code comes later, about which nothing is known
     writes:  Array!{bool}              // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
+    indexed: u32 = NoValue             // Caller whose definitions are known
+    sites:   Array!{u32}               // Sole definition of each value of that caller
     depth:   u32                       // Number of functions being looked at
     enter:   u32                       // The function that tells the runtime that a call holds a value
     guard:   u32                       // The one that asks whether a write is free
@@ -771,12 +773,35 @@ private impl BorrowReview
         return false
     }
 
+    // Look up the addresses and sizes of all the calls in one pass over the caller.
+    // Review replaces only calls with no result, so these sites stay valid.
+    mtd indexCaller(code: *const IrFunction, caller: u32)
+    {
+        if caller == .indexed
+        {
+            return
+        }
+
+        .indexed = caller
+        reset(ref .sites, code.values.count, NoValue)
+        for ref inst, i in code.code where inst.dst != NoValue and inst.op != .Branch
+        {
+            .sites[inst.dst] = .sites[inst.dst] == NoValue ? cast(u32, i) : cast(u32, code.code.count)
+        }
+    }
+
     // Returns a value's only definition, or a Nop when it cannot be established within the budget.
     mtd const definition(code: *const IrFunction, value: u32, left: *u64)->IrInst
     {
-        if value < code.paramCount or code.code.count > deref left
+        if value < code.paramCount or value >= code.values.count or code.code.count > deref left
         {
             return {}
+        }
+
+        if .indexed != NoValue and code == ref .program.module.functions[.indexed]
+        {
+            let at = .sites[value]
+            return at < code.code.count ? code.code[at] : IrInst{}
         }
 
         deref left -= code.code.count
@@ -1257,7 +1282,7 @@ private impl BorrowReview
     }
 
     // The function can write before its last read if it writes elsewhere.
-    mtd const isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
+    mtd isSeparate(code: *IrFunction, caller: u32, at, next: u64, place: u32, left: *u64)->bool
     {
         let open    = code.code[at]
         let call    = code.code[next]
@@ -1279,6 +1304,8 @@ private impl BorrowReview
         {
             return false
         }
+
+        .indexCaller(code, caller)
 
         // openBorrow copies the address into a fresh register.
         let copy  = .definition(code, address, left)
@@ -1403,6 +1430,7 @@ private impl BorrowReview
 
         if (hasRange or not free.isEmpty()) and not .program.machine.isDevice
         {
+            .indexCaller(code, caller)
             .freeSlots(code, roots)
         }
     }

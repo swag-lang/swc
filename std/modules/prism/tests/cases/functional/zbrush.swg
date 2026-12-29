@@ -557,3 +557,67 @@ func requireInvalid(bytes: [..] const u8, location = #callerlocation)
     let kept = cast([*] const f32, values.pixels.storage())
     Swag.require(kept[0] == -0.25 and kept[3] == 1.5)
 }
+
+func expectOverflow(path: string, options: ImportOptions, location = #callerlocation)
+{
+    var error: Swag.Error
+    discard catch Scene.load(path, options) into error
+    Swag.require(error.value() is Errors.OverflowError, "GoZ transfer budget", location)
+}
+
+// An object list opens its parts as one scene, each with its own maps and polygroups.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-transfer")
+    expect Directory.create(folder.file("Default"))
+    expect Directory.create(folder.file("Default/maps"))
+    let red      = Pixel.Image.create(1, 1, .RGB8, [255_u8, 0, 0])
+    let green    = Pixel.Image.create(1, 1, .RGB8, [0_u8, 255, 0])
+    let redPng   = expect red.encodeToBytes(".png")
+    let greenPng = expect green.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("Default/maps/red.png"), redPng.toSlice())
+    expect File.writeAllBytes(folder.file("Default/maps/green.png"), greenPng.toSlice())
+
+    // The relief of the first part adds an image with no file to defer.
+    let first  = Writer.mappedSculpt("", "", "maps/red.png")
+    let second = Writer.mappedSculpt("maps/green.png", "")
+    let third  = Writer.sculpt(hasUvs: false)
+    expect File.writeAllBytes(folder.file("Default/First.GoZ"), first.bytes.toSlice())
+    expect File.writeAllBytes(folder.file("Default/Second.GOZ"), second.bytes.toSlice())
+    expect File.writeAllBytes(folder.file("Default/Third.goz"), third.bytes.toSlice())
+    let list = "C:/Users/Public/Pixologic/GoZProjects/Default/First\r\nDefault\\Second\r\nDefault/Third\r\nDefault/Third\r\n../Outside\r\n\r\nDefault/Absent\r\n"
+    let path = folder.file("GoZ_ObjectList.txt")
+    expect File.writeAllBytes(path, list)
+    Swag.require(Scene.canLoad(path) and not Scene.canLoad("notes.txt"))
+
+    let scene = expect Scene.load(path)
+    Swag.require(scene.nodes.count == 3 and scene.meshes.count == 3 and scene.roots.toSlice() == [0_u32, 1, 2])
+    Swag.require(scene.materials.count == 3 and scene.triangleCount() == 9)
+    for index in 3_u32
+    {
+        Swag.require(scene.nodes[index].mesh == index and scene.meshes[index].primitives[0].material == index)
+    }
+
+    let color = scene.materials[1].texture(.BaseColor)
+    Swag.require(color.isPresent() and scene.images[scene.imageOf(color)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 0, 255, 0))
+    Swag.require(scene.materials[2].textureMask() == 0)
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object 'Default/Third.GoZ' listed more than once")))
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object '../Outside.GoZ' that cannot be found")))
+    Swag.require(scene.ignoredExtensions.contains(String.from("GoZ object 'Default/Absent.GoZ' that cannot be found")))
+
+    let deferred = expect Scene.load(path, {deferImageFiles: true})
+    let image    = deferred.imageOf(deferred.materials[1].texture(.BaseColor))
+    Swag.require(deferred.imageFiles.count == deferred.images.count)
+    Swag.require(deferred.imageFiles[image].size == greenPng.count)
+
+    expectOverflow(path, {maxVertices: 16})
+    expectOverflow(path, {maxIndices: 26})
+    expectOverflow(path, {maxNodes: 2})
+    expectOverflow(path, {maxInputBytes: list.count + first.bytes.count})
+
+    let empty = folder.file("Default/GoZ_ObjectList.txt")
+    expect File.writeAllBytes(empty, "Absent\n")
+    var error: Swag.Error
+    discard catch Scene.load(empty) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}

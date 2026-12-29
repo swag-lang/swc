@@ -6,10 +6,12 @@ using Core
 // documented for Prism's material relief.
 private const DefaultParallaxDepthUv = 0.01_f32
 
-func loadMaterial(document: *const Document, scene: *Scene, directory: maybe string, inputBytes: u64, options: ImportOptions)->Material
+// `loadedBytes` counts the bytes read so far over the whole import, and grows by those of the maps.
+func loadMaterial(document: *const Document, scene: *Scene, directory: maybe string, loadedBytes: *u64, options: ImportOptions)->Material
 {
     var material = Material{name: document.material, metallic: 0}
-    var loader  = Ply.TextureLoader{options: options, loadedBytes: inputBytes}
+    var loader  = Ply.TextureLoader{options: options, loadedBytes: deref loadedBytes}
+    defer deref loadedBytes = loader.loadedBytes
     let hasUvs  = document.uvs.count != 0
     let diffuse = loadMap(ref loader, scene, directory, mapName(document.diffuse), "diffuse", hasUvs)
     if diffuse != NoTexture

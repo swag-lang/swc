@@ -337,12 +337,12 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         }
 
         let file    = storedBlocksFile(normal ? Bc5Code : Bc1Code, width, height, blocks.toSlice())
-        let decoded = expect Pixel.Image.decode(file.toSlice())
         let source  = expect readStoredBlocks(file.toSlice())
         Swag.require(source.data() == blocks.toSlice())
 
         var cook = TextureCook.create(true, .Bc7, linearLight: not normal)
         cook.candidate = normal ? .Bc5 : .Bc1
+        let decoded  = expect cook.decodePixels(file.toSlice())
         let kept     = expect cook.cook(decoded, blocks: ref source)
         let expected = expect cook.cook(decoded)
         Swag.require(kept.format == (variant == 2 ? TextureFormat.Bc7 : cook.candidate))
@@ -356,7 +356,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
                 continue
             }
 
-            // The Z of a file without one encodes to the same blocks as its zero blue.
+            // Stored XY and reconstructed Z agree with their respective sources.
             Swag.require(bytes[0 until blocks.count] == blocks.toSlice())
             Swag.require(bytes[blocks.count to ] == expected.levels[level].toSlice()[blocks.count to])
         }
@@ -592,6 +592,37 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
     let last = cooked.levels[1].toSlice()
     Swag.require(last.count == 24)
     Swag.require(last[0] == 128 and last[8] == 128 and last[16] == 230 and last[17] == 230)
+}
+
+// A BC5 source has only XY. Extend it before downsampling so opposite slopes
+// still widen the specular lobe when their filtered XY is neutral.
+#test
+{
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    for i in 16
+    {
+        image.pixels[4 * i]     = i % 2 == 0 ? 51 : 204
+        image.pixels[4 * i + 1] = 128
+        image.pixels[4 * i + 3] = 255
+    }
+
+    let blocks = expect Pixel.CompressedTextureSource.encode(image, .BC5)
+    let file   = storedBlocksFile(0x32495441, 4, 4, blocks.data())
+    var context = Streaming.DecodeContext{input: file.toSlice()}
+    var cook = TextureCook.create(false, .Bc7, linearLight: false)
+    cook.candidate = .Bc5
+    var cache: Cook.Cache
+    let decoded = expect decodeCooked(ref context, cook, ref cache, null)
+    let data = context.output.toSlice()[#sizeof(StreamedLevels) to]
+    Swag.require(decoded.format == .Bc5 and data.count == 3 * 24)
+    Swag.require(data[0 until 16] == blocks.data())
+    for level in 3
+    {
+        let plane = data[level * 24 + 16 until (level + 1) * 24]
+        Swag.require(plane[0] == plane[1] and plane[0] >= 229 and plane[0] <= 230)
+    }
+
+    Swag.require(data[48] == 128 and data[56] == 128)
 }
 
 // A failed Vulkan initialization leaves a normal CPU pack that a CPU renderer can read.

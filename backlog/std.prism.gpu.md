@@ -81,7 +81,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   pipelines for optional post-processing. A frame draws while both pipelines are queued with
   paused Vulkan lanes, then adopts them after the lanes resume. With the service absent or
   disabled, creation remains synchronous. The three paths produce the same output once ready.
-- Next: Extend the forwarding replay to deferred material work, streaming, screen space,
+- Progress: Screen-space effect preparation uses the same adoption service for fog,
+  final gather, and optional traced occlusion and shadows. A native fog replay checks that
+  a forwarding device draws while its pipelines are pending, enables both the compute
+  and graphics passes after adoption, and matches synchronous fog pass selection.
+- Next: Extend the forwarding replay to deferred material work, streaming,
   visibility, particles and traced scenes. Move the remaining portable choices behind focused
   capabilities and verify the fallbacks when each is absent.
 - Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a

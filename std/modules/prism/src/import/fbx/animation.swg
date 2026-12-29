@@ -269,14 +269,16 @@ private impl ClipBuilder
     {
         let graph = .graph
         .clip.name = graph.nameOf(stack)
+        // The base is the first layer of the stack, even when it is muted.
+        var isBase = true
         for layer in graph.childrenOf(stack) where graph.objects[layer.object].kind == .Layer
         {
-            if graph.integerProperty(layer.object, "Mute", 0)
+            if not graph.integerProperty(layer.object, "Mute", 0)
             {
-                continue
+                try .addLayer(layer.object, isBase)
             }
 
-            try .addLayer(layer.object)
+            isBase = false
         }
 
         .readCurvesAhead()
@@ -374,7 +376,7 @@ private impl ClipBuilder
     }
 
     // Reads `layer` as the next layer of the stack, with the curve of its share when it has one.
-    mtd addLayer(layer: u32) fail
+    mtd addLayer(layer: u32, isBase: bool) fail
     {
         let graph = .graph
         let blend = graph.integerProperty(layer, "BlendMode", 0)
@@ -382,7 +384,7 @@ private impl ClipBuilder
         {
             .object   = layer
             .percent  = graph.realProperty(layer, "Weight", 100)
-            .base     = me.layers.isEmpty()
+            .base     = isBase
             .replaces = blend != 0
         }
 

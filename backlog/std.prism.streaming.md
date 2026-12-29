@@ -1479,7 +1479,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the active tails. Compare whole tails and virtual parents at equal physical commitment.
 - Evidence: At one layer, before device alignment, each such tail takes 21,872 bytes
   in BC7 or 87,380 in RGBA8. Ten thousand cost about 208.6 or 833.3 MiB. The planner
-  accounts for tails before allocating finer levels.
+  accounts for tails before allocating finer levels. A refused base keeps its ready delivery
+  and remains pending for idle service. When the base working set exceeds the budget, that
+  image retries after four plans.
 - Progress: Image streaming counters expose the active tail bytes, the minimum
   including whole images and the deficit against the current image budget. The
   planner reserves the floor first and skips finer candidates when there is no

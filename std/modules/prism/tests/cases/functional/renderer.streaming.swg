@@ -1603,3 +1603,95 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(large.stage == .Complete and images.changes == 2,
                  "the first successful upload may still exceed its allowance")
 }
+
+// Two views need different mip tails. If the device refuses the second tail,
+// idle service keeps the first bound and reuses the already read second tail.
+#test
+{
+    var scene = texturedSquares(2, {})
+    for tint in [0_u32, 1]
+    {
+        let path = writeLevelsFile(tint)
+        addImageFile(ref scene, path)
+    }
+
+    defer
+    {
+        for file in scene.imageFiles
+        {
+            catch File.delete(file.path.toString())
+        }
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.shadows.enabled = false
+    renderer.setImageMemoryBudget(TailBytes)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var views: [2] RenderView
+    for ref view, index in views
+    {
+        view.view = renderer.createView()
+        view.target = expect gpu.createTarget({width: 32, height: 32})
+        view.camera.fit(squareBounds(cast(u32, index)))
+        view.settings = renderer.settings
+    }
+
+    defer
+    {
+        for view in views
+        {
+            gpu.destroyTarget(view.target)
+        }
+    }
+
+    renderer.setImageStreamingActive(0, true)
+    expect renderer.renderViews(ref world, views)
+    let first  = streamed(ref renderer, 0)
+    let second = streamed(ref renderer, 1)
+    Threading.waitUntil("the first camera receives its tail", func|renderer = ref renderer, first|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return first.residentBytes == TailBytes
+    })
+    let original = renderer.colorTextures[0]
+
+    renderer.setImageStreamingActive(1, true)
+    device.textureDenials = 64
+    expect renderer.renderViews(ref world, views)
+    Swag.require(first.demand != UnseenDemand and second.demand != UnseenDemand)
+    let images = unwrap renderer.imageStreaming
+    Threading.waitUntil("the second camera's tail is ready for upload", func|renderer = ref renderer, images, second, device = ref device|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return device.textureDenials < 64 and second.tailFirst < second.requests.count and
+               images.loader.state(second.requests[second.tailFirst]) == .Ready
+    })
+
+    let remaining = device.textureDenials
+    let read = images.loader.stats().bytesRead
+    for _ in 24
+    {
+        Swag.require(expect renderer.serviceStreaming(), "the pending base still needs service")
+    }
+
+    let denied = remaining - device.textureDenials
+    Console.printf("impossible tail floor: % denials in 24 service passes, % repeated read bytes\n", denied, images.loader.stats().bytesRead - read)
+    Swag.require(denied > 0 and denied <= 6, "a refused tail retries with intervening service passes")
+    Swag.require(not renderer.isStreamingSettled() and images.loader.stats().bytesRead == read)
+    Swag.require(renderer.colorTextures[0].id == original.id and first.residentBytes == TailBytes and second.residentBytes == 0)
+    Swag.require(renderer.imageStreamingStats().budgetDeficit == TailBytes)
+
+    device.textureDenials = 0
+    for _ in 4 where not second.residentBytes
+    {
+        discard expect renderer.serviceStreaming()
+    }
+
+    Swag.require(second.residentBytes == TailBytes)
+    Swag.require(images.loader.stats().bytesRead == read)
+    Swag.require(renderer.colorTextures[0].id == original.id and renderer.imageStreamingStats().resident == 2 * TailBytes)
+}

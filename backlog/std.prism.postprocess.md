@@ -463,6 +463,22 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The requested cycle is eight times the pixel ratio rounded up. At 960×540 into 4K the
   64-phase cap halves the nominal 128 phases to four internal samples per output pixel on average
   per cycle.
+- Evidence: Filling all 64 strata of the capped cycle with a reordered Sobol sequence improved
+  a horizontal camera pan over vertical wires but increased error on horizontal wires in a
+  diagonal turn. Keep the centered Halton sequence and measure additional camera paths before
+  changing the order.
+- Progress: During a camera rotation, the upscaler broadens the confidence footprint below
+  the render scale where the jitter cycle reaches its cap. It reuses the same samples and history.
+- Evidence: In a 192 × 108 to 768 × 432 Vulkan replay, mean display RGB error against a 3×
+  reference fell by 5.1–7.1% over the turning frames in the three wire panels. Consecutive-frame
+  differences after stopping fell by 23–26%. The 40-frame stationary control at 25% scale and
+  the 40-frame camera turn at 50% scale match their baselines pixel for pixel.
+  The separate 480 × 270 fence regression measures 11.63 to 11.10 display levels against
+  its 3× reference at 25% scale.
+- Cost: In four paired lavapipe runs of 40 frames at 25% scale, median paired changes were
+  −2.7% in temporal upscaling and +0.2% for the whole frame. The paired p95 changes were −6.1%
+  and −6.0%. Two paired 50% runs had median-time changes of +1.6% for temporal upscaling and
+  +2.5% for the frame. The 25% frame medians varied from −21.5% to +11.8% between pairs.
 - Evidence: native TAA now uses the upscaler's depth and motion test on contrasted receivers
   uncovered by moving foreground geometry. The moving-bar Vulkan fixture keeps its original
   per-phase limit and measures mean contrast 0.3770 in fast motion against 0.3789 at rest.

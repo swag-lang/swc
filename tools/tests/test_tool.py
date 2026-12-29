@@ -315,6 +315,24 @@ class ToolTests(unittest.TestCase):
                 path = Path(tool.option_value(stage.command, (option,), ''))
                 self.assertTrue(path.is_relative_to(isolated / folder))
 
+    def test_filter_selects_matching_source_directories_only(self):
+        for directory in ('native', 'errors/native/owning'):
+            path = self.root / 'tests' / directory
+            path.mkdir(parents=True)
+            (path / 'shared.swg').touch()
+            (path / (path.name + '.swg')).touch()
+
+        def selected(*options):
+            self.invoke(['unittests', 'native', *options])
+            return [stage.name for stage in self.stages]
+
+        self.assertEqual(selected('--file-filter', 'native.swg'), ['native'])
+        self.assertEqual(selected('-ff=owning.swg'), ['errors-native-owning'])
+        self.assertEqual(selected('--file-filter', 'shared'), ['native', 'errors-native-owning'])
+        self.assertEqual(selected('-ff', 'shared', '--file-filter', 'owning'), ['errors-native-owning'])
+        # Let the compiler diagnose an empty selection.
+        self.assertTrue(selected('--file-filter', 'absent.swg'))
+
     def test_expected_error_sema_corpus_keeps_one_worker(self):
         for worker_option in (['--num-cores', '3'], ['-j', '2'], ['--num-cores=3']):
             self.invoke(['unittests', 'dm', 'sema', '-bc', 'devmode', *worker_option])

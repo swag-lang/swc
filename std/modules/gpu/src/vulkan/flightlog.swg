@@ -11,6 +11,7 @@ struct VulkanSubmissionTrace
     lists:      u64
     commands:   u64
     passes:     String
+    truncated:  bool
 }
 
 struct VulkanFlightLog
@@ -22,7 +23,8 @@ struct VulkanFlightLog
 
 impl VulkanFlightLog
 {
-    const Capacity = 128_u64
+    const Capacity     = 128_u64
+    const MaxPassBytes = 2048_u64
 
     mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string)
         where ends .entries
@@ -38,10 +40,16 @@ impl VulkanFlightLog
         entry.value      = value
         entry.lists      = lists.count
         entry.commands   = 0
+        entry.truncated  = false
         entry.passes.clear()
         if not lists.count
         {
-            entry.passes.append(operation)
+            entry.truncated = operation.count > MaxPassBytes
+            if not entry.truncated
+            {
+                entry.passes.append(operation)
+            }
+
             return
         }
 
@@ -49,20 +57,26 @@ impl VulkanFlightLog
         for list in lists
         {
             entry.commands += list.commands.count
+            if entry.truncated
+            {
+                continue
+            }
+
             let name = list.passName.count ? list.passName : "unlabelled"
             if name == previous
             {
                 continue
             }
 
-            previous = name
-            if entry.passes.count >= 2048 or name.count > 2048
+            let separator = entry.passes.count ? 2_u64 : 0_u64
+            if entry.passes.count + separator + name.count > MaxPassBytes
             {
-                entry.passes.append(" ...")
-                break
+                entry.truncated = true
+                continue
             }
 
-            if entry.passes.count
+            previous = name
+            if separator
             {
                 entry.passes.append(", ")
             }
@@ -77,12 +91,18 @@ impl VulkanFlightLog
         for i in count
         {
             let entry = ref .entries[(.next - count + i) % Capacity]
-            report.appendFormat("queue % value % lists % commands % passes %\n",
+            report.appendFormat("queue % value % lists % commands % passes %",
                                 entry.queueIndex,
                                 entry.value,
                                 entry.lists,
                                 entry.commands,
                                 entry.passes)
+            if entry.truncated
+            {
+                report.append(" ...")
+            }
+
+            report.append("\n")
         }
     }
 }

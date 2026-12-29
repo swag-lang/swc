@@ -85,6 +85,17 @@ const WideStage   = #run fillStage(64)
                  reloaded.words[words.count - 1] == words[words.count - 1])
     Swag.require(cache.stats().compiled == 1)
 
+    // A diagnostic name can describe the same stage when it is used as a fallback.
+    let alternate = cache.find({text: source.text, stage: .Compute, fileName: "fallback-compute"})
+    Swag.require(alternate.origin == .Found and alternate.words.count == stored.count)
+    for word, index in stored
+    {
+        Swag.require(word == alternate.words[index])
+    }
+
+    Swag.require(cache.find({text: source.text, stage: .Fragment}).origin == .Missing)
+    Swag.require(cache.stats().compiled == 1)
+
     // Another text is another shader, and the ends of its lines do not count.
     Swag.require(cache.find({text: WideStage, stage: .Compute}).origin == .Missing)
     var crlf: String = NarrowStage
@@ -145,6 +156,6 @@ func writeShaderFile(directory: string, name: string, text: string)
     var third: ShaderCache
     third.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compile: false})
     Swag.require(not third.canCompile() and third.toolchain() == toolchain)
-    let words = expect third.load(source)
+    let words = expect third.load({text: source.text, stage: .Compute, fileName: "fallback-compute"})
     Swag.require(words[0] == Gpu.Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)
 }

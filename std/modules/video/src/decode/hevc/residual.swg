@@ -258,7 +258,7 @@ impl Decoder
                 base = .significanceContextBase(ref codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, ref pattern)
             }
 
-            let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
+            let contexts: [..] const u8 = SigCtxScan[pattern, scanIdx]
             let flagBase = CtxSigCoeffFlag + base
             if codedFlags and singleContext
             {
@@ -273,7 +273,7 @@ impl Decoder
             }
             else if codedFlags
             {
-                significant = .cabac.decisionRun(flagBase, contexts + 1, codedFlags - 1, significant)
+                significant = .cabac.decisionRun(flagBase, contexts[1 until codedFlags], significant)
 
                 // A sub-block coded without any other coefficient has its first one.
                 var hasFirst = 1_u32

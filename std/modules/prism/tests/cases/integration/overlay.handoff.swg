@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Gpu.Vulkan
+using Core, Core.Math, Core.Threading, Gpu.Vulkan
 
 private struct ReadHostBuffer
 {
@@ -250,6 +250,106 @@ func failSecondGraphSubmit(queue: VkQueue, count: u32, infos: maybe [*] const Vk
     }
 
     return (unwrap g_RealGraphSubmit)(queue, count, infos, fence)
+}
+
+struct HostWaitOverlay
+{
+    buffer: BufferHandle
+    ready:  SubmitTicket
+}
+
+impl IRenderOverlay for HostWaitOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let input = graph.importBufferAfter("host queue dependency", .buffer, .ready)
+        let pass = graph.addScreenDraw("after the host submission", me)
+        graph.use(pass, input, .StorageRead)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for HostWaitOverlay
+{
+    mtd impl record(_: *CommandList) {}
+}
+
+// The host can retire a failed view's accepted GPU work and stop after this batch.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let primary = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(primary)
+    let secondary = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(secondary)
+    let input = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(input)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    var views: [2] RenderView = [
+        {view: renderer.createView(), target: primary, camera, settings},
+        {view: renderer.createView(), target: secondary, camera, settings}]
+
+    // Warm up the same view so the next native submissions belong to the frame graph.
+    var prior: [1] ViewSubmission
+    expect renderer.renderViews(ref world, [views[0]], prior)
+    expect prior[0].waitForUses(gpu)
+    Swag.require(prior[0].status == .Submitted and expect prior[0].pollReady(gpu))
+
+    var release = Barrier.ofBuffer(input, .AnyRead, .AnyRead)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    var producer: CommandList
+    producer.barrier(release)
+    let lists: [1] *const CommandList = [ref producer]
+    let ready = expect gpu.submit({queue: .Transfer, lists})
+    let before = device.graphicsTicket().value
+    var overlay = HostWaitOverlay{input, ready}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    views[0].overlays = overlays
+
+    var reports: [2] ViewSubmission
+    var graph: TaskGraph
+    discard expect renderer.scheduleViews(ref graph, ref world, views, reports)
+    scope
+    {
+        g_GraphSubmitCount = 0
+        let submit = Gpu.Diagnostics.exchangeQueueSubmitEntry(device, ref failSecondGraphSubmit)
+        g_RealGraphSubmit = submit
+        defer discard Gpu.Diagnostics.exchangeQueueSubmitEntry(device, submit)
+        requireError(try graph.run(), ResultError)
+        Swag.require(g_GraphSubmitCount == 2)
+    }
+
+    let failed = ref reports[0]
+    Swag.require(failed.status == .Failed and failed.serial == prior[0].serial + 1)
+    let accepted = failed.tickets[cast(u32, QueueKind.Graphics)]
+    Swag.require(accepted.isValid() and accepted.value > before and accepted.value == device.graphicsTicket().value)
+    Swag.require(reports[1].status == .Skipped and reports[1].serial == 0)
+    for ticket in reports[1].tickets
+    {
+        Swag.require(not ticket.isValid())
+    }
+
+    Swag.require(not (expect failed.pollReady(gpu)))
+    expect failed.waitForUses(gpu)
+    Swag.require(gpu.isComplete(accepted))
+    Swag.require(not (expect failed.pollReady(gpu)))
+    expect gpu.wait(ready)
+    renderer.destroyView(views[0].view)
+    renderer.destroyView(views[1].view)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
 struct ClearRetryTextures { transient, history: GraphResource }

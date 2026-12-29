@@ -49,6 +49,18 @@ Keep the handles and targets across frames. Submit the current cameras and setti
 frame. Supply the views' settings to [[Prism.Renderer.upload]] when they use traced passes
 so that Prism can prepare one shared traced scene.
 
+## Set display and simulation clocks
+
+Take a [[Prism.RenderViewClockSample]] when the host prepares a view. Keep the last submitted
+sample for each view. [[Prism.RenderViewClockSample.elapsedSince]] gives the elapsed durations
+for `RenderView.timing`, including time since the last draw when a view skips ticks. For a first
+draw or after a camera cut, use the current sample as the baseline.
+
+A fixed-step host can draw twice at the same simulation time. The display clock still advances
+and the simulation duration is zero. When the host catches up, the next draw receives the total
+simulation time that has elapsed. Update each baseline after its own [[Prism.ViewSubmission]]
+reports `.Submitted`, including submissions from a batch with a later failure.
+
 ## Use a view as a material texture
 
 Create a sampled RGBA8 target for the camera feed. Bind that target through

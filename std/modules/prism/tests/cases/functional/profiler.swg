@@ -286,9 +286,24 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(Math.abs(stats.criticalPathMs - (stats.jobsMs + stats.gpuMs)) < 1e-9)
 
     // The graph marks its phases, and the recording of each live pass as a job of the recording.
-    let record = stats.jobs[1]
-    Swag.require(stats.jobs[0].name == "compile graph" and record.name == "record")
-    Swag.require(stats.jobs[2].parent == 2 and stats.jobs[3].parent == 2)
+    let compile = stats.jobs[0]
+    Swag.require(compile.name == "compile graph" and not compile.parent)
+    let phases = ["select graph queues", "prune graph passes", "find transient lifetimes",
+                  "bind graph and build barriers", "lay out command lists"]
+    var previousEnd = compile.startMs
+    for name, index in phases
+    {
+        let phase = stats.jobs[index + 1]
+        Swag.require(phase.name == name and phase.parent == 1)
+        Swag.require(phase.startMs >= previousEnd and phase.endMs <= compile.endMs)
+        previousEnd = phase.endMs
+    }
+
+    let recording = phases.count + 1
+    let record    = stats.jobs[recording]
+    Swag.require(record.name == "record" and not record.parent)
+    Swag.require(stats.jobs[recording + 1].parent == recording + 1 and
+                 stats.jobs[recording + 2].parent == recording + 1)
     Swag.require(stats.jobs[stats.jobs.count - 1].name == "submit")
     gpu.destroyTarget(display)
 }

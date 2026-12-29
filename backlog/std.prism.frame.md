@@ -4,30 +4,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 [Prism backlog](std.prism.md)
 
-### std.prism.frame.001 — Let a game host submit a frame on its own device
-
-- Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Trace an accepted request through a partial native submission when the host stops
-  sending requests, including the terminal failure and work the host can still retire.
-- Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
-  is internal and may run on a later call. View.request updates the latest wanted frame.
-- Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
-  CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
-  and retire partial work with waitForUses without another render request. Tests distinguish
-  skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
-  Scheduled batches initialize reports after their predecessors, including when a predecessor
-  cancels the batch. A host graph checks that reusing a slice preserves the first batch's
-  report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
-  A rejected schedule preserves the tickets the host still needs from the preceding batch.
-  A headless Vulkan host submits the latest of two queued requests and takes one borrowed
-  frame with that serial. A subsequent accepted failure reports its serial and error in
-  View.status without publishing an image. View.takeFrame returns zero for completions
-  that supply no CPU image, including a borrowed frame or a failed readback.
-- Done when: A host submits and observes a frame without a Prism-owned window or calls into
-  renderer internals. Every accepted serial has one terminal outcome even when no later frame
-  arrives. Retain the standalone and synchronous paths with matching output.
-- Related: std.prism.058, std.prism.frame.005, std.prism.frame.007
-
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
 - Tags: #design #test #rendering #api #3d
@@ -42,6 +18,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The functional replay matches exposure, fade progress and fog drift at 30, 60 and 120 Hz,
   including skipped views, slow simulation and a pause. Vulkan confirms that a paused view
   can adapt its exposure beside another view that holds its exposure and fog.
+- Progress: `RenderViewClockSample.elapsedSince` computes the delays from a host's display and
+  simulation samples in double precision. The fixed-step replay renders some simulation ticks
+  twice at 120 Hz, skips draws in the slower views, and derives each duration from its previous
+  submitted sample. Backward, nonfinite and overflowing durations are rejected.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
@@ -186,7 +166,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
   graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
-  live accesses even when an older version is dead.
+  live accesses even when an older version is dead. The liveness fixture covers a diagnostic
+  after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
+  replacement as its producer. An earlier live reader keeps the earlier producer.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -255,7 +237,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched at 128, 512 and 2,048 resources for all three layouts. A graph test checks reuse
   at offset zero and two adjacent placements in the gap before a higher live range.
 - Evidence: beginExecution still compiles each execution. Existing pools and memory requirement
-  caches reuse allocations and descriptions.
+  caches reuse allocations and descriptions. The profiler measures six child phases under
+  `compile graph`, including queue selection and pruning separately from binding and barriers.
+  In the 8,192-body host recording replay with three workers, median compilation was 4.60 µs
+  for the main view and 7.03 µs for the secondary view, with p95 of 5.83 and 8.61 µs.
+  Combined binding and barrier planning took 1.12 and 2.28 µs in the median. Queue selection
+  and pruning each took less than 0.25 µs in the median for either view.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -444,24 +431,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002
-
-### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
-
-- Tags: #feature #test #concurrency #api #3d
-- Progress: WorldHandoff.deliver waits for the reader to apply the final state even when both
-  packets are occupied. Detaching or closing the view cancels the wait; callers can also
-  cancel a standalone reader. Concurrency fixtures check receipt after a final removal and
-  cancellation during back pressure.
-  WorldHandoff.deliverFrame uses the same wait for the final paired world and view inputs.
-  A two-thread fixture checks the final tick, camera and placement after draining two older
-  packets. Cancelling the producer's wait leaves an already published final tick readable.
-- Progress: a recording-device minimap test queues two older ticks and replaces its render
-  mirror while the final delta waits. Receipt requires a full resend and happens before any
-  render submission. The presenter sees the final serial once, after its graphics ticket
-  completes, without another producer update.
-- Next: Measure receipt, rendering and presentation separately in a native host minimap
-  while the simulation is stopped, with and without replacing the render mirror.
-- Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
 
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs
 

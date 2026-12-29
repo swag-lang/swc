@@ -252,11 +252,10 @@ using Core, Gui, Pixel
         path.addItem("sample.cpp", hasArrow: false)
         bar.address.refreshPath()
         path.layout()
-        Swag.require(path.overflowAlways and path.overflowIcon == .PathRoot)
-        Swag.require(path.items[0].bodyRect.x >= path.themeMetrics().control_DialogHeight)
-        let rect = path.surfaceRect()
-        var point = Math.Point{rect.x + path.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
-        Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == path)
+        Swag.require(path.items[0].bodyRect.x == path.clientRect().x)
+        let home = bar.form.home
+        let hit  = home.surfaceRect().center()
+        Swag.require(host.surfaceWnd.windowAt(hit.x, hit.y) == home)
         var inspected: bool
         host.app.sigFrame += func|host = ref host, ref inspected|(_)
         {
@@ -275,8 +274,7 @@ using Core, Gui, Pixel
             }
         }
 
-        host.surface.surfaceToScreen(ref point)
-        host.click(point)
+        host.clickWnd(home)
         host.app.sigFrame.clear()
         Swag.require(inspected)
     }

@@ -596,8 +596,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   and atomics require a graph write. A test reproduces an omitted compute pass under a read-only
   declaration and checks rejection and retry. The Vulkan texture handoff exercises the same check
   on a fragment stage with a caller-owned sampled texture.
-- Next: Add explicit conservative scopes for indirect descriptor accesses. Extend the check to
-  raster material extensions and specify layout, capability, fallback and invalidation requirements.
+- Progress: An overlay can supply all candidates for a compiler-described indirect descriptor.
+  Each candidate needs an access covering the operations of its table. Direct push-constant
+  bindings are checked in the same shader. Resource tables omitted by the compiler still fail
+  validation. Native Vulkan covers a transfer-fed sampled image, missing scope and successful retry.
+- Next: Extend the check to raster material extensions and specify layout, capability, fallback
+  and invalidation requirements.
 - Evidence: Custom passes can introduce resource dependencies that the built-in shader set never
   exercises.
 - Done when: An undeclared write is diagnosed before recording. Unknown indirect access requires

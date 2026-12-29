@@ -318,12 +318,16 @@ impl OverlayGraph
     // descriptor with the imported resource it views. Keep both alive through the submission as
     // for other overlay resources. Call for each stage and argument set the pass will record.
     // The push block can also hold bytes read only by other stages of the pipeline.
+    // For an indirect index, provide every live descriptor it can select in `indirectBindings`.
+    // The caller constrains the shader to those descriptors. The graph checks that each one
+    // has a declared access covering all indirect operations on its table.
     //
     // A storage read accepts StorageRead or StorageWrite. A storage write or atomic update needs
     // StorageWrite. A sampled image needs a call to [[Prism.OverlayGraph.sample]]. Samplers have
-    // no graph dependency. Fails when the metadata is incomplete or uses an unsupported table.
+    // no graph dependency. Fails when the metadata omits a table or the pass cannot access it.
     mtd const validateShaderAccess!{P}(pass: OverlayPass, shader: *const Swag.ShaderCode, push: *const P,
-                                      bindings: [..] const OverlayShaderBinding) fail
+                                      bindings: [..] const OverlayShaderBinding,
+                                      indirectBindings: [..] const OverlayShaderBinding = []) fail
     {
         try .validate()
         if .passAccessFault(pass) != .None
@@ -337,7 +341,7 @@ impl OverlayGraph
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' cannot use shader '%' of this stage", name, shader.name))}
         }
-        if not shader.hasResourceInfo or shader.constantSize > #sizeof(P)
+        if (not shader.hasResourceInfo and not shader.hasResourceTableInfo) or shader.constantSize > #sizeof(P)
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' requires complete resource metadata and enough push bytes for shader '%'", name, shader.name))}
         }
@@ -354,16 +358,29 @@ impl OverlayGraph
             case .Image:                              kind = .StorageTexture
             }
 
-            let offset = cast(u64, resource.descriptorOffset)
-            if resource.set != 0 or resource.binding != cast(u32, kind) or kind == .StorageTexture or offset + #sizeof(u32) > bytes.count
+            let offset   = cast(u64, resource.descriptorOffset)
+            let indirect = shader.hasResourceTableInfo and resource.descriptorOffset == Swag.U32.Max
+            if resource.set != 0 or resource.binding != cast(u32, kind) or kind == .StorageTexture or
+               (not indirect and offset + #sizeof(u32) > bytes.count)
             {
                 fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' uses an unsupported descriptor at set %, binding %, push offset %",
                                                                               name, shader.name, resource.set, resource.binding, offset))}
             }
 
-            let index  = Slice.loadAt!{u32}(bytes, offset)
+            if kind == .Sampler
+            {
+                continue
+            }
+
             let writes = (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
-            if kind == .Sampler or (not index and not writes)
+            if indirect
+            {
+                try .validateIndirectShaderAccess(pass, shader.name, kind, writes, indirectBindings)
+                continue
+            }
+
+            let index = Slice.loadAt!{u32}(bytes, offset)
+            if not index and not writes
             {
                 continue
             }
@@ -371,19 +388,13 @@ impl OverlayGraph
             var matched, declared = false
             for binding in bindings where binding.descriptor.kind == kind and binding.descriptor.index == index
             {
-                if matched or not binding.descriptor.isValid() or binding.declaration != .declaration or
-                   not binding.resource.isValid() or binding.resource.id > .graph.resources.count
+                if matched or not .validShaderBinding(binding)
                 {
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' has an invalid or duplicate binding for descriptor %", name, shader.name, index))}
                 }
 
-                matched = true
-                let entry = ref .graph.resources[binding.resource.id - 1]
-                if (kind == .Buffer and entry.kind == .Buffer) or (kind == .Texture and entry.kind == .Texture)
-                {
-                    declared = .hasShaderAccess(pass, binding.resource, kind == .Texture ? GraphUsage.Sampled : .StorageWrite) or
-                               (kind == .Buffer and not writes and .hasShaderAccess(pass, binding.resource, .StorageRead))
-                }
+                matched  = true
+                declared = .hasShaderBindingAccess(pass, binding.resource, kind, writes)
             }
 
             if not declared
@@ -393,6 +404,54 @@ impl OverlayGraph
                                                                               name, shader.name, access, index, resource.binding, offset))}
             }
         }
+    }
+
+    private mtd const validateIndirectShaderAccess(pass: OverlayPass, shader: string, kind: DescriptorKind, writes: bool,
+                                                   bindings: [..] const OverlayShaderBinding) fail
+    {
+        let name = .passName(pass)
+        var found = false
+        for binding in bindings where binding.descriptor.kind == kind
+        {
+            found = true
+            let index = binding.descriptor.index
+            if not .validShaderBinding(binding)
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' indirect scope uses descriptor % in binding % without a live binding in this declaration",
+                                                                              name, shader, index, cast(u32, kind)))}
+            }
+
+            if not .hasShaderBindingAccess(pass, binding.resource, kind, writes)
+            {
+                let access = writes ? "write" : "read"
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' indirect % of descriptor % in binding % has no matching graph access",
+                                                                              name, shader, access, index, cast(u32, kind)))}
+            }
+        }
+
+        if not found
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' needs an indirect scope for binding %",
+                                                                          name, shader, cast(u32, kind)))}
+        }
+    }
+
+    private mtd const validShaderBinding(binding: OverlayShaderBinding)->bool
+    {
+        return binding.descriptor.isValid() and binding.declaration == .declaration and
+               binding.resource.isValid() and binding.resource.id <= .graph.resources.count
+    }
+
+    private mtd const hasShaderBindingAccess(pass: OverlayPass, resource: GraphResource, kind: DescriptorKind, writes: bool)->bool
+    {
+        let entry = ref .graph.resources[resource.id - 1]
+        if kind == .Texture
+        {
+            return entry.kind == .Texture and .hasShaderAccess(pass, resource, .Sampled)
+        }
+
+        return entry.kind == .Buffer and (.hasShaderAccess(pass, resource, .StorageWrite) or
+                                         (not writes and .hasShaderAccess(pass, resource, .StorageRead)))
     }
 
     private mtd const hasShaderAccess(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)->bool

@@ -1423,7 +1423,7 @@ impl VulkanEncoder
                 fail Errors.BadParameterError{"a texture pass with borrowed depth requires a pipeline with depth writes disabled"}
             }
 
-            let variant = try device.lockedVariant(pipeline, .passFormats, .passSamples, .passDepth)
+            let variant = try device.drawVariant(pipeline, .passFormats, .passSamples, .passDepth)
             if variant != .bound
             {
                 device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
@@ -1732,8 +1732,16 @@ impl VulkanDevice
 
     // Returns the variant of `pipeline` for a pass of these formats, for a translation that may run
     // beside others.
-    mtd lockedVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
+    mtd drawVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
+        // The prebuilt entry remains valid while the submitted lists record. Other formats
+        // can grow the variant array, so their lookup and creation still share the lock.
+        let ready = ref pipeline.prebuiltVariant
+        if ready.pipeline != cast(VkPipeline, 0) and ready.samples == samples and ready.depth == depth and ready.colors == colors
+        {
+            return ready.pipeline
+        }
+
         Sync.scopedLock(ref .encodeLock)
         return try .variant(pipeline, colors, samples, depth)
     }

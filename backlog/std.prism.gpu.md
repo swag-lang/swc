@@ -124,12 +124,19 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.014 — Measure native command translation and remove avoidable lock contention
 
 - Tags: #optim #concurrency #gpu
-- Next: Instrument submitForPresentation, lockedVariant and passView separately from portable
-  recording. Sweep 1,023, 1,024 and 1,025 commands over 1, 2, 4, 8 and 16 lists with busy game
-  workers. Measure serial preparation, encodeLock hold and wait, variant search, creation and
-  pool resets.
-- Evidence: The parallel native path depends on list count and a command threshold. Variant
-  lookup and pass view creation share a lock.
+- Progress: A pipeline publishes its first prebuilt attachment variant with its shader
+  modules. The matching color formats, sample count and depth mode can bind without
+  taking the encoder lock. Other formats still share one lookup and creation and carry
+  through shader replacement and retirement.
+- Validation: A Lavapipe replay alternates pipeline bindings across one to sixteen lists
+  at 1,023, 1,024, 1,025 and 8,192 commands. In 240 warmed samples per build at each
+  setting, median submit time at 8,192 commands fell from 338 to 283 µs for four lists and
+  from 346 to 301 µs for eight. Their p95 fell from 965 to 754 µs and 800 to 677 µs.
+  Near the parallel threshold, median changes ranged from −9 to +5 µs. A Vulkan test
+  shares an initially missing attachment variant among concurrent lists and checks both
+  formats after cold creation and reuse.
+- Next: Measure pass-view lookup and creation, native translation and pool resets during
+  a representative frame replay with competing game workers and physical Vulkan hardware.
 - Done when: Compare pre-resolved views and indexed variants with the baseline, and per-worker
   versus per-list pools. Select the policy by end-to-end p95/p99 and retained memory. Check
   ordering, single creation per key, failure cleanup and matching captures at every boundary.

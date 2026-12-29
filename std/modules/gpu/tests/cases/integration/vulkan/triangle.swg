@@ -317,6 +317,60 @@ func paintColor(push: PaintPush)->F32x4 => push.color
     Swag.require(device.stats().validationMessages == 0)
 }
 
+// A prebuilt attachment variant can be bound while two other lists first request
+// a different format. The on-demand format is created once and both render correctly.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    device.parallelCommands = 0
+    let gpu: IDevice = device
+    let pipeline = expect gpu.createPipeline({shaders: {Swag.shaderOf(placeTriangle), Swag.shaderOf(paintColor)},
+                                               cullMode: .None, depthTest: false,
+                                               attachments: {color: .Rgba8, samples: 1}})
+    defer gpu.destroyPipeline(pipeline)
+
+    const Size = 8_u32
+    const Formats = [TextureFormat.Rgba8, .Rgba8Srgb, .Rgba8Srgb, .Rgba8]
+    var targets: [Formats.count] TargetHandle
+    var commands: [Formats.count] CommandList
+    var lists: Array!{*const CommandList}
+    defer
+    {
+        for target in targets
+        {
+            gpu.destroyTarget(target)
+        }
+    }
+
+    for format, index in Formats
+    {
+        targets[index] = expect gpu.createTarget({width: Size, height: Size, format})
+        let list = ref commands[index]
+        list.beginPass(targets[index], {0, 0, 1, 1})
+        list.setPipeline(pipeline)
+        list.setPushConstants(PaintPush{[1, 0, 0, 1]})
+        list.draw(3)
+        list.endPass()
+        lists.add(list)
+    }
+
+    let before = device.stats().variantMisses
+    expect gpu.wait(expect gpu.submit({lists: lists.toSlice()}))
+    Swag.require(device.stats().variantMisses == before + 1)
+    expect gpu.wait(expect gpu.submit({lists: lists.toSlice()}))
+    Swag.require(device.stats().variantMisses == before + 1)
+    for target in targets
+    {
+        let readback = expect gpu.readTargetTexels(target)
+        let center = ((Size / 2) * Size + Size / 2) * 4
+        Swag.require(readback.bytes[center] == 255 and readback.bytes[center + 2] == 0)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A single indirect draw may ignore its stride. A counted draw clamps a larger GPU count.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

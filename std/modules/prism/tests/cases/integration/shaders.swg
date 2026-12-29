@@ -149,9 +149,16 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     releasePipeline(gpu, red)
 
     let blocking = gpu.stats().blockingCompiles
-    let pipeline = expect createCover(gpu, PaintSwag, RedFragment)
-    Swag.require(gpu.stats().fallbackPipelines == 1)
-    Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
+    let lanes = gpu.pipelineConcurrency()
+    var pipeline: PipelineHandle
+    scope
+    {
+        gpu.setPipelineConcurrency(0)
+        defer gpu.setPipelineConcurrency(lanes)
+        pipeline = expect createCover(gpu, PaintSwag, RedFragment)
+        Swag.require(gpu.stats().fallbackPipelines == 1)
+        Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Red)
+    }
 
     // The pipeline drew in a format its description did not state: the cook thread adds that
     // variant before the swap.

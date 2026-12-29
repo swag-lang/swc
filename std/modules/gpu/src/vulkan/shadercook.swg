@@ -819,6 +819,11 @@ impl VulkanDevice
         {
             discard try .createVariant(pipeline, format.colors, format.samples, format.depth)
         }
+
+        if pipeline.variants.count
+        {
+            pipeline.prebuiltVariant = pipeline.variants[0]
+        }
     }
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on a

@@ -254,6 +254,32 @@ private impl Emitter
         return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
     }
 
+    // A running minimum or maximum tends to change fewer lanes on each pass. Testing the
+    // mask avoids a memory transaction even when the processor would issue an empty store.
+    mtd updatesExtreme(op: *const VectorOp)->bool
+    {
+        let ops  = .body.vectorOps.storage()
+        let test = ref ops[op.c]
+        if test.shape != .Binary or test.code.opcode != vectorCodeOf(.LtS, op.type).opcode
+        {
+            return false
+        }
+
+        let other = test.a == op.a ? test.b : test.b == op.a ? test.a : NoValue
+        if other == NoValue or ops[other].shape != .Load or ops[other].address == NoValue
+        {
+            return false
+        }
+
+        let a = .body.addresses[op.address]
+        let b = .body.addresses[ops[other].address]
+        return a.kind == b.kind and
+               a.base == b.base and
+               a.index == b.index and
+               a.scale == b.scale and
+               a.disp == b.disp
+    }
+
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -280,6 +306,23 @@ private impl Emitter
         {
             .emitNarrowStore(op, registers, mem)
             return
+        }
+
+        // When the first half changes, issue both masked stores without a second test.
+        var empty = 0_u32
+        if registers == 2 and
+           op.shape == .Store and
+           op.c != NoValue and
+           not op.imm and
+           .updatesExtreme(op)
+        {
+            let first  = ops[op.c].register(0)
+            let second = ops[op.c].register(1)
+            asm.vex(true, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
+            let active = asm.skipIf(.NotEqual)
+            asm.vex(true, .P66, .Op0F38, 0x17, second, NoReg, regOperand(second))
+            empty = asm.skipIf(.Equal)
+            asm.bind(active)
         }
 
         for c in registers
@@ -365,6 +408,10 @@ private impl Emitter
                 {
                     let mask = ops[op.c].register(c)
                     asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                    if empty and c == 1
+                    {
+                        asm.bind(empty)
+                    }
                 }
                 else
                 {

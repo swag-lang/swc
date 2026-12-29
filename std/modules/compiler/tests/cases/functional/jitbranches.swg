@@ -212,6 +212,25 @@ private func checkShape!{T}(shape: Shape, loop: Loop)
             Swag.require(into[i] == wanted[i], Format.toString("shape % count % element %", shape, count, i).toString())
         }
     }
+
+    // Empty masks before and after a single active lane must skip only their own store.
+    if shape == .Store or shape == .LongStore
+    {
+        for active in Count
+        {
+            var into: [Count] T
+            for i in Count
+            {
+                from[i] = i == active ? cast(T, -1) : Guard
+            }
+
+            discard loop(ref from, ref into, Count - 1)
+            for i in Count
+            {
+                Swag.require(into[i] == (i == active and i < Count - 1 ? cast(T, -1) : 0))
+            }
+        }
+    }
 }
 
 // The iterations of a loop with conditions work on vectors when what they skip can be masked.

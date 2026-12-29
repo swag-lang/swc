@@ -36,6 +36,14 @@ private func meanValue(image: Pixel.Image, x, y: s32)->Vector4
     return result / 25
 }
 
+// Publishes a known color without depending on the streaming scheduler's mip choices.
+private func publishColor(gpu: IDevice, renderer: *Renderer, pixels: [4] u8)
+{
+    let texture    = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8Srgb, mipmaps: false}, pixels)
+    let descriptor = expect gpu.createTextureDescriptor(texture)
+    renderer.swapImageTextures(0, [ImageReplacement{texture, descriptor}, {}])
+}
+
 // A mature broad reflection changes when the new color reaches its rays.
 // The neighboring reflector keeps accumulating the same unmoved panel.
 #[Swag.TestTag("integration.renderer.vulkan.streamedreflectionhistory")]
@@ -78,11 +86,12 @@ private func meanValue(image: Pixel.Image, x, y: s32)->Vector4
     scene.nodes.add(Node{mesh: 2})
     scene.roots.add(2)
 
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
     renderer.settings = cpuRenderSettings()
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.reflections = {enabled: true, resolution: .Full, samples: 8}
     expect renderer.upload(ref scene)
+    publishColor(gpu, ref renderer, [0, 230, 0, 255])
     var world: RenderWorld
     world.extract(ref scene)
     const Width  = 128_u32
@@ -90,15 +99,9 @@ private func meanValue(image: Pixel.Image, x, y: s32)->Vector4
     let target = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {0, 0.5, 0}, distance: 4, pitch: Angle.fromDegrees(25), sceneRadius: 5}
-    let render = func|renderer = ref renderer, world = ref world, target, camera = ref camera|()->bool
+    for _ in 32
     {
-        expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
-        return renderer.imageStreamingStats().drawable == 1
-    }
-    Threading.waitUntil("the original texture becomes drawable", render)
-    for _ in 28
-    {
-        discard render()
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
     let edited = reflectionTexel(camera, scene.nodes[0].translation, Width, Height)
@@ -111,13 +114,12 @@ private func meanValue(image: Pixel.Image, x, y: s32)->Vector4
     Swag.require(oldTint.y > 0.4 and meanValue(oldState, edited.x, edited.y).x > 12)
     Swag.require(control.x > 0.4 and controlAge > 12)
 
-    let pixels: [4] u8 = [0, 0, 255, 255]
-    let texture = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8Srgb, mipmaps: false}, pixels)
-    let descriptor = expect gpu.createTextureDescriptor(texture)
-    renderer.swapImageTextures(0, [ImageReplacement{texture, descriptor}, {}])
+    publishColor(gpu, ref renderer, [0, 0, 255, 255])
     // The rays of the first frame still read the previous frame's color.
-    discard render()
-    discard render()
+    for _ in 2
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
     let newLight = historyReading(gpu, ref renderer, "reflections")
     let newState = historyReading(gpu, ref renderer, "reflection history length")
     let tint     = meanValue(newLight, edited.x, edited.y)

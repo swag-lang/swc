@@ -156,8 +156,8 @@ def replay_error(first, current, view):
 
 
 def measure(directory, view, motion):
-    log = (directory / "log.txt").read_text(encoding="utf-8")
-    line = next((line for line in log.splitlines() if line.startswith("motion ")), None)
+    log = (directory / "log.txt").read_text(encoding="utf-8").splitlines()
+    line = next((line for line in log if line.startswith("motion ")), None)
     if not line:
         raise ValueError(f"No motion timings in {directory}")
     timing = json.loads(line[7:])["moving"]
@@ -187,7 +187,14 @@ def measure(directory, view, motion):
     values.update(local_checks(view.name, motion, read))
     if not all(math.isfinite(v) for v in values.values()) or values["gpu"] <= 0 or values["p95"] <= 0:
         raise ValueError(f"Invalid timings or metrics in {directory}")
-    return {key: round(float(value), 4) for key, value in values.items()}
+    result = {key: round(float(value), 4) for key, value in values.items()}
+    completed = next((line for line in log if line.startswith("ok ")), "")
+    for field in completed.split():
+        name, _, value = field.partition("=")
+        if name == "load_frames":
+            result[name] = int(value)
+            break
+    return result
 
 
 # Absolute floor in display levels, pixels or milliseconds and relative tolerance.
@@ -347,8 +354,14 @@ def main():
                 runs[label].append(values)
                 samples.append(dict(**info, driver=label, run=number, **values))
                 write_csv(output / "runs.csv", samples)
+            if args.reference:
+                candidate_frames = runs["candidate"][-1].get("load_frames")
+                reference_frames = runs["reference"][-1].get("load_frames")
+                if None not in (candidate_frames, reference_frames) and candidate_frames != reference_frames:
+                    print(f"WARNING {view.name} {motion} run {number}: "
+                          f"load_frames candidate={candidate_frames} reference={reference_frames}", flush=True)
         for label, records in runs.items():
-            summary = {k: statistics.median(r[k] for r in records) for k in records[0]}
+            summary = {k: statistics.median(r[k] for r in records) for k in records[0] if k != "load_frames"}
             if len(records) > 1:
                 summary["replay"] = statistics.median(r["replay"] for r in records[1:])
             results[label].append(dict(**info, **summary))

@@ -106,6 +106,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   declarations. Define side effects, permitted insertion points and view ownership.
 - Evidence: OverlayGraph exposes buffer imports, draw stages and compute. The renderer's
   graph is internal and the device owner submits its lists.
+- Progress: An invalid read identifies the declaring pass and its input, even when a later
+  pass writes that input. Excess record writes identify the pass, reservation and list before
+  any record flush or GPU submission.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -462,28 +465,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Alternate small and large rigs across slots and measure unused ranges and high-water
   memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
 - Related: std.prism.frame.023, std.prism.frame.029
-
-### std.prism.frame.028 — Reduce lighting copies when only fog or a few lights change
-
-- Tags: #optim #memory #concurrency #rendering #3d
-- Progress: Direct lights and fog have separate revisions. Placement-only and fog-only edits
-  copy no light records in a 10,000-light fixture across two relays. Two edits to one light
-  copy one record and generation per hop. The bounded light journal recovers with a light
-  table after wrap and resumes incremental transfer on the next edit.
-- Progress: A complete direct-light packet swaps its tables into the mirror. The packet
-  retains the previous mirror allocation for reuse. Recovery followed by a delta preserves
-  the light generations and journal across both hops of a stress test.
-- Evidence: In 16 paired Release runs over four CPU relays, eight sparse edits sent 3,584
-  bytes of light payload and kept the 1.70 µs median. Fog edits sent no light payload. The
-  10,000-light full-table control removed 4.16 MB of mirror-install copies per tick while
-  its end-to-end p99 fell from 1.84 to 0.58 ms. Dense deltas of 4,096 edits sent 1.84 MB
-  and took 0.40 ms in the median, with most of that time in publication.
-- Next: Bound duplicate lookup work in dense light deltas and isolate it from the placement
-  journal's retained scratch.
-- Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
-  to the changes, and full copies recover after dropped publications. Compare bytes and p99
-  against full snapshots and check removals and first use of every packet.
-- Related: std.prism.frame.002, std.prism.frame.026, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views
 

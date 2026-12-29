@@ -3158,8 +3158,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   0.050. A darker interior corner lowers SSIM from 0.945 to 0.932 and PSNR from 25.85 to
   22.94 dB. Inspect the corner before adopting this placement change.
 - Evidence: on a reduced `salon-cove` Turn (256 × 144, one cascade, 16,384 rays per frame),
-  the same candidate increases the moving-to-settled luminance error from 3.02 to 3.22
-  levels and the difference between stationary frames from 0.36 to 0.52 levels.
+  the initial pair had different load counts (12 and 9 frames) and measured moving-to-settled
+  luminance errors of 3.02 and 3.22 levels. The warm repeat loaded in 9 frames on each build
+  and produced identical captures throughout the path.
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
 - Next: Sweep proxy error and probe spacing separately at fixed exposure. Record irradiance

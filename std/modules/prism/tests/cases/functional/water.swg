@@ -16,6 +16,33 @@ const WaterHeight = 48_u32
     Swag.require(summary.bounds.max == Vector3{9, 1.5, 1})
 }
 
+// The longer axis of a detailed simulated rectangle gets closer vertices without thinning its
+// shorter axis. Square surfaces, oceans and coarse simulations keep their original grid.
+#test
+{
+    var water: WaterSurface
+    water.halfSize = {4, 18}
+    Swag.require(WaterPipelines.gridSlot(ref water) == 0)
+    water.simulation.texture = {id: 1}
+    water.simulation.domain  = {0, 0, 0.125, 0.125}
+    water.simulation.cells   = {1.0 / 128, 1.0 / 128}
+    let sizes: [4] Vector2 = [{7, 7}, {6, 8}, {4, 7}, {7, 4}]
+    let grids: [4] [2] u32 = [[64, 64], [64, 64], [64, 128], [128, 64]]
+    for size, index in sizes
+    {
+        water.halfSize = size
+        let actual = WaterPipelines.GridCells[WaterPipelines.gridSlot(ref water)]
+        let expected = grids[index]
+        Swag.require(actual[0] == expected[0] and actual[1] == expected[1])
+    }
+
+    water.geometry = .Ocean
+    Swag.require(WaterPipelines.gridSlot(ref water) == 1)
+    water.geometry = .Bounded
+    water.simulation.cells = {1.0 / 32, 1.0 / 32}
+    Swag.require(WaterPipelines.gridSlot(ref water) == 1)
+}
+
 func waterTestBeach()->Scene
 {
     var floor = primitiveOf(0)
@@ -91,7 +118,7 @@ func waterTestFrames()->[9] Pixel.Image
     expect simulation.advance(2.4)
     expect texture.update(ref simulation)
     expect renderer.renderViews(ref world, views)
-    Swag.require(renderer.water.shallowIndices.isValid())
+    Swag.require(renderer.water.grids[1].isValid())
     Swag.require(livePasses(ref renderer, "water surface") == 1)
     result[4] = expect Prism.readTarget(gpu, target)
 
@@ -309,7 +336,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     water[0].turbidityTint = {0.3, 0.6, 0.2}
     views[0].waterTime     = Swag.F64.Inf
     requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
-    Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
+    Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.grids[0].isValid())
 }
 
 // Water uses a directional light admitted by the same budget as raster receivers, preferring
@@ -418,13 +445,13 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(reached > WaterWidth * WaterHeight / 4)
 
     // The view may keep its borrowed frame while the texture is updated.
-    var bed: [24 * 24] f32
+    var bed: [48 * 96] f32
     for ref cell in bed
     {
         deref cell = -1.6
     }
 
-    var grid      = ShallowWaterDesc{width: 24, height: 24, cellSize: 0.5, origin: {-6, -2}, level: -0.95}
+    var grid      = ShallowWaterDesc{width: 48, height: 96, cellSize: 0.25, origin: {-6, -2}, level: -0.95}
     var low       = expect ShallowWater.create(grid, bed)
     var texture   = expect ShallowWaterTexture.create(gpu, ref low)
     var simulated = body
@@ -488,6 +515,20 @@ func waterWetnessFrames()->[4] Pixel.Image
 
     Swag.require(air > WaterWidth * WaterHeight / 5)
     Swag.require(underwater > WaterWidth * WaterHeight / 8)
+
+    // The rectangular surface and the near-plane mask use the same grid.
+    grid.level = 0
+    var level = expect ShallowWater.create(grid, bed)
+    expect texture.update(ref level)
+    flat[0].simulation = texture.surface()
+    flat[0].halfSize = {8, 14}
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.water.grids[3].isValid())
+    Swag.require(livePasses(ref renderer, "water surface") == 1)
+    Swag.require(livePasses(ref renderer, "waterline mask") == 1)
+    let simulatedSplit = expect Prism.readTarget(gpu, target)
+    Swag.require(waterPixelDelta(bare.pixelColor(WaterWidth / 2, 0), simulatedSplit.pixelColor(WaterWidth / 2, 0)) <= 1)
+    Swag.require(waterPixelDelta(bare.pixelColor(WaterWidth / 2, WaterHeight - 1), simulatedSplit.pixelColor(WaterWidth / 2, WaterHeight - 1)) > 8)
 }
 
 #test

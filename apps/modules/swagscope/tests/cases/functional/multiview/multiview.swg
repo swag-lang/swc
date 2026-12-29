@@ -382,7 +382,7 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     Swag.require(scene.maximized and short.imageView.isFitted == fitted)
     document.revealViewerBar()
     host.finishAnimations()
-    var titlePoint = document.paneBar.localToSurface(Math.Point{document.paneBar.form.position.right() + 4, Explorer.HeaderHeight * 0.5})
+    var titlePoint = document.paneBar.localToSurface(Math.Point{document.paneBar.address.position.right() + 4, Explorer.HeaderHeight * 0.5})
     host.surface.surfaceToScreen(ref titlePoint)
     host.doubleClick(titlePoint)
     Swag.require(not scene.maximized and short.imageView.isFitted == fitted)

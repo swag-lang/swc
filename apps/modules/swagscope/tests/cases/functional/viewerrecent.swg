@@ -68,18 +68,14 @@ using Core, Gui
     Swag.require(not Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
     Swag.require(pane.paths.isEmpty() and not pane.filter.isLocallyVisible())
 
-    let menu = window.createWindowMenu()
-    defer menu.destroy()
-    var privateNote: bool
-    for item in menu.items where item
+    var page: OptionSheet.Page
+    let paths = window.viewerRecentMenuPaths()
+    window.describeWindowMenu(ref page, paths.toSlice())
+    for ref row in page.rows
     {
-        privateNote = privateNote or item.name.text == appStrings().ui_RecentViewerPrivate
-        Swag.require(item.id != ViewerCommands.OpenViewerRecent and
-                     item.id != ViewerCommands.KeepViewerRecent and
-                     not Utf8.contains(item.name.text, "sensitive-title"))
+        Swag.require(row.label != appStrings().cmd_ViewerRecent and
+                     not Utf8.contains(row.label.text, "sensitive-title"))
     }
-
-    Swag.require(privateNote)
 }
 
 #test
@@ -126,7 +122,7 @@ using Core, Gui
 
     Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     Swag.require(window.recentPanel != null)
-    host.clickWnd(window.paneBar.form)
+    host.clickWnd(window.documentPanel)
     Swag.require(window.recentPanel == null)
 
     Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
@@ -141,54 +137,59 @@ using Core, Gui
     completeQueuedViewerFile(ref host, window)
 }
 
-// The caption can open the window menu over an empty history and still apply a theme.
+// Opening the caption over empty history still allows theme and language changes in place.
 #test
 {
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
     defer host.shutdown()
+    discard catch window.appearanceButton.setAppearanceLanguage(ReferenceLanguage)
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
     let button = window.windowMenuCaptionButton
     window.viewerRecent.clear()
     Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     Swag.require(window.recentPanel and window.recentPanel.paths.isEmpty())
 
     var inspected: bool
-    host.app.sigFrame += func|host = ref host, window, inspected = ref inspected|(_)
+    host.app.sigFrame += func|host = ref host, window, ref inspected|(_)
     {
-        let menu = host.capturedPopupMenu()
-        if deref inspected or not menu
+        if let sheet = host.capturedOptionSheet() where not inspected
         {
-            return
-        }
+            inspected = true
+            Swag.require(not window.recentPanel and sheet.depth() == 1)
+            var segments: u32
+            for ref row in sheet.page.rows
+            {
+                if row.kind == .Segments
+                {
+                    segments += 1
+                }
 
-        deref inspected = true
-        Swag.require(not window.recentPanel)
-        var empty: bool
-        for item in menu.items where item
-        {
-            empty = empty or item.name.text == appStrings().ui_RecentViewerEmpty
-            Swag.require(item.id != ViewerCommands.ClearViewerRecent)
-        }
+                Swag.require(row.label != appStrings().ui_RecentViewerEmpty and row.label != appStrings().cmd_ClearViewerRecent)
+            }
 
-        Swag.require(empty and host.clickPopupMenuItem("gui.appearance.theme.light"))
+            Swag.require(segments == 2)
+            host.keyPress(.Home)
+            host.keyPress(.Right)
+            Swag.require(window.appearanceButton.appearanceTheme == .Light and host.capturedOptionSheet() == sheet)
+            host.keyPress(.Down)
+            host.keyPress(.Right)
+            Swag.require(window.appearanceButton.language == "fr" and sheet.depth() == 1)
+            sheet.close()
+        }
     }
 
     host.clickWnd(button)
     host.app.sigFrame.clear()
-    host.pumpPostedEvents()
-    Swag.require(inspected and window.appearanceButton.appearanceTheme == .Light)
-
-    defer discard catch host.app.setLanguage(ReferenceLanguage)
-    host.openPopupSubMenuWhenShown(Gui.strings().appearance_Language)
-    host.thenClickPopupMenuItem("gui.appearance.language.fr")
+    Swag.require(inspected)
+    host.activateOptionRowWhenShown(appStrings().cmd_ViewerRecent)
     host.clickWnd(button)
-    host.pumpPostedEvents()
-    Swag.require(host.autoHandled and window.appearanceButton.language == "fr")
+    Swag.require(host.autoHandled and window.recentPanel and window.recentPanel.paths.isEmpty())
 
     let other = expect Path.absolute(scopeTestFixturePath("png/sample.png"))
     window.rememberViewerRecent(other, window.recentViewerKey())
     let request = window.fileRequest
-    host.clickPopupMenuItemWhenShown(ViewerCommands.OpenViewerRecent)
+    host.activateOptionRowWhenShown("sample.png")
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(host.autoHandled and not window.recentPanel and window.fileRequest == request + 1)

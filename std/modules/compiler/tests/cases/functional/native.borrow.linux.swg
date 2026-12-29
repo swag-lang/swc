@@ -498,11 +498,16 @@ func requireConflict(source: string)
             dest.b = value.b
             return value.a + value.b
         }
+        #[Swag.NoInline]
+        func set(item: *Item, i: u64)
+        {
+            item.a = i
+            item.b = 5
+        }
         func sum(i: u64, dest: *Item)->u64
         {
             var items: [4] Item
-            items[i].a = i
-            items[i].b = 5
+            %
             return read(items[i], %) + dest.a
         }
         #main
@@ -512,14 +517,68 @@ func requireConflict(source: string)
         }
 
         """
-    let source = Format.toString(Source, "dest")
-    let parsed = ParsedSources.from([source.toString()])
-    for checked in [true, false]
+    for setup, i in ["items[i].a = i\nitems[i].b = 5", "set(ref items[i], i)"]
     {
-        let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+        let source = Format.toString(Source, setup, "dest")
+        let parsed = ParsedSources.from([source.toString()])
+        for checked in [true, false]
+        {
+            let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+            Swag.require(lowered.errorCount == 0)
+            requireCallCount(ref lowered.module, "sum", checked ? 1 + cast(u32, i) : 6 - cast(u32, i))
+        }
+
+        requireConflict(Format.toString(Source, setup, "ref items[3]").toString())
+    }
+}
+
+// Only a sole direct caller can make a writer private. An export, a
+// callback or a second call can still use it on a borrowed value.
+#test
+{
+    const Source = """
+
+        struct Item { a, b: u64 }
+        var held = Item{7, 9}
+        var other: Item
+        #[Swag.NoInline]
+        func putItem(target: *Item) { target.a = 19 }
+        #[Swag.NoInline]
+        func run(value: Item, dest: *Item)->u64
+        {
+            var items: [4] Item
+            putItem(ref items[1])
+            %
+            return value.a + dest.a + items[1].a
+        }
+        #main { Swag.print(run(held, ref %)) }
+
+        """
+    let source = Format.toString(Source, "dest.a = 1", "other")
+    let parsed = ParsedSources.from([source.toString()])
+    for alone in [true, false]
+    {
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
         Swag.require(lowered.errorCount == 0)
-        requireCallCount(ref lowered.module, "sum", (checked ? 1 : 6))
+        var options: ProgramOptions
+        if not alone
+        {
+            options.native.output = .Object
+            options.exports       = [FunctionExport{"putItem"}]
+        }
+
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), options)
+        requireCall(ref lowered.module, "putItem", not alone)
+        if alone
+        {
+            let directory = ElfDirectory.create()
+            let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+            Swag.require(process.exitCode() == 0 and process.standardOutput() == "27")
+        }
     }
 
-    requireConflict(Format.toString(Source, "ref items[3]").toString())
+    for action in ["putItem(dest)", "let callback = ref putItem\ncallback(dest)"]
+    {
+        requireConflict(Format.toString(Source, action, "held").toString())
+    }
 }

@@ -1223,7 +1223,8 @@ private impl BorrowReview
                         // This call is outside the reviewed interval, or freeSlots
                         // verifies that no borrow of the slot remains. Check
                         // direct writes against the slot with no protected bytes.
-                        let offset = .fieldOffset(code, code.arguments[inst.b + k], slot, left)
+                        // Only the last possible start has to fit in this case.
+                        let offset = .fieldOffset(code, code.arguments[inst.b + k], slot, left, maximum: true)
                         if not .keepsField(inst.a, k, offset, bytes, 0, 0, left)
                         {
                             return false
@@ -1256,6 +1257,120 @@ private impl BorrowReview
         }
 
         return true
+    }
+
+    // A leaf whose only calls guard direct stores through one parameter.
+    // In particular it cannot open a borrow through a different argument.
+    mtd const writerParam(code: *const IrFunction)->u32
+    {
+        var param = NoValue
+        for ref inst, i in code.code
+        {
+            switch inst.op
+            {
+            case .CallHost, .CallIndirect:
+                return NoValue
+
+            case .Call:
+                if inst.a != .guard or inst.imm != 3 or i < 2 or i + 1 == code.code.count
+                {
+                    return NoValue
+                }
+
+                let store = code.code[i + 1]
+                if (store.op != .Store and store.op != .MemZero and store.op != .MemCopy) or
+                   store.a >= code.paramCount or
+                   param != NoValue and
+                   param != store.a
+                {
+                    return NoValue
+                }
+
+                // Match the exact address and size emitted by guardWrites.
+                let size = code.code[i - 2]
+                if size.op != .Const or
+                   size.imm != sizeOfWrite(store) or
+                   size.dst != code.arguments[inst.b + 1]
+                {
+                    return NoValue
+                }
+
+                let address = code.arguments[inst.b]
+                if store.op == .Store and store.imm != 0
+                {
+                    if i < 4
+                    {
+                        return NoValue
+                    }
+
+                    let distance = code.code[i - 4]
+                    let add      = code.code[i - 3]
+                    if distance.op != .Const or
+                       distance.imm != store.imm or
+                       add.op != .Add or
+                       add.a != store.a or
+                       add.b != distance.dst or
+                       add.dst != address
+                    {
+                        return NoValue
+                    }
+                }
+                else if address != store.a
+                {
+                    return NoValue
+                }
+
+                param = store.a
+
+            default:
+                break
+            }
+        }
+
+        return param
+    }
+
+    // Only the native program can decide whether this call is the only one.
+    // Keep the proof with the call until the program has all its entry points.
+    mtd findWriters(writers: *Array!{PrivateWriter})
+    {
+        const MaxLeaf = 64
+        var params: Array!{u32}
+        params.reserve(.program.module.functions.count)
+        for ref code in .program.module.functions
+        {
+            params.add(code.paramCount != 0 and code.code.count <= MaxLeaf ? .writerParam(code) : NoValue)
+        }
+
+        for ref code, caller in .program.module.functions
+        {
+            var left    = LocationBudget
+            let origins = ref .sources[caller]
+            for ref call, at in code.code where call.op == .Call and params[call.a] < call.imm
+            {
+                if left < code.code.count
+                {
+                    break
+                }
+
+                let param = params[call.a]
+                let value = code.arguments[call.b + param]
+                let slot  = origins.slotOf(value)
+                if slot == NoValue
+                {
+                    continue
+                }
+
+                .indexCaller(code, cast(u32, caller))
+                left -= code.code.count
+                let offset = .fieldOffset(code, value, slot, ref left, maximum: true)
+                let bytes  = cast(u64, code.slots[slot].size)
+                if .keepsField(call.a, param, offset, bytes, 0, 0, ref left) and .keepsSlot(code, origins, slot, ref left)
+                {
+                    writers.add({caller: cast(u32, caller), at: cast(u32, at), target: call.a, guard: .guard})
+                }
+            }
+        }
     }
 
     // A guard installed before the calls were known may now protect a private stack variable.
@@ -1471,8 +1586,14 @@ private impl BorrowReview
     }
 }
 
+// A call that writes only to a private argument, pending the final caller check.
+struct PrivateWriter
+{
+    caller, at, target, guard: u32
+}
+
 // Forgets the values that a call holds while nothing can write them, once all the functions are known.
-func settleBorrows(program: *Program)
+func settleBorrows(program: *Program, writers: maybe *Array!{PrivateWriter} = null)
 {
     if not program.holdsValues
     {
@@ -1498,5 +1619,15 @@ func settleBorrows(program: *Program)
     for ref code, i in program.module.functions
     {
         judge.review(code, cast(u32, i))
+    }
+
+    if writers and
+       program.isFile and
+       not program.isLoaded and
+       not program.meetsOthers and
+       not program.hasRuntime and
+       not program.machine.isDevice
+    {
+        judge.findWriters(writers)
     }
 }

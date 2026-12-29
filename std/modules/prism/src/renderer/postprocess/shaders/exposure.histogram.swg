@@ -18,6 +18,47 @@ private const CountMask      = (1_u32 << CountBits) - 1
 // The remaining bits hold the weighted offset within the bin at a scale of up to 256.
 private groupshared var Partitions: [BinCount * PartitionCount] u32
 
+// Each group meters a 16 by 16 tile. The wide boxes are centered on that grid;
+// the four inner boxes sit at its corners. Adjacent texels use the same boxes.
+private const MeterTile    = 16_u32
+private const WideGrid     = MeterTile + 2
+private const InnerGrid    = MeterTile + 1
+private groupshared var WideBoxes:  [WideGrid * WideGrid] F32x3
+private groupshared var InnerBoxes: [InnerGrid * InnerGrid] F32x3
+
+private func loadSceneBoxes(push: *const HistogramPush, local: u32, origin: S32x2)
+{
+    let source = PostSourcePush{source: push.tables.y, sampler: push.tables.z}
+    let size   = cast(F32x2, push.size.xy) * 2
+    var index  = local
+    while index < WideGrid * WideGrid
+    {
+        let box = cast(S32x2, [index % WideGrid, index / WideGrid])
+        WideBoxes[index] = postSourceBox(source, cast(F32x2, (origin + box) * 2 - 1), size)
+        index += BinCount
+    }
+
+    index = local
+    while index < InnerGrid * InnerGrid
+    {
+        let box = cast(S32x2, [index % InnerGrid, index / InnerGrid])
+        InnerBoxes[index] = postSourceBox(source, cast(F32x2, (origin + box) * 2), size)
+        index += BinCount
+    }
+}
+
+private func meteredSceneColor(texel: S32x2)->F32x3
+{
+    let position = cast(U32x2, texel) & (MeterTile - 1)
+    let wide  = position.y * WideGrid + position.x
+    let inner = position.y * InnerGrid + position.x
+    let corners = WideBoxes[wide] + WideBoxes[wide + 2] + WideBoxes[wide + 2 * WideGrid] + WideBoxes[wide + 2 * WideGrid + 2]
+    let sides   = WideBoxes[wide + 1] + WideBoxes[wide + WideGrid] + WideBoxes[wide + WideGrid + 2] + WideBoxes[wide + 2 * WideGrid + 1]
+    let core    = InnerBoxes[inner] + InnerBoxes[inner + 1] + InnerBoxes[inner + InnerGrid] + InnerBoxes[inner + InnerGrid + 1]
+    let result  = WideBoxes[wide + WideGrid + 1] * 0.125 + corners * 0.03125 + sides * 0.0625 + core * 0.125
+    return Swag.max(result, splat3(0))
+}
+
 // Returns the bin and offset of a texel, and its fixed-point weight. The center and
 // highlights each add up to half a base sample. Bin zero holds black.
 func exposureSample(push: *const HistogramPush, texel: S32x2, luminance: f32)->struct {bin, weight, moment: u32}
@@ -46,14 +87,28 @@ func exposureSample(push: *const HistogramPush, texel: S32x2, luminance: f32)->s
 }
 
 // Counts a texel of the source, unless it lies outside.
-private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32)
+private func countTexel!{Direct: bool}(push: *const HistogramPush, texel: S32x2, partition: u32)
 {
     if Swag.vecAny(texel >= push.size.xy)
     {
         return
     }
 
-    let sample = exposureSample(push, texel, Swag.vecDot(fetchTexel(push.tables.y, texel).xyz, Luminance))
+    var color: F32x3
+    #static if Direct
+    {
+        let sampled = meteredSceneColor(texel)
+        // Match the half-float scene source that the other path writes and reads.
+        let rg = Swag.Shader.unpackHalf2x16(Swag.Shader.packHalf2x16(sampled.xy))
+        let b  = Swag.Shader.unpackHalf2x16(Swag.Shader.packHalf2x16([sampled.z, 1])).x
+        color = [rg.x, rg.y, b]
+    }
+    else
+    {
+        color = fetchTexel(push.tables.y, texel).xyz
+    }
+
+    let sample = exposureSample(push, texel, Swag.vecDot(color, Luminance))
     let packed = sample.weight | (sample.moment << CountBits)
     discard Swag.Shader.atomicAdd(ref Partitions[sample.bin * PartitionCount + partition], packed)
 }
@@ -63,8 +118,7 @@ private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32
 //
 // Center and highlight weights use fixed-point counts. Each workgroup counts in shared memory first, then adds its counts
 // to the buffer. Each invocation visits one texel in each quadrant of a 16 by 16 tile.
-#[Swag.Shader.Compute(8, 8)]
-func countExposure(push: HistogramPush)
+private func countExposureSamples!{Direct: bool}(push: HistogramPush)
 {
     let local     = Swag.Shader.localInvocationIndex()
     let partition = local % PartitionCount
@@ -73,13 +127,19 @@ func countExposure(push: HistogramPush)
         Partitions[local + i * BinCount] = 0
     }
 
+    let origin = cast(S32x2, Swag.Shader.workgroupId().xy) * cast(s32, MeterTile)
+    #static if Direct
+    {
+        loadSceneBoxes(ref push, local, origin)
+    }
+
     Swag.Shader.workgroupBarrier()
 
-    let texel = cast(S32x2, Swag.Shader.workgroupId().xy) * 16 + cast(S32x2, Swag.Shader.localInvocationId().xy)
-    countTexel(ref push, texel, partition)
-    countTexel(ref push, texel + cast(S32x2, [8, 0]), partition)
-    countTexel(ref push, texel + cast(S32x2, [0, 8]), partition)
-    countTexel(ref push, texel + cast(S32x2, [8, 8]), partition)
+    let texel = origin + cast(S32x2, Swag.Shader.localInvocationId().xy)
+    countTexel!{Direct}(ref push, texel, partition)
+    countTexel!{Direct}(ref push, texel + cast(S32x2, [8, 0]), partition)
+    countTexel!{Direct}(ref push, texel + cast(S32x2, [0, 8]), partition)
+    countTexel!{Direct}(ref push, texel + cast(S32x2, [8, 8]), partition)
 
     Swag.Shader.workgroupBarrier()
 
@@ -105,4 +165,16 @@ func countExposure(push: HistogramPush)
     {
         discard Swag.Shader.atomicAdd(ref histogram[first + BinCount], moment)
     }
+}
+
+#[Swag.Shader.Compute(8, 8)]
+func countExposure(push: HistogramPush)
+{
+    countExposureSamples!{false}(push)
+}
+
+#[Swag.Shader.Compute(8, 8)]
+func countSceneExposure(push: HistogramPush)
+{
+    countExposureSamples!{true}(push)
 }

@@ -12,7 +12,7 @@ private struct TapKernel
 
 // A linear sample at a texel corner averages the surrounding four texels. Reflect before clamping so the outer lobes preserve the
 // mean at the border.
-private func boxAt(push: PostSourcePush, corner, size: F32x2)->F32x3
+func postSourceBox(push: PostSourcePush, corner, size: F32x2)->F32x3
 {
     let uv = clamp(Swag.min(Swag.abs(corner), size * 2 - corner), splat2(0.5), size - 0.5) / size
     return sampleTexture(push.source, push.sampler, uv).xyz
@@ -49,7 +49,7 @@ private func filteredAt!{Columns: s32, Rows: s32}(push: PostSourcePush, index, s
     {
         for i in taps.x
         {
-            result += boxAt(push, [x.positions[i], y.positions[j]], size) * (x.weights[i] * y.weights[j])
+            result += postSourceBox(push, [x.positions[i], y.positions[j]], size) * (x.weights[i] * y.weights[j])
         }
     }
 
@@ -111,13 +111,13 @@ private func halfScene!{FixedOdd: bool}(push: PostSourcePush)->F32x4
     }
 
     let center = place * (size / Swag.max(Swag.floor(size * 0.5), splat2(1)))
-    var result = boxAt(push, center, size) * 0.125
+    var result = postSourceBox(push, center, size) * 0.125
     for group in 3
     {
         var sum: F32x3
         for i in 4
         {
-            sum += boxAt(push, center + Taps[group * 4 + i], size)
+            sum += postSourceBox(push, center + Taps[group * 4 + i], size)
         }
 
         result += sum * Weights[group]

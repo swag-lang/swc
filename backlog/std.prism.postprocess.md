@@ -582,11 +582,21 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.034 — Reduce the cost of metering when bloom is disabled
 
 - Tags: #optim #gpu #image #rendering #3d
-- Next: Measure source, histogram, local grid and final lookup together with bloom disabled. Compare
-  direct metering from resolved color and a lighter shared reduction against halveScene. Include
-  local correction off, 0.125 and 0.25, tiny bright lights and moving cutouts.
-- Evidence: PostProcess.declare builds the half-size post source even for global exposure alone. A
-  timing for the local grid excludes its output shader reads.
+- Progress: With bloom and local correction off, the histogram meters even-sized frames
+  directly. Each 16 × 16 group shares its filter samples and preserves the half-float input
+  to the histogram. Odd frames, bloom and local correction still use the raster source. A
+  pending pipeline also keeps that source until the direct pipeline can be adopted.
+- Validation: In alternating warmed Lavapipe runs, median and p95 for the source plus
+  exposure passes dropped from 20.32/36.86 to 15.96/32.77 ms at 1920 × 1080 and from
+  67.36/106.12 to 49.89/89.02 ms at 3840 × 2160 (80 samples per path and size).
+  The source removed 4,147,200 and 16,588,800 bytes of transient resources respectively.
+  Peak live bytes fell by the same amount at 1080p and held at 110,592,000 at 4K.
+  The synthetic frame shifted by less than 0.000005 EV. The Vulkan test gates compilation
+  and moves an HDR impulse across tile and frame boundaries. Both paths stay within
+  0.0005 EV and one 8-bit channel code at each step. The 4K whole-frame p95 varied between
+  runs on the software driver.
+- Next: Repeat on hardware. Include the local grid and final lookup at strengths 0.125 and
+  0.25, and compare percentile distribution and halos as highlights move.
 - Done when: Report total GPU cost and peak bytes with and without bloom. Verify the percentile
   distribution, EV trajectory and halo tolerances against the existing filter. Keep a single source
   when both consumers benefit.

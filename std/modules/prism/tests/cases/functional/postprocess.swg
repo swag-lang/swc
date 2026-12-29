@@ -74,8 +74,8 @@ using Core, Core.Math
     Swag.require(PostProcess.histogramFractionScale(8192, 8192) == 1)
 }
 
-// Metering alone keeps the source but needs no bloom storage. Enabling bloom
-// on the same odd-sized frame needs exactly one copy of each level.
+// An odd frame still needs the shared source dimensions without bloom storage.
+// Enabling bloom on the same frame needs exactly one copy of each level.
 #test
 {
     var post: PostProcess
@@ -156,7 +156,7 @@ using Core, Core.Math
         defer gpu.destroyTarget(target)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-        Swag.require(livePasses(ref renderer, "post source") == 1)
+        Swag.require(livePasses(ref renderer, "post source") == (bloom ? 1 : 0))
         Swag.require(livePasses(ref renderer, "bloom") == (bloom ? 1 : 0))
         Swag.require(livePasses(ref renderer, "exposure") == (bloom ? 0 : 1))
         Swag.require(not renderer.post.localPipeline.isValid())

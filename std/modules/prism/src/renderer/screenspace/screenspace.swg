@@ -521,20 +521,20 @@ impl ScreenSpaceLighting
                .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
 
-    private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
+    private func effectPipeline(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources)->PipelineHandle fail
     {
         let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
+        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     // Creates the trace of a pass for the materials of a scene, or asks for it, and returns the one to use now.
-    private func tracePipeline(device: IDevice, interactive: maybe *VulkanDevice, variants: *TraceVariants, stage: func||()->TraceStage, materials: TraceMaterials, hardware: bool)->PipelineHandle fail
+    private func tracePipeline(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, variants: *TraceVariants, stage: func||()->TraceStage, materials: TraceMaterials, hardware: bool)->PipelineHandle fail
     {
         let pipeline = variants.slot(materials, hardware)
         if not pipeline.isValid()
         {
             let made = stage()
-            deref pipeline = try effectPipeline(device, interactive, made.sources())
+            deref pipeline = try effectPipeline(device, adoption, made.sources())
         }
 
         return variants.find(materials, hardware)
@@ -558,31 +558,31 @@ impl ScreenSpaceLighting
         }
     }
 
-    mtd prepareTracedShadow(device: IDevice, materials: TraceMaterials, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepareTracedShadow(device: IDevice, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption)->bool fail
     {
         let hardware = device.features().rayQuery
-        .tracedShadowPipeline = try tracePipeline(device, interactive, ref .tracedShadows, func|device, materials|() => tracedShadowStage(device, materials), materials, hardware)
+        .tracedShadowPipeline = try tracePipeline(device, adoption, ref .tracedShadows, func|device, materials|() => tracedShadowStage(device, materials), materials, hardware)
 
         if not .guidePipeline.isValid()
         {
-            .guidePipeline = try effectPipeline(device, interactive, GuideShaders)
+            .guidePipeline = try effectPipeline(device, adoption, GuideShaders)
         }
 
         // The traced shadow and ambient occlusion share the visibility denoiser.
         let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
         if not temporal.isValid()
         {
-            deref temporal = try effectPipeline(device, interactive, OcclusionTemporalShaders)
+            deref temporal = try effectPipeline(device, adoption, OcclusionTemporalShaders)
         }
 
         return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
     }
 
-    mtd prepareTracedOcclusion(device: IDevice, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepareTracedOcclusion(device: IDevice, adoption: maybe Gpu.IPipelineAdoption)->bool fail
     {
         if not .tracedOcclusionPipeline.isValid()
         {
-            .tracedOcclusionPipeline = try effectPipeline(device, interactive, tracedOcclusionShaders(device))
+            .tracedOcclusionPipeline = try effectPipeline(device, adoption, tracedOcclusionShaders(device))
         }
 
         return .tracedOcclusionPipeline.isValid()
@@ -591,7 +591,7 @@ impl ScreenSpaceLighting
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled. `hardware` selects the final gather
     // that traces the top level of the frame, and `materials` the one that its scene needs.
-    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, interactive: maybe *VulkanDevice = null) fail
+    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption = null) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, shaders: ShaderSources) fail
         {
@@ -616,14 +616,14 @@ impl ScreenSpaceLighting
                 if not .fogPipelines[i].isValid()
                 {
                     let desc = ComputePipelineDesc{shaders: fogShaders(i), pushConstantBytes: ScreenDispatch.PushConstantBytes}
-                    .fogPipelines[i] = interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
+                    .fogPipelines[i] = adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
                 }
             }
 
             if not .fogComposePipeline.id
             {
                 let desc = fogComposeDesc()
-                .fogComposePipeline = interactive ? interactive.adoptGraphics(desc) : try device.createPipeline(desc)
+                .fogComposePipeline = adoption ? adoption.adoptGraphicsPipeline(desc) : try device.createPipeline(desc)
             }
         }
 
@@ -635,17 +635,17 @@ impl ScreenSpaceLighting
             {
                 if not .gatherPlacementPipeline.id
                 {
-                    .gatherPlacementPipeline = try effectPipeline(device, interactive, GatherPlaceShaders)
+                    .gatherPlacementPipeline = try effectPipeline(device, adoption, GatherPlaceShaders)
                 }
 
                 if not .gatherFilterPipeline.id
                 {
-                    .gatherFilterPipeline = try effectPipeline(device, interactive, GatherFilterShaders)
+                    .gatherFilterPipeline = try effectPipeline(device, adoption, GatherFilterShaders)
                 }
 
                 if not .worldGatherPipeline.id
                 {
-                    .worldGatherPipeline = try effectPipeline(device, interactive, WorldGatherShaders)
+                    .worldGatherPipeline = try effectPipeline(device, adoption, WorldGatherShaders)
                 }
 
                 if not .worldGatherCache.isValid()
@@ -660,7 +660,7 @@ impl ScreenSpaceLighting
                     .worldGatherDescriptor = try device.createBufferDescriptor(.worldGatherCache, 0, 0)
                 }
 
-                .gatherRefreshPipeline = try tracePipeline(device, interactive, ref .gatherRefreshes, func|hardware, materials|() => gatherStage(true, hardware, materials), materials, hardware)
+                .gatherRefreshPipeline = try tracePipeline(device, adoption, ref .gatherRefreshes, func|hardware, materials|() => gatherStage(true, hardware, materials), materials, hardware)
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
                 // claims and two entries for each of 32768 claims, as `gathersurface.swg` counts them.
@@ -680,17 +680,17 @@ impl ScreenSpaceLighting
                 let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
                 if not temporal.isValid()
                 {
-                    deref temporal = try effectPipeline(device, interactive, GatherTemporalShaders)
+                    deref temporal = try effectPipeline(device, adoption, GatherTemporalShaders)
                 }
             }
 
             if not diagnostics
             {
-                .gatherPipeline = try tracePipeline(device, interactive, ref .gathers, func|hardware, materials|() => gatherStage(false, hardware, materials), materials, hardware)
+                .gatherPipeline = try tracePipeline(device, adoption, ref .gathers, func|hardware, materials|() => gatherStage(false, hardware, materials), materials, hardware)
             }
             else if not .verifyPipeline.id
             {
-                .verifyPipeline = try effectPipeline(device, interactive, gatherShaders(true, false, device.features().rayQuery))
+                .verifyPipeline = try effectPipeline(device, adoption, gatherShaders(true, false, device.features().rayQuery))
             }
         }
 

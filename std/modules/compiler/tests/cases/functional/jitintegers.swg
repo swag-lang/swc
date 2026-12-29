@@ -85,6 +85,44 @@ func soil(type: IrType, bits: u64)->u64
     }
 }
 
+// A difference can reuse the left register only when no copy of it survives.
+#test
+{
+    var b: IrBuilder
+    for type in [IrType.I32, .I64]
+    {
+        for keep in [false, true]
+        {
+            discard b.begin("difference", type, [IrType.I64, .I64])
+            let left  = b.emit(.ExtendU, type, type, b.load(.I8, 0))
+            let right = b.emit(.ExtendU, type, type, b.load(.I8, 1))
+            let copy  = b.value(type)
+            b.copy(copy, left)
+            let diff = b.binary(.Sub, type, left, right)
+            b.ret(type, keep ? b.binary(.Xor, type, diff, copy) : diff)
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for x in [0_u64, 37, 255]
+        {
+            for y in [0_u64, 82, 255]
+            {
+                for type, i in [IrType.I32, .I64]
+                {
+                    let first  = cast(u64, ref x)
+                    let second = cast(u64, ref y)
+                    let index  = cast(u32, i) * 2
+                    Swag.require(clip(type, variant.call(index, first, second, 0, 0)) == clip(type, x - #wrap y))
+                    Swag.require(clip(type, variant.call(index + 1, first, second, 0, 0)) == clip(type, (x - #wrap y) ^ x))
+                }
+            }
+        }
+    }
+}
+
 // Adds a function that compares its parameters, or the first one to a constant, and gives the
 // result as a value, through a branch or through a selection, possibly reversed.
 func buildCompare(b: *IrBuilder, op: IrOp, type: IrType, form: u32, constant: maybe *const u64)

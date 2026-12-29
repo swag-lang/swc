@@ -216,11 +216,13 @@ impl Renderer
     // `pipelines`, compiling it on first use.
     mtd meshPipelineFor(index: u32)->u32 fail => try .meshPipelineOfKey(.pipelines.key(index))
 
-    // Returns the index in `meshPipelines` of the mesh permutation of the pipeline of `key`,
-    // compiling it on first use.
+    // A view whose device bakes shadow bias needs its own mesh shadow pipelines.
+    mtd const usesViewShadowMeshPipelines()->bool => .activeView.isValid() and not .device.features().dynamicDepthBias
+
+    // Returns the index of the mesh permutation of the pipeline of `key`, compiling it on first use.
     mtd meshPipelineOfKey(key: ShaderKey)->u32 fail
     {
-        let cache = ref .meshPipelines
+        let cache = key.pass() == .Shadow and .usesViewShadowMeshPipelines() ? ref .viewState.shadowMeshPipelines : ref .meshPipelines
         var index = cache.find(key)
         if index == PipelineCache.Missing
         {

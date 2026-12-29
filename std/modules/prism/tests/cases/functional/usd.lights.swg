@@ -109,3 +109,86 @@ func isClose(a, b: f32)->bool => Math.abs(a - b) <= Math.abs(b) * 1e-4
     let plan = ref scene.cameras[scene.nodes[nodeNamed(ref scene, "Plan")].camera]
     Swag.require(plan.kind == .Orthographic and isClose(plan.xMagnify, 2) and isClose(plan.yMagnify, 1))
 }
+
+// Inputs that the scene cannot hold are listed, not dropped in silence.
+#test
+{
+    func ignoredBy(body: string)->String
+    {
+        let scene = expect sceneOfUsda(body)
+        return Format.toString("%", scene.ignoredExtensions)
+    }
+
+    let spline = ignoredBy("""
+        def Xform "A"
+        {
+            float xformOp:rotateZ.spline = {
+                1: 5; post held,
+                24: 40,
+            }
+            uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+        }
+        """)
+    Swag.require(spline == "[USD spline animation]", spline.toString())
+
+    let primvar = ignoredBy("""
+        def Material "M"
+        {
+            token outputs:surface.connect = </M/S.outputs:surface>
+            def Shader "S"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </M/R.outputs:result>
+                token outputs:surface
+            }
+            def Shader "R"
+            {
+                uniform token info:id = "UsdPrimvarReader_float3"
+                string inputs:varname = "color"
+                float3 outputs:result
+            }
+        }
+        def Cube "C" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            rel material:binding = </M>
+        }
+        """)
+    Swag.require(primvar == "[UsdShade reader of primvar color]", primvar.toString())
+
+    let instancer = ignoredBy("""
+        def PointInstancer "Set"
+        {
+            rel prototypes = </Set/Box>
+            int[] protoIndices = [0, 0]
+            point3f[] positions = [(0, 0, 0), (1, 0, 0)]
+            color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0)] (interpolation = "vertex")
+            float primvars:whole = 1
+            def Cube "Box" {}
+        }
+        """)
+    Swag.require(instancer == "[UsdGeomPointInstancer per-instance primvars]", instancer.toString())
+
+    let lights = ignoredBy("""
+        def RectLight "A"
+        {
+            asset inputs:texture:file = @window.png@
+            asset inputs:shaping:ies:file = @profile.ies@
+            float inputs:shaping:focus = 2
+            float inputs:diffuse = 0.5
+        }
+        def SphereLight "B"
+        {
+            float inputs:specular.timeSamples = { 0: 1, 24: 0 }
+        }
+        def DistantLight "C"
+        {
+            float inputs:diffuse = 1
+            float inputs:specular = 1
+            float inputs:shaping:focus = 0
+        }
+        """)
+    for feature in ["UsdLuxRectLight texture", "UsdLuxShapingAPI ies", "UsdLuxShapingAPI focus", "UsdLuxLightAPI diffuse", "UsdLuxLightAPI specular"]
+    {
+        Swag.require(lights.contains(feature), lights.toString())
+    }
+}

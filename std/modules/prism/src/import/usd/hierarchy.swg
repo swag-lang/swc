@@ -212,6 +212,7 @@ impl SceneReader
 
         case "DomeLight", "DomeLight_1":
             .reportDome(prim, inside)
+            reportLightInputs(builder, prim)
             if inside.isVisible
             {
                 .addDome(prim, inside.world)
@@ -225,6 +226,7 @@ impl SceneReader
         case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
             builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
             builder.scene.lights.add(readLight(builder, prim, inside.world))
+            reportLightInputs(builder, prim)
             try builder.animateLight(prim, inside.world)
 
         default:
@@ -442,6 +444,7 @@ impl SceneReader
 
         try .splitTiles(source, ref primitives)
         .reportFrozen(source)
+        .reportUnskinned(source)
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -456,6 +459,26 @@ impl SceneReader
 
         .meshes.add(key, result)
         return result
+    }
+
+    // Names as ignored the skinning of the gprim `prim`, which only a mesh follows: any other one
+    // stays in its rest pose.
+    private mtd reportUnskinned(prim: u32)
+    {
+        let builder  = .builder
+        let typeName = builder.stage.prims[prim].typeName
+        if typeName == "Mesh" or typeName == "TetMesh"
+        {
+            return
+        }
+
+        let ancestors = ancestorsOf(builder, prim)
+        let around    = ancestors.toSlice()
+        if inheritedTarget(builder, around, "skel:skeleton", "Skeleton") != NoPrim and
+           inheritedProperty(builder.stage, around, "primvars:skel:jointIndices") != null
+        {
+            builder.ignore(Format.toString("UsdSkel skinning of UsdGeom%", typeName))
+        }
     }
 
     // Names as ignored what changes the shape of the gprim `prim` over time and stays as it starts:
@@ -558,6 +581,77 @@ impl SceneReader
             }
         }
 
+        // A collection tells two places apart by their paths alone.
+        if .bindsByCollection(prim)
+        {
+            result += .boundByPath(prim)
+        }
+
+        return result
+    }
+
+    // Reports whether a material collection binding can reach the gprim `prim` where it is placed.
+    private mtd const bindsByCollection(prim: u32)->bool
+    {
+        func binds(builder: *const SceneBuilder, prim: u32)->bool
+        {
+            if bindsCollection(builder.stage.prims[prim].properties.toSlice())
+            {
+                return true
+            }
+
+            for ref variant in builder.variants
+            {
+                if let changed = variant.bindings.tryFind(prim) where bindsCollection(changed.value.toSlice())
+                {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        for ancestor in .builder.primStack where binds(.builder, ancestor)
+        {
+            return true
+        }
+
+        if binds(.builder, prim)
+        {
+            return true
+        }
+
+        for child in .builder.childrenOf(prim) where binds(.builder, child)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Writes the materials that the gprim `prim` and its subsets bind where they are placed, in every look.
+    private mtd const boundByPath(prim: u32)->String
+    {
+        let builder = .builder
+        var result: #returntype
+
+        func add(result: *String, builder: *const SceneBuilder, prim: u32)
+        {
+            var binding = MaterialBinding.create(builder, prim)
+            deref result += Format.toString(" %:%", prim, binding.find())
+            for variant in cast(u32, builder.variants.count)
+            {
+                binding.variant = variant
+                deref result += Format.toString(",%", binding.find())
+            }
+        }
+
+        add(ref result, builder, prim)
+        for child in builder.childrenOf(prim) where builder.stage.prims[child].typeName == "GeomSubset"
+        {
+            add(ref result, builder, child)
+        }
+
         return result
     }
 
@@ -636,7 +730,7 @@ impl SceneReader
     {
         let builder     = .builder
         let element     = ref builder.stage.prims[prim]
-        let doubleSided = element.numberAt("doubleSided", builder.timeStart, element.typeName == "Plane" ? 1 : 0) != 0
+        let doubleSided = element.numberAt("doubleSided", builder.timeStart, isDoubleSidedByDefault(element.typeName) ? 1 : 0) != 0
         var isBlended: bool
         for color in primitive.colors where color.w < 1
         {

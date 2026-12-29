@@ -503,6 +503,21 @@ impl SceneReader
             orientations = numbers(element, turnName, code, 4, indices.count)
         }
 
+        // An instance has no place for values of its own.
+        for ref property in element.properties where property.name.startsWith("primvars:")
+        {
+            let interpolation = findField(property.metadata.toSlice(), "interpolation")
+            if interpolation == null
+            {
+                continue
+            }
+
+            switch interpolation.text()
+            {
+            case "vertex", "varying", "faceVarying": builder.ignore("UsdGeomPointInstancer per-instance primvars")
+            }
+        }
+
         // An instance keeps its prototype, and its place in the arrays tells it from the others.
         var isStable: bool = true
         for name in ["protoIndices", "ids", "invisibleIds"]

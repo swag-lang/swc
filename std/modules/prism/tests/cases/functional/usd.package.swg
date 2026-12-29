@@ -190,3 +190,53 @@ func isRefused(bytes: Array!{u8})->bool
 
     Swag.require(message.contains("early"))
 }
+
+// Composes the package holding `root` and `files`, within `maxValueBytes` of decoded values.
+func composePackage(root: string, files: [..] const Usd.PackageFile, maxValueBytes: u64)->Usd.Composition fail
+{
+    var list: Array!{Usd.PackageFile}
+    list.add(fileOf("root.usda", root))
+    list.add(files)
+    let bytes  = try Usd.writePackage(list.toSlice())
+    var source = try Usd.PackageSource.open(bytes.toSlice())
+    let layer  = try Usd.readLayer(cast([..] const u8, root), "root.usda")
+    return try Usd.compose(layer, ref source, {maxValueBytes: maxValueBytes})
+}
+
+// Returns a layer of about `size` bytes, defining the prim `name`.
+func bigLayer(name: string, size: u64)->Usd.PackageFile
+{
+    var text: String = Format.toString("#usda 1.0\ndef \"%\"\n{\n    custom string note = \"", name)
+    for _ in size
+    {
+        text += "a"
+    }
+
+    text += "\"\n}\n"
+    return fileOf(Format.toString("%.usda", name), text)
+}
+
+// The layers of a composed stage share one budget of decoded bytes: each one fits, the sum does not.
+#test
+{
+    let root  = "#usda 1.0\n(\n    subLayers = [@A.usda@, @B.usda@]\n)\n"
+    let files = [bigLayer("A", 100000), bigLayer("B", 100000)]
+    discard expect composePackage(root, files, 1024 * 1024)
+
+    var isLimit = false
+    discard catch composePackage(root, files, 300000) as error
+    {
+        isLimit = error is Errors.OverflowError
+    }
+
+    Swag.require(isLimit)
+}
+
+// One file of a package named in several ways is one layer, read once.
+#test
+{
+    let root  = "#usda 1.0\n(\n    subLayers = [@A.usda@, @./A.usda@, @x/A.usda@, @y/z/A.usda@]\n)\n"
+    let stage = expect composePackage(root, [bigLayer("A", 100000)], 300000)
+    Swag.require(stage.missing.isEmpty())
+    Swag.require(stage.layer.findPrim("/A") != Usd.NoPrim)
+}

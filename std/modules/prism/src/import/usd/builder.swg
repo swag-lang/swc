@@ -13,6 +13,13 @@ interface IAssetSource
     mtd read(path: string)->Array!{u8} fail
 }
 
+// Lets composition read once a file that several paths name.
+interface IAssetNaming
+{
+    // Returns the path that stands for the file `path` names, or `path` when it names none.
+    mtd resolveName(path: string)->String
+}
+
 // The material of a gprim or a subset, and the primvars its textures read.
 struct BoundMaterial
 {

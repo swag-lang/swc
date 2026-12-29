@@ -50,13 +50,15 @@ struct VulkanCookJob
     built:      bool
     error:      Swag.Error     // Preserves the failure type and message across the lane.
     stageError: bool           // Shader source or compilation failed before Vulkan pipeline creation.
-    cancelled:  bool           // The pipeline was destroyed while its shaders cooked.
+    cancelled:  bool           // The result belongs to a destroyed pipeline or a discarded reload.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
     reloaded:   Array!{ReloadedStage}     // The stages of a pipeline whose shader files changed, in place of those above.
     folder:     u32     // The [[VulkanShaderReload.folder]] that they come from.
+    reloadSave: u64     // The save that supplied these stage texts.
+    shaderHash: u64     // The hash to remember once the new stage texts are published.
 }
 
 struct VulkanShaderText
@@ -863,16 +865,88 @@ impl VulkanDevice
         .startPipelines()
     }
 
+    // A save can publish only once every live pipeline can take its result.
+    private mtd prepareReloadPublication()->bool
+    {
+        for job in .cookJobs where not job.reloaded.isEmpty() and job.pending()
+        {
+            return false
+        }
+
+        let reload = ref .reload
+        Sync.scopedLock(ref reload.lock)
+        var stale  = false
+        var failed = false
+        for job in .cookJobs where not job.reloaded.isEmpty()
+        {
+            job.cancelled = job.cancelled or not findResource(ref .pipelines, job.pipeline)
+            stale  = stale or job.folder != reload.folder or job.reloadSave != reload.status.saves
+            failed = failed or (not job.cancelled and not job.error.isEmpty())
+        }
+
+        if stale or failed
+        {
+            for job in .cookJobs where not job.reloaded.isEmpty() and not job.cancelled
+            {
+                if job.folder == reload.folder
+                {
+                    let pipeline = ref reload.pipelines[resourceSlot(job.pipeline) - 1]
+                    pipeline.waiting     = pipeline.waiting or stale
+                    pipeline.retryOnSave = not stale
+                    reload.hasWaiting    = reload.hasWaiting or stale
+                }
+
+                job.cancelled = stale or job.error.isEmpty()
+            }
+
+            return true
+        }
+
+        var ready = true
+        for job in .cookJobs where not job.reloaded.isEmpty() and not job.cancelled
+        {
+            if not .completeCookFormats(job, unwrap findResource(ref .pipelines, job.pipeline))
+            {
+                ready = false
+            }
+        }
+
+        return ready
+    }
+
+    // Adds any attachment variants drawn while the job was running.
+    private mtd completeCookFormats(job: *VulkanCookJob, owned: *const VulkanPipeline)->bool
+    {
+        var missing = false
+        for variant in owned.variants
+        {
+            let format = VulkanVariantFormat{variant.colors, variant.samples, variant.depth}
+            if not job.result.hasVariant(format)
+            {
+                job.state.variants.add(format)
+                missing = true
+            }
+        }
+
+        if missing
+        {
+            .submitMaterialCook(job)
+        }
+
+        return not missing
+    }
+
     // Swaps in the pipelines whose shaders cooked, at the start of a submission: no compilation
     // happens here. A pipeline that met formats on the frame path while it cooked goes back to the
     // lanes to build their variants first.
     public mtd publishCompletedPipelines()
     {
+        let publishReload = not .reload.hasBatch or .prepareReloadPublication()
         var index = 0_u64
         while index < .cookJobs.count
         {
             let job = .cookJobs[index]
-            if job.pending()
+            if job.pending() or (not publishReload and not job.reloaded.isEmpty())
             {
                 index += 1
                 continue
@@ -882,26 +956,17 @@ impl VulkanDevice
             job.cancelled = job.cancelled or not owned
             if owned and not job.cancelled and job.error.isEmpty()
             {
-                var missing = false
-                for variant in owned.variants
+                if job.reloaded.isEmpty()
                 {
-                    let format = VulkanVariantFormat{variant.colors, variant.samples, variant.depth}
-                    if not job.result.hasVariant(format)
+                    if not .completeCookFormats(job, owned)
                     {
-                        job.state.variants.add(format)
-                        missing = true
+                        index += 1
+                        continue
                     }
                 }
-
-                if missing
+                else
                 {
-                    .submitMaterialCook(job)
-                    index += 1
-                    continue
-                }
-
-                if not job.reloaded.isEmpty()
-                {
+                    .reload.pipelines[resourceSlot(job.pipeline) - 1].built = job.shaderHash
                     .endReload(job)
                 }
 
@@ -932,6 +997,11 @@ impl VulkanDevice
 
             Memory.delete(job)
             .cookJobs.removeAt(index)
+        }
+
+        if .reload.hasBatch and publishReload
+        {
+            .reload.hasBatch = false
         }
     }
 

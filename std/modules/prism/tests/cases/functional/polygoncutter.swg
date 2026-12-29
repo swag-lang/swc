@@ -7,6 +7,7 @@ func cutArea(outline: [..] const Vector3, normal: Vector3)->f32
 {
     var cutter: PolygonCutter
     cutter.cut(outline)
+    Swag.require(cutter.fallback == .None)
     var result = 0_f32
     for first in cutter.triangles.count / 3
     {
@@ -67,6 +68,12 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) < 1e-3 * exp
     let star: [?] Vector3 = [{0, 3, 0}, {-2, -3, 0}, {3, 1, 0}, {-3, 1, 0}, {2, -3, 0}]
     cutter.cut(star)
     Swag.require(cutter.triangles.count <= 9 and cutter.triangles.count % 3 == 0)
+
+    let crossed: [?] Vector3 = [{3, 4, 0}, {4, 3, 0}, {0, 3, 0}, {0, 4, 0}, {2, 0, 0}]
+    cutter.cut(crossed)
+    Swag.require(cutter.fallback == .NoEar and cutter.triangles.count == 9)
+    cutter.cut(line)
+    Swag.require(cutter.fallback == .None and cutter.triangles.isEmpty())
 }
 
 // Triangles and quads are cut in the order of their corners, along every axis and in both windings.

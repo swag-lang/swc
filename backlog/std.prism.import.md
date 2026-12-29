@@ -391,9 +391,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
-- Next: Drive polygon.clipEars past MaxEarTests with concave faces. Include collinear, repeated,
-  reversed and self-intersecting contours. Record which source face reached addFan.
-- Evidence: A fan used after an impasse can fill the exterior of a concave polygon.
+- Next: Expose the source mesh and face of a fallback from FBX, USD and Blender imports.
+  Compare coverage and per-corner seams for bridged and self-intersecting contours.
+- Evidence: OBJ can report or reject a fallback with `ImportOptions.onPolygonFallback`.
+  An approximate fan can fill the exterior of a concave polygon.
 - Done when: Compare signed area, winding, per-corner seams and coverage against a trusted
   tessellation for simple polygons. Diagnose ambiguous geometry and allow strict cooks to reject
   lossy recovery.

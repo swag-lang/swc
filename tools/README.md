@@ -548,7 +548,9 @@ independent stages after a failure. The tagged passes `goldens` and `integration
 continue with the other modules. Use `--test-file <substring>` to focus these passes.
 
 `python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
-batches of files. It continues after a test panics, so one pass reports every failing file. The
+batches of files. It continues after a test panics, so one pass reports every failing file. Each batch
+prints a `batch` line with its files, the tests it started, its time and its log. From four cores on, at
+least two batches run side by side when the memory allows it. The
 compiler selects tests when it builds, so each batch is compiled with its own files and tags, and a
 batch that starts no test of its files fails. `--goldens` runs the goldens the same way, in Release.
 Integrations keep their own pass, except the Vulkan ones: `--vulkan` runs them in Release, on Linux

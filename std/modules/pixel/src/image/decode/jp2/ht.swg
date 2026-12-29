@@ -3,6 +3,7 @@
 //
 
 #global namespace Jp2Tier1
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -374,8 +375,7 @@ private func decodeCleanup!{T}(output: [..] T, block: *const HtBlock) fail
     var y:    u64
     while y < height
     {
-        let table       = y ? OtherRowTable.buffer : FirstRowTable.buffer
-        let above       = rows.exponents.buffer + 1
+        let table: [..] const u16 = y ? OtherRowTable : FirstRowTable
         var x:       u64
         var pattern: u32     // Significance of the quad on the left.
         var corner:  u8 = rows.exponents[0]
@@ -388,11 +388,12 @@ private func decodeCleanup!{T}(output: [..] T, block: *const HtBlock) fail
                 var context: u32
                 if y
                 {
-                    let column = above + x + quad * 2
-                    let before = quad ? deref (column - 1) : corner
-                    context = cast(u32, (before | (deref column)) != 0) |
+                    // The exponents start after the empty column.
+                    let column = 1 + x + quad * 2
+                    let before = quad ? rows.exponents[column - 1] : corner
+                    context = cast(u32, (before | rows.exponents[column]) != 0) |
                               (cast(u32, (pattern & 12) != 0) << 1) |
-                              (cast(u32, (column[1] | column[2]) != 0) << 2)
+                              (cast(u32, (rows.exponents[column + 1] | rows.exponents[column + 2]) != 0) << 2)
                 }
                 else
                 {
@@ -417,18 +418,18 @@ private func decodeCleanup!{T}(output: [..] T, block: *const HtBlock) fail
             {
                 let code        = codes[quad]
                 let left        = x + quad * 2
-                let column      = above + left
+                let column      = 1 + left
                 let significant = (code >> 4) & 15
                 var bound: u32  = 1
                 if y and (significant & (significant - #wrap 1))
                 {
-                    let known = Math.max(Math.max(corner, column[0]), Math.max(column[1], column[2]))
+                    let known = Math.max(Math.max(corner, rows.exponents[column]), Math.max(rows.exponents[column + 1], rows.exponents[column + 2]))
                     bound = Math.max(cast(u32, known), 2_u32) - 1
                 }
 
-                corner    = column[1]
-                column[0] = 0
-                column[1] = 0
+                corner                     = rows.exponents[column + 1]
+                rows.exponents[column]     = 0
+                rows.exponents[column + 1] = 0
                 if not significant
                 {
                     continue
@@ -450,7 +451,7 @@ private func decodeCleanup!{T}(output: [..] T, block: *const HtBlock) fail
                     let sampleY = y + (sample & 1)
                     if sample & 1
                     {
-                        column[sample >> 1] = cast(u8, Math.bitWidth(value | 1))
+                        rows.exponents[column + (sample >> 1)] = cast(u8, Math.bitWidth(value | 1))
                     }
 
                     // The value is twice the magnitude plus the midpoint of its interval.
@@ -482,10 +483,10 @@ private func refineBlock!{T}(output: [..] T, block: *const HtBlock)
     var states: [6200] u8
     for y in height
     {
-        let row = states.buffer + (y + 1) * stride + 1
+        let row = (y + 1) * stride + 1
         for x in width where output[y * width + x] != 0
         {
-            row[x] = CleanupSample
+            states[row + x] = CleanupSample
         }
     }
 
@@ -505,22 +506,22 @@ private func refineBlock!{T}(output: [..] T, block: *const HtBlock)
             {
                 for y in stripe until end
                 {
-                    let state = states.buffer + (y + 1) * stride + x + 1
-                    if state[0]
+                    let state = (y + 1) * stride + x + 1
+                    if states[state]
                     {
                         continue
                     }
 
-                    var near = state[1] | (deref (state - 1)) |
-                               (deref (state - stride)) | (deref (state - stride - 1)) | (deref (state - stride + 1))
+                    var near = states[state + 1] | states[state - 1] |
+                               states[state - stride] | states[state - stride - 1] | states[state - stride + 1]
                     if not block.verticalCausal or y + 1 < stripe + 4
                     {
-                        near |= state[stride - 1] | state[stride] | state[stride + 1]
+                        near |= states[state + stride - 1] | states[state + stride] | states[state + stride + 1]
                     }
 
                     if near and bits.bit()
                     {
-                        state[0]     = PropagatedSample
+                        states[state] = PropagatedSample
                         added[count] = y * width + x
                         count        += 1
                     }
@@ -587,7 +588,7 @@ internal func decodeHtBlock!{T}(output: [..] T, block: *const HtBlock) fail
         fail UnsupportedFormatError{"unsupported JPEG 2000 high-throughput block precision"}
     }
 
-    Memory.clear(output.buffer, samples * #sizeof(T))
+    Slice.clear(output)
     try decodeCleanup!{T}(output, block)
     if block.passes > 1
     {

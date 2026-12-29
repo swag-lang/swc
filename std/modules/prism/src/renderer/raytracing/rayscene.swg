@@ -139,18 +139,23 @@ struct TracedSpan
 // [[RayScene.insert]] moves them. The frame never builds a hierarchy.
 struct StagedProxy
 {
-    primitive:   u32
-    error:       f32     // How far its surface may lie from the primitive's, in local units.
-    simplifyTo:  f32     // When positive, the error in local units its whole geometry is simplified to first.
-    counted:     u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
-    cancelled:   Swag.AtomicFlag
-    source:      GeometryStreams
-    extraOffset: u32
-    vertices:    Array!{TracedVertex}
-    indices:     Array!{u32}
-    nodes:       Array!{Gpu.BvhNode}
-    triangles:   Array!{TracedTriangle}
-    work:        Swag.Work
+    primitive:      u32
+    error:          f32     // How far its surface may lie from the primitive's, in local units.
+    simplifyTo:     f32     // When positive, the error in local units its whole geometry is simplified to first.
+    counted:        u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
+    cancelled:      Swag.AtomicFlag
+    source:         GeometryStreams
+    sourceLoader:   maybe *Streaming.Loader
+    sourceClaim:    Streaming.Request
+    sourceGeometry: GeometryView
+    sourceBytes:    u64
+    sourceReleased: Swag.AtomicFlag
+    extraOffset:    u32
+    vertices:       Array!{TracedVertex}
+    indices:        Array!{u32}
+    nodes:          Array!{Gpu.BvhNode}
+    triangles:      Array!{TracedTriangle}
+    work:           Swag.Work
 }
 
 impl StagedProxy
@@ -176,19 +181,33 @@ impl StagedProxy
         scope
         {
             let streams = #move .source
-            let source  = streams.vertices.toSlice()
+            defer
+            {
+                if let loader = .sourceLoader
+                {
+                    loader.release(.sourceClaim)
+                    .sourceReleased.raise()
+                }
+            }
+
             if .cancelled.isRaised()
             {
                 return
             }
 
-            .vertices.reserve(source.count)
-            for vertex in source
+            let geometry = .sourceLoader ? .sourceGeometry : streams.view(.indices.toSlice())
+            if .sourceLoader
+            {
+                .indices.add(geometry.indices)
+            }
+
+            .vertices.reserve(geometry.vertices.count)
+            for vertex in geometry.vertices
             {
                 .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
             }
 
-            .extraOffset = appendTraceExtras(ref .vertices, streams.view(.indices.toSlice()))
+            .extraOffset = appendTraceExtras(ref .vertices, geometry)
         }
 
         if .cancelled.isRaised()
@@ -2083,11 +2102,13 @@ internal impl RayScene
 
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
     // lies within `error` local units of the primitive's, to enter at the next update in place of
-    // what the primitive is traced with. The worker converts a snapshot of the geometry.
+    // what the primitive is traced with. When `request` is the ready delivery containing
+    // `geometry`, the worker may keep it alive through conversion. Other geometry is copied.
     //
     // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
     // pool, until its surface would move by more than `simplifyTo` local units.
-    mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
+    mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0,
+              loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})
         where ends .retired
         where ends .staged
     {
@@ -2097,11 +2118,41 @@ internal impl RayScene
         proxy.error      = error
         proxy.counted    = geometry.indices.count / 3
         proxy.simplifyTo = simplifyTo
-        proxy.source.vertices.add(geometry.vertices)
-        proxy.source.extras.add(geometry.extras)
-        proxy.source.extraSets = geometry.extraSets
-        proxy.source.hasColors = geometry.hasColors
-        proxy.indices.add(geometry.indices)
+        if let sourceLoader = loader where request.isValid() and geometry.byteCount() > ProxyCopyLimit
+        {
+            // Charge the full delivery, including other levels in a cold cook.
+            let bytes = sourceLoader.data(request).count
+            var borrowed = 0_u64
+            for proxies in [.staged.toSlice(), .retired.toSlice()]
+            {
+                for active in proxies where active.sourceLoader == sourceLoader and not active.sourceReleased.isRaised()
+                {
+                    borrowed += active.sourceBytes
+                }
+            }
+
+            if bytes and bytes <= sourceLoader.lookupStagingRoom(borrowed)
+            {
+                let claim = sourceLoader.retainReady(request)
+                if claim.isValid()
+                {
+                    proxy.sourceLoader   = sourceLoader
+                    proxy.sourceClaim    = claim
+                    proxy.sourceGeometry = geometry
+                    proxy.sourceBytes    = bytes
+                }
+            }
+        }
+
+        if not proxy.sourceLoader
+        {
+            proxy.source.vertices.add(geometry.vertices)
+            proxy.source.extras.add(geometry.extras)
+            proxy.source.extraSets = geometry.extraSets
+            proxy.source.hasColors = geometry.hasColors
+            proxy.indices.add(geometry.indices)
+        }
+
         .stagedTriangles += proxy.counted
         .staged.add(proxy)
         proxy.work.submit(func|proxy|() { proxy.build() }, .Background)
@@ -2693,6 +2744,18 @@ private impl RayScene
 
         .staged.clear()
         .stagedTriangles = 0
+        .reapRetired()
+    }
+
+    // Before the mesh loader is cleared, cancel and join workers that still hold its data.
+    internal mtd releaseReadyProxySources()
+    {
+        .dropStaged()
+        for proxy in .retired where proxy.sourceLoader and not proxy.sourceReleased.isRaised()
+        {
+            proxy.work.wait()
+        }
+
         .reapRetired()
     }
 

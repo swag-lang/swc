@@ -1776,3 +1776,57 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.hasFrame())
     Swag.require(frame.simulationTick() == 0 and frame.originRevision() == 0 and frame.views().count == 0)
 }
+
+// The dense slot scan preserves packet order when it alternates with sparse updates.
+#test
+{
+    const Slots = 32768_u32
+    let scene = rowScene(0)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    discard source.addDeformed(0, identity, jointCount: 0, weightCount: 1)
+    discard source.addDeformed(0, identity, jointCount: 0, weightCount: 1)
+    for _ in Slots - 2
+    {
+        discard source.add(0, identity)
+    }
+
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    for count, frame in [2048_u32, 2, 2048]
+    {
+        let value = cast(f32, 3 * frame + 1)
+        for index in count
+        {
+            let slot     = count - 1 - cast(u32, index)
+            let instance = InstanceHandle{slot, source.generations[slot]}
+            source.setTransform(instance, Matrix4x4.createTranslation({value, cast(f32, index), 0}))
+            if slot < 2
+            {
+                source.setMorphWeights(instance, [value + cast(f32, slot)])
+            }
+            else
+            {
+                source.logChange(slot)
+            }
+        }
+
+        let writing = handoff.writer
+        Swag.require(handoff.publish(ref source))
+        let packet = ref handoff.packets[writing]
+        Swag.require(not packet.full and packet.records.count == count and packet.log.count == count * 2)
+        for ref record, index in packet.records
+        {
+            Swag.require(record.slot == count - 1 - index)
+            Swag.require(packet.log[index * 2] == record.slot and packet.log[index * 2 + 1] == record.slot)
+        }
+
+        Swag.require(packet.deformation.count == 2)
+        Swag.require(packet.deformation[0].x == value + 1 and packet.deformation[1].x == value)
+        Swag.require(handoff.receive(ref mirror) == 1)
+        requireMirror(ref mirror, ref source)
+        Swag.require(mirror.deformation[mirror.deformFirst[1]].x == value + 1)
+        Swag.require(mirror.deformation[mirror.deformFirst[0]].x == value)
+    }
+}

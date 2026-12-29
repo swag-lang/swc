@@ -134,18 +134,23 @@ internal impl WorldChanges
         .targetFirst.add(source.targetFirst.toSlice()[first + 1 until source.targetFirst.count])
     }
 
-    // Appends the slot and includes its palette when it changed since the reader's previous packet.
-    mtd addSlot(source: *const RenderWorld, slot: u32, since: u64)
-        where ends .deformation
-        where ends .records
+    #[Swag.Inline]
+    func readSlot(source: *const RenderWorld, slot: u32)->SlotRecord
     {
-        var record = SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
-                                localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
-                                deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
-                                jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
-                                mirrored: source.mirrored[slot], singular: source.singular[slot],
-                                moving: source.moving[slot], cellFade: source.cellFades[slot],
-                                bakedIrradiance: source.bakedIrradianceOf(slot)}
+        return SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
+                          localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
+                          deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
+                          jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
+                          mirrored: source.mirrored[slot], singular: source.singular[slot],
+                          moving: source.moving[slot], cellFade: source.cellFades[slot],
+                          bakedIrradiance: source.bakedIrradianceOf(slot)}
+    }
+
+    #[Swag.Inline]
+    mtd appendPose(source: *const RenderWorld, record: *SlotRecord, since: u64)
+        where ends .deformation
+    {
+        let slot     = record.slot
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         if record.mesh != NoMesh and elements
         {
@@ -157,7 +162,15 @@ internal impl WorldChanges
                 .deformation.add(source.deformation[record.deformFirst until record.deformFirst + elements])
             }
         }
+    }
 
+    // Appends a slot and includes its palette if it changed.
+    mtd addSlot(source: *const RenderWorld, slot: u32, since: u64)
+        where ends .deformation
+        where ends .records
+    {
+        var record = readSlot(source, slot)
+        .appendPose(source, ref record, since)
         .records.add(record)
     }
 
@@ -563,6 +576,8 @@ struct WorldHandoff
     catalogMeshes:    u64               // Meshes included in the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
     captured:         HashSet!{u32}     // Placement slots already recorded in the packet.
+    captureMasks:     Array!{u64}      // Dense placement slots to read in slot order.
+    captureOrder:     Array!{u64}      // Slot number and its index in first-edit order.
     capturedLights:   HashSet!{u32}     // Direct-light slots of a sparse delta.
     lightMarks:       BitArray         // Direct-light slots of a dense delta.
 }
@@ -607,6 +622,69 @@ impl WorldHandoff
     // [[Prism.WorldHandoff.publishFrame]].
     mtd publishFrame(source: *const RenderWorld, views: [..] const RenderView, tick: u64, originRevision: u64)->bool
         => .publishPacket(source, views, tick, originRevision, captureViews: true)
+
+    #[Swag.Inline]
+    private mtd captureSlotChanges(packet: *WorldChanges, source: *const RenderWorld)
+    {
+        let slots = source.slotCount()
+        let words = (slots + 63) / 64
+        let since = .cursor.serial
+        if slots >= 32768 and
+           packet.log.count >= Math.max(4096, words) and
+           not Slice.isSorted(packet.log.toSlice())
+        {
+            .captureSlotsInOrder(packet, source, slots, words, since)
+            return
+        }
+
+        .captured.clear()
+        for slot in packet.log where slot < source.slotCount()
+        {
+            let count = .captured.count
+            discard .captured.add(slot)
+            if .captured.count != count
+            {
+                packet.addSlot(source, slot, since)
+            }
+        }
+    }
+
+    // Reads a dense, scattered delta in slot order, then assembles its palettes in first-edit order.
+    private mtd captureSlotsInOrder(packet: *WorldChanges, source: *const RenderWorld, slots, words, since: u64)
+    {
+        .captureMasks.resizeUninitialized(words)
+        Slice.fill(.captureMasks.toSlice(), 0_u64)
+        .captureOrder.clear()
+        for slot in packet.log where slot < slots
+        {
+            let marks = ref .captureMasks[slot >> 6]
+            let bit   = 1_u64 << (slot & 63)
+            if not (deref marks & bit)
+            {
+                deref marks |= bit
+
+                // The high bits order the reads by slot. The low bits place the record in packet order.
+                .captureOrder.add((cast(u64, slot) << 32) | .captureOrder.count)
+            }
+        }
+
+        .captureOrder.sort()
+        packet.records.resize(.captureOrder.count)
+        for key in .captureOrder
+        {
+            let slot  = cast(u32, key >> 32)
+            let index = key & 0xFFFF_FFFF
+            packet.records[index] = WorldChanges.readSlot(source, slot)
+        }
+
+        if not source.deformation.isEmpty()
+        {
+            for ref record in packet.records
+            {
+                packet.appendPose(source, record, since)
+            }
+        }
+    }
 
     private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->bool
     {
@@ -655,16 +733,7 @@ impl WorldHandoff
 
             if packet.log.count
             {
-                .captured.clear()
-                for slot in packet.log where slot < source.slotCount()
-                {
-                    let count = .captured.count
-                    discard .captured.add(slot)
-                    if .captured.count != count
-                    {
-                        packet.addSlot(source, slot, .cursor.serial)
-                    }
-                }
+                .captureSlotChanges(packet, source)
             }
         }
         else

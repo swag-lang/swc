@@ -127,6 +127,7 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
 
+    var snapshot: ProfileSnapshot
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
@@ -150,6 +151,12 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         }
     }
 
+    // Trace newly requested detail once the initial coarse delivery has settled.
+    snapshot.durationMs = 60_000
+    snapshot.collecting.store(snapshotNow())
+    let streaming = unwrap renderer.meshStreaming
+    streaming.loader.profileCapture = ref snapshot
+
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
     var camera   = far
@@ -169,6 +176,24 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
     expect renderer.render(ref world, far, target, {0, 0, 0, 1})
     Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
+
+    Sync.scopedLock(ref snapshot.streamMutex)
+    let publication = paged ? "Publish streamed cluster page" : "Publish streamed mesh level"
+    var published = false
+    for ref span in snapshot.streaming where span.name == publication
+    {
+        Swag.require(span.loadId and span.assetType == .Mesh)
+        var found = false
+        for ref earlier in snapshot.streaming where earlier.loadId == span.loadId and earlier.name != publication
+        {
+            found = found or earlier.end <= span.start
+        }
+
+        Swag.require(found)
+        published = true
+    }
+
+    Swag.require(published)
 }
 
 #test

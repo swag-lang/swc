@@ -3202,7 +3202,8 @@ internal impl Renderer
 
     // Publishes level `level` once all of its geometry has been written.
     mtd publishMeshLevel(streamed: *StreamedMesh, level: u32, geometry: GeometryView, head: StreamedGeometry,
-                         buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
+                         buffers: GeometryBuffers, bounds: maybe *const WorldBox = null,
+                         loader: maybe *Streaming.Loader = null, request: Streaming.Request = {})
     {
         let count = cast(u32, streamed.levels.count)
         let error = streamed.levels[level].error
@@ -3261,7 +3262,7 @@ internal impl Renderer
         // The proxy enters the traced scene at its next update.
         if level == streamed.proxy and streamed.proxyBound >= 0 and .rayScene.uploaded
         {
-            .rayScene.stage(streamed.primitive, geometry, error)
+            .rayScene.stage(streamed.primitive, geometry, error, loader: loader, request: request)
         }
 
         if level < gpu.levelResident
@@ -3637,7 +3638,9 @@ internal impl Renderer
             if buffers.vertices.isValid()
             {
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(slot.request) : null
-                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(slot.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, slot.request)
+                profile.finish()
                 streaming.forget(slot.request)
                 slot.request = {}
                 slot.ready   = false
@@ -3663,7 +3666,9 @@ internal impl Renderer
             }
 
             let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+            let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh")
             .publishGeometry(streamed.primitive, geometry.view, buffers, bounds)
+            profile.finish()
             if streamed.scatterAnchorQuads
             {
                 let side = cast(u64, streamed.scatterAnchorQuads) + 1
@@ -3677,7 +3682,7 @@ internal impl Renderer
 
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
-                .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)
+                .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound, ref streaming.loader, delivery.request)
             }
 
             streamed.wholeBytes  = buffers.bytes
@@ -3713,7 +3718,9 @@ internal impl Renderer
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
-                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
 
             streamed.awaitingClusters = cooked.pagedPack and not streamed.packless
@@ -3757,7 +3764,9 @@ internal impl Renderer
                 }
 
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request, part) : null
-                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds)
+                let profile = streaming.loader.readyProfile(delivery.request, "Publish streamed mesh level")
+                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds, ref streaming.loader, delivery.request)
+                profile.finish()
             }
         }
 

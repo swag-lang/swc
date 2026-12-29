@@ -107,17 +107,19 @@ private impl ChainShortener
             return false
         }
 
-        var links = 0_u32
+        var links      = 0_u32
+        var hasProduct = false
         for ref inst in function.code[block.first until block.first + block.count]
         {
-            links += isLink(inst) ? 1 : 0
+            links      += isLink(inst) ? 1 : 0
+            hasProduct = hasProduct or inst.op == .Mul
             if traitsOf(inst.op) & .ReadsList
             {
                 return false
             }
         }
 
-        return links > 2
+        return links > 2 or links == 2 and hasProduct
     }
 
     // Tells whether `inst` gives the same result whatever the order of the operations of its kind around it.
@@ -155,6 +157,7 @@ private impl ChainShortener
     mtd shorten(function: *IrFunction, block: IrBlock)->bool
     {
         let before = .growthOf(function, function.code[block.first until block.first + block.count])
+        let count  = function.values.count
         reset(ref .isInner, block.count, false)
 
         // The end of a chain comes last. The new code is made in reverse.
@@ -172,6 +175,12 @@ private impl ChainShortener
             let inst = function.code[at]
             if isLink(ref inst)
             {
+                if inst.op == .Add and .splitProduct(function, block.first, at)
+                {
+                    isChanged = true
+                    continue
+                }
+
                 .terms.clear()
                 .findTerms(function, block.first, at, at)
                 if .terms.count > 2
@@ -198,7 +207,70 @@ private impl ChainShortener
 
         swap(ref .code, ref .added)
         .times.resize(function.values.count)
-        return .growthOf(function, .code.toSlice()) < before
+        if .growthOf(function, .code.toSlice()) < before
+        {
+            return true
+        }
+
+        function.values.resize(count)
+        return false
+    }
+
+    // The shift of h and the difference x - h can start together in h * (2^k - 1) + x.
+    // The same holds for a sum with 2^k + 1. Both computations wrap at the original width.
+    mtd splitProduct(function: *IrFunction, first, at: u32)->bool
+    {
+        let sum = function.code[at]
+        for isLeft in [true, false]
+        {
+            let value = isLeft ? sum.a : sum.b
+            let home  = .homes[value]
+            if home < first or home >= at or .uses[value] != 1
+            {
+                continue
+            }
+
+            // The unroller can advance a sequence by several turns at once when both terms are constants.
+            let term    = isLeft ? sum.b : sum.a
+            let product = function.code[home]
+            if product.op != .Mul or .isConstant(function, term)
+            {
+                continue
+            }
+
+            let onRight = .isConstant(function, product.b)
+            if not onRight and not .isConstant(function, product.a)
+            {
+                continue
+            }
+
+            // Three, five and nine already take one instruction. The shift must fit the width.
+            let factor = function.code[.homes[onRight ? product.b : product.a]].imm
+            let limit  = sum.type == .I32 ? 1_u64 << 31 : 1_u64 << 63
+            if factor <= 5 or factor == 9 or factor > limit + 1
+            {
+                continue
+            }
+
+            let above = Math.isPowerOf2(factor - 1)
+            if (not above and not Math.isPowerOf2(factor + 1)) or not .isKept(function, home, at)
+            {
+                continue
+            }
+
+            let input  = onRight ? product.a : product.b
+            let shift  = Math.trailingZeros(above ? factor - 1 : factor + 1)
+            let amount = function.addValue(sum.type)
+            let other  = function.addValue(sum.type)
+            .code.add(IrInst{.Add, sum.type, sum.dst, value, other, sum.position})
+            .code.add(IrInst{above ? IrOp.Add : .Sub, sum.type, other, term, input, sum.position})
+            .code.add(IrInst{.Shl, sum.type, value, input, amount, product.position})
+            .code.add(IrInst{.Const, sum.type, amount, position: product.position, imm: shift})
+            .isInner[home - first] = true
+            return true
+        }
+
+        return false
     }
 
     // Writes in `code` the block with one constant added before a choice instead of after. Returns false when no turn starts

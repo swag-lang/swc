@@ -307,8 +307,8 @@ private impl Vectorizer
         .addTo(addend.total, addend.type, .widen(root, addend.type, isSigned), isMinus)
     }
 
-    // Returns the sums of neighbor products of words, or of neighbor distances between bytes, when `index`
-    // computes them, or `NoValue`.
+    // Returns pairs of products of words or distances between bytes or words added together,
+    // or `NoValue` when `index` computes something else.
     mtd pairsOf(index: u32, type: IrType)->u32
     {
         let op      = .body().vectorOps[index]
@@ -338,25 +338,45 @@ private impl Vectorizer
 
         let less = op.a == NoValue ? op : .body().vectorOps[op.a]
         if op.shape == .Unary and
-           not isFloat(op.type) and
+           op.code.map == .Op0F38 and
+           op.code.opcode == 0x1C + cast(u16, sizeLog2(op.type)) and
            sizeLog2(type) > 0 and
            sizeLog2(op.type) > 0 and
            less.shape == .Binary and
            less.code.map == .Op0F and
            less.code.opcode == vectorCodeOf(.Sub, less.type).opcode
         {
-            var isSigned: bool
-            let a = .rootOf(less.a, 0, ref isSigned)
-            let x = isSigned ? NoValue : a
-            isSigned = false
-            let b = .rootOf(less.b, 0, ref isSigned)
-            let y = isSigned ? NoValue : b
-            if x != NoValue and
-               y != NoValue and
-               .body().vectorOps[x].type == .I8 and
-               .body().vectorOps[y].type == .I8
+            var signedA, signedB: bool
+            var a    = .rootOf(less.a, 0, ref signedA)
+            var b    = .rootOf(less.b, 0, ref signedB)
+            let from = .body().vectorOps[a].type
+            if from != .body().vectorOps[b].type or signedA != signedB
             {
-                return .pairOp(PairSumBytes, .I64, x, y)
+                return NoValue
+            }
+
+            if from == .I8 and not signedA
+            {
+                return .pairOp(PairSumBytes, .I64, a, b)
+            }
+
+            if from == .I16 and less.type == .I32 and op.type == .I32 and not .hasOneSize()
+            {
+                // Bias unsigned words into the signed range without changing the distances.
+                if not signedA
+                {
+                    let sign = .constantOp(.I16, 0x8000)
+                    a = .binaryOp(.Xor, .I16, a, sign)
+                    b = .binaryOp(.Xor, .I16, b, sign)
+                }
+
+                // A distance can reach 65535. Sum each pair of maxima and minima in 32 bits before subtracting.
+                let high = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, true), a: a, b: b})
+                let low  = .addOp(VectorOp{shape: .Binary, type: .I16, code: extremumCodeOf(.I16, true, false), a: a, b: b})
+                let ones = .constantOp(.I16, 1)
+                let top  = .pairOp(PairSumWords, .I32, high, ones)
+                let bot  = .pairOp(PairSumWords, .I32, low, ones)
+                return .widen(.binaryOp(.Sub, .I32, top, bot), type, false)
             }
         }
 

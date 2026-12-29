@@ -612,6 +612,12 @@ internal impl Optimizer
                 .removeGuards(module, function)
                 .graph.forgetValues()
             }
+
+            if .evaluator.shortenRecursion(module, function, index)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
         }
 
         if .recursion.run(function, index)

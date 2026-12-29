@@ -26,6 +26,9 @@ private enum Shape
     UnsignedSquare     // The same bits extended without a sign
     NarrowSquares      // Both differences and pairs of squares fit
     WideSquares        // A difference can be too large for a signed word
+    SignedDistance     // A distance can exceed the greatest signed word
+    UnsignedDistance   // The same words read without signs
+    MixedDistance      // The inputs need different extensions
     MixedProduct       // The two factors need different extensions
     FloatSum           // Rounds in the order of the elements
     RunningSum         // Each iteration stores the total
@@ -40,7 +43,8 @@ private func buildShape(module: *IrModule, shape: Shape)
     switch shape
     {
     case .WideSum, .NarrowSquares: type = .I8
-    case .WideSquares:             type = .I16
+    case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
+        type = .I16
     case .FloatSum:                type = .F32
     default:                       break
     }
@@ -91,6 +95,16 @@ private func buildShape(module: *IrModule, shape: Shape)
         let delta = b.op(.Sub, .I64, b.op(.ExtendU, .I64, value), b.op(.ExtendU, .I64, other))
         b.copy(total, b.op(.Add, .I64, total, b.op(.Mul, .I64, delta, delta)))
 
+    case .SignedDistance, .UnsignedDistance, .MixedDistance:
+        let next     = b.op(.Add, .I64, offset, b.integer(.I64, size))
+        let other    = b.op(.Load, type, b.op(.Add, .I64, 0, next))
+        let a        = b.op(shape == .UnsignedDistance ? .ExtendU : .ExtendS, .I32, value)
+        let c        = b.op(shape == .SignedDistance ? .ExtendS : .ExtendU, .I32, other)
+        let zero     = b.integer(.I32, 0)
+        let apart    = b.op(.Sub, .I32, a, c)
+        let distance = b.op(.Select, .I32, b.op(.Sub, .I32, zero, apart), apart, b.op(.LtS, .I32, apart, zero))
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, distance)))
+
     case .FloatSum:
         b.copy(total, b.op(.AddF, .F32, total, value))
 
@@ -128,7 +142,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         let isKept = shape >= .MixedProduct
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
-        if shape == .NarrowSquares or shape == .WideSquares
+        if shape >= .NarrowSquares and shape <= .MixedDistance
         {
             var paired: bool
             for ref op in body.vectorOps
@@ -136,7 +150,7 @@ private func buildShape(module: *IrModule, shape: Shape)
                 paired = paired or (op.shape == .Binary and op.code.opcode == X64.PairSumWords)
             }
 
-            Swag.require(paired == (shape == .NarrowSquares))
+            Swag.require(paired == (shape == .NarrowSquares or shape == .SignedDistance or shape == .UnsignedDistance))
         }
 
         var values: [Count] s32
@@ -149,6 +163,13 @@ private func buildShape(module: *IrModule, shape: Shape)
             bytes[i]  = cast(u8, (255 + i * 31) & 255)
             words[i]  = cast(u16, (65535 + i * 521) & 65535)
         }
+
+        words[0] = 0x8000
+        words[1] = 0x7FFF
+        words[2] = 0x8000
+        words[3] = 0
+        words[4] = 0xFFFF
+        words[5] = 0
 
         let program = expect JitProgram.compile(ref module)
         for count in 1_u64 until Count + 1
@@ -185,6 +206,11 @@ private func buildShape(module: *IrModule, shape: Shape)
                     let delta = shape == .NarrowSquares ? cast(s64, bytes[i]) - bytes[i + 1] : cast(s64, words[i]) - words[i + 1]
                     wanted += delta * delta
 
+                case .SignedDistance, .UnsignedDistance, .MixedDistance:
+                    let a = shape == .UnsignedDistance ? cast(s32, words[i]) : cast(s32, cast #bit(s16, words[i]))
+                    let c = shape == .SignedDistance ? cast(s32, cast #bit(s16, words[i + 1])) : cast(s32, words[i + 1])
+                    wanted += Math.abs(a - c)
+
                 case .FloatSum:
                     number += cast(f32, value)
 
@@ -211,7 +237,8 @@ private func buildShape(module: *IrModule, shape: Shape)
             switch shape
             {
             case .WideSum, .NarrowSquares: from = cast(*const void, ref bytes)
-            case .WideSquares:             from = cast(*const void, ref words)
+            case .WideSquares, .SignedDistance, .UnsignedDistance, .MixedDistance:
+                from = cast(*const void, ref words)
             case .FloatSum:                from = cast(*const void, ref floats)
             default:                       break
             }

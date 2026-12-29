@@ -204,3 +204,56 @@ impl ChainWriter
         Swag.require(isLast == (shape == 0), Format.toString("%", shape).toString())
     }
 }
+
+// In a running sum of products, the shift and the adjustment can start together.
+// Keep a product if the value it read has changed before the addition.
+#test
+{
+    for type in [IrType.I32, .I64]
+    {
+        for factor in [7_s64, 9, 15, 17, 31, 32, 33, 35, 0x7FFF_FFFF, 0xFFFF_FFFF]
+        {
+            for shape in 5
+            {
+                var module: IrModule
+                var b      = IrWriter.start(ref module, "steps", .I64, [.I64, .I64, .I64, .I64])
+                let head   = b.addBlock()
+                let done   = b.addBlock()
+                let i      = b.value(.I64)
+                let sum    = b.value(type)
+                let last   = b.op(.And, .I64, 0, b.integer(.I64, 31))
+                let scale  = b.integer(type, factor)
+                let start  = type == .I32 ? b.op(.Truncate, .I32, 1) : 1_u32
+                let term   = shape == 4 ? b.integer(type, 3) : type == .I32 ? b.op(.Truncate, .I32, 2) : 2_u32
+                b.copy(sum, start)
+                b.copy(i, b.integer(.I64, 0))
+                b.jump(head)
+                b.begin(head)
+                let input   = shape == 3 ? start : sum
+                let product = type == .I32 ? b.op(.Mul, type, input, scale) : b.op(.Mul, type, scale, input)
+                if shape == 1
+                {
+                    b.copy(sum, term)
+                }
+                else if shape == 2
+                {
+                    discard b.op(.Xor, type, product, term)
+                }
+
+                b.copy(sum, type == .I32 ? b.op(.Add, type, product, term) : b.op(.Add, type, term, product))
+                b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+                b.branch(b.op(.LtU, .I64, i, last), head, done)
+                b.begin(done)
+                b.ret(type == .I32 ? b.op(.ExtendU, .I64, sum) : sum)
+                let plain  = module
+                let fits   = type == .I64 or factor != 0xFFFF_FFFF
+                let splits = fits and shape == 0 and factor != 9 and factor != 32 and factor != 35
+                var chains: ChainShortener
+                Swag.require(chains.run(ref module.functions[0]) == splits, printModule(ref module).toString())
+                Swag.require(splits or module.functions[0].values.count == plain.functions[0].values.count)
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(checkModule(ref module, ref plain))
+            }
+        }
+    }
+}

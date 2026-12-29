@@ -621,3 +621,22 @@ func expectOverflow(path: string, options: ImportOptions, location = #callerloca
     discard catch Scene.load(empty) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
+
+// A record that holds data the importer does not know is named by its tag, the object record aside.
+#test
+{
+    var writer = Writer.sculpt(hasUvs: false)
+    writer.bytes.resize(writer.bytes.count - ChunkHeaderBytes)
+    for tag in [5001_u32, 61000, 61000, 61001]
+    {
+        writer.chunk(tag, 1, 4)
+        writer.word(0)
+    }
+
+    writer.chunk(61002, 0, 0)
+    writer.end()
+    let scene = expect Scene.decode(writer.bytes.toSlice(), "sculpt.goz")
+    Swag.require(scene.ignoredExtensions.count == 3 and
+                 scene.ignoredExtensions[1] == "GoZ record 61000" and
+                 scene.ignoredExtensions[2] == "GoZ record 61001")
+}

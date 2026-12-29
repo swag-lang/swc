@@ -17,9 +17,11 @@ targets that cameras and lights look at become one clip, thirty frames per secon
 sampled at every frame. Rotations turn evenly from one key to the next. Without the clip, the scene
 is as at its first frame, while the vertices of the file are as at the frame it was saved on.
 
-[[Prism.Scene.ignoredExtensions]] names what the scene cannot hold: automatic reflection maps,
-the masks of the maps, a second texture placed apart from the first, and morph
-animation.
+[[Prism.Scene.ignoredExtensions]] names what the scene lacks: automatic reflection maps, the
+masks of the maps, a second texture placed apart from the first, morph animation, backgrounds, fog,
+ambient light, the master scale, matte objects, procedural mesh data, light options, the material
+and map effects without a counterpart, undefined materials, unreadable or unplaced textures, and
+objects without a face or sharing a placed name.
 
 A root node takes the scene from Z up to Y up. The format states no unit, so sizes are those of the
 file.

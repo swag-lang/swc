@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 const TGA_TYPE_MAP      = 1_u8
@@ -28,6 +29,7 @@ struct TgaH
 }
 
 func addTgaImageHeader(cb: *ConcatBuffer, imageType, bpp, descriptor: u8, width, height: u16)
+    where ends cb.firstBucket
 {
     var h: TgaH
     h.imageTypeCode  = imageType
@@ -39,6 +41,7 @@ func addTgaImageHeader(cb: *ConcatBuffer, imageType, bpp, descriptor: u8, width,
 }
 
 func addTgaPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
+    where ends cb.firstBucket
 {
     cb.addNative(b)
     cb.addNative(g)
@@ -168,11 +171,11 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
             if bytesPerPixel == 3
             {
-                PackedPixel.fillBgr24Row(Swag.makeSlice(source.storage() + 1, 3), Swag.makeSlice(actual.storage() + 3, pixelCount * 3))
+                PackedPixel.fillBgr24Row(source.toSlice()[1 until 1 + 3], actual.toSlice()[3 until 3 + pixelCount * 3])
             }
             else
             {
-                PackedPixel.fillBgra32Row(Swag.makeSlice(source.storage() + 1, 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
+                PackedPixel.fillBgra32Row(source.toSlice()[1 until 1 + 4], actual.toSlice()[3 until 3 + pixelCount * 4])
             }
 
             for i in actual.count
@@ -220,11 +223,11 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
             if bytesPerPixel == 3
             {
-                PackedPixel.reverseBgr24Row(Swag.makeSlice(source.storage() + 1, pixelCount * 3), Swag.makeSlice(actual.storage() + 3, pixelCount * 3))
+                PackedPixel.reverseBgr24Row(source.toSlice()[1 until 1 + pixelCount * 3], actual.toSlice()[3 until 3 + pixelCount * 3])
             }
             else
             {
-                PackedPixel.reverseBgra32Row(Swag.makeSlice(source.storage() + 1, pixelCount * 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
+                PackedPixel.reverseBgra32Row(source.toSlice()[1 until 1 + pixelCount * 4], actual.toSlice()[3 until 3 + pixelCount * 4])
             }
 
             for i in actual.count
@@ -263,7 +266,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             candidates[1 + mismatch * 4 + 2] ^= 0xFF
         }
 
-        Swag.require(PackedPixel.countSame32(Swag.makeSlice(pixel.storage() + 1, 4), Swag.makeSlice(candidates.storage() + 1, Candidates * 4)) == mismatch)
+        Swag.require(PackedPixel.countSame32(pixel.toSlice()[1 until 1 + 4], candidates.toSlice()[1 until 1 + Candidates * 4]) == mismatch)
     }
 }
 
@@ -289,9 +292,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         let targetY = Height - sourceY - 1
         let offset  = (targetY * Width + x) * 3
         let value   = cast(u32, ((i * 1907 + 123) & 0x7FFF))
-        Swag.require(img.pixels.storage()[offset] == Tga.expand5(value & 31))
-        Swag.require(img.pixels.storage()[offset + 1] == Tga.expand5((value >> 5) & 31))
-        Swag.require(img.pixels.storage()[offset + 2] == Tga.expand5((value >> 10) & 31))
+        Swag.require(img.pixels[offset] == Tga.expand5(value & 31))
+        Swag.require(img.pixels[offset + 1] == Tga.expand5((value >> 5) & 31))
+        Swag.require(img.pixels[offset + 2] == Tga.expand5((value >> 10) & 31))
     }
 }
 
@@ -319,9 +322,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             let targetX = Width - sourceX - 1
             let offset  = (targetY * Width + targetX) * 3
             let value   = cast(u32, ((i * 1907 + 123) & 0x7FFF))
-            Swag.require(img.pixels.storage()[offset] == Tga.expand5(value & 31))
-            Swag.require(img.pixels.storage()[offset + 1] == Tga.expand5((value >> 5) & 31))
-            Swag.require(img.pixels.storage()[offset + 2] == Tga.expand5((value >> 10) & 31))
+            Swag.require(img.pixels[offset] == Tga.expand5(value & 31))
+            Swag.require(img.pixels[offset + 1] == Tga.expand5((value >> 5) & 31))
+            Swag.require(img.pixels[offset + 2] == Tga.expand5((value >> 10) & 31))
         }
     }
 
@@ -344,10 +347,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             let targetX = Width - sourceX - 1
             let offset  = (targetY * Width + targetX) * 4
             let value   = cast(u32, ((i * 1907 + 123) & 0xFFFF))
-            Swag.require(img.pixels.storage()[offset] == Tga.expand5(value & 31))
-            Swag.require(img.pixels.storage()[offset + 1] == Tga.expand5((value >> 5) & 31))
-            Swag.require(img.pixels.storage()[offset + 2] == Tga.expand5((value >> 10) & 31))
-            Swag.require(img.pixels.storage()[offset + 3] == (value & 0x8000 ? 255_u8 : 0_u8))
+            Swag.require(img.pixels[offset] == Tga.expand5(value & 31))
+            Swag.require(img.pixels[offset + 1] == Tga.expand5((value >> 5) & 31))
+            Swag.require(img.pixels[offset + 2] == Tga.expand5((value >> 10) & 31))
+            Swag.require(img.pixels[offset + 3] == (value & 0x8000 ? 255_u8 : 0_u8))
         }
     }
 }
@@ -387,7 +390,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
                 let offset  = (targetY * Width + targetX) * bytesPerPixel
                 for channel in bytesPerPixel
                 {
-                    Swag.require(img.pixels.storage()[offset + channel] == cast(u8, ((pixel * 29 + channel * 71 + 13) & 0xFF)))
+                    Swag.require(img.pixels[offset + channel] == cast(u8, ((pixel * 29 + channel * 71 + 13) & 0xFF)))
                 }
             }
         }
@@ -479,7 +482,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         Swag.require(Image.canLoad(name) and Image.canSave(outputName))
         let aliasBytes = expect source.encodeToBytes(outputName)
         Swag.require(aliasBytes.count == bytes.count)
-        Swag.require(Memory.compare(aliasBytes.storage(), bytes.storage(), bytes.count) == 0)
+        Swag.require(Slice.equals(aliasBytes.toSlice(), bytes.toSlice()))
         let image = expect Image.decode(name, aliasBytes.toSlice())
         Swag.require(image.width == 1 and image.height == 1)
         Swag.require(image.pixelColor(0, 0) == source.pixelColor(0, 0))
@@ -512,12 +515,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[9] == 100_u8)
-    Swag.require(img.pixels.buffer[10] == 110_u8)
-    Swag.require(img.pixels.buffer[11] == 120_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[9] == 100_u8)
+    Swag.require(img.pixels[10] == 110_u8)
+    Swag.require(img.pixels[11] == 120_u8)
 }
 
 // Load larger RGB/RGBA fixtures copied from the historical pixel test data.
@@ -530,9 +533,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rgb.pixelFormat == .BGR8)
     Swag.require(rgb.pixels.count == 873180)
     Swag.require(rgb.pixels.buffer != null)
-    Swag.require(rgb.pixels.buffer[0] == 201_u8)
-    Swag.require(rgb.pixels.buffer[1] == 205_u8)
-    Swag.require(rgb.pixels.buffer[2] == 194_u8)
+    Swag.require(rgb.pixels[0] == 201_u8)
+    Swag.require(rgb.pixels[1] == 205_u8)
+    Swag.require(rgb.pixels[2] == 194_u8)
 
     let rgba = expect Image.load(getTestFixturePath("rgba.tga"))
     Swag.require(rgba.isValid())
@@ -541,10 +544,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rgba.pixelFormat == .BGRA8)
     Swag.require(rgba.pixels.count == 1164240)
     Swag.require(rgba.pixels.buffer != null)
-    Swag.require(rgba.pixels.buffer[0] == 201_u8)
-    Swag.require(rgba.pixels.buffer[1] == 205_u8)
-    Swag.require(rgba.pixels.buffer[2] == 194_u8)
-    Swag.require(rgba.pixels.buffer[3] == 255_u8)
+    Swag.require(rgba.pixels[0] == 201_u8)
+    Swag.require(rgba.pixels[1] == 205_u8)
+    Swag.require(rgba.pixels[2] == 194_u8)
+    Swag.require(rgba.pixels[3] == 255_u8)
 }
 
 // Load RLE RGB/RGBA fixtures copied from the historical pixel test data.
@@ -556,9 +559,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rle24.height == 441)
     Swag.require(rle24.pixelFormat == .BGR8)
     Swag.require(rle24.pixels.buffer != null)
-    Swag.require(rle24.pixels.buffer[0] == 201_u8)
-    Swag.require(rle24.pixels.buffer[1] == 205_u8)
-    Swag.require(rle24.pixels.buffer[2] == 194_u8)
+    Swag.require(rle24.pixels[0] == 201_u8)
+    Swag.require(rle24.pixels[1] == 205_u8)
+    Swag.require(rle24.pixels[2] == 194_u8)
 
     let rle32 = expect Image.load(getTestFixturePath("rle32.tga"))
     Swag.require(rle32.isValid())
@@ -566,10 +569,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(rle32.height == 441)
     Swag.require(rle32.pixelFormat == .BGRA8)
     Swag.require(rle32.pixels.buffer != null)
-    Swag.require(rle32.pixels.buffer[0] == 201_u8)
-    Swag.require(rle32.pixels.buffer[1] == 205_u8)
-    Swag.require(rle32.pixels.buffer[2] == 194_u8)
-    Swag.require(rle32.pixels.buffer[3] == 255_u8)
+    Swag.require(rle32.pixels[0] == 201_u8)
+    Swag.require(rle32.pixels[1] == 205_u8)
+    Swag.require(rle32.pixels[2] == 194_u8)
+    Swag.require(rle32.pixels[3] == 255_u8)
 }
 
 // Decode skips the optional image ID field before pixel data.
@@ -595,9 +598,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 8_u8)
-    Swag.require(img.pixels.buffer[1] == 9_u8)
-    Swag.require(img.pixels.buffer[2] == 10_u8)
+    Swag.require(img.pixels[0] == 8_u8)
+    Swag.require(img.pixels[1] == 9_u8)
+    Swag.require(img.pixels[2] == 10_u8)
 }
 
 // Decode a top-origin TGA into the module's bottom-up image buffer.
@@ -623,12 +626,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 7_u8)
-    Swag.require(img.pixels.buffer[1] == 8_u8)
-    Swag.require(img.pixels.buffer[2] == 9_u8)
-    Swag.require(img.pixels.buffer[6] == 1_u8)
-    Swag.require(img.pixels.buffer[7] == 2_u8)
-    Swag.require(img.pixels.buffer[8] == 3_u8)
+    Swag.require(img.pixels[0] == 7_u8)
+    Swag.require(img.pixels[1] == 8_u8)
+    Swag.require(img.pixels[2] == 9_u8)
+    Swag.require(img.pixels[6] == 1_u8)
+    Swag.require(img.pixels[7] == 2_u8)
+    Swag.require(img.pixels[8] == 3_u8)
 }
 
 // Decode a right-origin TGA by reversing pixels within the row.
@@ -648,12 +651,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 4_u8)
-    Swag.require(img.pixels.buffer[1] == 5_u8)
-    Swag.require(img.pixels.buffer[2] == 6_u8)
-    Swag.require(img.pixels.buffer[3] == 1_u8)
-    Swag.require(img.pixels.buffer[4] == 2_u8)
-    Swag.require(img.pixels.buffer[5] == 3_u8)
+    Swag.require(img.pixels[0] == 4_u8)
+    Swag.require(img.pixels[1] == 5_u8)
+    Swag.require(img.pixels[2] == 6_u8)
+    Swag.require(img.pixels[3] == 1_u8)
+    Swag.require(img.pixels[4] == 2_u8)
+    Swag.require(img.pixels[5] == 3_u8)
 }
 
 // Decode 16-bit true-color TGA pixels as BGRA8.
@@ -670,14 +673,14 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 0_u8)
-    Swag.require(img.pixels.buffer[1] == 0_u8)
-    Swag.require(img.pixels.buffer[2] == 255_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
-    Swag.require(img.pixels.buffer[4] == 0_u8)
-    Swag.require(img.pixels.buffer[5] == 255_u8)
-    Swag.require(img.pixels.buffer[6] == 0_u8)
-    Swag.require(img.pixels.buffer[7] == 0_u8)
+    Swag.require(img.pixels[0] == 0_u8)
+    Swag.require(img.pixels[1] == 0_u8)
+    Swag.require(img.pixels[2] == 255_u8)
+    Swag.require(img.pixels[3] == 255_u8)
+    Swag.require(img.pixels[4] == 0_u8)
+    Swag.require(img.pixels[5] == 255_u8)
+    Swag.require(img.pixels[6] == 0_u8)
+    Swag.require(img.pixels[7] == 0_u8)
 }
 
 // Decode 8-bit grayscale TGA as BGR8.
@@ -695,12 +698,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 5_u8)
-    Swag.require(img.pixels.buffer[1] == 5_u8)
-    Swag.require(img.pixels.buffer[2] == 5_u8)
-    Swag.require(img.pixels.buffer[6] == 15_u8)
-    Swag.require(img.pixels.buffer[7] == 15_u8)
-    Swag.require(img.pixels.buffer[8] == 15_u8)
+    Swag.require(img.pixels[0] == 5_u8)
+    Swag.require(img.pixels[1] == 5_u8)
+    Swag.require(img.pixels[2] == 5_u8)
+    Swag.require(img.pixels[6] == 15_u8)
+    Swag.require(img.pixels[7] == 15_u8)
+    Swag.require(img.pixels[8] == 15_u8)
 }
 
 // Decode an 8-bit indexed TGA with a non-zero palette base index.
@@ -728,12 +731,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 40_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[5] == 60_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 40_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[5] == 60_u8)
 }
 
 // Decode indexed TGA with 32-bit palette entries and preserve alpha.
@@ -761,10 +764,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 3_u8)
-    Swag.require(img.pixels.buffer[1] == 4_u8)
-    Swag.require(img.pixels.buffer[2] == 5_u8)
-    Swag.require(img.pixels.buffer[3] == 6_u8)
+    Swag.require(img.pixels[0] == 3_u8)
+    Swag.require(img.pixels[1] == 4_u8)
+    Swag.require(img.pixels[2] == 5_u8)
+    Swag.require(img.pixels[3] == 6_u8)
 }
 
 // A 16-bit indexed palette's high bit is alpha only when the descriptor declares it.
@@ -797,7 +800,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
             let img = expect Image.decode("memory.tga", nnBytes(cb.toSlice()), {})
             Swag.require(img.pixelFormat == .BGRA8)
-            let pixels = img.pixels.storage()
+            let pixels = img.pixels.toSlice()
             Swag.require(pixels[0] == 0_u8)
             Swag.require(pixels[1] == 0_u8)
             Swag.require(pixels[2] == 255_u8)
@@ -825,10 +828,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[9] == 1_u8)
-    Swag.require(img.pixels.buffer[10] == 2_u8)
-    Swag.require(img.pixels.buffer[11] == 3_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[9] == 1_u8)
+    Swag.require(img.pixels[10] == 2_u8)
+    Swag.require(img.pixels[11] == 3_u8)
 }
 
 // Decode mixed raw and repeated packets that cross rows in every origin mode.
@@ -900,7 +903,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
                     let offset  = (targetY * Width + targetX) * bytesPerPixel
                     for channel in bytesPerPixel
                     {
-                        Swag.require(img.pixels.storage()[offset + channel] == expected[pixel * bytesPerPixel + channel])
+                        Swag.require(img.pixels[offset + channel] == expected[pixel * bytesPerPixel + channel])
                     }
                 }
             }
@@ -934,9 +937,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[3] == 4_u8)
-    Swag.require(img.pixels.buffer[6] == 7_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[3] == 4_u8)
+    Swag.require(img.pixels[6] == 7_u8)
 }
 
 // A grayscale run can cross a row in every origin mode.
@@ -966,7 +969,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             let offset  = (targetY * Width + targetX) * 3
             for channel in 3
             {
-                Swag.require(img.pixels.storage()[offset + channel] == Samples[pixel])
+                Swag.require(img.pixels[offset + channel] == Samples[pixel])
             }
         }
     }
@@ -1070,7 +1073,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         var src = Image.create(Width, Height, pixelFormat)
         for i in src.pixels.count
         {
-            src.pixels.storage()[i] = cast(u8, ((i * 37 + 19) & 0xFF))
+            src.pixels[i] = cast(u8, ((i * 37 + 19) & 0xFF))
         }
 
         let cb  = expect src.encode("memory.tga")
@@ -1081,12 +1084,12 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         for pixel in cast(u64, Width) * Height
         {
             let offset = cast(u64, pixel) * bytesPerPixel
-            Swag.require(img.pixels.storage()[offset] == src.pixels.storage()[offset + 2])
-            Swag.require(img.pixels.storage()[offset + 1] == src.pixels.storage()[offset + 1])
-            Swag.require(img.pixels.storage()[offset + 2] == src.pixels.storage()[offset])
+            Swag.require(img.pixels[offset] == src.pixels[offset + 2])
+            Swag.require(img.pixels[offset + 1] == src.pixels[offset + 1])
+            Swag.require(img.pixels[offset + 2] == src.pixels[offset])
             if bytesPerPixel == 4
             {
-                Swag.require(img.pixels.storage()[offset + 3] == src.pixels.storage()[offset + 3])
+                Swag.require(img.pixels[offset + 3] == src.pixels[offset + 3])
             }
         }
     }
@@ -1098,7 +1101,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var src    = Image.create(2, 1, .BGR8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 1_u8
     srcBuf[1] = 2_u8
     srcBuf[2] = 3_u8
@@ -1110,8 +1113,8 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[5] == 6_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[5] == 6_u8)
 }
 
 // Encode RGB8 by swapping R/B into the on-disk BGR order.
@@ -1120,7 +1123,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var src    = Image.create(1, 1, .RGB8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 10_u8
     srcBuf[1] = 20_u8
     srcBuf[2] = 30_u8
@@ -1130,9 +1133,9 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 30_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 10_u8)
+    Swag.require(img.pixels[0] == 30_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 10_u8)
 }
 
 // Encode RGBA8 with descriptor alpha bits and preserve alpha through round-trip.
@@ -1141,7 +1144,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var src    = Image.create(1, 1, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 1_u8
     srcBuf[1] = 2_u8
     srcBuf[2] = 3_u8
@@ -1151,7 +1154,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes != null)
-    let h = cast(*const TgaH, bytes.buffer)
+    let h = Slice.loadAt!{TgaH}(bytes, 0)
     Swag.require(h.imageTypeCode == TGA_TYPE_RGB)
     Swag.require(h.bitsPerPixel == 32_u8)
     Swag.require(h.descriptorByte == 8_u8)
@@ -1160,10 +1163,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 3_u8)
-    Swag.require(img.pixels.buffer[1] == 2_u8)
-    Swag.require(img.pixels.buffer[2] == 1_u8)
-    Swag.require(img.pixels.buffer[3] == 4_u8)
+    Swag.require(img.pixels[0] == 3_u8)
+    Swag.require(img.pixels[1] == 2_u8)
+    Swag.require(img.pixels[2] == 1_u8)
+    Swag.require(img.pixels[3] == 4_u8)
 }
 
 // Split uniform input at the 128-pixel RLE limit in every channel order.
@@ -1175,7 +1178,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     for pixelFormat in [PixelFormat.Gray8, PixelFormat.BGR8, PixelFormat.RGB8, PixelFormat.BGRA8, PixelFormat.RGBA8]
     {
         var src = Image.create(Width, 1, pixelFormat)
-        Memory.set(src.pixels.storage(), 73, src.pixels.count)
+        Slice.fill(src.pixels.toSlice(), 73)
 
         var cb = expect src.encode("memory.tga", options)
         cb.makeLinear()
@@ -1192,7 +1195,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         Swag.require(img.pixelFormat == expectedFormat)
         for i in img.pixels.count
         {
-            Swag.require(img.pixels.storage()[i] == 73)
+            Swag.require(img.pixels[i] == 73)
         }
     }
 }
@@ -1208,7 +1211,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         var src = Image.create(Width, 1, pixelFormat)
         for i in src.pixels.count
         {
-            src.pixels.storage()[i] = cast(u8, ((i * 37 + 19) & 0xFF))
+            src.pixels[i] = cast(u8, ((i * 37 + 19) & 0xFF))
         }
 
         var cb = expect src.encode("memory.tga", options)
@@ -1228,24 +1231,24 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
                 let grayOffset = pixel * 3
                 for channel in 3
                 {
-                    Swag.require(img.pixels.storage()[grayOffset + channel] == src.pixels.storage()[pixel])
+                    Swag.require(img.pixels[grayOffset + channel] == src.pixels[pixel])
                 }
             }
             else if pixelFormat == .BGR8 or pixelFormat == .BGRA8
             {
                 for channel in bytesPerPixel
                 {
-                    Swag.require(img.pixels.storage()[offset + channel] == src.pixels.storage()[offset + channel])
+                    Swag.require(img.pixels[offset + channel] == src.pixels[offset + channel])
                 }
             }
             else
             {
-                Swag.require(img.pixels.storage()[offset] == src.pixels.storage()[offset + 2])
-                Swag.require(img.pixels.storage()[offset + 1] == src.pixels.storage()[offset + 1])
-                Swag.require(img.pixels.storage()[offset + 2] == src.pixels.storage()[offset])
+                Swag.require(img.pixels[offset] == src.pixels[offset + 2])
+                Swag.require(img.pixels[offset + 1] == src.pixels[offset + 1])
+                Swag.require(img.pixels[offset + 2] == src.pixels[offset])
                 if bytesPerPixel == 4
                 {
-                    Swag.require(img.pixels.storage()[offset + 3] == src.pixels.storage()[offset + 3])
+                    Swag.require(img.pixels[offset + 3] == src.pixels[offset + 3])
                 }
             }
         }
@@ -1257,7 +1260,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 #test
 {
     var src    = Image.create(8, 1, .BGR8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     for x in 4
     {
         let offset = cast(u64, x) * 3
@@ -1285,14 +1288,14 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
     let img = expect Image.decode("encoded-rle.tga", bytes, {})
     Swag.require(img.pixelFormat == .BGR8)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
 }
 
 // RLE encoding preserves alpha while converting RGBA input to TGA's BGRA order.
 #test
 {
     var src    = Image.create(3, 1, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     for x in src.width
     {
         let offset = cast(u64, x) * 4
@@ -1314,10 +1317,10 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     let img = expect Image.decode("encoded-rle-alpha.tga", bytes, {})
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 3_u8)
-    Swag.require(img.pixels.buffer[1] == 2_u8)
-    Swag.require(img.pixels.buffer[2] == 1_u8)
-    Swag.require(img.pixels.buffer[3] == 4_u8)
+    Swag.require(img.pixels[0] == 3_u8)
+    Swag.require(img.pixels[1] == 2_u8)
+    Swag.require(img.pixels[2] == 1_u8)
+    Swag.require(img.pixels[3] == 4_u8)
 }
 
 // The encoder closes both repeated and literal packets at the end of a scanline.
@@ -1352,7 +1355,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
     Swag.require(offset == bytes.count)
     let decoded = expect Image.decode("row-packets.tga", bytes.toSlice())
-    Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
 }
 
 // Grayscale output uses the TGA monochrome image type in both raw and RLE layouts.
@@ -1372,7 +1375,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         let options = Tga.EncodeOptions{rle: rle != 0}
         let bytes   = expect image.encodeToBytes("gray.tga", options)
         let header  = expect cast(*const TgaH, bytes.buffer)
-        let encoded = unwrap bytes.buffer
+        let encoded = bytes.toSlice()
         Swag.require(header.imageTypeCode == (rle ? TGA_TYPE_RLE_MONO : TGA_TYPE_MONO))
         Swag.require(header.bitsPerPixel == 8 and header.descriptorByte == 0)
         Swag.require(header.width == Width and header.height == Height)
@@ -1380,7 +1383,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         if not rle
         {
             Swag.require(bytes.count == #sizeof(TgaH) + image.byteCount)
-            Swag.require(Memory.compare(encoded + #sizeof(TgaH), image.pixels.storage(), image.byteCount) == 0)
+            Swag.require(Slice.equals(encoded[#sizeof(TgaH) until #sizeof(TgaH) + image.byteCount], image.pixels.toSlice()[0 until image.byteCount]))
         }
         else
         {
@@ -1398,7 +1401,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             let offset = cast(u64, pixel) * 3
             for channel in 3
             {
-                Swag.require(decoded.pixels.storage()[offset + channel] == image.pixels.storage()[pixel])
+                Swag.require(decoded.pixels[offset + channel] == image.pixels[pixel])
             }
         }
     }

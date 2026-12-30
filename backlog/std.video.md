@@ -411,3 +411,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: use the SIMD scanner of the MPEG-4 decoder for MPEG-2 and Annex B.
 - Done when: one scanner remains.
 - Evidence: three exist with identical intent.
+
+### std.video.080 — Tell which DNxHR HQX files use the weights of table D.1
+
+- Tags: #conformance #video
+- Next: compare DNxHR HQX files of 10 bits from several encoders with both weight tables.
+- Done when: each known writer of identifier 1271 decodes with the weights it used, or the choice is shown
+  to be impossible.
+- Evidence: the decoder reads identifier 1271 with table D.4. `dnxhd/dnxhr_cid1271_12bit.mov` of the FFmpeg
+  FATE suite, written by Core Media in 2016, has clean edges with that table alone. The 2026 edition of SMPTE
+  ST 2019-1 states table D.1, which libavcodec 63.24 uses to encode and to decode. A picture of its encoder
+  measures 50 dB against its source here, and 61 dB with table D.1.

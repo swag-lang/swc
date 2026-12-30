@@ -327,7 +327,9 @@ impl Decoder
         {
             let time = (.lastTimeBase + cast(s64, header.moduloTime)) * resolution + cast(s64, header.timeIncrement)
             .planeSpan = .anchorSpan - (.anchorTime - time)
-            if .fieldSpan <= 0
+
+            // A plane left out after a seek has no older anchor to measure from.
+            if .fieldSpan <= 0 and .anchors == 2
             {
                 .fieldSpan = .planeSpan
             }

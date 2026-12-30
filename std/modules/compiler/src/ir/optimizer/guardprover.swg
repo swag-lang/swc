@@ -5058,51 +5058,68 @@ private impl GuardProver
         return update
     }
 
-    // A row of a rectangular traversal can start with the previous row's total.
-    // Require that the outer latch can only come from completing the inner loop,
-    // and that both back edges carry exactly the same total.
+    // A rectangular traversal can carry one total through several loops.
+    // Every enclosing latch must follow the end of the inner loop and carry
+    // that same total. Other work before or after a row need not touch it.
     mtd countRows(seed, entry, input, latch: u32, initial: *Folded, count: *u64)->bool
     {
-        if seed == NoValue or .names[seed].block != entry or .names[seed].input == NoValue
-        {
-            return false
-        }
-
+        const MaxOuterLoops = 4
         let graph = unwrap .graph
-        let paths = graph.predecessorsOf(entry)
-        let end   = .function!.terminatorOf(latch).b
-        if paths.count != 2 or graph.predecessorsOf(end).count != 1 or not graph.dominates(entry, end)
+        var start = seed
+        var from  = entry
+        var last  = latch
+        for _ in MaxOuterLoops
         {
-            return false
+            if start == NoValue or .names[start].input == NoValue
+            {
+                return false
+            }
+
+            let header = .names[start].block
+            let paths  = graph.predecessorsOf(header)
+            let end    = .function!.terminatorOf(last).b
+            if paths.count != 2 or graph.predecessorsOf(end).count != 1 or
+               not graph.dominates(header, from) or not graph.dominates(header, end)
+            {
+                return false
+            }
+
+            let back  = graph.dominates(end, paths[0]) ? 0_u32 : 1_u32
+            let first = .names[start].input
+            if not graph.dominates(end, paths[back]) or
+               graph.dominates(header, paths[1 - back]) or
+               .beforeCopy(.inputs[first + back]) != input
+            {
+                return false
+            }
+
+            var divisor = NoValue
+            let rows    = .backEdges(header, paths[back], back, ref divisor)
+            if rows == Swag.U64.Max
+            {
+                return false
+            }
+
+            // Only the last turn of the current row is still to be checked.
+            let turns = Math.mulU64(rows + 1, deref count + 1)
+            if turns.hi != 0
+            {
+                return false
+            }
+
+            deref count   = turns.lo - 1
+            start         = .beforeCopy(.inputs[first + (1 - back)])
+            deref initial = .constantOf(start)
+            if initial.isKnown
+            {
+                return true
+            }
+
+            from = paths[1 - back]
+            last = paths[back]
         }
 
-        let back  = paths[0] == end ? 0_u32 : 1_u32
-        let first = .names[seed].input
-        if paths[back] != end or
-           graph.dominates(entry, paths[1 - back]) or
-           .beforeCopy(.inputs[first + back]) != input
-        {
-            return false
-        }
-
-        deref initial = .constantOf(.beforeCopy(.inputs[first + (1 - back)]))
-        var divisor = NoValue
-        let rows    = .backEdges(entry, end, back, ref divisor)
-        if not initial.isKnown or rows == Swag.U64.Max
-        {
-            return false
-        }
-
-        // Every completed row includes its last turn too. Only the current
-        // row's last turn is still to be checked.
-        let turns = Math.mulU64(rows + 1, deref count + 1)
-        if turns.hi != 0
-        {
-            return false
-        }
-
-        deref count = turns.lo - 1
-        return true
+        return false
     }
 
     // Recognize x / 2^k after lowering the correction for negative x.

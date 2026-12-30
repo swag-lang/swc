@@ -323,3 +323,79 @@ internal impl SwagDebugTableBlock
         return true
     }
 }
+
+// Borrows the bytes of a string terminated in the table. Offset zero gives empty text.
+internal func readDebugStringBytes(section: [..] const u8, stringsOffset, offset: u32, value: *string)->bool
+    where value keeps section
+{
+    if not offset
+    {
+        deref value = ""
+        return true
+    }
+
+    let start = cast(u64, offset)
+    let size  = section.count
+    if start < stringsOffset or start >= size
+    {
+        return false
+    }
+
+    var length = 0_u64
+    while start + length < size and section[start + length]
+    {
+        length += 1
+    }
+
+    if start + length == size
+    {
+        return false
+    }
+
+    deref value = cast(string, section[start until start + length])
+    return true
+}
+
+// Looks up an address in a validated table. The returned names borrow the table.
+internal func findDebugSymbol(section: [..] const u8, count, rva: u32)->__SwagSym
+    where result from section
+{
+    var result: __SwagSym
+    if section.count < SwagDebugHeaderSize or
+       count > (section.count - SwagDebugHeaderSize) / SwagDebugEntrySize
+    {
+        return result
+    }
+
+    let stringsOffset = readDebugWord(section, 12)
+    for i in count
+    {
+        let entry = SwagDebugHeaderSize + cast(u64, i) * SwagDebugEntrySize
+        let start = readDebugWord(section, entry)
+        let size  = readDebugWord(section, entry + 4)
+        if cast(u64, rva) >= start and cast(u64, rva) < cast(u64, start) + size
+        {
+            if not readDebugStringBytes(section, stringsOffset, readDebugWord(section, entry + 8), ref result.name)
+            {
+                return __SwagSym{}
+            }
+
+            let fileOffset = readDebugWord(section, entry + 12)
+            if fileOffset and not readDebugStringBytes(section, stringsOffset, fileOffset, ref result.file)
+            {
+                return __SwagSym{}
+            }
+
+            result.found = true
+            if fileOffset != 0
+            {
+                result.hasLine = true
+                result.line    = readDebugWord(section, entry + 16)
+            }
+
+            return result
+        }
+    }
+
+    return result
+}

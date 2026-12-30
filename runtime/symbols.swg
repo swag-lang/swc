@@ -60,31 +60,7 @@ func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTable
 
 func readDebugString(section: [*] u8, size: u64, stringsOffset, offset: u32, value: *string)->bool
 {
-    if not offset
-    {
-        deref value = ""
-        return true
-    }
-
-    var start = cast(u64, offset)
-    if start < stringsOffset or start >= size
-    {
-        return false
-    }
-
-    var length = 0_u64
-    while start + length < size and section[start + length]
-    {
-        length += 1
-    }
-
-    if start + length == size
-    {
-        return false
-    }
-
-    deref value = Swag.makeString(ref section[start], length)
-    return true
+    return readDebugStringBytes(section[until size], stringsOffset, offset, value)
 }
 
 func validateDebugSection(section: [*] u8, size: u64)->bool
@@ -165,39 +141,8 @@ func symbolizeStackAddress(addr: *void)->__SwagSym
         return result
     }
 
-    let rva = cast(u32, relativeAddress)
-    let sec = unwrap image.section
-    for i in image.count
-    {
-        let entry = SwagDebugHeaderSize + cast(u64, i) * SwagDebugEntrySize
-        let start = __dbgU32(sec, entry)
-        let size  = __dbgU32(sec, entry + 4)
-        if cast(u64, rva) >= start and cast(u64, rva) < cast(u64, start) + size
-        {
-            let stringsOffset = __dbgU32(sec, 12)
-            if not readDebugString(sec, image.size, stringsOffset, __dbgU32(sec, entry + 8), ref result.name)
-            {
-                return __SwagSym{}
-            }
-
-            let fileOffset = __dbgU32(sec, entry + 12)
-            if fileOffset and not readDebugString(sec, image.size, stringsOffset, fileOffset, ref result.file)
-            {
-                return __SwagSym{}
-            }
-
-            result.found = true
-            if fileOffset != 0
-            {
-                result.hasLine = true
-                result.line    = __dbgU32(sec, entry + 16)
-            }
-
-            return result
-        }
-    }
-
-    return result
+    let section = unwrap image.section
+    return findDebugSymbol(section[until image.size], image.count, cast(u32, relativeAddress))
 }
 
 // Reports whether at least one captured address belongs to a Swag symbol table.

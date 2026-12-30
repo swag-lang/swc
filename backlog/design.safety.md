@@ -940,6 +940,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   fixtures include LZ4 matches with and without overlap. On a synthetic 2 MB decoded table,
   the trimmed spans gave median decode times within 1.05 times the original in both Release
   configurations, for literal and overlapping streams.
+- Evidence: symbol lookup and string extraction are strict after the table is validated. The
+  returned name and path borrow the mapped bytes. The native lookup fixture checks the exclusive
+  end address and truncated entries. Mapping and the raw native adapter stay in `symbols.swg`.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
   The full transform selection passes 50 tests natively in Release and Release Safe.

@@ -299,6 +299,7 @@ private impl IfConverter
         // Weigh what would always run.
         var computed: u32
         var results:  u32
+        var longest:  u32
         var hasFloat = kind == .Returns and isFloat(function.returnType)
         let compared = isAlone ? .floatTestedBy(function, last) : .Void
         var isMasked = hasFloat and function.returnType == compared
@@ -317,6 +318,7 @@ private impl IfConverter
                 return .None
             }
 
+            let previous = computed
             for at in it.first until it.first + it.count - 1
             {
                 let inst = ref function.code[at]
@@ -364,11 +366,20 @@ private impl IfConverter
                     }
                 }
             }
+
+            longest = Swag.max(longest, computed - previous)
         }
 
         if .isForDevice
         {
             return computed <= MaxDeviceCost and results <= MaxDeviceResults ? kind : .None
+        }
+
+        // Independent return expressions can run together. Allow three
+        // instructions on each side when only the return value is chosen.
+        if kind == .Returns and not hasFloat and not results and longest <= 3
+        {
+            return .Returns
         }
 
         // The machine has no conditional move of floats: only the choice between two values is short, unless

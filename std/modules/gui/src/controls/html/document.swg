@@ -17,17 +17,20 @@ enum HtmlTag
     A
     Abbr
     Address
+    Applet
     Area
     Article
     Aside
     B
     Base
+    Big
     Blockquote
     Body
     Br
     Button
     Canvas
     Caption
+    Center
     Cite
     Code
     Col
@@ -36,6 +39,8 @@ enum HtmlTag
     Del
     Details
     Dfn
+    Dialog
+    Dir
     Div
     Dl
     Dt
@@ -44,8 +49,11 @@ enum HtmlTag
     FieldSet
     FigCaption
     Figure
+    Font
     Footer
     Form
+    Frame
+    FrameSet
     H1
     H2
     H3
@@ -67,11 +75,17 @@ enum HtmlTag
     Legend
     Li
     Link
+    Listing
     Main
     Mark
+    Marquee
+    Math
     Menu
     Meta
     Nav
+    NoBr
+    NoEmbed
+    NoFrames
     NoScript
     Object
     Ol
@@ -81,20 +95,25 @@ enum HtmlTag
     P
     Param
     Picture
+    PlainText
     Pre
     Progress
     Q
+    Rb
     Rp
     Rt
+    Rtc
     Ruby
     S
     Samp
     Script
+    Search
     Section
     Select
     Small
     Source
     Span
+    Strike
     Strong
     Style
     Sub
@@ -113,11 +132,13 @@ enum HtmlTag
     Title
     Tr
     Track
+    Tt
     U
     Ul
     Var
     Video
     Wbr
+    Xmp
 }
 
 // What a node contributes to the tree.
@@ -233,6 +254,9 @@ struct HtmlDocument
     // Whether a line is only as high as what stands on it, as in a page that declares no modern type. Elsewhere, a line is
     // at least as high as an empty run of its own face.
     tightLines: bool
+
+    // Whether the document is so old that a paragraph can hold a table.
+    quirks: bool
 }
 
 impl HtmlDocument
@@ -294,31 +318,37 @@ impl HtmlDocument
             case "hr": return .Hr
             case "li": return .Li
             case "ol": return .Ol
+            case "rb": return .Rb
             case "rp": return .Rp
             case "rt": return .Rt
             case "td": return .Td
             case "th": return .Th
             case "tr": return .Tr
+            case "tt": return .Tt
             case "ul": return .Ul
             }
 
         case 3:
             switch name
             {
+            case "big": return .Big
             case "col": return .Col
             case "del": return .Del
             case "dfn": return .Dfn
+            case "dir": return .Dir
             case "div": return .Div
             case "img": return .Img
             case "ins": return .Ins
             case "kbd": return .Kbd
             case "nav": return .Nav
             case "pre": return .Pre
+            case "rtc": return .Rtc
             case "sub": return .Sub
             case "sup": return .Sup
             case "svg": return .Svg
             case "var": return .Var
             case "wbr": return .Wbr
+            case "xmp": return .Xmp
             }
 
         case 4:
@@ -330,14 +360,17 @@ impl HtmlDocument
             case "body": return .Body
             case "cite": return .Cite
             case "code": return .Code
+            case "font": return .Font
             case "form": return .Form
             case "head": return .Head
             case "html": return .Html
             case "link": return .Link
             case "main": return .Main
             case "mark": return .Mark
+            case "math": return .Math
             case "menu": return .Menu
             case "meta": return .Meta
+            case "nobr": return .NoBr
             case "ruby": return .Ruby
             case "samp": return .Samp
             case "span": return .Span
@@ -349,6 +382,7 @@ impl HtmlDocument
             {
             case "aside": return .Aside
             case "embed": return .Embed
+            case "frame": return .Frame
             case "input": return .Input
             case "label": return .Label
             case "param": return .Param
@@ -366,8 +400,11 @@ impl HtmlDocument
         case 6:
             switch name
             {
+            case "applet": return .Applet
             case "button": return .Button
             case "canvas": return .Canvas
+            case "center": return .Center
+            case "dialog": return .Dialog
             case "figure": return .Figure
             case "footer": return .Footer
             case "header": return .Header
@@ -378,8 +415,10 @@ impl HtmlDocument
             case "option": return .Option
             case "output": return .Output
             case "script": return .Script
+            case "search": return .Search
             case "select": return .Select
             case "source": return .Source
+            case "strike": return .Strike
             case "strong": return .Strong
             }
 
@@ -390,6 +429,9 @@ impl HtmlDocument
             case "article": return .Article
             case "caption": return .Caption
             case "details": return .Details
+            case "listing": return .Listing
+            case "marquee": return .Marquee
+            case "noembed": return .NoEmbed
             case "picture": return .Picture
             case "section": return .Section
             case "summary": return .Summary
@@ -400,11 +442,19 @@ impl HtmlDocument
             {
             case "colgroup": return .ColGroup
             case "fieldset": return .FieldSet
+            case "frameset": return .FrameSet
+            case "noframes": return .NoFrames
             case "noscript": return .NoScript
             case "optgroup": return .OptGroup
             case "progress": return .Progress
             case "template": return .Template
             case "textarea": return .TextArea
+            }
+
+        case 9:
+            switch name
+            {
+            case "plaintext": return .PlainText
             }
 
         case 10:
@@ -426,17 +476,20 @@ impl HtmlDocument
         case .A:          return "a"
         case .Abbr:       return "abbr"
         case .Address:    return "address"
+        case .Applet:     return "applet"
         case .Area:       return "area"
         case .Article:    return "article"
         case .Aside:      return "aside"
         case .B:          return "b"
         case .Base:       return "base"
+        case .Big:        return "big"
         case .Blockquote: return "blockquote"
         case .Body:       return "body"
         case .Br:         return "br"
         case .Button:     return "button"
         case .Canvas:     return "canvas"
         case .Caption:    return "caption"
+        case .Center:     return "center"
         case .Cite:       return "cite"
         case .Code:       return "code"
         case .Col:        return "col"
@@ -445,6 +498,8 @@ impl HtmlDocument
         case .Del:        return "del"
         case .Details:    return "details"
         case .Dfn:        return "dfn"
+        case .Dialog:     return "dialog"
+        case .Dir:        return "dir"
         case .Div:        return "div"
         case .Dl:         return "dl"
         case .Dt:         return "dt"
@@ -453,8 +508,11 @@ impl HtmlDocument
         case .FieldSet:   return "fieldset"
         case .FigCaption: return "figcaption"
         case .Figure:     return "figure"
+        case .Font:       return "font"
         case .Footer:     return "footer"
         case .Form:       return "form"
+        case .Frame:      return "frame"
+        case .FrameSet:   return "frameset"
         case .H1:         return "h1"
         case .H2:         return "h2"
         case .H3:         return "h3"
@@ -476,11 +534,17 @@ impl HtmlDocument
         case .Legend:     return "legend"
         case .Li:         return "li"
         case .Link:       return "link"
+        case .Listing:    return "listing"
         case .Main:       return "main"
         case .Mark:       return "mark"
+        case .Marquee:    return "marquee"
+        case .Math:       return "math"
         case .Menu:       return "menu"
         case .Meta:       return "meta"
         case .Nav:        return "nav"
+        case .NoBr:       return "nobr"
+        case .NoEmbed:    return "noembed"
+        case .NoFrames:   return "noframes"
         case .NoScript:   return "noscript"
         case .Object:     return "object"
         case .Ol:         return "ol"
@@ -490,20 +554,25 @@ impl HtmlDocument
         case .P:          return "p"
         case .Param:      return "param"
         case .Picture:    return "picture"
+        case .PlainText:  return "plaintext"
         case .Pre:        return "pre"
         case .Progress:   return "progress"
         case .Q:          return "q"
+        case .Rb:         return "rb"
         case .Rp:         return "rp"
         case .Rt:         return "rt"
+        case .Rtc:        return "rtc"
         case .Ruby:       return "ruby"
         case .S:          return "s"
         case .Samp:       return "samp"
         case .Script:     return "script"
+        case .Search:     return "search"
         case .Section:    return "section"
         case .Select:     return "select"
         case .Small:      return "small"
         case .Source:     return "source"
         case .Span:       return "span"
+        case .Strike:     return "strike"
         case .Strong:     return "strong"
         case .Style:      return "style"
         case .Sub:        return "sub"
@@ -522,35 +591,14 @@ impl HtmlDocument
         case .Title:      return "title"
         case .Tr:         return "tr"
         case .Track:      return "track"
+        case .Tt:         return "tt"
         case .U:          return "u"
         case .Ul:         return "ul"
         case .Var:        return "var"
         case .Video:      return "video"
         case .Wbr:        return "wbr"
+        case .Xmp:        return "xmp"
         case .Unknown:    return ""
-        }
-    }
-
-    // Reports whether an element never has content or an end tag.
-    func isVoidTag(tag: HtmlTag)->bool
-    {
-        switch tag
-        {
-        case .Area, .Base, .Br, .Col, .Embed, .Hr, .Img, .Input,
-             .Link, .Meta, .Param, .Source, .Track, .Wbr:
-            return true
-
-        default: return false
-        }
-    }
-
-    // Reports whether an element's content is text that never contains markup.
-    func isRawTextTag(tag: HtmlTag)->bool
-    {
-        switch tag
-        {
-        case .Script, .Style, .TextArea, .Title: return true
-        default: return false
         }
     }
 
@@ -562,7 +610,7 @@ impl HtmlDocument
     {
         switch tag
         {
-        case .Script, .Template, .IFrame, .Object, .Canvas, .Video, .Svg: return true
+        case .Script, .Template, .IFrame, .NoEmbed, .Object, .Canvas, .Video, .Svg: return true
         default: return false
         }
     }
@@ -589,6 +637,7 @@ impl HtmlDocument
         .sourceText.clear()
         .builtText.clear()
         .tightLines = false
+        .quirks     = false
         var root: HtmlNode
         root.kind = .Document
         .nodes.add(#move root)
@@ -606,6 +655,7 @@ impl HtmlDocument
                       not Utf8.endsWith(name, ".xhtml", .Latin1NoCase) and
                       not Utf8.endsWith(name, ".xht", .Latin1NoCase) and
                       not Utf8.endsWith(name, ".xml", .Latin1NoCase)
+        .quirks = .tightLines
     }
 
     // Reads what a document type declaration, without its closing bracket, says about the lines of the document.
@@ -619,11 +669,14 @@ impl HtmlDocument
 
         // Only the transitional types of the first versions, and those that came before, keep the tight lines.
         .tightLines = false
+        .quirks     = Utf8.indexOf(source, "dtd html 4", comparisonType: .Latin1NoCase) != Swag.U64.Max and
+                      Utf8.indexOf(source, "http", comparisonType: .Latin1NoCase) == Swag.U64.Max
         for mark in ["transitional//", "frameset//", "//ietf//", "dtd html 2", "dtd html 3"]
         {
             if Utf8.indexOf(source, mark, comparisonType: .Latin1NoCase) != Swag.U64.Max
             {
                 .tightLines = true
+                .quirks     = .quirks or Utf8.indexOf(mark, "/") == Swag.U64.Max or Utf8.startsWith(mark, "//")
             }
         }
     }
@@ -806,6 +859,62 @@ impl HtmlDocument
         }
     }
 
+    // Takes a node out of its parent's chain of children.
+    private mtd unlink(node: u32)
+    {
+        let moved = ref .nodes[node]
+        if moved.prevSibling != HtmlNoNode
+        {
+            .nodes[moved.prevSibling].nextSibling = moved.nextSibling
+        }
+        else
+        {
+            .nodes[moved.parent].firstChild = moved.nextSibling
+        }
+
+        if moved.nextSibling != HtmlNoNode
+        {
+            .nodes[moved.nextSibling].prevSibling = moved.prevSibling
+        }
+        else
+        {
+            .nodes[moved.parent].lastChild = moved.prevSibling
+        }
+
+        moved.prevSibling = HtmlNoNode
+        moved.nextSibling = HtmlNoNode
+    }
+
+    // Moves a node before one of the children of `parent`, or to their end.
+    mtd moveNode(node, parent: u32, before = HtmlNoNode)
+    {
+        .unlink(node)
+        if before == HtmlNoNode
+        {
+            .linkChild(parent, node)
+        }
+        else
+        {
+            .linkBefore(before, node)
+        }
+    }
+
+    // Moves the children of a node, except `target` itself, to the end of those of `target`.
+    mtd moveChildren(node, target: u32)
+    {
+        var child = .nodes[node].firstChild
+        while child != HtmlNoNode
+        {
+            let next = .nodes[child].nextSibling
+            if child != target
+            {
+                .moveNode(child, target)
+            }
+
+            child = next
+        }
+    }
+
     mtd node(index: u32)->*HtmlNode => ref .nodes[index]
 
     mtd const constNode(index: u32)->*const HtmlNode => ref .nodes[index]
@@ -884,13 +993,6 @@ impl HtmlDocument
         .linkChild(parent, index)
     }
 
-    // Reports whether the node just before `sibling` under its parent is a text node.
-    mtd const precededByText(sibling: u32)->bool
-    {
-        let previous = .nodes[sibling].prevSibling
-        return previous != HtmlNoNode and .nodes[previous].kind == .Text
-    }
-
     // Inserts an element under `sibling`'s parent, placed just before it, and returns its index.
     //
     // This is the foster-parenting insertion the table recovery relies on. Node indices stop
@@ -937,6 +1039,27 @@ impl HtmlDocument
         .linkBefore(sibling, index)
     }
 
+    // Lets an element that others followed take more attributes, by moving its own to the end of the pool.
+    mtd extendAttributes(element: u32)
+        where ends .attributePool
+    {
+        let range = .nodes[element].attributes
+        if range.start + range.count != cast(u32, .attributePool.count)
+        {
+            .nodes[element].attributes.start = cast(u32, .attributePool.count)
+            for index in range.count
+            {
+                let attribute = .attributePool[range.start + index]
+                .attributePool.add(attribute)
+            }
+        }
+
+        if not .nodes[element].classes.count
+        {
+            .nodes[element].classes.start = cast(u32, .classPool.count)
+        }
+    }
+
     // Records one attribute on an element, keeping the classes in their indexed form.
     //
     // An element's attributes are read in one run, so they extend the pool where the element's own
@@ -949,7 +1072,7 @@ impl HtmlDocument
         Swag.assert(node.attributes.start + node.attributes.count == cast(u32, .attributePool.count), "an element's attributes must stay contiguous")
 
         // The length rejects every other attribute before a byte of it is read.
-        if name.count == ("class").count and .text(name) == "class"
+        if name.count == ("class").count and not node.classes.count and .text(name) == "class"
         {
             Swag.assert(node.classes.start + node.classes.count == cast(u32, .classPool.count), "an element's classes must stay contiguous")
 

@@ -782,6 +782,7 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func GetProcAddress(hModule: HMODULE, lpProcName: LPCSTR)->maybe *const void
         where result from hModule
     func GetCurrentProcess()->HANDLE
+    func GetProcessIoCounters(hProcess: HANDLE, lpIoCounters: *IO_COUNTERS)->BOOL
     func GetCurrentProcessId()->DWORD
     func GetModuleFileNameW(hModule: HMODULE, lpFilename: LPWSTR, nSize: DWORD)->DWORD
     func GetModuleHandleA(lpModuleName: LPCSTR)->HMODULE

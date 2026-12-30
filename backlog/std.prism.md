@@ -1627,6 +1627,12 @@ window samples the scene texture directly. Headless callers can request CPU read
     rows before the RAM guard at 39 s. A frame at 16.8 s still took 1.92 s, with
     1.02 s in light upload and 502 ms declaring visibility/depth passes. Audit
     the CPU fallback while roots are pending and frames that cannot fit one list.
+  - While a virtual caster awaits its cluster root with just the merged base
+    available, send its instances straight to the classic GPU buckets alongside
+    seeded primitives. The repeat sampled a 292 ms worst frame after 11 s
+    (124 ms light upload) vs 1.92 s previously. RAM guard at 33 s. A 2.04 GiB
+    cook reservation and 160 queued textures were unchanged for over ten seconds
+    without an active cook. Check for a staging and cook admission cycle.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

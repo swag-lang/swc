@@ -268,7 +268,7 @@ impl Renderer
         for candidate, primitive in candidates
         {
             var next: ShadowSeedPipelines
-            if candidate
+            if candidate or .waitingShadowRoot(primitive)
             {
                 next = try .shadowSeedPipelines(cast(u32, primitive))
             }
@@ -380,13 +380,38 @@ impl Renderer
         return layout.inputWords <= limit and layout.outputWords <= limit
     }
 
+    // While the streaming loader fills a root, its merged base is already
+    // sufficient to cast. Use the existing per-page instance lists instead
+    // of sorting every placement on the CPU for every shadow view.
+    private mtd const waitingShadowRoot(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if not .shadows.virtual.marking or not gpu.levelCount or gpu.levelResident + 1 != gpu.levelCount
+        {
+            return false
+        }
+
+        if let streaming = .meshStreaming where primitive < streaming.byPrimitive.count
+        {
+            let index = streaming.byPrimitive[primitive]
+            if index != MeshStreaming.NotStreamed
+            {
+                let mesh = ref streaming.meshes[index]
+                return mesh.pack and not mesh.clustersFailed and not mesh.clusters.isEmpty() and
+                       not mesh.clusters.isGroupResident(mesh.clusters.root())
+            }
+        }
+
+        return false
+    }
+
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
         if .materials[gpu.material].filtersLight or
            .materials[gpu.material].castsNoShadow or
            .materials[gpu.material].frontFaceShadow or
-           not .seedsClusterCut(primitive) or
+           (not .seedsClusterCut(primitive) and not .waitingShadowRoot(primitive)) or
            not gpu.indexCount or
            gpu.levelResident >= gpu.levelCount
         {

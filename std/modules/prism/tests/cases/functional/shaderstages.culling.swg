@@ -170,6 +170,7 @@ private struct CullCase
     seeds:      u32     // Room of the gated seeds.
     hasSeeds:   bool
     centers:    bool
+    waitingRoot: bool
 }
 
 private func wordsOf(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice(cast([*] const u32, bytes.toSlice().buffer), bytes.count / 4)
@@ -246,7 +247,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     for primitive in CullScene.Primitives
     {
         let isGated = primitive == 3
-        addWords(ref cut, Shading.CutPrimitive{mesh: 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, Levels]})
+        addWords(ref cut, Shading.CutPrimitive{mesh: isGated and run.waitingRoot ? Shading.CutNone : 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, Levels]})
     }
 
     const HeaderWords = 12_u32
@@ -364,6 +365,11 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
 
     if isShadow
     {
+        if run.waitingRoot
+        {
+            Swag.require(seeded[9] == 0)
+        }
+
         // A regular shadow uses the finest resident level. The virtual view's
         // error also admits the coarsest level, in that view's own buckets.
         for view in Views
@@ -492,6 +498,8 @@ private func sortRecords(words: [*] u32, count, stride: u32)
         let start  = cullScene(ref scene, ref screen, {phase: .First, hasTree: hasTree}, before.toSlice())
         let second = cullScene(ref scene, ref screen, {phase: .Second, hasTree: hasTree, hasHistory: true, hasDemand: true}, before.toSlice())
         let shadow = cullScene(ref scene, ref screen, {phase: .ShadowViews, hasTree: hasTree, hasSeeds: true}, before.toSlice())
+        let waiting = cullScene(ref scene, ref screen, {phase: .ShadowViews, hasTree: hasTree, hasSeeds: true, seeds: 600, waitingRoot: true}, before.toSlice())
+        Swag.require(waiting.classic == shadow.classic and waiting.seeds == shadow.seeds)
         let counts = Format.toString("%, %, %, % and % instances, % and % seeds, % and % classic", all.kept, first.kept, start.kept, second.kept, shadow.kept, all.seeds, first.seeds, first.classic, shadow.classic)
         Swag.require(all.kept > 60 and start.kept == all.kept and first.kept > 10 and first.kept < all.kept, counts)
         Swag.require(second.kept > 10 and second.kept / 2 < all.kept - first.kept and shadow.kept > 30, counts)

@@ -410,8 +410,13 @@ private impl InstanceCullPush
         // The count of these instances fits in 31 bits, and the last one tells that a shadow lacks room: a camera that does must not drop
         // the cache of the shadows.
         const Unseeded = 9_u32
-        discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
-        if view != 0
+        let waiting = view != 0 and seeding.mesh == CutNone
+        if not waiting
+        {
+            discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
+        }
+
+        if view != 0 and not waiting
         {
             // Mark the primitive even when its draw does not fit, so that the CPU drops only the pages that it covers.
             discard Swag.Shader.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
@@ -455,6 +460,13 @@ private impl InstanceCullPush
         let output  = writableAt!{u32}(.seeds)
         let frame   = recordAt!{CutFrame}(cut, .cutFrame)
         let seeding = recordAt!{CutPrimitive}(cut, frame.primitives + primitive * cast(u32, #sizeof(CutPrimitive) / 4))
+        // Shadow-only classic runs have no resident cluster root yet.
+        if view != 0 and seeding.mesh == CutNone
+        {
+            .appendClassic(slot, primitive, mirrored, view)
+            return
+        }
+
         let work    = recordTo!{CutWork}(output, .seedBase)
         var hasRoom = seeding.gates[view == 0 ? 1 : 0] == CutNone or Swag.Shader.atomicAdd(ref work.gatedSeeds, 1) < frame.gatedSeeds
         var seed    = 0_u32

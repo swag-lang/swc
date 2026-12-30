@@ -3307,9 +3307,12 @@ impl Renderer
                 let record    = ref culling.seeds[caster.primitive]
                 record.shadow   = caster.run * chunks
                 record.gates[0] = cast(u32, gateWords.count)
-                seeds.seeds     += slots
-                casterPool      += slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
-                startPool       += cast(u64, culling.startCasters) * shadowViews.count * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
+                if record.mesh != Shading.CutNone
+                {
+                    seeds.seeds     += slots
+                    casterPool      += slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
+                    startPool       += cast(u64, culling.startCasters) * shadowViews.count * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
+                }
 
                 .addGateRecord(world, ref gateWords, caster.primitive, caster.classicFirst, cast(u32, index), caster.room, cast(u32, index))
                 let mesh = ref streaming.meshes[streaming.byPrimitive[caster.primitive]]

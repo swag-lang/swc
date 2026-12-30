@@ -472,6 +472,21 @@ internal impl Renderer
             return
         }
 
+        // Virtual pages track changes independently. Only existing atlas draws can
+        // be invalidated here, and once the last one is gone the sweep is done.
+        defer changed.clear()
+        defer retextured.clear()
+        var remaining = 0_u64
+        for ref view in views where view.draws and not view.paged
+        {
+            remaining += 1
+        }
+
+        if not remaining
+        {
+            return
+        }
+
         for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
         {
             let bent  = windChanged and world.windReach(slot) > 0
@@ -494,12 +509,14 @@ internal impl Renderer
                 if view.planes.classify(world.boxes[slot]) != .Outside
                 {
                     view.draws = 0
+                    remaining -= 1
+                    if not remaining
+                    {
+                        return
+                    }
                 }
             }
         }
-
-        changed.clear()
-        retextured.clear()
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail

@@ -157,3 +157,50 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
         }
     }
 }
+
+// The high bits of an extended byte and the bits fixed by its mask
+// must agree with the same constant. Try every byte, including negatives.
+#test
+{
+    for op in [IrOp.Or, .And]
+    {
+        for extension in [IrOp.ExtendU, .ExtendS]
+        {
+            for test in [IrOp.Eq, .Ne]
+            {
+                for bits in [0_u64, 5, 0x80, 0x85, 0xFFFF_FF85, 0x105]
+                {
+                    var module: IrModule
+                    var b      = IrWriter.start(ref module, "wideMask", .I64, [.I64])
+                    let input  = b.op(.Truncate, .I8, 0)
+                    let byte   = b.op(op, .I8, input, b.integer(.I8, 0x85))
+                    let value  = b.op(extension, .I32, byte)
+                    let result = b.op(test, .I32, value, b.op(.Const, .I32, imm: bits))
+                    b.ret(b.op(.ExtendU, .I64, result))
+                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeModule(ref module, .Full)
+                    Swag.require(verifyModule(ref module).isValid())
+                    var folded: Interpreter
+                    requireLoaded(ref folded, ref module)
+                    var possible = false
+                    for x in 256_u64
+                    {
+                        let masked   = op == .Or ? x | 0x85 : x & 0x85
+                        let expected = extension == .ExtendS and masked >= 128 ? masked | 0xFFFF_FF00 : masked
+                        possible = possible or expected == bits
+                        let matches = (expected == bits) == (test == .Eq)
+                        Swag.require(folded.call(0, [x]).value == (matches ? 1_u64 : 0))
+                    }
+
+                    if not possible
+                    {
+                        for ref inst in module.functions[0].code
+                        {
+                            Swag.require(inst.op != test)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -601,3 +601,47 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// A bit forced before widening cannot disappear, but overwriting the
+// narrow operand invalidates the proof.
+#test
+{
+    for extension in [IrOp.ExtendU, .ExtendS]
+    {
+        for changed in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "wideDivisor", .I64, [.I64, .I64, .I64, .I64])
+            let byte = b.op(.Truncate, .I8, 1)
+            let odd  = b.op(.Or, .I8, byte, b.integer(.I8, 1))
+            if changed
+            {
+                b.copy(odd, byte)
+            }
+
+            b.ret(b.op(.DivS, .I64, 0, b.op(extension, .I64, odd)))
+            Swag.require(verifyModule(ref module).isValid())
+            var body: X64.Body
+            body.build(ref module, 0)
+            for ref inst in body.insts where inst.op == .DivS
+            {
+                Swag.require((inst.flags & .NonZero != .Zero) == not changed)
+            }
+
+            let variant = compileVariant(ref module, 0)
+            let result  = variant.call(0, 100, 0, 0, 0)
+            let trap    = variant.program.trap()
+            if changed
+            {
+                Swag.require(trap.reason == .Trap and trap.code == .DivideByZero)
+            }
+            else
+            {
+                Swag.require(trap.reason == .None and result == 100)
+            }
+
+            let other = variant.call(0, 255, 255, 0, 0)
+            Swag.require(other == (extension == .ExtendU ? 1_u64 : Swag.U64.Max - 254))
+        }
+    }
+}

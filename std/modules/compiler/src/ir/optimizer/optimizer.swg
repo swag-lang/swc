@@ -173,6 +173,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     sweeps:    SweepMover
+    dot:       RowDot
     search:    RowSearch
     scanFold:  ScanFold
     split:     PolynomialSplit
@@ -1018,6 +1019,13 @@ internal impl Optimizer
             {
                 .renumber(module, function)
             }
+        }
+
+        if not .mover.isForDevice and .dot.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
         }
 
         .jamLoops(module, function)

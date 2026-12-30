@@ -9,6 +9,27 @@ struct Expected
     rect: Math.Rectangle
 }
 
+// Returns the border box of an element, or what surrounds its fragments when it stands in the lines of another box.
+func borderRect(view: *HtmlView, node: u32)->Math.Rectangle
+{
+    var result: Math.Rectangle
+    Swag.require(node != HtmlNoNode)
+    if let box = view.layout.nodeBox.tryFind(node)
+    {
+        return view.layout.constBox(box.value).rect
+    }
+
+    for ref box in view.layout.boxes
+    {
+        for fragment in box.fragments where fragment.node == node
+        {
+            result = result.isEmpty() ? fragment.rect : Math.Rectangle.combined(result, fragment.rect)
+        }
+    }
+
+    return result
+}
+
 // Lays a page of 600 pixels out, without its scroll bar, and checks where boxes are. The numbers are those of a browser.
 func checkPage(body: string, expected: [..] const Expected, mode = "<!DOCTYPE html>", url = "", loc = #curlocation)
 {
@@ -24,9 +45,7 @@ func checkPage(body: string, expected: [..] const Expected, mode = "<!DOCTYPE ht
     view.layout.layout(600, 600)
     for want in expected
     {
-        let box = view.boxOfNode(view.elementById(want.id))
-        Swag.require(box != HtmlNoNode, want.id, loc)
-        let rect = view.layout.constBox(box).rect
+        let rect = borderRect(view, view.elementById(want.id))
         let same = Math.abs(rect.x - want.rect.x) < 0.1 and
                    Math.abs(rect.y - want.rect.y) < 0.1 and
                    Math.abs(rect.width - want.rect.width) < 0.1 and
@@ -553,4 +572,180 @@ func withPicture(body: string)->String
         Expected{"a", {0, 0, 80, 40}},
         Expected{"b", {80, 10, 40, 20}},
         Expected{"c", {0, 40, 100, 50}}])
+}
+
+// The margins, borders and paddings of an inline element take room along its line, and stand above and below its content
+// without moving that line. An element inside it adds its own.
+#test
+{
+    var body: String
+    body += "<b id='a' style='display:inline-block;width:30px;height:10px'></b>"
+    body += "<span id='s' style='margin:0 12px 0 8px;padding:6px 5px 4px 10px;border:2px solid red'>"
+    body += "<b id='b' style='display:inline-block;width:20px;height:10px'></b>"
+    body += "<i id='t' style='padding:0 3px;border-left:1px solid'>"
+    body += "<b id='c' style='display:inline-block;width:10px;height:10px'></b></i></span>"
+    body += "<b id='d' style='display:inline-block;width:5px;height:10px'></b>"
+    checkPage(body, [
+        Expected{"a", {0, 0, 30, 10}},
+        Expected{"s", {38, 2, 56, 14}},
+        Expected{"b", {50, 0, 20, 10}},
+        Expected{"t", {70, 10, 17, 0}},
+        Expected{"c", {74, 0, 10, 10}},
+        Expected{"d", {106, 0, 5, 10}}])
+}
+
+// A line breaks before the start of an element, not after it, and the end of an element stays with what it holds.
+#test
+{
+    var body: String
+    body += "<div style='width:100px'>"
+    body += "<b id='a' style='display:inline-block;width:70px;height:10px'></b>"
+    body += "<span id='s' style='padding:1px 20px;background:red'>"
+    body += "<b id='b' style='display:inline-block;width:20px;height:10px'></b></span></div>"
+    body += "<div style='width:100px'>"
+    body += "<b id='c' style='display:inline-block;width:50px;height:10px'></b>"
+    body += "<span id='t' style='padding:1px 20px;background:red'>"
+    body += "<b id='d' style='display:inline-block;width:20px;height:10px'></b>"
+    body += "<b id='e' style='display:inline-block;width:20px;height:10px'></b></span></div>"
+    checkPage(body, [
+        Expected{"a", {0, 0, 70, 10}},
+        Expected{"s", {0, 19, 60, 2}},
+        Expected{"b", {20, 10, 20, 10}},
+        Expected{"c", {0, 20, 50, 10}},
+        Expected{"t", {0, 29, 90, 12}},
+        Expected{"d", {70, 20, 20, 10}},
+        Expected{"e", {0, 30, 20, 10}}])
+}
+
+// All that an element holds follows it to the top of the line or to its bottom.
+#test
+{
+    var body: String
+    body += "<b id='a' style='display:inline-block;width:10px;height:40px'></b>"
+    body += "<span id='s' style='vertical-align:top;padding:1px;background:red'>"
+    body += "<b id='b' style='display:inline-block;width:10px;height:6px'></b>"
+    body += "<i id='t' style='padding:2px;background:red'>"
+    body += "<b id='c' style='display:inline-block;width:10px;height:16px'></b></i></span>"
+    body += "<span id='u' style='vertical-align:bottom;padding:1px;background:red'>"
+    body += "<b id='d' style='display:inline-block;width:10px;height:6px'></b></span>"
+    checkPage(body, [
+        Expected{"a", {0, 0, 10, 40}},
+        Expected{"s", {10, 15, 26, 2}},
+        Expected{"b", {11, 10, 10, 6}},
+        Expected{"t", {21, 14, 14, 4}},
+        Expected{"c", {23, 0, 10, 16}},
+        Expected{"u", {36, 39, 12, 2}},
+        Expected{"d", {37, 34, 10, 6}}])
+}
+
+// A line is as wide as what ends it, so that a negative margin brings an aligned line back.
+#test
+{
+    var body: String
+    body += "<div style='width:100px;text-align:right'>"
+    body += "<span id='s' style='margin-right:-20px;padding:1px;background:red'>"
+    body += "<b id='a' style='display:inline-block;width:30px;height:10px'></b></span></div>"
+    checkPage(body, [
+        Expected{"s", {88, 9, 32, 2}},
+        Expected{"a", {89, 0, 30, 10}}])
+}
+
+// An element that a block cuts shows its background on the lines before the block, beside it and after it.
+#test
+{
+    var host: Testing.HeadlessHost
+    let source = "<!DOCTYPE html><html><body style='margin:0'><span id='s' style='padding:0 5px;background:red'>One<div>Two</div>Three<div>Four</div>Five</span></body></html>"
+    let view   = openHeadlessHtmlView(ref host, source, 300, 200)
+    let node   = view.elementById("s")
+    var opens  = 0_u32
+    var closes = 0_u32
+    var count  = 0_u32
+    for ref box in view.layout.boxes
+    {
+        for fragment in box.fragments where fragment.node == node
+        {
+            count  += 1
+            opens  += fragment.opens ? 1 : 0
+            closes += fragment.closes ? 1 : 0
+        }
+    }
+
+    Swag.require(count == 3 and opens == 1 and closes == 1)
+}
+
+// The background of an inline element is one surface: it has no gap between words, shows under the elements inside it, and is
+// rounded where the element starts and ends.
+#test
+{
+    var host:   Testing.HeadlessHost
+    var source: String = "<!DOCTYPE html><html><body style='margin:0;padding:20px;font-size:16px;line-height:40px;background:#fff;color:#00f'>"
+    source += "<span id='s' style='padding:4px 6px;border-radius:8px;background:#f00'>One two <b id='b'>three</b> four</span></body></html>"
+    let view  = openHeadlessHtmlView(ref host, source, 300, 100)
+    let rect  = borderRect(view, view.elementById("s"))
+    let image = host.render(view)
+    let row   = cast(s32, rect.y) + 2
+    Swag.require(rect.height > 20 and rect.height < 32)
+    for x in cast(s32, rect.x) + 8 until cast(s32, rect.right()) - 8
+    {
+        Swag.require(image.pixelColor(x, row).argb == 0xFFFF0000)
+    }
+
+    Swag.require(image.pixelColor(cast(s32, rect.x), cast(s32, rect.y)).argb == 0xFFFFFFFF)
+    Swag.require(image.pixelColor(cast(s32, rect.x) + 1, cast(s32, rect.vertCenter())).argb == 0xFFFF0000)
+}
+
+// Spaces on both sides of the start of an element are one space.
+#test
+{
+    var host:   Testing.HeadlessHost
+    let source = "<!DOCTYPE html><html><body style='margin:0'><p>One <i> two</i></p><p>One <i>two</i></p><p style='white-space:pre-line'>One   <i>  two</i></p></body></html>"
+    let view   = openHeadlessHtmlView(ref host, source, 300, 200)
+    var widths: Array!{f32}
+    for ref box in view.layout.boxes where box.lines.count
+    {
+        widths.add(box.lines[0].width)
+    }
+
+    Swag.require(widths.count == 3 and widths[0] == widths[1] and widths[1] == widths[2])
+}
+
+// The bytes of a character that Latin-1 takes for spaces do not end a class, a name or an attribute.
+#test
+{
+    var host: Testing.HeadlessHost
+    let source = "<!DOCTYPE html><html><style>.\u0420\u0420 { width:70px } #\u0420 { width:80px }</style><body><p class='x \u0420\u0420' id=a>1</p><p id=\u0420\u0420>2</p><p id=\u0420>3</p></body></html>"
+    let view   = openHeadlessHtmlView(ref host, source, 300, 200)
+    Swag.require(borderRect(view, view.elementById("a")).width == 70)
+    Swag.require(view.elementById("\u0420\u0420") != HtmlNoNode)
+    Swag.require(borderRect(view, view.elementById("\u0420")).width == 80)
+}
+
+// An escape puts in a name or a value what it could not hold otherwise.
+#test
+{
+    var host:   Testing.HeadlessHost
+    var source: String = "<!DOCTYPE html><html><style>.md\\:w { width:70px } .w-1\\/2:first-child { width:80px } #\\31 0 { width:90px } p[title=\"a]b\\\"\"] { width:100px }"
+    source += "</style><body><p class='w-1/2' id='b'>1</p><p class='md:w' id='a'>2</p><p id='10'>3</p><p title='a]b&quot;' id='d'>4</p></body></html>"
+    let view = openHeadlessHtmlView(ref host, source, 300, 200)
+    Swag.require(borderRect(view, view.elementById("a")).width == 70)
+    Swag.require(borderRect(view, view.elementById("b")).width == 80)
+    Swag.require(borderRect(view, view.elementById("10")).width == 90)
+    Swag.require(borderRect(view, view.elementById("d")).width == 100)
+}
+
+// Justification leaves the line that ends a paragraph alone, whatever white space, element or break ends it.
+#test
+{
+    for ending in ["", " \n", "<b> </b>", "<br>", " <br> ", "<br>x"]
+    {
+        var host:   Testing.HeadlessHost
+        var source: String = "<!DOCTYPE html><html><body style='margin:0;text-align:justify;width:100px'>"
+        source += "<style>b { display:inline-block; width:20px; height:9px }</style><b></b> <b></b> <b></b> <b></b> <b id='a'></b> <b id='c'></b>"
+        source += ending
+        let view = openHeadlessHtmlView(ref host, source, 300, 200)
+        let left = borderRect(view, view.elementById("a"))
+        let next = borderRect(view, view.elementById("c"))
+        Swag.require(left.x == 0 and left.y > 0 and next.y == left.y)
+        Swag.require(next.x < 30, ending)
+    }
 }

@@ -755,7 +755,7 @@ impl HtmlStyleSheet
         var index   = 0_u64
         while index < text.count
         {
-            while index < text.count and Latin1.isSpace(text[index])
+            while index < text.count and isHtmlSpace(text[index])
             {
                 index += 1
             }
@@ -779,7 +779,7 @@ impl HtmlStyleSheet
             }
 
             var wordEnd = index
-            while wordEnd < text.count and not Latin1.isSpace(text[wordEnd]) and text[wordEnd] != '('
+            while wordEnd < text.count and not isHtmlSpace(text[wordEnd]) and text[wordEnd] != '('
             {
                 wordEnd += 1
             }
@@ -936,7 +936,7 @@ impl HtmlStyleSheet
         var importsAllowed = topLevel
         while index < source.count
         {
-            while index < source.count and Latin1.isSpace(source[index])
+            while index < source.count and isHtmlSpace(source[index])
             {
                 index += 1
             }
@@ -1094,7 +1094,7 @@ impl HtmlStyleSheet
 
         if text.count > 3 and
            Utf8.startsWith(text, "not", .Latin1NoCase) and
-           (Latin1.isSpace(text[3]) or text[3] == '(')
+           (isHtmlSpace(text[3]) or text[3] == '(')
         {
             return not .supports(text[3 to], depth + 1)
         }
@@ -1106,13 +1106,13 @@ impl HtmlStyleSheet
         var index:  u64
         while index < text.count
         {
-            while index < text.count and Latin1.isSpace(text[index])
+            while index < text.count and isHtmlSpace(text[index])
             {
                 index += 1
             }
 
             let wordStart = index
-            while index < text.count and text[index] != '(' and not Latin1.isSpace(text[index])
+            while index < text.count and text[index] != '(' and not isHtmlSpace(text[index])
             {
                 index += 1
             }
@@ -1344,7 +1344,7 @@ impl HtmlStyleSheet
         while index < selector.count
         {
             let character = selector[index]
-            if Latin1.isSpace(character)
+            if isHtmlSpace(character)
             {
                 index += 1
                 continue
@@ -1393,7 +1393,7 @@ impl HtmlStyleSheet
         while deref index < selector.count
         {
             let character = selector[deref index]
-            if Latin1.isSpace(character) or character == '>' or character == '+' or character == '~'
+            if isHtmlSpace(character) or character == '>' or character == '+' or character == '~'
             {
                 break
             }
@@ -1431,7 +1431,7 @@ impl HtmlStyleSheet
                 read = true
 
             default:
-                if not Latin1.isLetterOrDigit(character) and character != '-' and character != '_'
+                if not HtmlStyleSheet.isNameByte(character) and character != '\\'
                 {
                     return result
                 }
@@ -1446,32 +1446,54 @@ impl HtmlStyleSheet
         return result
     }
 
+    // Reports whether a byte belongs to a name as it stands, which all those of a character beyond ASCII do.
+    private func isNameByte(byte: u8)->bool => byte >= 0x80 or Latin1.isLetterOrDigit(byte) or byte == '-' or byte == '_'
+
+    // Reads a name, whose escapes stand for the characters that a name cannot hold otherwise, as in `.md\:wide`.
     private func readIdentifier(selector: string, index: *u64)->String
     {
         var result: #returntype
-        let start = deref index
-        while deref index < selector.count
+        var at     = deref index
+        var copied = at
+        while at < selector.count
         {
-            let character = selector[deref index]
-            if not Latin1.isLetterOrDigit(character) and
-               character != '-' and
-               character != '_' and
-               character != '\\'
+            if HtmlStyleSheet.isNameByte(selector[at])
+            {
+                at += 1
+                continue
+            }
+
+            if selector[at] != '\\' or at + 1 == selector.count
             {
                 break
             }
 
-            deref index += 1
+            result.append(selector[copied until at])
+            at += 1
+            let codePoint = htmlReadCssEscape(selector, ref at)
+            if codePoint
+            {
+                result.append(codePoint)
+            }
+
+            copied = at
         }
 
-        result = selector[start until deref index]
+        result.append(selector[copied until at])
+        deref index = at
         return result
     }
 
     private mtd readAttributeSelector(part: *HtmlSelectorPart, selector: string, index: *u64)->bool
     {
-        let close = Utf8.indexOf(selector, ']'_rune, deref index)
-        if close == Swag.U64.Max
+        // A bracket inside a quoted value does not end the selector.
+        var close = deref index
+        while close < selector.count and selector[close] != ']'
+        {
+            close = selector[close] == '"' or selector[close] == '\'' ? htmlScanCssString(selector, close).next : close + 1
+        }
+
+        if close >= selector.count
         {
             return false
         }
@@ -1481,7 +1503,7 @@ impl HtmlStyleSheet
 
         var attribute: HtmlAttributeSelector
         var nameEnd = 0_u64
-        while nameEnd < body.count and (Latin1.isLetterOrDigit(body[nameEnd]) or body[nameEnd] == '-' or body[nameEnd] == '_')
+        while nameEnd < body.count and HtmlStyleSheet.isNameByte(body[nameEnd])
         {
             nameEnd += 1
         }
@@ -1530,14 +1552,18 @@ impl HtmlStyleSheet
             value = Latin1.trim(value[0 until value.count - 2])
         }
 
-        if value.count >= 2 and
-           (value[0] == '"' or value[0] == '\'') and
-           value[value.count - 1] == value[0]
+        if value.count >= 2 and (value[0] == '"' or value[0] == '\'')
         {
-            value = value[1 until value.count - 1]
+            if htmlScanCssString(value, 0, ref attribute.value).next != value.count
+            {
+                return false
+            }
+        }
+        else
+        {
+            attribute.value = value
         }
 
-        attribute.value = value
         part.attributes.add(#move attribute)
         return true
     }
@@ -1681,7 +1707,7 @@ impl HtmlStyleSheet
                 continue
             }
 
-            while scan < alternative.count and Latin1.isSpace(alternative[scan])
+            while scan < alternative.count and isHtmlSpace(alternative[scan])
             {
                 scan += 1
             }
@@ -1708,7 +1734,7 @@ impl HtmlStyleSheet
     private func applyNth(part: *HtmlSelectorPart, argument: string, ofType: bool)
     {
         var compact: String
-        for character in Latin1.trim(argument) where not Latin1.isSpace(character)
+        for character in Latin1.trim(argument) where not isHtmlSpace(character)
         {
             compact.append(Latin1.toLower(character))
         }

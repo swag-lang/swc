@@ -190,7 +190,7 @@ internal struct HuffPrefix
 internal struct HuffTree
 {
     child:    [600, 2] s32
-    nodes:    s32 = 1
+    nodes:    s32     // One once [[HuffTree.reset]] ran: trees of zeros take no place in the program
     prefixes: [1 << HuffPrefixBits] HuffPrefix
 }
 

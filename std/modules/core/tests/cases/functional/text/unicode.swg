@@ -142,3 +142,18 @@ func assertRuneArray(values: Array!{rune}, expected: [..] const rune)->bool => S
         Swag.require(Unicode.toTitle(upper) == upper)
     }
 }
+
+// The categories and the case mappings follow Unicode 17, like the case folding.
+#test
+{
+    // U+A7CE and U+A7CF came with Unicode 17, U+10D50 and U+10D70 with Unicode 16.
+    Swag.require(Unicode.toLower(0xA7CE) == 0xA7CF and Unicode.toUpper(0xA7CF) == 0xA7CE)
+    Swag.require(Unicode.toLower(0x10D50) == 0x10D70 and Unicode.toUpper(0x10D70) == 0x10D50)
+    Swag.require(Unicode.isUpper(0x10D50) and Unicode.isLower(0x10D70))
+    Swag.require(Unicode.isDigit(0x10D40) and Unicode.isNumber(0x10D40))
+    Swag.require(Unicode.isLetter(0x31350) and Unicode.isSymbol(0x20C1))
+
+    // The Turkish letters keep their mapping outside of the ASCII range.
+    Swag.require(Unicode.toLower(0x0130) == 'i' and Unicode.toUpper(0x0131) == 'I')
+    Swag.require(Unicode.toUpper('i') == 'I' and Unicode.toLower('I') == 'i')
+}

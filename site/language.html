@@ -3614,6 +3614,25 @@ swc test -w path/to/workspace -m messages</span></div>
     b.text = .<span class="SCst">Size</span>{<span class="SNum">4</span>}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a != b)
 }</span></div>
+<h3 id="_004_006_union_swg_Reflecting_the_Tag">Reflecting the Tag</h3>
+<p>The struct descriptor of a tagged union provides <span class="code-inline">unionInfo()</span>. It gives the enum stored at the start of the union and the tag values that select each reflected payload field. The <span class="code-inline">fieldIndex</span> of a case indexes the struct descriptor's <span class="code-inline">fields</span> slice. A field that accepts several distinct tag values appears once per value. Enum members with equal values share one case. Tag values with no payload and payload fields omitted from reflection have no case in the slice.</p>
+<p>Each case stores the raw bits of the tag, zero-extended from the width of the enum's underlying type. The enum descriptor gives that type and its signedness.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">enum</span> <span class="SCst">Kind</span>: <span class="STpe">u8</span> { <span class="SCst">Empty</span>, <span class="SCst">Text</span> = <span class="SNum">7</span> }
+    <span class="SKwd">union</span> <span class="SFct">Message</span>(<span class="SCst">Kind</span>)
+    {
+        <span class="SLgc">case</span> .<span class="SCst">Text</span>: text: <span class="STpe">string</span>
+    }
+
+    <span class="SKwd">let</span> info     = <span class="SItr">#typeof</span>(<span class="SCst">Message</span>)
+    <span class="SKwd">let</span> metadata = <span class="SKwd">unwrap</span> info.<span class="SFct">unionInfo</span>()
+    <span class="SKwd">let</span> cases    = metadata.cases
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(metadata.tag == <span class="SKwd">cast</span>(*<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst">TypeInfoEnum</span>, <span class="SItr">#typeof</span>(<span class="SCst">Kind</span>)))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cases.count == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cases[<span class="SNum">0</span>].bits == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(info.fields![cases[<span class="SNum">0</span>].fieldIndex].<span class="SFct">name</span>() == <span class="SStr">"text"</span>)
+}</span></div>
 <h3 id="_004_007_pointers_swg">Pointers</h3>
 <h3 id="_004_007_pointers_swg_Single-Value_Pointers">Single-Value Pointers</h3>
 <p>A pointer to a <b>single element</b> is declared using the <span class="code-inline">*</span> symbol. It represents the memory address of one instance of a given type.</p>
@@ -13201,6 +13220,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Reading the Case|_004_006_union_swg_Reading_the_Case|",
 "h|Asserting a Case with !|_004_006_union_swg_Asserting_a_Case_with____|",
 "h|Copy, Move, Drop and Equality|_004_006_union_swg_Copy__Move__Drop_and_Equality|",
+"h|Reflecting the Tag|_004_006_union_swg_Reflecting_the_Tag|",
 "h|Pointers|_004_007_pointers_swg|",
 "h|Single-Value Pointers|_004_007_pointers_swg_Single-Value_Pointers|",
 "h|Null Pointers|_004_007_pointers_swg_Null_Pointers|",

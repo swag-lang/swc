@@ -370,9 +370,13 @@ func addStructType(program: *Program, name: NameId, id: SymbolId)->TypeId
 {
     let type   = program.types.addStruct(name, id)
     let symbol = ref program.symbols[id]
-    if program.treeOf(symbol.unit).kindOf(symbol.node) != .StructDecl
+    let tree   = program.treeOf(symbol.unit)
+    let kind   = tree.kindOf(symbol.node)
+    if kind != .StructDecl
     {
         program.types.records[type].flags |= .Union
+        let tag = kind == .UnionDecl ? tree.child(symbol.node, Slot.UnionDecl.Tag) : tree.child(symbol.node, Slot.AnonymousUnionDecl.Tag)
+        program.types.structs[program.types.get(type).index].hasTag = tag != 0
     }
 
     return type

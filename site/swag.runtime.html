@@ -154,6 +154,8 @@
 <li><a href="#Swag_TypeInfoStruct">Swag.TypeInfoStruct</a></li>
 <li><a href="#Swag_TypeInfoVariadic">Swag.TypeInfoVariadic</a></li>
 <li><a href="#Swag_TypeParameter">Swag.TypeParameter</a></li>
+<li><a href="#Swag_TypeUnionCase">Swag.TypeUnionCase</a></li>
+<li><a href="#Swag_TypeUnionInfo">Swag.TypeUnionInfo</a></li>
 <li><a href="#Swag_TypeValue">Swag.TypeValue</a></li>
 <li><a href="#Swag_Work">Swag.Work</a></li>
 </ul>
@@ -976,6 +978,10 @@
 <tr><td class="code-type"><a href="#Swag_TypeInfoStruct">Swag.TypeInfoStruct</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeInfoVariadic">Swag.TypeInfoVariadic</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeParameter">Swag.TypeParameter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A parameter reflected from a function type. Its name and attributes borrow the descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_TypeUnionCase">Swag.TypeUnionCase</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Associates one tag value with the payload it selects.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_TypeUnionInfo">Swag.TypeUnionInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a tagged union's discriminator and reflected payload cases.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeValue">Swag.TypeValue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a named value of a type: a struct field, a function parameter, or an enum value.</p>
 </td></tr>
@@ -2224,6 +2230,10 @@
 <tr><td class="code-type"><a href="#Swag_TypeInfoStruct">Swag.TypeInfoStruct</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeInfoVariadic">Swag.TypeInfoVariadic</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeParameter">Swag.TypeParameter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A parameter reflected from a function type. Its name and attributes borrow the descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_TypeUnionCase">Swag.TypeUnionCase</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Associates one tag value with the payload it selects.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_TypeUnionInfo">Swag.TypeUnionInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a tagged union's discriminator and reflected payload cases.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_TypeValue">Swag.TypeValue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a named value of a type: a struct field, a function parameter, or an enum value.</p>
 </td></tr>
@@ -4711,6 +4721,14 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </td></tr>
 </tbody>
 </table>
+<h3 id="Swag_TypeInfoStruct_method_summary">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Swag_TypeInfoStruct_unionInfo">unionInfo</a></td><td><p>Borrows the tagged-union metadata. Returns null when this descriptor has no tagged-union metadata.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Swag_TypeInfoVariadic" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoVariadic</span> <a class="api-item-permalink" href="#Swag_TypeInfoVariadic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L429">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoVariadic</span></span></div>
@@ -4743,6 +4761,36 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Swag_TypeParameter_toValue">toValue</a></td><td><p>Copies the parameter into the common representation for reflected values.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Swag_TypeUnionCase" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionCase</span> <a class="api-item-permalink" href="#Swag_TypeUnionCase" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L413">src</a></div>
+<p>Associates one tag value with the payload it selects.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeUnionCase</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Swag_TypeUnionCase_bits" class="code-type">bits</td><td class="code-type">u64</td><td><p>Tag storage bits, zero-extended to 64 bits.</p>
+</td></tr>
+<tr><td id="Swag_TypeUnionCase_fieldIndex" class="code-type">fieldIndex</td><td class="code-type">u32</td><td><p>Zero-based index in the enclosing <a href="#Swag_TypeInfoStruct_fields">TypeInfoStruct.fields</a> slice.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Swag_TypeUnionInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionInfo</span> <a class="api-item-permalink" href="#Swag_TypeUnionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L423">src</a></div>
+<p>Describes a tagged union's discriminator and reflected payload cases.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeUnionInfo</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Swag_TypeUnionInfo_cases" class="code-type">cases</td><td class="code-type">[..] const <a href="#Swag_TypeUnionCase">Swag.TypeUnionCase</a></td><td><p>One entry per distinct tag value with a reflected payload.</p>
+</td></tr>
+<tr><td id="Swag_TypeUnionInfo_tag" class="code-type">tag</td><td class="code-type">*const <a href="#Swag_TypeInfoEnum">Swag.TypeInfoEnum</a></td><td><p>The enum stored at byte offset zero of a value of the union.</p>
 </td></tr>
 </tbody>
 </table>
@@ -5271,6 +5319,8 @@ work.<span class="SFct">wait</span>()</span></div>
 <tr><td id="Swag_TypeInfoFlags_RequiresExplicitInit" class="code-type">RequiresExplicitInit</td><td><p>This type must be explicitly initialized</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoFlags_Strict" class="code-type">Strict</td><td><p>This is an alias with the Swag.Strict attribute</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoFlags_TaggedUnion" class="code-type">TaggedUnion</td><td><p>This descriptor provides a tag and its payload cases</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoFlags_Tuple" class="code-type">Tuple</td><td><p>This is a positional tuple</p>
 </td></tr>
@@ -9340,6 +9390,14 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>()-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Swag_TypeInfoStruct_unionInfo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeInfoStruct.unionInfo</span> <a class="api-item-permalink" href="#Swag_TypeInfoStruct_unionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L436">src</a></div>
+<p>Borrows the tagged-union metadata. Returns null when this descriptor has no tagged-union metadata.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">unionInfo</span>()-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Swag_TypeUnionInfo">TypeUnionInfo</a></span>
+    <span class="SLgc">where</span> never locks
+    <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_TypeParameter_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeParameter.toValue</span> <a class="api-item-permalink" href="#Swag_TypeParameter_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L181">src</a></div>
 <p>Copies the parameter into the common representation for reflected values.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
@@ -9997,6 +10055,12 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "v|Swag.TypeParameter.attributes|Swag_TypeParameter_attributes|",
 "v|Swag.TypeParameter.name|Swag_TypeParameter_name|",
 "v|Swag.TypeParameter.pointedType|Swag_TypeParameter_pointedType|",
+"s|Swag.TypeUnionCase|Swag_TypeUnionCase|Associates one tag value with the payload it selects.",
+"v|Swag.TypeUnionCase.bits|Swag_TypeUnionCase_bits|Tag storage bits, zero-extended to 64 bits.",
+"v|Swag.TypeUnionCase.fieldIndex|Swag_TypeUnionCase_fieldIndex|Zero-based index in the enclosing TypeInfoStruct.fields slice.",
+"s|Swag.TypeUnionInfo|Swag_TypeUnionInfo|Describes a tagged union's discriminator and reflected payload cases.",
+"v|Swag.TypeUnionInfo.cases|Swag_TypeUnionInfo_cases|One entry per distinct tag value with a reflected payload.",
+"v|Swag.TypeUnionInfo.tag|Swag_TypeUnionInfo_tag|The enum stored at byte offset zero of a value of the union.",
 "s|Swag.TypeValue|Swag_TypeValue|Describes a named value of a type: a struct field, a function parameter, or an enum value.",
 "v|Swag.TypeValue.attributes|Swag_TypeValue_attributes|Associated attributes",
 "v|Swag.TypeValue.crc|Swag_TypeValue_crc|Unique CRC",
@@ -10166,6 +10230,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "k|Swag.TypeInfoFlags.Record|Swag_TypeInfoFlags_Record|This is an anonymous record with named fields",
 "k|Swag.TypeInfoFlags.RequiresExplicitInit|Swag_TypeInfoFlags_RequiresExplicitInit|This type must be explicitly initialized",
 "k|Swag.TypeInfoFlags.Strict|Swag_TypeInfoFlags_Strict|This is an alias with the Swag.Strict attribute",
+"k|Swag.TypeInfoFlags.TaggedUnion|Swag_TypeInfoFlags_TaggedUnion|This descriptor provides a tag and its payload cases",
 "k|Swag.TypeInfoFlags.Tuple|Swag_TypeInfoFlags_Tuple|This is a positional tuple",
 "k|Swag.TypeInfoFlags.Unsigned|Swag_TypeInfoFlags_Unsigned|This is a native unsigned integer",
 "k|Swag.TypeInfoFlags.Zero|Swag_TypeInfoFlags_Zero|",
@@ -10738,6 +10803,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "f|Swag.TypeField.name|Swag_TypeField_name|Returns the borrowed name of the field.",
 "f|Swag.TypeField.pointedType|Swag_TypeField_pointedType|Returns the type of the field.",
 "f|Swag.TypeField.toValue|Swag_TypeField_toValue|Copies the field into a standalone value. The name and attributes still borrow the type descriptor.",
+"f|Swag.TypeInfoStruct.unionInfo|Swag_TypeInfoStruct_unionInfo|Borrows the tagged-union metadata. Returns null when this descriptor has no tagged-union metadata.",
 "f|Swag.TypeParameter.toValue|Swag_TypeParameter_toValue|Copies the parameter into the common representation for reflected values.",
 "f|Swag.unlockTwo|Swag_unlockTwo|Unlocks two mutexes that lockTwo locked.",
 "f|Swag.validateDebugSection|Swag_validateDebugSection|",

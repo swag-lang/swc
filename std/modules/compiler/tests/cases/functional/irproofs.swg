@@ -1829,3 +1829,92 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "4945222")
     expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 20, 31)
 }
+
+// A checked relative copy can use one span test and an additional lower
+// bound. The checked loop must still do the writes before a later failure.
+#test
+{
+    var source: IrModule
+    source.data.resize(64)
+    source.data[0] = 23
+    var read = IrWriter.start(ref source, "read", .I64, [.I64])
+    let data = read.op(.GlobalAddress, .I64, imm: 0)
+    read.ret(read.op(.ExtendU, .I64, read.op(.Load, .I8, read.op(.Add, .I64, data, 0))))
+
+    var b        = IrWriter.start(ref source, "copy", .I64, [.I64, .I64, .I64])
+    let header   = b.addBlock()
+    let check    = b.addBlock()
+    let subtract = b.addBlock()
+    let lower    = b.addBlock()
+    let copy     = b.addBlock()
+    let done     = b.addBlock()
+    let overflow = b.addBlock()
+    let bounds   = b.addBlock()
+    let zero     = b.integer(.I64, 0)
+    let one      = b.integer(.I64, 1)
+    let limit    = b.integer(.I64, 64)
+    let index    = b.value(.I64)
+    let bytes    = b.op(.GlobalAddress, .I64, imm: 0)
+    b.copy(index, zero)
+    b.jump(header)
+    b.begin(header)
+    let into  = b.op(.Add, .I64, 0, index)
+    let left  = b.op(.Xor, .I64, 0, into)
+    let right = b.op(.Xor, .I64, index, into)
+    let sign  = b.op(.And, .I64, left, right)
+    b.branch(b.op(.LtS, .I64, sign, zero), overflow, check)
+    b.begin(check)
+    b.branch(b.op(.LeU, .I64, limit, into), bounds, subtract)
+    b.begin(subtract)
+    let from  = b.op(.Sub, .I64, into, 1)
+    let diff  = b.op(.Xor, .I64, into, 1)
+    let above = b.op(.Xor, .I64, into, from)
+    let lost  = b.op(.And, .I64, diff, above)
+    b.branch(b.op(.LtS, .I64, lost, zero), overflow, lower)
+    b.begin(lower)
+    b.branch(b.op(.LeU, .I64, limit, from), bounds, copy)
+    b.begin(copy)
+    let item = b.op(.Load, .I8, b.op(.Add, .I64, bytes, from))
+    b.store(.I8, b.op(.Add, .I64, bytes, into), item)
+    let next = b.op(.Add, .I64, index, one)
+    b.copy(index, next)
+    b.branch(b.op(.LtS, .I64, next, 2), header, done)
+    b.begin(done)
+    b.ret(index)
+    b.begin(overflow)
+    b.trap(.Overflow)
+    b.begin(bounds)
+    b.trap(.Bounds)
+    Swag.require(verifyModule(ref source).isValid())
+
+    var module   = source
+    let function = ref module.functions[b.index]
+    var optimizer: Optimizer
+    optimizer.graph.build(function)
+    optimizer.graph.findLoops()
+    Swag.require(optimizer.safeLoops.run(function, ref optimizer.graph))
+    discard optimizer.cfg.run(function)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countOf(ref module, b.index, .Store) == 2)
+
+    let signedMin = 0x8000_0000_0000_0000_u64
+    for start in [0_u64, 1, 62, 63, 64, Swag.U64.Max]
+    {
+        for distance in [0_u64, 1, 63, 64, signedMin, Swag.U64.Max]
+        {
+            for count in [0_u64, 1, 2, 63, 64, 65, signedMin, Swag.U64.Max]
+            {
+                var before = IrInterpreter{module: ref source, steps: 3000}
+                var after  = IrInterpreter{module: ref module, steps: 3000}
+                let args   = [start, distance, count]
+                let first  = before.run(b.index, args)
+                let last   = after.run(b.index, args)
+                Swag.require(first == last and before.trap == after.trap and before.trap != GaveUp)
+                for i in 64_u64
+                {
+                    Swag.require(before.run(read.index, [i]) == after.run(read.index, [i]))
+                }
+            }
+        }
+    }
+}

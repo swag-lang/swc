@@ -900,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 161 | 28 of 169 |
-  | `video` | 105 of 316 | 142 of 203 |
+  | `video` | 105 of 316 | 139 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 550 | 350 of 396 |
 
@@ -924,9 +924,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
-- Waiting in MPEG-4: all ten decoder sources and three of the four test files are strict.
-  In `mpeg4.swg`, reusing the destination of `decodeFramePlanesInto` still reports an
-  ended view and a shared argument after declaring its owner before the reader.
+- Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
+  `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
+  The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
+  before the next decode. The planar, MPEG-TS and MXF fixtures pass in Release and Release Safe
+  on Linux, and the Video semantic and public clause checks pass on both targets.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
 - Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
@@ -1025,9 +1027,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
   as already ended. A local temporary and explicit provenance from the sink buffer did not remove
   the refusal. Preserve the in-place write and check both memory and file output when fixing it.
-  The planar decode fixtures in `selection` and `discard.padding` still fail when their target
-  outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
-  Clarify the contract for returning or reusing the supplied planes.
   The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
   code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
   block. Give the fixture an existing bounded initialization path, or make active references a

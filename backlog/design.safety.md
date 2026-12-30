@@ -1708,7 +1708,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 108 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 106 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
@@ -1722,6 +1722,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.
+- Evidence: the Pixel4 joins and polygon pages are strict. Their drawing helpers declare the
+  painter state they can grow and the waits inherited from drawing. The showcase builds on Linux
+  in both Release configurations and checks for Windows. The two pages produced 5,738,880 exact
+  RGBA bytes in a headless CPU comparison.
 - Waiting: the Pixel examples need the renderer and render target ownership of `pixelcommon`,
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime

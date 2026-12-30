@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 struct JoinCard
@@ -39,6 +40,12 @@ func getJoinCardRect(index: s32)->Math.Rectangle
 }
 
 func drawJoinCard(painter: *Pixel.Painter, rect: Math.Rectangle, card: JoinCard)
+    where ends painter.commandBuffer
+    where ends painter.gradientStops
+    where ends painter.scanContourEnds
+    where ends painter.scanPoints
+    where ends painter.vertexBuffer
+    where waits
 {
     let body = drawPanel(painter, rect, card.label, "")
     var path = makeJoinPath(body)
@@ -58,6 +65,12 @@ func drawJoinCard(painter: *Pixel.Painter, rect: Math.Rectangle, card: JoinCard)
 }
 
 func drawJoinsPage(painter: *Pixel.Painter)
+    where ends painter.commandBuffer
+    where ends painter.gradientStops
+    where ends painter.scanContourEnds
+    where ends painter.scanPoints
+    where ends painter.vertexBuffer
+    where waits
 {
     drawPageHeader(painter, "Pixel path drawing", "Join handling on sharp bends and reflex angles.")
 

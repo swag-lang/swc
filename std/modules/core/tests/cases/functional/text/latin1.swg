@@ -362,3 +362,18 @@ using Swag
     Swag.require(Latin1.hexValue('a') == 10 and Latin1.hexValue('f') == 15)
     Swag.require(Latin1.hexValue('A') == 10 and Latin1.hexValue('F') == 15)
 }
+
+// The ordinal indicators are letters without a case, and U+0085 is a control as well as a space.
+#test
+{
+    for value in [0xAA_u8, 0xBA]
+    {
+        Swag.require(Latin1.isLetter(value))
+        Swag.require(not Latin1.isUpper(value) and not Latin1.isLower(value))
+        Swag.require(Latin1.toLower(value) == value and Latin1.toUpper(value) == value)
+        Swag.require(not Unicode.isUpper(cast(rune, value)) and not Unicode.isLower(cast(rune, value)))
+    }
+
+    Swag.require(Latin1.isControl(0x85) and Latin1.isSpace(0x85))
+    Swag.require(Unicode.isControl(0x85_rune))
+}

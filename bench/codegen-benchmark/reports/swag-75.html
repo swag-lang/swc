@@ -35,9 +35,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>12,5 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:80.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Le concurrent gagne 15 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>12,7 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:81.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 61 fois</div><div class="bad">Le concurrent gagne 14 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>6,6 %</b> de temps en moins</span></div>
@@ -45,9 +45,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <div class="line score"><div class="ok">Release gagne 57 fois</div><div class="bad">Release-safe gagne 18 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>7,1 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:62.66667%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 47 fois</div><div class="bad">Le concurrent gagne 28 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>7,3 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:64.00000%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 48 fois</div><div class="bad">Le concurrent gagne 27 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -59,7 +59,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>base64</td><td>215,048</td><td><b class="ok">205,117</b></td><td>Clang O2</td><td>315,135</td></tr>
 <tr><td>bigint</td><td>163,539</td><td>161,062</td><td>Clang O3 v3</td><td><b class="ok">159,362</b></td></tr>
 <tr><td>blur</td><td><b class="ok">34,698</b></td><td>37,134</td><td>Clang O3 v3</td><td>98,309</td></tr>
-<tr><td>btree</td><td>463,743</td><td>496,589</td><td>Clang O3 v3</td><td><b class="ok">462,890</b></td></tr>
+<tr><td>btree</td><td><b class="ok">377,273</b></td><td>388,378</td><td>Clang O2</td><td>469,535</td></tr>
 <tr><td>bvh</td><td><b class="ok">236,982</b></td><td>278,625</td><td>Clang O3 v3</td><td>246,210</td></tr>
 <tr><td>bytes</td><td><b class="ok">0,290</b></td><td>1,392</td><td>GCC O3 v3</td><td>20,203</td></tr>
 <tr><td>chacha</td><td>146,823</td><td>150,073</td><td>Clang O3 v3</td><td><b class="ok">146,394</b></td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35) 20 pour btree (92d078f892), 21 pour poker (846494f2f9) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35) 21 pour btree (f2b728cdd3), 21 pour poker (846494f2f9) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

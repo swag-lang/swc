@@ -331,3 +331,61 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
         }
     }
 }
+
+// An unaligned record can go straight from a load to its destination.
+// The first field still describes the old record when its address or
+// its contents change before the copy.
+private func addReadAndCopy(module: *IrModule, type: IrType, change: u32)
+{
+    var b      = IrWriter.start(module, "copy", .I64, [.I64, .I64, .I64, .I64])
+    let memory = b.op(.SlotAddress, .I64, b.slot(32, 8))
+    let source = b.value(.I64)
+    let target = b.op(.Add, .I64, memory, b.integer(.I64, 17))
+    b.copy(source, b.op(.Add, .I64, memory, b.integer(.I64, 1)))
+    b.store(.I64, memory, 0, 1)
+    b.store(.I64, memory, 1, 9)
+    b.store(.I64, target, 2)
+    let shift = b.integer(type, 8)
+    var key   = b.op(.Load, type, source)
+    if change == 1
+    {
+        b.store(.I64, memory, 3, 1)
+    }
+    else if change == 2
+    {
+        b.copy(source, b.op(.Add, .I64, memory, b.integer(.I64, 9)))
+    }
+    else if change == 3
+    {
+        key = b.op(.ShrU, type, key, shift)
+    }
+
+    b.emit(IrInst{op: .MemCopy, dst: NoValue, a: target, b: source, imm: 2 * sizeOf(type)})
+    let next = b.addBlock()
+    b.jump(next)
+    b.begin(next)
+    b.ret(b.op(.Xor, .I64, b.op(.ExtendU, .I64, key), b.op(.Load, .I64, target)))
+}
+
+#test
+{
+    for type in [IrType.I8, .I16, .I32]
+    {
+        for change in 4_u32 where change != 3 or type != .I8
+        {
+            var source: IrModule
+            addReadAndCopy(ref source, type, change)
+            var module = source
+            carryCopies(ref module, 1)
+            Swag.require(verifyModule(ref module).isValid())
+            var kept = false
+            for inst in module.functions[0].code where inst.op == .MemCopy
+            {
+                kept = true
+            }
+
+            Swag.require(kept == (change != 0))
+            Swag.require(checkModule(ref module, ref source))
+        }
+    }
+}

@@ -9,6 +9,8 @@ using Core
 // ```
 //
 // The copy can also supply a read of an integer at its start, when its first register holds the whole integer.
+// When the program reads that integer just before copying a word, one load can supply both uses, even for a word
+// outside the stack.
 // The function that copies such a variable can still write its fields when it goes in its caller, and a register that has all
 // of them would be in the way there. Call it after the optimizer, before [[Compiler.shareSlots]], and not when a debugger shows
 // the variables. At most `workers` threads take part, or one per processor when it is zero, and the result does not depend on
@@ -26,6 +28,8 @@ func carryCopies(module: *IrModule, workers = 0_u32)
             {
                 deadCode.compact(function)
             }
+
+            carrier.readOnce(function)
         }
     })
 }
@@ -41,6 +45,93 @@ private struct CopyCarrier
 
 private impl CopyCarrier
 {
+    // When the program reads a field before copying the whole record,
+    // a register can supply both the field and the store.
+    mtd readOnce(f: *IrFunction)
+    {
+        .code.clear()
+        var start = 0_u32
+        var extra = 0_u32
+        for ref block in f.blocks
+        {
+            let first = block.first
+            let end   = first + block.count
+            block.first += extra
+            for at in first until end
+            {
+                let copy = ref f.code[at]
+                if copy.op != .MemCopy or
+                   copy.detail or
+                   (copy.imm != 8 and copy.imm != 4 and copy.imm != 2)
+                {
+                    continue
+                }
+
+                let before = findRead(f, first, at, copy)
+                if before == NoValue
+                {
+                    continue
+                }
+
+                let load         = f.code[before]
+                let type: IrType = copy.imm == 8 ? .I64 : copy.imm == 4 ? .I32 : .I16
+                let value        = f.addValue(type)
+                .code.add(f.code[start until before])
+                .code.add(IrInst{op: .Load, type: type, dst: value, a: copy.b, position: load.position})
+                .code.add(IrInst{op: .Truncate, type: load.type, dst: load.dst, a: value, position: load.position})
+                .code.add(f.code[before + 1 until at])
+                .code.add(IrInst{op: .Store, type: type, dst: NoValue, a: copy.a, b: value, position: copy.position})
+                start       = at + 1
+                block.count += 1
+                extra       += 1
+            }
+        }
+
+        if extra
+        {
+            .code.add(f.code[start until f.code.count])
+            swap(ref f.code, ref .code)
+        }
+    }
+
+    // Search only this block and stop before a write, a possible trap
+    // or a change to the source address.
+    func findRead(f: *const IrFunction, first, at: u32, copy: *const IrInst)->u32
+    {
+        var i = at
+        for _ in 12 where i > first
+        {
+            i -= 1
+            let inst = ref f.code[i]
+            if traitsOf(inst.op) & (.Effect | .Divides) or writesValue(inst) and inst.dst == copy.b
+            {
+                return NoValue
+            }
+
+            if inst.op == .Load and
+               inst.a == copy.b and
+               not inst.imm and
+               isInteger(inst.type) and
+               sizeOf(inst.type) < copy.imm
+            {
+                // A shift can turn into a byte or word load at an offset.
+                // Keep that option when the next operation drops low bits.
+                if i + 1 < at
+                {
+                    let step = ref f.code[i + 1]
+                    if (step.op == .ShrU or step.op == .ShrS) and step.a == inst.dst
+                    {
+                        return NoValue
+                    }
+                }
+
+                return i
+            }
+        }
+
+        return NoValue
+    }
+
     // Rewrites the copies and reads of the slots that can go in registers, and tells whether there was one.
     mtd run(function: *IrFunction)->bool
     {

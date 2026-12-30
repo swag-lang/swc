@@ -699,3 +699,98 @@ private alias IncrementRow = func(u32, u32, u32)
         data[word] = 0
     }
 }
+
+#[Swag.CallingConvention(.C)]
+private alias AddSamples = func(u64)
+
+// A static row bound removes the address checks, never the sample check.
+#test
+{
+    enum Layout
+    {
+        Separate
+        Aliased
+        DynamicInput
+        DynamicOutput
+        ShortInput
+    }
+
+    const Base = 64_u64
+    const Size = 132_u64
+    for layout in Layout
+    {
+        var b: IrBuilder
+        b.module.data.resize(Base + Size * 2)
+        for at in [Base, Base + Size]
+        {
+            b.module.variables.add(IrVariable{at, Size, 1, false})
+        }
+
+        discard b.begin("samples", .Void, [.I64])
+        let first  = b.newBlock()
+        let second = b.newBlock()
+        let third  = b.newBlock()
+        let store  = b.newBlock()
+        let done   = b.newBlock()
+        let bad    = b.newBlock()
+        let base   = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base)
+        let other  = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base + Size)
+        let width  = b.constant(.I64, 66)
+        let offset = layout == .ShortInput ? 67_u64 : 66
+        let input  = b.binary(.Add, .I64, base, layout == .DynamicInput ? 0 : b.constant(.I64, offset))
+        let output = b.binary(.Add, .I64, layout == .Aliased ? base : other, layout == .DynamicOutput ? 0 : width)
+        let one    = b.constant(.I64, 1)
+        let end    = b.constant(.I64, 65)
+        let index  = b.value(.I64)
+        b.copy(index, one)
+        b.jump(first)
+        b.enter(first)
+        let current = b.load(.I8, b.binary(.Add, .I64, input, index))
+        var total   = current
+        for block in [second, third, store]
+        {
+            let sum = b.binary(.Add, .I8, total, current)
+            b.branch(b.compare(.LtU, .I8, sum, total), bad, block)
+            b.enter(block)
+            total = sum
+        }
+
+        let step = b.binary(.Add, .I64, index, one)
+        b.store(.I8, b.binary(.Add, .I64, output, index), total)
+        b.copy(index, step)
+        b.branch(b.compare(.LtS, .I64, step, end), first, done)
+        b.enter(done)
+        b.retVoid()
+        b.enter(bad)
+        b.trap(.Overflow)
+
+        var graph: FlowGraph
+        var mover: LoopGuardMover
+        let function = ref b.module.functions[0]
+        graph.build(function)
+        graph.findLoops()
+        Swag.require(mover.run(function, ref graph, [KeptPlace{Base, Size}, KeptPlace{Base + Size, Size}]))
+        Swag.require(verifyModule(ref b.module).isValid())
+        Swag.require(countOf(ref b.module, 0, .Packed) > 0)
+        Swag.require((countOf(ref b.module, 0, .LeU) == 0) == (layout == .Separate))
+        let program   = expect JitProgram.compile(ref b.module)
+        let run       = cast(AddSamples, program.address(0))
+        let inputRow  = Swag.makeSlice(cast(*u8, program.dataAddress(Base + offset)), 65)
+        let outputRow = Swag.makeSlice(cast(*u8, program.dataAddress((layout == .Aliased ? Base : Base + Size) + 66)), 66)
+        for stop in [1, 32, 64, 65]
+        {
+            for i in 65
+            {
+                outputRow[i] = 2
+                inputRow[i]  = i == stop ? 64 : 2
+            }
+
+            run(66)
+            Swag.require(stop >= 65 ? program.trap().reason == .None : program.trap().code == .Overflow)
+            for i in 1 until 65
+            {
+                Swag.require(outputRow[i] == (i < stop ? 8 : layout == .Aliased and i == stop ? 64 : 2))
+            }
+        }
+    }
+}

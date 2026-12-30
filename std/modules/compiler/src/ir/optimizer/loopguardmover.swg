@@ -400,7 +400,8 @@ private struct RowScan
     lines:           u32
     source, dest, base, bias: u32
     bytes, size:     u64
-    distance, index: u32     // For a decreasing loop, bias is the address of the addend
+    distance, index: u32      // For a decreasing loop, bias is the address of the addend
+    isSeparate:      bool     // All byte rows fit in their allocations and the output is in another one
     descending:      bool
     unit:            bool     // For unsigned increments, bias holds the previous input at entry
 }
@@ -1183,7 +1184,53 @@ private impl LoopGuardMover
             .removed[guards[i]] = true
         }
 
+        row.isSeparate = .separateLines(f, places, defs, ref row, entry)
         return row
+    }
+
+    // Prove the same conditions as checkLines from the two global arrays.
+    // The scan still checks the samples before using unchecked byte additions.
+    mtd separateLines(f: *IrFunction, places: [..] const KeptPlace, defs: *const Definitions, row: *const RowScan, entry: u32)->bool
+    {
+        let line = f.code[defs.at[row.dest]]
+        if line.op != .Add or
+           line.type != .I64 or
+           defs.isVariable[line.a] or
+           defs.at[line.a] == NoValue
+        {
+            return false
+        }
+
+        let root = f.code[defs.at[line.a]]
+        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
+        {
+            return false
+        }
+
+        let obj = KeptCode.findPlace(places, root.imm)
+        if obj == NoValue or
+           places[obj].offset != root.imm or
+           places[obj].size < row.bytes or
+           not .prover.offsetFits(defs.at[row.dest], entry, places[obj].size - row.bytes)
+        {
+            return false
+        }
+
+        let source = f.code[defs.at[row.base]].imm
+        if root.imm >= source ? root.imm - source < row.size : source - root.imm < places[obj].size
+        {
+            return false
+        }
+
+        for i in row.lines
+        {
+            if not .prover.offsetFits(defs.at[row.inputs[i]], entry, row.size - row.bytes)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Admit only row[x - 1], row[x] and row[x + 1] from a single known allocation.
@@ -1318,7 +1365,7 @@ private impl LoopGuardMover
         var safe: u32
         if row.lines
         {
-            safe = .checkLines(f, row, pos)
+            safe = row.isSeparate ? .constant(f, .I8, 1, pos) : .checkLines(f, row, pos)
         }
         else if row.unit
         {

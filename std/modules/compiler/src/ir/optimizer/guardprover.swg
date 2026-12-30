@@ -136,6 +136,7 @@ private enum Relation: u8
     AtLeastU
     ExactS     // `x` is a sum, a difference or a truncation that loses nothing, read as signed
     ExactU
+    Successor        // Both are nonnegative in signed order and x = y + 1
     FitsDivision     // The pair is not the signed minimum and minus one
 }
 
@@ -805,6 +806,14 @@ impl GuardProver
         .definitions = graph.describeValues(function)
         .nameValues(function)
         .findFacts(function)
+    }
+
+    // Tells whether the unsigned offset added at `at` is at most `limit` on entry to `block`.
+    mtd offsetFits(at, block: u32, limit: u64)->bool
+    {
+        .beginProof(MaxSteps)
+        let bound = .rangeOf(.code[at].b, false, false, {block}, MaxRange)
+        return bound.high == 0 and bound.low <= limit
     }
 
     // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
@@ -1898,6 +1907,10 @@ private impl GuardProver
             if .follows(.inputs[start.input], .inputs[other]) and .follows(.inputs[start.input + 1], .inputs[other + 1])
             {
                 .addFact(next, .AtMostU, NoValue, limit, block, from)
+                if limit <= maskOf(start.type) >> 1
+                {
+                    .addFact(next, .Successor, index, 0, block, from)
+                }
             }
         }
     }
@@ -2720,6 +2733,11 @@ private impl GuardProver
             }
 
             return .proveNumber(question, other, bits, type, bound.isSigned, bound.offset, moment, depth)
+        }
+
+        if relation == .Successor
+        {
+            return .proveNumber(question, other, bits, type, question.isSigned, 1, moment, depth)
         }
 
         if relation == .Equal

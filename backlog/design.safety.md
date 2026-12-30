@@ -904,7 +904,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 163 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 553 | 351 of 397 |
+  | `compiler` | 513 of 555 | 352 of 398 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -915,15 +915,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the formatter passes format-off and format-on strings to the operations that read
   them. Its reusable model keeps only scalar layout settings. The comment reflow fixture
   checks that the original custom markers remain intact.
-- Waiting in the compiler formatter: the layout type still has two string fields, which are
-  empty in the model. The checker assumes they can show the reusable text buffer. Give the
-  model a scalar style representation, or prove this invariant across calls.
-  The configuration cursor is strict
-  and keeps only byte and line positions. Each entry borrows bounded names and values
-  from the caller's text. The formatter options still need typed reflection for the fields
-  read and written by address.
-  The formatter entry still reports retained model views across reparsing and an ended
-  view when tokenizing the returned text.
+- Evidence: the strict formatter model stores a record of the scalar layout choices. The
+  public options keep their existing fields and defaults. The formatter passes declare
+  which calls can grow the text buffer and end its views.
+- Evidence: the strict configuration cursor keeps only byte and line positions. Each
+  entry borrows bounded names and values from the caller's text.
+- Waiting in the compiler formatter: the option fields read and written by address
+  still need typed reflection. The formatter entry needs checked provenance across
+  reparsing and tokenizing the returned text.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism

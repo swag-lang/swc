@@ -10,7 +10,6 @@ using Swag
     {
         // A V2 packet containing a rename followed by a deletion of a different reference.
         var buffer: [136] u8
-        let bytes        = cast([*] u8, ref buffer[0])
         let recordLength = 64_u32
         let majorVersion = 2_u16
         let renamed      = 21_u64
@@ -21,21 +20,21 @@ using Swag
         let nameLength   = 2_u16
         let nameOffset   = 60_u16
         let name         = cast(u16, 'x')
-        Memory.copy(bytes + 8, ref recordLength, #sizeof(u32))
-        Memory.copy(bytes + 12, ref majorVersion, #sizeof(u16))
-        Memory.copy(bytes + 16, ref renamed, #sizeof(u64))
-        Memory.copy(bytes + 24, ref parent, #sizeof(u64))
-        Memory.copy(bytes + 48, ref renameNew, #sizeof(u32))
-        Memory.copy(bytes + 64, ref nameLength, #sizeof(u16))
-        Memory.copy(bytes + 66, ref nameOffset, #sizeof(u16))
-        Memory.copy(bytes + 68, ref name, #sizeof(u16))
-        Memory.copy(bytes + 72, ref recordLength, #sizeof(u32))
-        Memory.copy(bytes + 76, ref majorVersion, #sizeof(u16))
-        Memory.copy(bytes + 80, ref deleted, #sizeof(u64))
-        Memory.copy(bytes + 112, ref fileDelete, #sizeof(u32))
-        Memory.copy(bytes + 128, ref nameLength, #sizeof(u16))
-        Memory.copy(bytes + 130, ref nameOffset, #sizeof(u16))
-        Memory.copy(bytes + 132, ref name, #sizeof(u16))
+        Slice.storeAt(buffer, 8, recordLength)
+        Slice.storeAt(buffer, 12, majorVersion)
+        Slice.storeAt(buffer, 16, renamed)
+        Slice.storeAt(buffer, 24, parent)
+        Slice.storeAt(buffer, 48, renameNew)
+        Slice.storeAt(buffer, 64, nameLength)
+        Slice.storeAt(buffer, 66, nameOffset)
+        Slice.storeAt(buffer, 68, name)
+        Slice.storeAt(buffer, 72, recordLength)
+        Slice.storeAt(buffer, 76, majorVersion)
+        Slice.storeAt(buffer, 80, deleted)
+        Slice.storeAt(buffer, 112, fileDelete)
+        Slice.storeAt(buffer, 128, nameLength)
+        Slice.storeAt(buffer, 130, nameOffset)
+        Slice.storeAt(buffer, 132, name)
 
         var changes: FileIndex.VolumeChanges
         Swag.require(FileIndex.appendNameChanges(buffer, ref changes))
@@ -50,14 +49,14 @@ using Swag
         Swag.require(journal[0].parentIdentity == parent and journal[0].name == "x")
         Swag.require(journal[1].identity == deleted and not journal[1].linksChanged)
         let content = 0x00000001_u32
-        Memory.copy(bytes + 48, ref content, #sizeof(u32))
+        Slice.storeAt(buffer, 48, content)
         journal.clear()
         Swag.require(FileIndex.appendJournalChanges(buffer, ref journal))
         Swag.require(not journal[0].namespaceChanged and journal[0].identity == renamed)
         Swag.require(not FileIndex.appendJournalChanges(buffer[until 135], ref journal))
 
-        Memory.set(bytes + 64, 0, #sizeof(u32))
-        Memory.set(bytes + 128, 0, #sizeof(u32))
+        Slice.storeAt(buffer, 64, 0_u32)
+        Slice.storeAt(buffer, 128, 0_u32)
         journal.clear()
         Swag.require(not FileIndex.appendJournalChanges(buffer, ref journal))
         Swag.require(FileIndex.appendJournalChanges(buffer, ref journal, allowUnnamed: true))

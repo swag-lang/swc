@@ -980,12 +980,7 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
 
         case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory|(call)
         {
-            var message = CompilerMessage{
-                text: readText(call, 1),
-                file: readText(call, 3),
-                line: cast(u32, call.arguments[5]),
-                column: cast(u32, call.arguments[6]),
-                kind: messageKindOf(call.arguments[7])}
+            var message = readMessage(call, messageKindOf(call.arguments[7]))
             if message.kind == .Warning
             {
                 memory.messages.add(#move message)
@@ -999,18 +994,24 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
 
         case "Swag.__ReportCheck": interpreter.bindHost(index, func|memory|(call)
         {
-            memory.messages.add(CompilerMessage{
-                text: readText(call, 1),
-                file: readText(call, 3),
-                line: cast(u32, call.arguments[5]),
-                column: cast(u32, call.arguments[6]),
-                kind: .Check})
+            memory.messages.add(readMessage(call, .Check))
             call.result = 1
         })
 
         default: break
         }
     }
+}
+
+// Returns the message that a call gives: a text, a file, a line and a column.
+private func readMessage(call: *const InterpreterHostCall, kind: MessageKind)->CompilerMessage
+{
+    return {
+        text: readText(call, 1),
+        file: readText(call, 3),
+        line: cast(u32, call.arguments[5]),
+        column: cast(u32, call.arguments[6]),
+        kind: kind}
 }
 
 // Copies the text that starts at one argument and has the size in the next one.

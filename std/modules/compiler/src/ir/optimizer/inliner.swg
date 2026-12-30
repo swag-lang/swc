@@ -448,13 +448,10 @@ private impl Inliner
     // Ends a block of the caller, whose last instruction still names the old blocks.
     mtd endBlock(first: u32)
     {
-        let last = .code.backPtr()
-        visitTargets(last)
+        closeBlock(ref .code, ref .blocks, first)
         {
             deref target = .newIndex[deref target]
         }
-
-        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }
 
     // Returns the code that can replace a call of function `index` to function `target`, or null.

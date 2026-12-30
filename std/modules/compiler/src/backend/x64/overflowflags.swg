@@ -312,7 +312,6 @@ private impl OverflowFlags
             body.onlyDef(def.a)!.type = .I32
             body.values[def.a].type   = .I32
             def.type                  = .I32
-            def.imm                   &= maskOf(.I32)
             body.values[def.dst].type = .I32
             return def.dst
         }

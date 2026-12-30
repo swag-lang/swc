@@ -190,7 +190,7 @@ impl VisibilityRaster
     const MeshTailCount = cast(u64, Shading.VisibilityDraw.MeshTailCount)
 
     private const RasterFiles = #run rasterFiles()
-    private const DepthSwag   = #run kept(swagStage("copyVisibilityDepth", [SwagCommon, SwagDepthCopy, SwagVisibilityDraws, swagFile("visibilitydepth.swg", #include("shaders/visibilitydepth.swg"))]))
+    private const DepthSwag   = #run stageOf("copyVisibilityDepth", [SwagCommon, SwagDepthCopy, SwagVisibilityDraws, swagFile("visibilitydepth.swg", #include("shaders/visibilitydepth.swg"))])
 
     // Returns the files of the software rasterization, which reads the surfaces as the forward passes do.
     private func rasterFiles()->string
@@ -206,14 +206,14 @@ impl VisibilityRaster
     }
 
     // The compute passes, in the order of `pipelines`.
-    private const RasterSwags: [4] string = [#run kept(swagStage("clearRaster", [RasterFiles])),
-                                             #run kept(swagStage("rasterizeChunk", [RasterFiles], [0])),
-                                             #run kept(swagStage("mergeRaster", [RasterFiles])),
-                                             #run kept(swagStage("rasterizeChunk", [RasterFiles], [1]))]
+    private const RasterSwags: [4] StageSource = [#run stageOf("clearRaster", [RasterFiles]),
+                                                  #run stageOf("rasterizeChunk", [RasterFiles], [0]),
+                                                  #run stageOf("mergeRaster", [RasterFiles]),
+                                                  #run stageOf("rasterizeChunk", [RasterFiles], [1])]
 
     // The stages of the hardware tail: of the opaque triangles, then of the masked ones.
-    private const TailVertexSwags:   [2] string = [#run kept(swagStage("placeTail", [RasterFiles], [0])), #run kept(swagStage("placeTail", [RasterFiles], [1]))]
-    private const TailFragmentSwags: [2] string = [#run kept(swagStage("identifyTail", [RasterFiles], [0])), #run kept(swagStage("identifyTail", [RasterFiles], [1]))]
+    private const TailVertexSwags:   [2] StageSource = [#run stageOf("placeTail", [RasterFiles], [0]), #run stageOf("placeTail", [RasterFiles], [1])]
+    private const TailFragmentSwags: [2] StageSource = [#run stageOf("identifyTail", [RasterFiles], [0]), #run stageOf("identifyTail", [RasterFiles], [1])]
 
     // Starts the frame: no chunk yet.
     mtd beginFrame(active: bool)

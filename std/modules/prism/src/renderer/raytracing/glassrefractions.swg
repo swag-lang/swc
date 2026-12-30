@@ -23,12 +23,12 @@ struct GlassRefractionPass
 impl GlassRefractionPass
 {
     // The pass, on a device without ray queries, then with them.
-    private const SwagSources: [2] string = [#run shaderOf(.None), #run shaderOf(.Top)]
+    private const SwagSources: [2] StageSource = [#run shaderOf(.None), #run shaderOf(.Top)]
 
-    private func shaderOf(mode: Shading.TraceMode)->string
+    private func shaderOf(mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("glassrefraction.swg", #include("shaders/glassrefraction.swg"))]
-        return kept(swagStage("traceGlassRefraction", files, [cast(u64, mode | .Solid)]))
+        return stageOf("traceGlassRefraction", files, [cast(u64, mode | .Solid)])
     }
 
     func workPixels(region: TransmissionRegion)->u64

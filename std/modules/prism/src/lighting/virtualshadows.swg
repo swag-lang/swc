@@ -449,10 +449,10 @@ impl VirtualShadowMaps
 
     // The passes over the pages, in the order they run.
     const PageModeCount = 7
-    private const SwagModes: [PageModeCount] string = #run [swagMode("clearPages"), swagMode("updatePages"), swagMode("requestPages"), swagMode("allocatePages"),
-                                                            swagMode("fillSlots"), swagMode("writePageTables"), swagMode("cullSlots")]
-    private const SwagPlaces: [2] string = #run [swagCopy("placeCopy", [PageTexels]), swagCopy("placeCopy", [FilterTexels])]
-    private const SwagCopies: [2] string = #run [swagCopy("copyPageDepth"), swagCopy("copyPageTint")]
+    private const SwagModes: [PageModeCount] StageSource = #run [swagMode("clearPages"), swagMode("updatePages"), swagMode("requestPages"), swagMode("allocatePages"),
+                                                                 swagMode("fillSlots"), swagMode("writePageTables"), swagMode("cullSlots")]
+    private const SwagPlaces: [2] StageSource = #run [swagCopy("placeCopy", [PageTexels]), swagCopy("placeCopy", [FilterTexels])]
+    private const SwagCopies: [2] StageSource = #run [swagCopy("copyPageDepth"), swagCopy("copyPageTint")]
 
     #assert(RecordWords == Shading.SlotRecordWords)
     #assert(#sizeof(Shading.VirtualPagesPush) == 32 and
@@ -551,10 +551,10 @@ impl VirtualShadowMaps
         return {compute: SwagMark, name: "virtualshadows.mark"}
     }
 
-    private func swagMark()->string
+    private func swagMark()->StageSource
     {
         let files = [SwagCommon, SwagLightShadows, swagFile("virtualmark.swg", #include("shaders/virtualmark.swg"))]
-        return kept(swagStage("markVisiblePages", files))
+        return stageOf("markVisiblePages", files)
     }
 
     // Returns the pipeline of a mode of the pages, by its place in `SwagModes`.
@@ -563,14 +563,14 @@ impl VirtualShadowMaps
         return {shaders: {compute: SwagModes[mode], name: "virtualshadows.page"}, pushConstantBytes: cast(u32, #sizeof(Shading.VirtualPagesPush))}
     }
 
-    private func swagMode(entry: string)->string
+    private func swagMode(entry: string)->StageSource
     {
-        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))]))
+        return stageOf(entry, [SwagCommon, SwagCullRecords, ClusterPagePool.SwagFile, SwagState, swagFile("virtualpages.swg", #include("shaders/virtualpages.swg"))])
     }
 
-    private func swagCopy(entry: string, args: [..] const u64 = [])->string
+    private func swagCopy(entry: string, args: [..] const u64 = [])->StageSource
     {
-        return kept(swagStage(entry, [SwagCommon, SwagState, swagFile("virtualcopy.swg", #include("shaders/virtualcopy.swg"))], args))
+        return stageOf(entry, [SwagCommon, SwagState, swagFile("virtualcopy.swg", #include("shaders/virtualcopy.swg"))], args)
     }
 
     // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter

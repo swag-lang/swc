@@ -43,7 +43,20 @@ using Core
     Swag.require(TracedReflections.traceStage(true, .Plain, unlit: true, emitterFactors: true).text == unlit.text)
     Swag.require(TracedReflections.traceStage(true, .Plain, virtualBaseColor: true, unlit: true).text ==
                  TracedReflections.traceStage(true, .Plain, virtualBaseColor: true).text)
-    Swag.require(cutout.text[Utf8.indexOf(cutout.text, "\n") until] == widest[Utf8.indexOf(widest, "\n") until])
+    Swag.require(cutout.files == TracedReflections.traceShaders(true).compute.files)
+}
+
+// A stage that refers to its files has the same text as one that copies them, and each device reads all of it.
+#test
+{
+    const Files: [2] string = ["first\n", "second\n"]
+    let shared = #run stageOf("trace", Files, [3, 4])
+    Swag.require(shared.files.count == 2 and shared.text == "//@swag trace 3 4\n")
+    Swag.require(shared.wholeText() == swagStage("trace", Files, [3, 4]))
+    Swag.require(shared.wholeText() == "//@swag trace 3 4\nfirst\nsecond\n")
+
+    let copied: StageSource = "whole"
+    Swag.require(not copied.files.count and copied.wholeText() == "whole")
 }
 
 // A general ray-query trace stands in for constant materials before falling back to software.

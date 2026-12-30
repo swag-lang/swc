@@ -606,7 +606,7 @@ impl VulkanDevice
     {
         if not stage.code and .shaderCache
         {
-            return {text: .shaderCache.specializeCompute(stage.text, .caps.maxStorageBufferBytes, false)}
+            return {text: .shaderCache.specializeCompute(stage.wholeText(), .caps.maxStorageBufferBytes, false)}
         }
 
         return KeptStage.of(stage)
@@ -622,7 +622,7 @@ impl VulkanDevice
                 return Hash.xxHash64(Slice.asBytes(code.words), seed)
             }
 
-            return Hash.xxHash64(stage.text, seed)
+            return Hash.xxHash64(stage.wholeText(), seed)
         }
 
         return Hash.xxHash64(name, hashOf(second, hashOf(first, 0)))

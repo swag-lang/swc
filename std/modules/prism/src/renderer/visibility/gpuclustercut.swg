@@ -574,12 +574,12 @@ impl ClusterCutTables
 
     // The reset, the cut, then the occlusion test.
     const ModeCount = 3
-    private const SwagStages: [ModeCount] string = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
+    private const SwagStages: [ModeCount] StageSource = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
 
     // Returns the text of a stage of the cut.
-    private func swagStageOf(entry: string)->string
+    private func swagStageOf(entry: string)->StageSource
     {
-        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))]))
+        return stageOf(entry, [SwagCommon, SwagCullRecords, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))])
     }
 
     // Returns the stage of pass `mode`.

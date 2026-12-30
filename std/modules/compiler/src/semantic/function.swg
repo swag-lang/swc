@@ -928,7 +928,7 @@ private func isComplete(function: *const IrFunction)->bool
 {
     for ref block in function.blocks where block.count != 0
     {
-        let next = successorsOf(ref function.code[block.first + block.count - 1])
+        let next = successorsOf(function.lastOf(block))
         if next.count > 0 and function.blocks[next.first].count == 0 or next.count > 1 and function.blocks[next.second].count == 0
         {
             return false

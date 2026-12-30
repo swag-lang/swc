@@ -131,7 +131,7 @@ impl ViewQuery
                 }
             }
 
-            let last = ref function.code[range.first + range.count - 1]
+            let last = function.lastOf(ref range)
             let next = successorsOf(last)
             switch last.op
             {

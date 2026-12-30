@@ -125,7 +125,7 @@ func noteFieldTypes(program: *Program)
             continue
         }
 
-        for ref field in program.types.fields.toSlice()[layout.firstField until layout.firstField + layout.fieldCount]
+        for ref field in program.types.fieldsOf(layout)
         {
             let key = factKey(sourceOf(program, symbol.unit), field.token)
             if field.name != 0 and not facts.fields.contains(key)

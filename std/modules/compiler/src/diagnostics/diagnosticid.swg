@@ -430,6 +430,7 @@ enum DiagnosticId: u16
     SemaNoteNotConstant
     SemaWarnUnreachableCode
     SemaWarnAssertInTest
+    SemaWarnLeadingDotAfterCall
     SemaWarnRedundantTry
     SemaWarnCompilerWarning
     SemaNoteFlowStopsHere
@@ -540,7 +541,6 @@ enum DiagnosticId: u16
     SemaNoteBindingMatchContinues
     SemaNoteSwitchCaseContinues
     SemaNoteLoopFinishesContinues
-    SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
     SemaErrCallerLocationDefaultOnly
@@ -586,6 +586,7 @@ enum DiagnosticId: u16
     SemaErrArrayCastRequiresConstFolding
     SemaErrAutoScopeMissingStructMember
     SemaErrAutoScopeNotInnermost
+    SemaErrAutoScopeCompetingMember
     SemaErrIndexTooLarge
     SemaErrLiteralSuffixNeedsType
     SemaErrMemberNeedsDeref
@@ -1192,6 +1193,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "this subexpression is not a compile-time constant"},
     {.SemaWarnUnreachableCode,                     "sema_warn_unreachable_code",                        .Warning, "unreachable code; [help] remove it, or move it before the statement that stops the flow"},
     {.SemaWarnAssertInTest,                        "sema_warn_assert_in_test",                          .Warning, "'Swag.assert' states a program invariant, which a safety setting can remove; [help] state what the test verifies with 'Swag.require', or with 'Swag.check' to let it go on"},
+    {.SemaWarnLeadingDotAfterCall,                 "sema_warn_leading_dot_after_call",                   .Warning, "'.{sym}()' calls 'me.{sym}()' here. The result above also accepts '{value}.{sym}()'; [help] write the intended receiver before the dot"},
     {.SemaWarnRedundantTry,                        "sema_warn_redundant_try",                           .Warning, "'try' is implied in '{sym}', which has 'Swag.Propagate'; [help] remove 'try'"},
     {.SemaWarnCompilerWarning,                     "sema_warn_compiler_warning",                        .Warning, "compile-time warning: {because}"},
     {.SemaNoteFlowStopsHere,                       "sema_note_flow_stops_here",                         .Note,    "the flow of the block stops here"},
@@ -1324,7 +1326,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteBindingMatchContinues,               "sema_note_binding_match_continues",                 .Note,    "when this binding succeeds, the function can reach its end"},
     {.SemaNoteBindingMissContinues,                "sema_note_binding_miss_continues",                  .Note,    "when this binding or its guard does not match, the function can reach its end"},
     {.SemaNoteConditionTrueContinues,              "sema_note_condition_true_continues",                .Note,    "when this condition is true, the function can reach its end"},
-    {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
     {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},
@@ -1377,6 +1378,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrArrayCastRequiresConstFolding,        "sema_err_array_cast_requires_const_folding",        .Error,   "cannot cast from '{type}' to '{requested-type}'; array element cast needs constant folding; [help] make the source a compile-time aggregate constant"},
     {.SemaErrAutoScopeMissingStructMember,         "sema_err_auto_scope_missing_struct_member",         .Error,   "struct '{requested-type}' has no field '{value}'"},
     {.SemaErrAutoScopeNotInnermost,                "sema_err_auto_scope_not_innermost",                 .Error,   "'{type}' is the innermost subject here and has no member '{value}'; [help] write the access with the subject that has it"},
+    {.SemaErrAutoScopeCompetingMember,             "sema_err_auto_scope_competing_member",              .Error,   "'.{value}' needs an explicit subject because {left} and {right} both provide a value of type '{type}'; [help] write the intended subject before the dot, or give the 'with' target a name"},
     {.SemaErrIndexTooLarge,                        "sema_err_index_too_large",                          .Error,   "index does not fit in 64 bits"},
     {.SemaErrLiteralSuffixNeedsType,               "sema_err_literal_suffix_needs_type",                .Error,   "literal suffix '{value}' needs a target type; [help] declare the type that handles this suffix"},
     {.SemaErrMemberNeedsDeref,                     "sema_err_member_needs_deref",                       .Error,   "member '{sym}' cannot be reached through '{type}'; [help] dereference the pointer slot with 'deref' before the member access"},

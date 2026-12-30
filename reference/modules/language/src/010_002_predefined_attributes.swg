@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -169,12 +170,14 @@ never reach another owner.
 #[Swag.Signal]
 struct AttrSignal!{T}
 {
+    #[Swag.View]
     callback: maybe T
 }
 
 impl AttrSignal
 {
     mtd opAssign!{op: Swag.Operator}(fn: T)
+        where .callback keeps fn
     {
         #assert(op == .AddAssign)
         .callback = fn

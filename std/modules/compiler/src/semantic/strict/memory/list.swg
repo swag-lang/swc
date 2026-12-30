@@ -60,9 +60,9 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(info.receiver)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let type = types.plainOf(types.fields[i].type)
+            let type = types.plainOf(field.type)
             if types.kindOf(type) == .BlockPointer and types.plainOf(types.get(type).element) == types.plainOf(info.returnType)
             {
                 return true
@@ -76,7 +76,7 @@ impl MemoryChecker
     {
         for ref clause in .signatures!.of(function).clauses where clause.kind == .Result
         {
-            for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param or place.root == .Global
+            for ref place in .program!.placesOf(clause) where place.root == .Param or place.root == .Global
             {
                 return true
             }
@@ -441,7 +441,7 @@ impl MemoryChecker
         let program = unwrap .program
         for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
-            let args   = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let args   = code.argumentsOf(inst)
             let callee = .callees[i]
             if args.count == 0 or
                not .isAddress(args[0]) or
@@ -509,7 +509,7 @@ impl MemoryChecker
         return false
     }
 
-    // Returns whether something put the pointer of `origins` in a list before an instruction. `isDelete` tells that this one deletes it.
+    // Returns whether something put the pointer of `origins` in a list before an instruction.
     private mtd isGiven(at: u32)->bool
     {
         var own: Array!{u32}

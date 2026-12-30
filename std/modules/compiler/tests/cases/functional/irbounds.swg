@@ -86,6 +86,20 @@ func buildBounds(b: *IrBuilder, seed: u64)
     b.ret(.I64, b.binary(.Add, .I64, total, count))
 }
 
+// Ends a block on whether `sum + part`, which gave `total`, overflows 16 bits.
+private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool, stop, next: u32)
+{
+    if isSigned
+    {
+        let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
+        b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
+    }
+    else
+    {
+        b.branch(b.op(.LtU, .I16, total, sum), stop, next)
+    }
+}
+
 #test
 {
     for seed in seedCount(1500)
@@ -126,9 +140,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let size  = b.value(.I64)
         b.raw(.Select, .I64, size, 0, b.binary(.Sub, .I64, end, start), b.compare(.LtU, .I64, end, start))
         b.copy(total, b.binary(.Xor, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 7)), size))
-        b.copy(count, b.binary(.Add, .I64, count, b.constant(.I64, 1)))
-        b.branch(b.compare(.LtU, .I64, count, b.constant(.I64, isLarge ? 1_u64 << 60 : 1 << 20)), loop, done)
-        b.enter(done)
+        b.nextTurnBelow(count, isLarge ? 1_u64 << 60 : 1 << 20, loop, done)
         b.ret(.I64, total)
         Swag.require(verifyModule(ref b.module).isValid())
         optimizeModule(ref b.module, .Full)
@@ -184,8 +196,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         endChecked(ref b, b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop, value)
         Swag.require(verifyModule(ref module).isValid())
         markConstants(ref module)
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Small ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -542,9 +553,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let index   = b.op(.Neg, .I64, clamped)
         let fits    = kind == .Minimum ? b.op(.LeS, .I64, upper, index) : b.op(.LtU, .I64, index, b.integer(.I64, 16))
         endChecked(ref b, fits, pass, stop, index)
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -575,9 +584,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let limit  = b.integer(.I32, kind == .Short ? 65025 : 65026)
         let fits   = kind == .Wraps ? b.op(.LeS, .I32, b.integer(.I32, 0), value) : b.op(.LtU, .I32, value, limit)
         endChecked(ref b, fits, pass, stop, value)
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -693,9 +700,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         b.ret(kind == .Narrow ? b.op(extend, .I32, low) : low)
         b.begin(stop)
         b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         let fits = kind == .Signed or kind == .Unsigned
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }
@@ -815,9 +820,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         b.ret(value)
         b.begin(stop)
         b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         let fits = kind == .Divide or kind == .Shift or kind == .Alpha or kind == .SignedWeight
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }
@@ -906,15 +909,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let item  = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
             let part  = b.op(isSigned ? .ExtendS : .ExtendU, .I16, item)
             let total = b.op(.Add, .I16, sum, part)
-            if isSigned
-            {
-                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
-                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
-            }
-            else
-            {
-                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
-            }
+            branchOverflow(ref b, total, sum, part, isSigned, stop, next)
 
             b.begin(next)
             b.copy(sum, total)
@@ -1130,15 +1125,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.begin(cell)
             let part  = b.op(signed ? .ExtendS : .ExtendU, .I16, 0)
             let total = b.op(.Add, .I16, sum, part)
-            if signed
-            {
-                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
-                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
-            }
-            else
-            {
-                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
-            }
+            branchOverflow(ref b, total, sum, part, signed, stop, next)
 
             b.begin(next)
             b.copy(sum, total)

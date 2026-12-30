@@ -280,12 +280,7 @@ private func check(module: *IrModule, name: string)
 private func buildPair(module: *IrModule, op: IrOp, type: IrType, isCrossed: bool)
 {
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, cast(s64, sizeOf(type))))
     let x      = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
     let y      = b.op(.Load, type, b.op(.Add, .I64, 1, offset))
@@ -320,8 +315,7 @@ private func pickBits(dice: *IrDice)->u64
                 let name = Format.toString("% % %", type, op, isCrossed)
                 var module: IrModule
                 buildPair(ref module, op, type, isCrossed)
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 Swag.require(body.vectorLoops.count == 1, name.toString())
                 var blends = 0_u32
                 for ref vector in body.vectorOps where vector.shape == .Blend

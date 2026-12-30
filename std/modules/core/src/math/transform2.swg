@@ -211,12 +211,12 @@ impl Transform2
 
         with var result: #returntype
         {
-            .m11 = cast(f32, inverseM11)
-            .m12 = cast(f32, inverseM12)
-            .m21 = cast(f32, inverseM21)
-            .m22 = cast(f32, inverseM22)
-            .tx  = cast(f32, inverseTx)
-            .ty  = cast(f32, inverseTy)
+            result.m11 = cast(f32, inverseM11)
+            result.m12 = cast(f32, inverseM12)
+            result.m21 = cast(f32, inverseM21)
+            result.m22 = cast(f32, inverseM22)
+            result.tx  = cast(f32, inverseTx)
+            result.ty  = cast(f32, inverseTy)
         }
 
         return result

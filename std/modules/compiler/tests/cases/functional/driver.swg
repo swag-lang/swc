@@ -32,12 +32,11 @@ using Core
     for engine in ["jit", "interpreter"]
     {
         let actual = work.run(Format.toString("test -f t.swg -e %", engine))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "t.swg:6:20-21: error[safety_err_runtime]: index is outside the collection\n    Swag.require(a[i] == 0)\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "event=fail executed=1 failed=1 name=t.swg:1\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "event=pass executed=2 failed=1 name=t.swg:9\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "test error: 1 passed, 1 did not pass\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "exit 5\n"), actual.toString())
+        requirePart(actual, "t.swg:6:20-21: error[safety_err_runtime]: index is outside the collection\n    Swag.require(a[i] == 0)\n")
+        requirePart(actual, "event=fail executed=1 failed=1 name=t.swg:1\n")
+        requirePart(actual, "event=pass executed=2 failed=1 name=t.swg:9\n")
+        requirePart(actual, "test error: 1 passed, 1 did not pass\n")
+        requirePart(actual, "exit 5\n")
     }
 }
 
@@ -49,9 +48,8 @@ using Core
     for configuration in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("test -f t.swg -bc %", configuration))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "t.swg:1:32-38: error["), actual.toString())
-        Swag.require(Utf8.contains(bytes, "event=fail executed=1 failed=1 name=t.swg:3\n"), actual.toString())
+        requirePart(actual, "t.swg:1:32-38: error[")
+        requirePart(actual, "event=fail executed=1 failed=1 name=t.swg:3\n")
     }
 }
 
@@ -63,11 +61,10 @@ using Core
     work.add("met.swg", String.join("var x: s32 = foo ", mark))
     work.add("not.swg", String.join("const X: s32 = 1 ", mark))
     let met = work.run("test -f met.swg --sema-only")
-    Swag.require(Utf8.contains(cast([..] const u8, met), "exit 0\n"), met.toString())
+    requirePart(met, "exit 0\n")
     let missing = work.run("test -f not.swg --sema-only")
-    let bytes   = cast([..] const u8, missing)
-    Swag.require(Utf8.contains(bytes, "error[unittest_err_not_raised]: "), missing.toString())
-    Swag.require(Utf8.contains(bytes, "exit 5\n"), missing.toString())
+    requirePart(missing, "error[unittest_err_not_raised]: ")
+    requirePart(missing, "exit 5\n")
 }
 
 // A tag selects tests, and those of the integration only run when their tag is asked for.
@@ -99,17 +96,16 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-    work.add("w/modules/a/module.swg", Setup)
+    work.add("w/modules/a/module.swg", ProgramSetup)
     work.add("w/modules/a/src/a.swg", "#main {}\n#[Swag.TestTag(\"slow\")]\n#test { Swag.require(true) }\n")
-    work.add("w/modules/b/module.swg", Setup)
+    work.add("w/modules/b/module.swg", ProgramSetup)
     work.add("w/modules/b/src/b.swg", "#main {}\n")
     for item in [("", true), (" --test-tag slow", true), (" --test-tag none", false), (" -m b --test-tag slow", false), (" -m b", true)]
     {
         let actual = work.run(Format.toString("test -w w%", item.item0))
         let bytes  = cast([..] const u8, actual)
         Swag.require(Utf8.contains(bytes, "error[cmd_err_test_filter_no_match]: ") != item.item1, actual.toString())
-        Swag.require(Utf8.contains(bytes, item.item1 ? "\nexit 0\n" : "\nexit 5\n"), actual.toString())
+        requirePart(actual, item.item1 ? "\nexit 0\n" : "\nexit 5\n")
     }
 }
 
@@ -136,7 +132,7 @@ using Core
     }
 
     let expected = work.run("syntax -d . -j 1")
-    Swag.require(Utf8.contains(cast([..] const u8, expected), "command error: syntax ., "), expected.toString())
+    requirePart(expected, "command error: syntax ., ")
     for workers in [2, 3, 8, 0]
     {
         for _ in 4
@@ -156,10 +152,9 @@ using Core
     work.add("goes.swg", Format.toString("var n: u32\n#test {\n    let list = [1, 2]\n    n = 1\n    %    Swag.assert(list[n] == 2)\n}\n", mark))
 
     let actual = work.run("suite -d . -e interpreter -e jit")
-    let bytes  = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, "source passed: stops.swg\n"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "source wrong: goes.swg:5:"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "expected 'safety_err_runtime' did not come\n"), actual.toString())
+    requirePart(actual, "source passed: stops.swg\n")
+    requirePart(actual, "source wrong: goes.swg:5:")
+    requirePart(actual, "expected 'safety_err_runtime' did not come\n")
 }
 
 // The suite gives one line to each source, then counts the causes.
@@ -170,11 +165,10 @@ using Core
     work.add("b.swg", "#test { Swag.require(1 + 1 == 3) }\n")
     work.add("c.swg", "var x: s32 = foo\n")
     let actual = work.run("suite -d .")
-    let bytes  = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, "source passed: a.swg\n"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "source wrong: b.swg:1:"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "source rejected: c.swg:1:14-17: sema_err_unknown_symbol: "), actual.toString())
-    Swag.require(Utf8.contains(bytes, "suite error: 1 passed, 0 refused, 1 rejected, 1 wrong, 1 test\n"), actual.toString())
+    requirePart(actual, "source passed: a.swg\n")
+    requirePart(actual, "source wrong: b.swg:1:")
+    requirePart(actual, "source rejected: c.swg:1:14-17: sema_err_unknown_symbol: ")
+    requirePart(actual, "suite error: 1 passed, 0 refused, 1 rejected, 1 wrong, 1 test\n")
 }
 
 // The sources below a directory `sema` are only checked, but not those of a checkout that is itself in one.
@@ -188,8 +182,8 @@ using Core
     work.directory = Path.combine(whole, "sema")
     let run     = work.run("suite -d all/good")
     let checked = work.run("suite -d all/sema")
-    Swag.require(Utf8.contains(cast([..] const u8, run), "1 wrong"), run.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, checked), "1 passed"), checked.toString())
+    requirePart(run, "1 wrong")
+    requirePart(checked, "1 passed")
 }
 
 // The format command writes the canonical layout, and leaves alone what it cannot parse or must not see.

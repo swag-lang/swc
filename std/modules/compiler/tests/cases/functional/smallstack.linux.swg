@@ -28,17 +28,6 @@ func runWithStack(size: u64, work: func||(*const Threading.Thread))
     thread.wait()
 }
 
-func repeated(unit: string, count: u64)->String
-{
-    var result: String
-    for _ in count
-    {
-        result += unit
-    }
-
-    return result
-}
-
 // Writes `count` times `open`, then `middle`, then as many times `close`.
 struct Shape { open, middle, close: string }
 

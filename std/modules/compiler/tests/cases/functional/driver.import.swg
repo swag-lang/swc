@@ -2,7 +2,6 @@
 
 using Core
 
-private const Library = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
 private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n#import(\"beta\")\n"
 
 // The module `alpha` needs `beta`, which needs `delta`.
@@ -35,9 +34,9 @@ private func prepare(work: *DriverWorkspace, alpha: string)
 {
     work.add("w/modules/alpha/module.swg", Program)
     work.add("w/modules/alpha/src/a.swg", alpha)
-    work.add("w/modules/beta/module.swg", String.join(Library, "#import(\"delta\")\n"))
+    work.add("w/modules/beta/module.swg", String.join(LibrarySetup, "#import(\"delta\")\n"))
     work.add("w/modules/beta/src/b.swg", Beta)
-    work.add("w/modules/delta/module.swg", Library)
+    work.add("w/modules/delta/module.swg", LibrarySetup)
     work.add("w/modules/delta/src/d.swg", "#global public\nfunc three()->s32 => 3\ninternal func inner()->s32 => 1\n")
 }
 
@@ -46,8 +45,8 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     prepare(ref work, alpha)
     let actual = work.run("sema -w w -m alpha")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString(), loc)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace error: w [alpha], 2/3 modules\n"), actual.toString(), loc)
+    requirePart(actual, expected, loc)
+    requirePart(actual, "workspace error: w [alpha], 2/3 modules\n", loc)
 }
 
 // A program uses the public names of the modules that it needs, and of those behind them.
@@ -71,7 +70,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     for configuration in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("run -w w -m alpha -bc %", configuration))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\nmodule ok: alpha, 3 files\nworkspace ok: w [alpha], 3 modules\n"), actual.toString())
+        requirePart(actual, "right\nrun ok: jit\nmodule ok: alpha, 3 files\nworkspace ok: w [alpha], 3 modules\n")
     }
 }
 
@@ -118,12 +117,12 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
         let refused: [?] string = ["P", "", "", "", "Far", "P", "Box", "In"]
         if refused[index].count == 0
         {
-            Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace ok: w [alpha], 3 modules\n"), actual.toString())
+            requirePart(actual, "workspace ok: w [alpha], 3 modules\n")
         }
         else
         {
             let error = Format.toString("error[sema_err_impl_outside_modules]: interface 'INamed' and struct '%' both come from other modules", refused[index])
-            Swag.require(Utf8.contains(cast([..] const u8, actual), error.toString()), actual.toString())
+            requirePart(actual, error.toString())
         }
     }
 
@@ -133,7 +132,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     work.add("w/modules/delta/src/n.swg", Named)
     work.add("w/modules/beta/src/c.swg", "impl Delta.INamed for P { mtd impl size()->s32 => 4 }\n")
     let actual = work.run("run -w w -m alpha")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\n"), actual.toString())
+    requirePart(actual, "right\n")
 }
 
 // A module that is not needed is not there, whatever the others need.
@@ -143,11 +142,11 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     prepare(ref work, "#main {}\n")
     work.add("w/modules/beta/src/c.swg", "func f() { Alpha.g() }\n")
     let actual = work.run("sema -w w")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "c.swg:1:12-17: error[sema_err_unknown_symbol]: unknown name 'Alpha'"), actual.toString())
+    requirePart(actual, "c.swg:1:12-17: error[sema_err_unknown_symbol]: unknown name 'Alpha'")
 
     // Nothing is said twice of a module that others need.
-    Swag.require(not Utf8.contains(cast([..] const u8, actual), "module ok: alpha"), actual.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace error: w, 1/3 modules\n"), actual.toString())
+    requireNoPart(actual, "module ok: alpha")
+    requirePart(actual, "workspace error: w, 1/3 modules\n")
 }
 
 // The types of the fields of a public struct can be named, and no other hidden type.
@@ -161,7 +160,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
         work.add("w/modules/beta/src/c.swg", Types)
         let actual   = work.run("sema -w w -m alpha")
         let expected = name == "Alone" ? "namespace 'Beta' has no member 'Alone'" : "workspace ok: w [alpha], 3 modules\n"
-        Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString())
+        requirePart(actual, expected)
     }
 }
 
@@ -178,7 +177,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 
                 """)
     let actual = work.run("run -w w")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
+    requirePart(actual, "right\nrun ok: jit\n")
 }
 
 // The modules start in the order of their needs and stop in the other one, what `#premain` holds runs once all
@@ -191,12 +190,12 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     work.add("w/modules/beta/src/i.swg", "#premain { Swag.print(\"pb \") }\n#init { Swag.print(\"+b \") }\n#drop { Swag.print(\"-b \") }\n#test { Swag.print(\"tb \") }\n")
     work.add("w/modules/delta/src/i.swg", "#init { Swag.print(\"+d \") }\n#drop { Swag.print(\"-d \") }\n#test { Swag.print(\"td \") }\n")
     let actual = work.run("test -w w -m alpha")
-    let bytes  = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, "+d +b +a pb pa "), actual.toString())
-    Swag.require(Utf8.contains(bytes, "ta "), actual.toString())
-    Swag.require(Utf8.contains(bytes, "-a -b -d "), actual.toString())
-    Swag.require(not Utf8.contains(bytes, "tb ") and not Utf8.contains(bytes, "td "), actual.toString())
-    Swag.require(Utf8.contains(bytes, "test ok: 1 passed\nmodule ok: alpha, 5 files, 1 passed\n"), actual.toString())
+    requirePart(actual, "+d +b +a pb pa ")
+    requirePart(actual, "ta ")
+    requirePart(actual, "-a -b -d ")
+    requireNoPart(actual, "tb ")
+    requireNoPart(actual, "td ")
+    requirePart(actual, "test ok: 1 passed\nmodule ok: alpha, 5 files, 1 passed\n")
 }
 
 // The modules that `#run` needs have started when it runs.
@@ -206,7 +205,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     prepare(ref work, "#run { Swag.require(Beta.started() == 7) }\n#main { Swag.print(\"done\\n\") }\n")
     work.add("w/modules/beta/src/i.swg", "var gState: s32\n#init { gState = 7 }\npublic func started()->s32 => gState\n")
     let actual = work.run("run -w w -m alpha")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "done\nrun ok: jit\n"), actual.toString())
+    requirePart(actual, "done\nrun ok: jit\n")
 }
 
 // Their `#premain` functions have run too, after every `#init` of theirs, and nothing of the module that holds `#run`.
@@ -230,5 +229,5 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     prepare(ref work, "#main { var m: Beta.Many\n    m.x = 1\n    m.first.y = 2\n    Swag.print(m.z == 131073 and m.pair.y == 2 ? \"right\\n\" : \"wrong\\n\") }\n")
     work.add("w/modules/beta/src/u.swg", "public struct Many { public using first: union { public using pair: struct { public x: s16, public y: s16 }, public z: s32 }, w: s32 }\n")
     let actual = work.run("run -w w -m alpha")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
+    requirePart(actual, "right\nrun ok: jit\n")
 }

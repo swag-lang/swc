@@ -44,12 +44,7 @@ impl FieldWriter
         }
 
         let isLoop = .dice.chance(50)
-        let index  = .b.value(.I64)
-        let body   = .b.newBlock()
-        let done   = .b.newBlock()
-        .b.copy(index, .b.constant(.I64, 0))
-        .b.jump(body)
-        .b.enter(body)
+        let {index, loop: body, done} = .b.beginTurns()
         .base = .b.binary(.Add, .I64, .memory, index)
         for _ in 1 + .dice.below(3)
         {

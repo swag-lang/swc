@@ -234,10 +234,8 @@
             func combine(x, y: u32)->u32 => flip(flip(x)) + #wrap y
             func flip(x: u32)->u32 => x ^ 42
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 1)
-    requireValidSpirv(ref program.shaders[0])
+    let shaders = lowerShaders(source, 1)
+    requireValidSpirv(ref shaders[0])
     expectOutput(source, "")
 }
 

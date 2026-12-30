@@ -97,26 +97,34 @@ impl Array
     #[Inline]
     mtd const opCast()->[..] const T => .toSlice()
 
-    // Returns a mutable slice over the elements from `lower` to `upper`, both included.
+    // Borrows the elements from `first` up to `end`, excluding `end`.
     //
     // The slice borrows the array storage. Reallocation invalidates it.
     #[Inline]
-    mtd opSlice(lower, upper: u64)->[..] T
+    mtd opSlice(first, end: u64)->[..] T
     {
-        Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
-        Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
-        Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
-        return .toSlice()[lower to upper]
+        #static if #defined(Swag.SliceEndIsExclusive)
+        {
+            return .toSlice()[first until end]
+        }
+        else
+        {
+            return .toSlice()[first to end]
+        }
     }
 
-    // Returns a read-only slice over the same inclusive range.
+    // Borrows a read-only slice over the same half-open range.
     #[Inline]
-    mtd const opSlice(lower, upper: u64)->[..] const T
+    mtd const opSlice(first, end: u64)->[..] const T
     {
-        Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
-        Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
-        Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
-        return .toSlice()[lower to upper]
+        #static if #defined(Swag.SliceEndIsExclusive)
+        {
+            return .toSlice()[first until end]
+        }
+        else
+        {
+            return .toSlice()[first to end]
+        }
     }
 
     // Returns the address of the element at `index`.

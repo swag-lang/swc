@@ -154,7 +154,7 @@ impl MemoryChecker
         let signatures = .signatures
         for ref clause in signatures.of(.index).clauses where clause.kind == .Ends
         {
-            for ref ended in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where ended.root == .Param
+            for ref ended in .program!.placesOf(clause) where ended.root == .Param
             {
                 let params = keptValues(.program, info, signatures.of(.index).clauses, ended)
                 if params == 0
@@ -601,7 +601,7 @@ impl MemoryChecker
         let info = ref .program!.functions[event.callee]
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            for ref ended in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where ended.root == .Param and ended.index == event.param
+            for ref ended in .program.placesOf(clause) where ended.root == .Param and ended.index == event.param
             {
                 if hasParam(keptValues(.program, info, signature.clauses, ended), param)
                 {
@@ -935,9 +935,8 @@ impl MemoryChecker
 
             let layout = types.structOf(item)
             var next   = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let field = ref types.fields[i]
                 if place != AnyOffset and place >= field.offset and place < field.offset + types.sizeOf(field.type)
                 {
                     next  = types.plainOf(field.type)
@@ -1024,7 +1023,7 @@ private func hasParam(params: u64, param: u32)->bool => param < 64 and params >>
 private func namedParams(program: *const Program, clause: *const Clause)->u64
 {
     var result: u64
-    for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param and place.index < 64
+    for ref place in program.placesOf(clause) where place.root == .Param and place.index < 64
     {
         result |= 1_u64 << place.index
     }
@@ -1083,7 +1082,7 @@ private func isAddressValue(program: *const Program, info: *const FunctionInfo, 
 // Returns whether a clause `apart from` names a parameter.
 func namesParam(program: *const Program, clause: *const Clause, param: u32)->bool
 {
-    for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.index == param
+    for ref place in program.placesOf(clause) where place.index == param
     {
         return true
     }

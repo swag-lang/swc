@@ -56,7 +56,7 @@ private func buildForWindows(source, options: string)->String
     for config in ["devmode", "release"]
     {
         let built = buildForWindows(Source, Format.toString("-bc %", config))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
     }
 }
 
@@ -72,7 +72,7 @@ private func buildForWindows(source, options: string)->String
 
         """
     let built = buildForWindows(Source, "")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "it calls 'GetTickCount', which only the running program has"), built.toString())
+    requirePart(built, "it calls 'GetTickCount', which only the running program has")
 }
 
 // Such a `#run` can be as long as one that has machine code, which nothing gives it here.
@@ -98,7 +98,7 @@ private func buildForWindows(source, options: string)->String
 
         """
     let built = buildForWindows(Source, "-bc devmode")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+    requirePart(built, "exit 0\n")
 }
 
 // The time that a `#run` keeps is not taken for a number made from an address, although two evaluations never give the same.

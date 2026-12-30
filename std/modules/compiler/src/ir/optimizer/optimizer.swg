@@ -178,6 +178,7 @@ internal struct Optimizer
     flattener: BranchFlattener
     lifted:    LoadLifter
     peeler:    BytePeeler
+    sextets:   SextetPacker
     columns:   ColumnPacker
     totals:    TotalPacker
     table:     RowPacker
@@ -418,6 +419,15 @@ internal impl Optimizer
             }
 
             if .peeler.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .renumber(module, function)
+                .graph.build(function)
+                .graph.findLoops()
+            }
+
+            if .sextets.run(function, ref .graph, .plan.places.toSlice())
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)
@@ -1139,7 +1149,7 @@ internal impl Optimizer
         for ref inst in function.code where traitsOf(inst.op) & .ReadsList
         {
             let first = cast(u32, .arguments.count)
-            .arguments.add(rangeOf(ref function.arguments, inst.b, inst.imm))
+            .arguments.add(function.argumentsOf(inst))
             inst.b = first
         }
 

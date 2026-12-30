@@ -98,16 +98,16 @@ const Expected = [
     Swag.require(work.text("m/src/a.swg") == before)
 
     let first = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, first), "Written:\n  Clauses: "), first.toString())
+    requirePart(first, "Written:\n  Clauses: ")
     let after = work.text("m/src/a.swg")
     for lines in Expected
     {
-        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+        requirePart(after, lines)
     }
 
     work.require("run -s --module m", "yes\nexit 0\n")
     let again = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+    requirePart(again, "Clauses: 0 in 0 files")
     Swag.require(work.text("m/src/a.swg") == after)
 }
 
@@ -159,11 +159,11 @@ const Expected = [
     work.add("m/src/a.swg", Row)
     let done  = work.run("fix --clauses --module m")
     let after = work.text("m/src/a.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 2 in 1 file"), done.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, after), "func isFull(row: *const Row)->bool\n    where never writes => countOf(row) == 8"), after.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, after), "func countOf(row: *const Row)->u64\n    where never writes => row.count"), after.toString())
+    requirePart(done, "Clauses: 2 in 1 file")
+    requirePart(after, "func isFull(row: *const Row)->bool\n    where never writes => countOf(row) == 8")
+    requirePart(after, "func countOf(row: *const Row)->u64\n    where never writes => row.count")
     let again = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+    requirePart(again, "Clauses: 0 in 0 files")
 }
 
 // A closure that only runs during a call writes for its caller, so the function that calls it can still say that it never writes.
@@ -198,8 +198,8 @@ const Expected = [
     work.add("m/src/a.swg", Row)
     let done  = work.run("fix --clauses --module m")
     let after = work.text("m/src/a.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 1 in 1 file"), done.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, after), "->bool\n    where never writes => test(row.count)"), after.toString())
+    requirePart(done, "Clauses: 1 in 1 file")
+    requirePart(after, "->bool\n    where never writes => test(row.count)")
 }
 
 // A group takes the place of its clauses when a function lacks at least three of them, and a function that names it lacks none.
@@ -254,18 +254,18 @@ const Expected = [
     work.add("m/src/a.swg", Release)
     let done  = work.run("fix --clauses --module m")
     let after = work.text("m/src/a.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 6 in 1 file"), done.toString())
+    requirePart(done, "Clauses: 6 in 1 file")
     for lines in ["func three(app: *App)\n    where ends released {",
                   "func two(app: *App)\n    where ends any Theme, Window {",
                   "    where ends any Window\n    where ends any Theme, Timer\n{\n    three(app)",
                   "    where ends released\n{\n    three(app)",
                   "func hides(released: *App)\n    where ends M.released {"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+        requirePart(after, lines)
     }
 
     let again = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+    requirePart(again, "Clauses: 0 in 0 files")
 }
 
 // A clause `keeps` names the parameter for its object and what this owns, and else the field that shows what is kept.
@@ -298,7 +298,7 @@ const Expected = [
     work.add("m/src/a.swg", Desk)
     let done  = work.run("fix --clauses --module m")
     let after = work.text("m/src/a.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 8 in 1 file"), done.toString())
+    requirePart(done, "Clauses: 8 in 1 file")
     for lines in ["where .shown keeps node { .shown = node }",
                   "where .shown keeps node.next { .shown = node.next }",
                   "where .label keeps node { .label = node.name.toString() }",
@@ -308,11 +308,11 @@ const Expected = [
                   "where .shown keeps other { .shown = ref other.items[0] }",
                   "where .shown keeps other.shown { .shown = other.shown }"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+        requirePart(after, lines)
     }
 
     let again = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+    requirePart(again, "Clauses: 0 in 0 files")
 }
 
 // A module with an error stays as it is, and the clauses need a module.
@@ -323,7 +323,7 @@ const Expected = [
     work.add("m/src/a.swg", "func one(a, b: string)->string => a\nfunc two()->u32 => missing\n")
     let before = work.text("m/src/a.swg")
     let result = work.run("fix --clauses --module m")
-    Swag.require(Utf8.contains(cast([..] const u8, result), "sema_err_unknown_symbol"), result.toString())
+    requirePart(result, "sema_err_unknown_symbol")
     Swag.require(work.text("m/src/a.swg") == before)
     for command in ["fix --clauses", "fix --clauses --edits out --module m", "fix --edits out --module m"]
     {

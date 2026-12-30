@@ -131,9 +131,7 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
                     let value  = test == .Eq ? b.op(op, type, input, fixed) : b.op(op, type, fixed, input)
                     let result = b.op(test, type, value, b.op(.Const, type, imm: bits))
                     b.ret(b.op(.ExtendU, .I64, result))
-                    Swag.require(verifyModule(ref module).isValid())
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     if (bits & mask) != (op == .Or ? mask : bits)
                     {
                         for ref inst in module.functions[0].code
@@ -175,9 +173,7 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
                     let value  = b.op(extension, .I32, byte)
                     let result = b.op(test, .I32, value, b.op(.Const, .I32, imm: bits))
                     b.ret(b.op(.ExtendU, .I64, result))
-                    Swag.require(verifyModule(ref module).isValid())
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     var folded: Interpreter
                     requireLoaded(ref folded, ref module)
                     var possible = false

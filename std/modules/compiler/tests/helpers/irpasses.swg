@@ -12,13 +12,28 @@ func requireValid(module: *const IrModule, caller = #callerlocation)
     }
 }
 
+// Improves a module as much as possible, and checks it before and after.
+func optimizeSafely(module: *IrModule, caller = #callerlocation)
+{
+    requireValid(module, caller)
+    optimizeModule(module, .Full)
+    requireValid(module, caller)
+}
+
+// Returns the graph of a function, with its loops.
+func loopsOf(function: *IrFunction)->FlowGraph
+{
+    var result: FlowGraph
+    result.build(function)
+    result.findLoops()
+    return result
+}
+
 // Returns the module that a seed gave once optimized, which must do what it did as it was written.
 func optimizedLike(source: *const IrModule, seed: u64, caller = #callerlocation)->IrModule
 {
-    requireValid(source, caller)
     var module = deref source
-    optimizeModule(ref module, .Full)
-    requireValid(ref module, caller)
+    optimizeSafely(ref module, caller)
     Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString(), caller)
     return module
 }
@@ -71,10 +86,17 @@ func packLanes(module: *IrModule)->bool
     return packer.run(ref module.functions[0], [], ref graph)
 }
 
+// Returns the instructions of the machine that a function becomes.
+func bodyOf(module: *const IrModule, index = 0_u32)->X64.Body
+{
+    var result: X64.Body
+    result.build(module, index)
+    return result
+}
+
 // Returns the number of loops of the first function of `module` whose machine code works on vectors.
 func countVectorLoops(module: *const IrModule)->u64
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     return body.vectorLoops.count
 }

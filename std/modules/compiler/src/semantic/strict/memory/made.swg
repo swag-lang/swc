@@ -378,7 +378,7 @@ impl MemoryChecker
             return result
         }
 
-        for value in rangeOf(ref code.arguments, inst.b, inst.imm) where .isAddress(value)
+        for value in code.argumentsOf(inst) where .isAddress(value)
         {
             result.add(value)
         }
@@ -530,7 +530,7 @@ impl MemoryChecker
         .readArguments(args, info, ref params)
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result and clause.isNew
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let place  = placeOf(program, info, written)
                 let value  = place.root == .Param ? .argumentOf(args, info, place.index) : NoValue
@@ -584,7 +584,7 @@ impl MemoryChecker
     {
         let code    = unwrap .code
         let program = unwrap .program
-        let args    = rangeOf(ref code.arguments, code.code[at].b, code.code[at].imm)
+        let args    = code.argumentsOf(ref code.code[at])
         return returnsInMemory(program, program.functions[.callees[at]].returnType) ? args[1 until args.count] : args
     }
 
@@ -596,7 +596,7 @@ impl MemoryChecker
         for i in info.paramCount
         {
             let type = types.plainOf(.program.params[info.firstParam + i].type)
-            let next = at + (TypeTable.isPair(types.storageKind(type)) ? 2_u64 : 1)
+            let next = at + types.argumentCount(type)
             if cast(u32, i) == index
             {
                 return at < args.count ? args[at] : NoValue
@@ -690,7 +690,7 @@ impl MemoryChecker
         let program = unwrap .program
         for ref clause in .signatures!.of(.index).clauses where clause.kind == .Result
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let known = placeOf(program, unwrap .info, written)
                 if known.root == .Param and place.root == .Param and known.index == place.index
@@ -739,7 +739,7 @@ impl MemoryChecker
     {
         for ref clause in .signatures!.of(.index).clauses where clause.kind == .Result and clause.isNew == isNew
         {
-            for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program!.placesOf(clause)
             {
                 let known = placeOf(.program, unwrap .info, written)
                 let place = .typedPlace(ref known)
@@ -866,7 +866,7 @@ impl MemoryChecker
         for ref inst in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
             .graph.steps += 1
-            for value in rangeOf(ref code.arguments, inst.b, inst.imm) where value != NoValue and .isAddress(value)
+            for value in code.argumentsOf(inst) where value != NoValue and .isAddress(value)
             {
                 if .graph.find(.regionOf[value]) == region
                 {
@@ -978,7 +978,7 @@ impl MemoryChecker
     {
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result and not clause.isNew
         {
-            for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root != .Nothing
+            for ref place in .program!.placesOf(clause) where place.root != .Nothing
             {
                 return true
             }
@@ -997,7 +997,7 @@ impl MemoryChecker
         .readArguments(.argumentsOf(call), info, ref params)
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result and not clause.isNew
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let known = placeOf(program, info, written)
                 let place = .resolve(ref known, params.toSlice())
@@ -1053,7 +1053,7 @@ impl MemoryChecker
         var count = 0_u32
         for ref clause in signature.clauses where clause.kind == .Result
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 count += 1
                 known = .pathInCall(written, info, args, depth)
@@ -1111,7 +1111,7 @@ impl MemoryChecker
         var result = NoValue
         for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
-            for value, k in rangeOf(ref code.arguments, inst.b, inst.imm) where .isAddress(value) and .graph.find(.regionOf[value]) == region
+            for value, k in code.argumentsOf(inst) where .isAddress(value) and .graph.find(.regionOf[value]) == region
             {
                 let callee = .callees[i]
                 if result != NoValue or
@@ -1262,7 +1262,7 @@ impl MemoryChecker
         let isHeld = .paramPlace[path.param].isHeld
         for ref clause in .signatures!.of(.index).clauses where clause.kind == .Result and clause.isNew
         {
-            for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program!.placesOf(clause)
             {
                 let place = placeOf(.program, unwrap .info, written)
                 if place.root != .Param or place.index != path.param

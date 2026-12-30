@@ -1119,7 +1119,7 @@ impl MenuCtrl
 
     mtd showSubVisible(ptSurface: Math.Point)
     {
-        with me.subVisible
+        with let submenu = unwrap me.subVisible
         {
             let pt = .parent!.surfaceToLocal(ptSurface)
             .setPosition(Math.Rectangle{pt.x, pt.y, .position.width, .position.height})
@@ -1127,9 +1127,9 @@ impl MenuCtrl
             .bringToFront()
             .show()
             .captureMouse()
-            .hotIdx      = Swag.U32.Max
-            .selectedIdx = Swag.U32.Max
-            .subVisible  = null
+            submenu.hotIdx      = Swag.U32.Max
+            submenu.selectedIdx = Swag.U32.Max
+            submenu.subVisible  = null
         }
     }
 

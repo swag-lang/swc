@@ -608,7 +608,7 @@ impl MemoryChecker
         let fresh     = ref .flow.fresh
         let givesView = .canGiveView(at)
         var passed    = fresh.shown
-        for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where .isAddress(value)
+        for value in .code!.argumentsOf(inst) where .isAddress(value)
         {
             passed |= .variablesOf(.graph.find(.regionOf[value]))
         }
@@ -622,7 +622,7 @@ impl MemoryChecker
 
             let flags   = .graph.regions[region].flags
             var isShown = flags != .Local and flags != .Result or .isShownElsewhere(region) or (passed & 1_u64 << i) != 0
-            for value in rangeOf(ref .code.arguments, inst.b, inst.imm) where not isShown and .isAddress(value)
+            for value in .code.argumentsOf(inst) where not isShown and .isAddress(value)
             {
                 isShown = .graph.find(.regionOf[value]) == region
             }
@@ -669,7 +669,7 @@ impl MemoryChecker
             return true
         }
 
-        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        for ref param in .program.paramsOf(info)
         {
             if .types.isOpaque(param.type) or .runsCode(param.type) or (param.isMove or param.isForward) and .types.hasView(param.type)
             {
@@ -718,7 +718,7 @@ impl MemoryChecker
 
         let isKnown = .listTypes(region)
         let info    = ref .program!.functions[callee]
-        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        for ref param in .program.paramsOf(info)
         {
             let target = .types.targetOf(param.type)
             if .types.isOpaque(target)

@@ -1,4 +1,7 @@
+#global #[Swag.StrictSafety]
 #global internal
+
+using Core
 
 // Recognizes a reserved word with one hash, one table load and one 16-byte comparison.
 //
@@ -39,8 +42,10 @@ private func placeWords(table: *KeywordTable)->bool
 
     for kind in TokenKind where isReservedWord(kind)
     {
-        let words = cast([*] const u64, ref table.texts[cast(u64, kind)][0])
-        let slot  = table.slotOf(words[0], words[1])
+        let bytes = table.texts[cast(u64, kind)]
+        let low  = Slice.loadAt!{u64}(bytes)
+        let high = Slice.loadAt!{u64}(bytes, #sizeof(u64))
+        let slot = table.slotOf(low, high)
         if table.slots[slot] != .Identifier
         {
             return false

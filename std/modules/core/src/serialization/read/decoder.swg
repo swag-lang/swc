@@ -664,6 +664,11 @@ impl Decoder
 
     private mtd readDynamicArray(data: [*] void, type, elementType: typeinfo) fail
     {
+        #static if T == Read.TagBin
+        {
+            try TagBin.requireTagBinSequenceElement(elementType)
+        }
+
         var count: u64
         let treated = try .serializer.beginSequence(type, data, ref count)
         defer #nofail try .serializer.endSequence()
@@ -685,6 +690,11 @@ impl Decoder
     private mtd readStaticArray(data: [*] void, type: *const TypeInfoArray) fail
     {
         let elementType = type.pointedType
+        #static if T == Read.TagBin
+        {
+            try TagBin.requireTagBinSequenceElement(elementType)
+        }
+
         var count       = type.count
         let treated     = try .serializer.beginSequence(elementType, data, ref count)
         defer #nofail try .serializer.endSequence()
@@ -719,6 +729,14 @@ impl Decoder
         where ends me
         where ends any Array!{UnknownField}
     {
+        #static if T == Read.TagBin
+        {
+            if TagBin.isTagBinTaggedUnion(type)
+            {
+                fail UnsupportedFormatError{"TagBin tagged unions require reflected typed or named serialization"}
+            }
+        }
+
         let idecoder: IDecoder = me
         let itf = Swag.makeInterface(data, type, ISerialize)
         if itf != null and (try itf.read(idecoder))

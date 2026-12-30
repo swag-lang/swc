@@ -122,16 +122,6 @@ private func addSearch(module: *IrModule, shape: AddressShape)
         optimizeModule(ref optimized)
         for limit in 0_u64 until 9
         {
-            func runOn(module: *const IrModule, place: *[10] u64, limit: u64)->u64
-            {
-                var interpreter: Interpreter
-                requireLoaded(ref interpreter, module)
-                interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [10] u64))
-                let result = interpreter.call(0, [cast(u64, place), limit])
-                Swag.require(result.isFinished())
-                return result.value
-            }
-
             var expected = 0_u64
             let variants: [3] *const IrModule = [ref original, ref module, ref optimized]
             for variant, i in variants
@@ -142,7 +132,7 @@ private func addSearch(module: *IrModule, shape: AddressShape)
                     cells[k] = k
                 }
 
-                let result = runOn(variant, ref cells, limit)
+                let result = runOver(variant, 0, cells, [cast(u64, ref cells), limit])
                 if i == 0
                 {
                     expected = result

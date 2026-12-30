@@ -88,7 +88,7 @@ const Consumer = """
     {
         work.add("use.swg", Format.toString("#[Swag.Foreign(\"x\", link: \"%\", callconv: .C)]\nfunc %()\n#main { %() }\n", it.link, it.name, it.name))
         let actual = work.run("build -f use.swg -od out")
-        Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
+        requirePart(actual, it.message)
     }
 }
 
@@ -109,7 +109,7 @@ const Consumer = """
     var work: DriverWorkspace
     work.add("provider.swg", Provider)
     let actual = work.run("build -f provider.swg -ak export -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+    requirePart(actual, "exit 0\n")
     Swag.require(not Directory.exists(Path.combine(work.directory, "out")))
 }
 

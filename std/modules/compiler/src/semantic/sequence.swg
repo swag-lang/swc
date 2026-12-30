@@ -97,9 +97,8 @@ private func elementCount(body: *Body, type: TypeId)->u64
     return record.flags & .Joined ? record.count * elementCount(body, record.element) : record.count
 }
 
-func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
+func bufferOf(body: *Body, value: Operand)->Operand
 {
-    discard node
     let types  = ref body.program.types
     let record = deref types.get(value.type)
     if record.kind == .Array
@@ -606,11 +605,11 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 
         if high.kind == .Constant
         {
-            high.bits += high.bits == Swag.U64.Max ? 0 : 1
-        }
-        else
-        {
-            high = Operand.value(Native.U64, body.builder.compute(.Add, .I64, high.first, body.builder.constant(.I64, 1)))
+            high = exclusiveConstantSliceEnd(body, high, highNode)
+            if high.isError()
+            {
+                return high
+            }
         }
     }
 
@@ -649,7 +648,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     body.locate(node)
     let builder        = ref body.builder
     let first          = body.scalar(low)
-    let last           = body.scalar(high)
+    var last           = body.scalar(high)
     var base:  IrValue
     var limit: IrValue = NoValue
     if record.kind == .Array
@@ -668,14 +667,13 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
         limit = parts.second
     }
 
+    if shape & .InclusiveEnd and high.kind != .Constant
+    {
+        last = exclusiveRuntimeSliceEnd(body, first, last, limit, shape, range)
+    }
+
     if body.has(.BoundCheck)
     {
-        if shape & .InclusiveEnd and high.kind != .Constant
-        {
-            // The number after the largest one is zero, which would select nothing.
-            checkSlice(body, builder.compare(.Eq, .I64, last, builder.constant(.I64, 0)), first, last, limit, shape, range)
-        }
-
         if low.kind != .Constant or low.bits != 0
         {
             checkSlice(body, builder.compare(.LtU, .I64, last, first), first, last, limit, shape, range)
@@ -710,7 +708,15 @@ private func indexBound(body: *Body, node: NodeId, shape: *SliceShape, signed: S
     return value.isError() ? value : indexValue(body, value, node)
 }
 
-private func rejectRange(body: *Body, low, high: Operand, node: NodeId)->Operand
+// Converts a known included position to its following boundary.
+func exclusiveConstantSliceEnd(body: *Body, high: Operand, node: NodeId)->Operand
+{
+    return high.bits == Swag.U64.Max
+           ? body.reject(.SafetyErrIntegerOverflow, node)
+           : Operand.constant(Native.U64, high.bits + 1)
+}
+
+func rejectRange(body: *Body, low, high: Operand, node: NodeId)->Operand
 {
     let left  = body.program.constantText(low)
     let right = body.program.constantText(high)

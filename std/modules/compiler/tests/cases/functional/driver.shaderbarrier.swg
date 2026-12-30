@@ -56,12 +56,12 @@ using Core
     let actual = work.run("sema -f bad.swg")
     for item in ["11:13-14", "22:33-34", "33:9-10", "41:13-14"]
     {
-        Swag.require(Utf8.contains(actual, Format.toString("bad.swg:%: error[sema_err_shader_refused]", item).toString()), actual.toString())
+        requirePart(actual, Format.toString("bad.swg:%: error[sema_err_shader_refused]", item).toString())
     }
 
-    Swag.require(Utf8.contains(actual, "[workgroup=0,0,0 localIndices=0,4 barrier=1]"), actual.toString())
-    Swag.require(Utf8.contains(actual, "[workgroup=0,0,0 localIndices=0,1 barrier=2]"), actual.toString())
-    Swag.require(Utf8.contains(actual, "4 errors"), actual.toString())
+    requirePart(actual, "[workgroup=0,0,0 localIndices=0,4 barrier=1]")
+    requirePart(actual, "[workgroup=0,0,0 localIndices=0,1 barrier=2]")
+    requirePart(actual, "4 errors")
 }
 
 // Workgroup-uniform choices, reconvergence, memory-only ordering and equal
@@ -114,5 +114,5 @@ using Core
              }
              """)
     let actual = work.run("sema -f good.swg")
-    Swag.require(Utf8.contains(actual, "exit 0"), actual.toString())
+    requirePart(actual, "exit 0")
 }

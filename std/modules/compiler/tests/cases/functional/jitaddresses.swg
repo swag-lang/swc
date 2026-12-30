@@ -168,12 +168,7 @@ impl UpdateWriter
     {
         var module: IrModule
         var b      = IrWriter.start(ref module, "fields", .I64, [.I64, .I64, .I64, .I64])
-        let offset = b.value(.I64)
-        b.copy(offset, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index: offset, loop, done} = b.beginTurns()
         let at = b.op(.Add, .I64, 0, offset)
         for k in 4_u64
         {
@@ -194,8 +189,7 @@ impl UpdateWriter
         b.begin(done)
         b.ret(offset)
         Swag.require(verifyModule(ref module).isValid())
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require((body.values[at].uses != 0) == isEarly)
         let program = compileVariant(ref module, 0)
         var words: [80] u64

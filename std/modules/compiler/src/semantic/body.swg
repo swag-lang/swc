@@ -129,6 +129,13 @@ struct Absence
     defers: u64     // Entries of `defers` that this path has built
 }
 
+// Remembers a position in the code of a body, to forget what an expression that is only looked at adds.
+struct BodyMark
+{
+    builder: BuilderMark     // Position in the code
+    defers:  u64             // Number of `defer` statements
+}
+
 // Remembers where the runtime keeps the texts of the messages made from a position on.
 struct MessageMark
 {
@@ -204,7 +211,6 @@ struct Body
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     isPure:         bool                         // The code run at compile time cannot use the functions of the host
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
-    keepsWrites:    bool                         // The variables that the code changes keep their new values
     runsBlock:      bool                         // The value is the one of a `#run` block, which can return its own variables
     outerCount:     u64                          // Names of the function around a constant expression, which come first
     owner:          TypeId                       // Enum whose values are being computed, or `Invalid`
@@ -596,6 +602,17 @@ impl Body
         {
             .program.reportToken(item.unit, item.id, item.token, {"sym", .program.names.get(item.name)})
         }
+    }
+
+    // Remembers the current position.
+    mtd const mark()->BodyMark => {.builder.mark(), .defers.count}
+
+    // Forgets the code and the `defer` statements added since `mark`.
+    mtd rewind(mark: BodyMark)
+        where ends .defers
+    {
+        .builder.rewind(mark.builder)
+        .defers.resize(mark.defers)
     }
 
     // Returns the place an initial value can be built in, and forgets it: only the outermost

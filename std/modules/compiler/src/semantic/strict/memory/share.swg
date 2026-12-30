@@ -60,7 +60,7 @@ impl MemoryChecker
                 let info = ref program.functions[ender]
                 for ref clause in signatures.of(ender).clauses where clause.kind == .Ends
                 {
-                    for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                    for ref written in program.placesOf(clause)
                     {
                         let place = placeOf(program, info, written)
                         if place.root == .Param and place.index == 0 and .isShown(ref place, type)
@@ -94,7 +94,7 @@ impl MemoryChecker
             .graph.steps += 1
             let info  = ref program.functions[callee]
             let first = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-            let args  = rangeOf(ref .code.arguments, inst.b, inst.imm)
+            let args  = .code.argumentsOf(inst)
             for i in info.paramCount where first + i < args.count and .isAddress(args[first + i])
             {
                 if .isCopied(callee, cast(u32, i))
@@ -125,7 +125,7 @@ impl MemoryChecker
         let signature = .signatures!.of(callee)
         for ref clause in signature.clauses where clause.kind == .Keeps or clause.kind == .Result
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == param
+            for ref written in program.placesOf(clause) where written.root == .Param and written.index == param
             {
                 return true
             }

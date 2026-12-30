@@ -442,6 +442,13 @@ impl View
         where ends .page
     {
         .finishMotion()
+
+        // The return that waits for the check to be seen is the one asked for now
+        if not .pendingClose
+        {
+            .removePendingTimer()
+        }
+
         if .levels.count == 1
         {
             .close()

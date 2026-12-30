@@ -29,7 +29,7 @@ private const SpecialNames: [?] SpecialName =
         {"opAssign", "mtd opAssign!{op: Swag.Operator}(value: <type>) -> void", "Operator", 2, 2},
         {"opSet", "mtd opSet(value: <type>) -> void", "", 2, 2},
         {"opSetLiteral", "mtd opSetLiteral!{suffix: string}(value: <type>) -> void", "string", 2, 2},
-        {"opSlice", "mtd opSlice(low: u64, up: u64) -> <string or slice>", "", 3, 3},
+        {"opSlice", "mtd opSlice(first: u64, end: u64) -> <string or slice>", "", 3, 3},
         {"opIndex", "mtd opIndex(index: <type>[, index: <same type>...]) -> <type>", "", 2, ManyIndices},
         {"opIndexAssign",
          "mtd opIndexAssign!{op: Swag.Operator}(index: <type>[, index: <same type>...], value: <type>) -> void",
@@ -1292,28 +1292,20 @@ func sliceSpecial(body: *Body, value: Operand, range, node: NodeId)->Operand
         return Operand.error()
     }
 
-    if first.kind == .Constant and last.kind == .Constant and high != 0
+    if first.kind == .Constant and last.kind == .Constant and first.bits > last.bits
     {
-        let from = Format.toString("%", first.bits)
-        let end  = Format.toString("%", last.bits)
-        if first.bits > last.bits
-        {
-            return body.reject(.SemaErrRangeInvalidBounds, range, {"left", from}, {"right", end})
-        }
-
-        if first.bits == last.bits and not isInclusive
-        {
-            return body.reject(.SemaErrRangeEmptyOpSlice, range, {"left", from}, {"right", end})
-        }
+        return rejectRange(body, first, last, range)
     }
 
-    // The function takes the last position rather than the one after.
-    if high == 0 or not isInclusive
+    if high != 0 and isInclusive
     {
-        let builder = ref body.builder
         last = last.kind == .Constant
-               ? Operand.constant(Native.U64, last.bits - 1)
-               : Operand.value(Native.U64, builder.compute(.Sub, .I64, body.scalar(last), builder.constant(.I64, 1)))
+               ? exclusiveConstantSliceEnd(body, last, high)
+               : Operand.value(Native.U64, exclusiveRuntimeSliceEnd(body, body.scalar(first), body.scalar(last), NoValue, .InclusiveEnd, range))
+        if last.isError()
+        {
+            return last
+        }
     }
 
     var site = openSpecial(asWritable(value), node)

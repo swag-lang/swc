@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -72,7 +73,8 @@ func mp4AssertCues(track: *const Subtitle.Track, expected: [..] const Mp4Expecte
 // or not the text track is trimmed the same way.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("h264-text-trimmed.mp4"))
+    let path   = videoFixturePath("h264-text-trimmed.mp4")
+    var reader = expect Reader.open(path.toString())
     Swag.require(reader.subtitleTrackCount() == 2 and reader.frameCount() == 19)
 
     // The cut falls between two pictures, and the timeline starts with the second one.
@@ -92,7 +94,8 @@ func mp4AssertCues(track: *const Subtitle.Track, expected: [..] const Mp4Expecte
 // and leaves out both ends. Two kinds of chapter tracks lie beside them and are not subtitles.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("h264-text-tracks.mp4"))
+    let path   = videoFixturePath("h264-text-tracks.mp4")
+    var reader = expect Reader.open(path.toString())
     Swag.require(reader.subtitleTrackCount() == 2)
 
     let captions = unwrap reader.subtitleTrack(0)

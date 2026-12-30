@@ -118,9 +118,7 @@ impl LaneWriter
 
         let into = b.op(.Add, .I64, .area, b.op(.Mul, .I64, .index, b.integer(.I64, sizeOf(lane))))
         b.store(lane, into, lane == .I32 ? sum : b.op(.Truncate, lane, sum), 32 + .dice.below(24))
-        b.copy(.index, b.op(.Add, .I64, .index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, .index, b.integer(.I64, turns)), loop, sums)
-        b.begin(sums)
+        b.nextTurnBelow(.index, turns, loop, sums)
         var all = b.op(.ExtendU, .I64, total)
         for i in 20_u32
         {

@@ -34,7 +34,7 @@ private const Source = """
     for configuration in ["devmode", "release"]
     {
         let built = work.run(Format.toString("build -f m.swg -od out -bc %", configuration))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
         let process = expect Env.runProcess(Path.combine(work.directory, "out/m"))
         Swag.require(process.standardOutput() == (configuration == "release" ? "true false false\n" : "true false true\n"), process.standardOutput())
     }

@@ -314,7 +314,7 @@ impl MemoryChecker
                 continue
             }
 
-            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == index
+            for ref written in .program.placesOf(clause) where written.root == .Param and written.index == index
             {
                 let known = placeOf(.program, info, written)
                 // A clause that names the parameter itself again is about all that it leads to.

@@ -104,12 +104,32 @@ impl IrWriter
         .emit({op: .Branch, dst: condition, a: yes, b: no})
     }
 
+    // Starts a loop that counts its turns from zero, and fills its first block. The block `done` comes after the loop.
+    mtd beginTurns()->struct {index, loop, done: u32}
+    {
+        let index = .value(.I64)
+        .copy(index, .integer(.I64, 0))
+        let loop = .addBlock()
+        let done = .addBlock()
+        .jump(loop)
+        .begin(loop)
+        return {index, loop, done}
+    }
+
     // Ends a turn of the loop that starts at `loop`: adds one to `index`, goes back when it is below `count`, and
     // begins `done`.
     mtd nextTurn(index, count, loop, done: u32)
     {
         .copy(index, .op(.Add, .I64, index, .integer(.I64, 1)))
         .branch(.op(.LtU, .I64, index, count), loop, done)
+        .begin(done)
+    }
+
+    // Does the same with a limit that is a constant, computed after the addition.
+    mtd nextTurnBelow(index: u32, limit: s64, loop, done: u32)
+    {
+        .copy(index, .op(.Add, .I64, index, .integer(.I64, 1)))
+        .branch(.op(.LtU, .I64, index, .integer(.I64, limit)), loop, done)
         .begin(done)
     }
 

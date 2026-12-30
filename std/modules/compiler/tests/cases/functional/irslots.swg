@@ -116,18 +116,24 @@ private func requireResult(module: *const IrModule, arguments: [2] u64, expected
     }
 }
 
+// Writes a function that gives the address of a variable to the next one, then uses another variable.
+private func addGiver(module: *IrModule)
+{
+    module.data.resize(16)
+    var b     = IrWriter.start(module, "main", .I64, [.I64, .I64])
+    let first = addVariable(ref b, 0)
+    let value = b.call(.Call, .I64, 1, [first])
+    let other = addVariable(ref b, b.integer(.I64, 9))
+    b.ret(b.op(.Add, .I64, value, b.op(.Load, .I64, other)))
+}
+
 // A function that only reads or writes what it receives keeps nothing, but one that stores the address or returns it can.
 #test
 {
     for kind in 4
     {
         var module: IrModule
-        module.data.resize(16)
-        var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
-        let first = addVariable(ref b, 0)
-        let value = b.call(.Call, .I64, 1, [first])
-        let other = addVariable(ref b, b.integer(.I64, 9))
-        b.ret(b.op(.Add, .I64, value, b.op(.Load, .I64, other)))
+        addGiver(ref module)
         if kind < 2
         {
             discard addAccess(ref module, kind == 1)
@@ -160,12 +166,7 @@ private func requireResult(module: *const IrModule, arguments: [2] u64, expected
     for isKept in [false, true]
     {
         var module: IrModule
-        module.data.resize(16)
-        var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
-        let first = addVariable(ref b, 0)
-        let value = b.call(.Call, .I64, 1, [first])
-        let other = addVariable(ref b, b.integer(.I64, 9))
-        b.ret(b.op(.Add, .I64, value, b.op(.Load, .I64, other)))
+        addGiver(ref module)
         for i in 2_u32
         {
             var c   = IrWriter.start(ref module, i == 0 ? "even" : "odd", .I64, [.I64])
@@ -215,12 +216,7 @@ private func requireResult(module: *const IrModule, arguments: [2] u64, expected
     var module: IrModule
     var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
     let total = addVariable(ref b, b.integer(.I64, 0))
-    let i     = b.value(.I64)
-    b.copy(i, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let end  = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index: i, loop, done: end} = b.beginTurns()
     let turn = addVariable(ref b, b.op(.Add, .I64, b.op(.Load, .I64, total), i))
     b.store(.I64, total, b.op(.Load, .I64, turn))
     b.nextTurn(i, 0, loop, end)

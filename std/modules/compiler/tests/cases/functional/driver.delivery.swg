@@ -88,7 +88,7 @@ using Core
     Swag.require(work.has(artifact))
 
     let override = work.run("test --module m -bc release-safe --delivery -O 1")
-    Swag.require(Utf8.contains(override, "optimization=O1, safety=0x0001, assertions=off"), override)
+    requirePart(override, "optimization=O1, safety=0x0001, assertions=off")
 }
 
 // A delivery check cannot stop before native execution or succeed with an empty selection.

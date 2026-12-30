@@ -107,21 +107,14 @@ impl ChoiceWriter
 
     mtd writeLoop(depth: u32)
     {
-        let turn = .b.value(.I64)
-        let loop = .b.newBlock()
-        let done = .b.newBlock()
-        .b.copy(turn, .b.constant(.I64, 0))
-        .b.jump(loop)
-        .b.enter(loop)
+        let {index: turn, loop, done} = .b.beginTurns()
         let place  = .b.binary(.Shl, .I64, .b.binary(.And, .I64, .total, .b.constant(.I64, Records - 1)), .b.constant(.I64, 5))
         let record = .b.binary(.Add, .I64, .records, place)
         let count  = .known.count
         .known.add(turn)
         .writeWork(depth, record)
         .known.resize(count)
-        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 2 + .dice.below(6))), loop, done)
-        .b.enter(done)
+        .b.nextTurnBelow(turn, 2 + .dice.below(6), loop, done)
     }
 
     mtd write(seed: u64)

@@ -45,9 +45,7 @@ private func buildTest(module: *IrModule, operand: Operand)
         b.copy(sum, b.op(.Add, .I64, sum, b.op(.ExtendU, .I64, test)))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), loop, end)
-    b.begin(end)
+    b.nextTurnBelow(index, 50, loop, end)
     b.ret(sum)
 }
 
@@ -60,9 +58,7 @@ private func buildTest(module: *IrModule, operand: Operand)
         buildTest(ref module, operand)
         Swag.require(checkModule(ref module), Format.toString("%", operand).toString())
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var mover: LoopInvariantMover
         discard mover.run(function, [], ref graph)
         graph.forgetValues()
@@ -132,9 +128,7 @@ private func buildTest(module: *IrModule, operand: Operand)
 
         Swag.require(checkModule(ref module))
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var mover: LoopInvariantMover
         discard mover.run(function, [], ref graph)
         Swag.require(checkModule(ref module))
@@ -200,9 +194,7 @@ private func buildTest(module: *IrModule, operand: Operand)
     Swag.require(verifyModule(ref source).isValid())
     var module   = source
     let function = ref module.functions[0]
-    var graph: FlowGraph
-    graph.build(function)
-    graph.findLoops()
+    var graph = loopsOf(function)
     var mover = LoopInvariantMover{isForDevice: true}
     Swag.require(mover.run(function, [], ref graph))
     Swag.require(verifyModule(ref module).isValid())
@@ -271,9 +263,7 @@ private func buildTest(module: *IrModule, operand: Operand)
             Swag.require(verifyModule(ref source).isValid())
             var module   = source
             let function = ref module.functions[0]
-            var graph: FlowGraph
-            graph.build(function)
-            graph.findLoops()
+            var graph = loopsOf(function)
             var unroller: LoopUnroller
             let expected = isCheck and (size == 26 or reason == cast(u32, IrTrap.Bounds))
             Swag.require(unroller.run(function, ref graph) == expected)
@@ -327,9 +317,7 @@ private func buildTest(module: *IrModule, operand: Operand)
             b.ret(total)
             Swag.require(verifyModule(ref module).isValid())
             let function = ref module.functions[0]
-            var graph: FlowGraph
-            graph.build(function)
-            graph.findLoops()
+            var graph = loopsOf(function)
             var unroller: LoopUnroller
             Swag.require(unroller.run(function, ref graph) == (limit <= 8))
             Swag.require(verifyModule(ref module).isValid())
@@ -440,9 +428,7 @@ private func buildTest(module: *IrModule, operand: Operand)
         b.ret(total)
         Swag.require(verifyModule(ref module).isValid())
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var unroller: LoopUnroller
         Swag.require(unroller.run(function, ref graph) == not bypass)
         Swag.require(verifyModule(ref module).isValid())

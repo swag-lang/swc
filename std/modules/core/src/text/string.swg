@@ -25,7 +25,7 @@ impl StringRunes
 {
     // Visits each decoded rune with its zero-based character index and UTF-8 byte offset.
     #[Macro, Swag.CalleeReturn]
-    mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: Utf8.RuneIndex, byteIndex: Utf8.ByteOffset))
         when not ptr
     {
         Utf8.visitRunes(.bytes, stmt)
@@ -180,11 +180,17 @@ impl String
         bytes[text.count] = 0
     }
 
-    // Returns a view of the bytes from `lower` to `upper`, both included.
-    mtd const opSlice(lower, upper: u64)->string
+    // Borrows the bytes from `first` up to `end`, excluding `end`.
+    mtd const opSlice(first, end: u64)->string
     {
-        Swag.assert(lower <= upper and lower < .length and upper < .length)
-        return .toString()[lower to upper]
+        #static if #defined(Swag.SliceEndIsExclusive)
+        {
+            return .toString()[first until end]
+        }
+        else
+        {
+            return .toString()[first to end]
+        }
     }
 
     // Compares two owned strings by their text, including inside composite values.

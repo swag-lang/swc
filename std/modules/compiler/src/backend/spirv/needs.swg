@@ -8,7 +8,7 @@ enum ValueForm: u8
 {
     Whole     // As its type says
     Low       // The low 32 bits of an integer of 64 bits
-    Place     // As a part of an address: what it adds up is known, see [[Compiler.SpirvPlaces]]
+    Place     // As a part of an address: what it adds up is known, see [[Compiler.SpirvPlace]]
     Mask      // As one truth value for each lane, rather than as lanes whose bits are all the same
 }
 

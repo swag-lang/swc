@@ -160,7 +160,7 @@ private impl PrivateSlots
             .expose(cast(u32, inst.imm))
 
         case .Call:
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm) where .roots[value] != NoValue
+            for value, i in function.argumentsOf(inst) where .roots[value] != NoValue
             {
                 let use = callees.ofArgument(inst, i)
                 if use.isKept

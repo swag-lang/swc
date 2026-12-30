@@ -116,7 +116,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">328</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">330</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Core_CommandLine_FieldResult">CommandLine.FieldResult</a></li>
@@ -439,6 +439,8 @@
 <li><a href="#Core_Time_Ticks">Time.Ticks</a></li>
 <li><a href="#Core_Time_Timer">Time.Timer</a></li>
 <li><a href="#Core_Time_Timestamp">Time.Timestamp</a></li>
+<li><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></li>
+<li><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></li>
 <li><a href="#Core_Serialization_Write_Json">Write.Json</a></li>
 <li><a href="#Core_Serialization_Write_JsonOptions">Write.JsonOptions</a></li>
 <li><a href="#Core_Serialization_Write_TagBin">Write.TagBin</a></li>
@@ -3400,6 +3402,7 @@ work.<span class="SFct">push</span>(<span class="SNum">10</span>)
 </tbody>
 </table>
 <p>Indexing UTF-8 by byte is appropriate for ASCII delimiters and encoded storage, but not for counting displayed characters. Decode runes when character boundaries matter, and keep byte offsets when slicing the original UTF-8 value.</p>
+<p><a href="#Core_Utf8_RuneIndex">Core.Utf8.RuneIndex</a> and <a href="#Core_Utf8_ByteOffset">Core.Utf8.ByteOffset</a> distinguish positions in decoded text from offsets in its UTF-8 bytes. <a href="#Core_Utf8_visitRunes">Core.Utf8.visitRunes</a> and <a href="#Core_String_runes">Core.String.runes</a> supply both units. Pass the rune index to <a href="#Core_Utf8_byteIndex">Core.Utf8.byteIndex</a> to locate it in another UTF-8 view of the same text. Cast a byte offset to <span class="code-inline">u64</span> when slicing the bytes.</p>
 <p>Formatting creates text for display; parsing converts text back to typed values. Keep machine-readable formats independent of locale unless a declaration explicitly accepts globalization settings.</p>
 <p>A direct call to <span class="code-inline">Format.toString</span>, <span class="code-inline">Format.replaceString</span>, <span class="code-inline">Format.append</span>, <span class="code-inline">String.appendFormat</span> or <span class="code-inline">StrConv.StringBuilder.appendFormat</span> checks the arguments when the format and argument count are known at compile time. <span class="code-inline">%</span> takes the next argument, <span class="code-inline">%%</span> writes a literal percent, and <span class="code-inline">%{#n}</span> selects the argument at zero-based index <span class="code-inline">n</span>. An indexed placeholder can reuse an argument and leaves the next sequential position unchanged. For example, <span class="code-inline">Format.toString("%{#1} (%{#0})", code, name)</span> puts the name first.</p>
 <p><span class="code-inline">Text.decode</span> keeps any byte-order mark in the decoded text. <span class="code-inline">Text.encode</span> writes one only when <span class="code-inline">includeBom</span> is true. Windows-1252 encoding fails when the text contains a character that code page cannot represent.</p>
@@ -3508,6 +3511,10 @@ options.recurse = <span class="SKwd">true</span>
 <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Core_Serialization">Serialization</a></span>.<span class="SCst">TagBin</span>.<span class="SFct">decodeTyped</span>(bytes.<span class="SFct">toSlice</span>(), <span class="SKwd">ref</span> restored, <span class="SItr">#typeof</span>(<span class="SCst">Preferences</span>))</span></div>
 <p><a href="#Core_Serialization_TagBin_encode">Core.Serialization.TagBin.encode</a> and <a href="#Core_Serialization_TagBin_decode">Core.Serialization.TagBin.decode</a> work with generic <a href="#Core_Serialization_Value">Core.Serialization.Value</a> record graphs. Both APIs reject invalid checksums, malformed or noncanonical lengths, invalid UTF-8, unsorted or duplicate field IDs, and documents beyond their resource limits. Unknown values keep their original wire bytes while they remain unchanged. Borrowed <span class="code-inline">string</span> fields need the unknown-field sidecar to own the backing text; <a href="#Core_String">Core.String</a> fields own their text directly.</p>
 <p>For state with a named schema, <a href="#Core_Serialization_TagBin_encodeNamed">Core.Serialization.TagBin.encodeNamed</a> and <a href="#Core_Serialization_TagBin_decodeNamed">Core.Serialization.TagBin.decodeNamed</a> use a caller-supplied UUID. Keep <a href="#Core_Serialization_Key">Core.Serialization.Key</a> unchanged when renaming a persisted field. Concrete structs stored through an interface use <a href="#Core_Serialization_TypeKey">Core.Serialization.TypeKey</a> as their registered wire identity.</p>
+<h4 id="guide_Files__paths__and_serialization_Tagged_unions">Tagged unions</h4>
+<p>The typed and named TagBin entry points encode a tagged union as a sequence of one or two values. The first is the unsigned storage bits of the discriminator, including for signed tags. The second is present only for a tag that selects a payload. Keep the numerical tag values stable across schema revisions. A typed root union has a <span class="code-inline">TagBinTypeId</span> and uses field <span class="code-inline">1</span> of its document for the sequence. A union field in a record uses the field's ID, and its individual payloads do not need field IDs.</p>
+<p>A tag must name a declared enum value, even for an incomplete or extensible enum. TagBin writes only its active payload. Scalar, numeric enum and owned <span class="code-inline">String</span> payloads are supported. An empty case is supported when reflection exposes every payload field, as reported by <span class="code-inline">Swag.TypeInfoFlags.CompleteUnionCases</span>. Use the typed or named entry points for unions. The streaming encoder and decoder, sequences of unions, named interface objects containing a union as their concrete type, and named substitution callbacks for union cases report <span class="code-inline">UnsupportedFormatError</span>.</p>
+<p>A failed decode of a case leaves that union's tag and payload unchanged. On success TagBin releases the previous payload before installing the replacement. A containing record can still have other fields updated before a later field fails.</p>
 <p>Treat external input as untrusted. Keep parsing errors at the boundary, add the filename or protocol context there, and only pass validated values into the rest of the program.</p>
 </section>
 <section class="api-guide"><h2 id="guide_Time_and_concurrency">Time and concurrency</h2>
@@ -4320,6 +4327,10 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Time_Timestamp">Time.Timestamp</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores a calendar instant as 100-nanosecond ticks since 0001-01-01 00:00:00.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based position in a sequence of decoded runes.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Write_Json">Write.Json</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Writes declaration-driven JSON.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Write_JsonOptions">Write.JsonOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options for customizing JSON formatting.</p>
@@ -4899,7 +4910,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opSet">Array.opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Array_opSlice">Array.opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_Array_opSlice">Array.opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opVisit">Array.opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -8497,7 +8508,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opSet">StaticArray.opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">StaticArray.opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">StaticArray.opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opVisit">StaticArray.opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -8695,7 +8706,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opSet">String.opSet</a></td><td><p>Replaces the contents with a copy of <span class="code-inline">value</span>, which may view this string's own storage.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_String_opSlice">String.opSlice</a></td><td><p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_String_opSlice">String.opSlice</a></td><td><p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opVisit">String.opVisit</a></td><td><p>Visits each byte with its index, in storage order.</p>
 </td></tr>
@@ -9075,7 +9086,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_beautifyName">Utf8.beautifyName</a></td><td><p>Returns a camel-case identifier as capitalized, space-separated words for display.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
+<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_compare">Utf8.compare</a></td><td><p>Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.</p>
 </td></tr>
@@ -13404,13 +13415,23 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 </tbody>
 </table>
+<h3 id="namespace_Core_Utf8_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based position in a sequence of decoded runes.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="namespace_Core_Utf8_functions">Functions</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Core_Utf8_beautifyName">Utf8.beautifyName</a></td><td><p>Returns a camel-case identifier as capitalized, space-separated words for display.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
+<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_compare">Utf8.compare</a></td><td><p>Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.</p>
 </td></tr>
@@ -14058,7 +14079,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opSet">opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Array_opSlice">opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_Array_opSlice">opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opVisit">opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -15499,7 +15520,7 @@ g_Names.<span class="SFct">add</span>(<span class="SStr">"first"</span>)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opSet">opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opVisit">opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -15621,7 +15642,7 @@ g_Names.<span class="SFct">add</span>(<span class="SStr">"first"</span>)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opSet">opSet</a></td><td><p>Replaces the contents with a copy of <span class="code-inline">value</span>, which may view this string's own storage.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_String_opSlice">opSlice</a></td><td><p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_String_opSlice">opSlice</a></td><td><p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opVisit">opVisit</a></td><td><p>Visits each byte with its index, in storage order.</p>
 </td></tr>
@@ -21508,7 +21529,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Text_NameCompare" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Text.NameCompare</span> <a class="api-item-permalink" href="#Core_Text_NameCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L38">src</a></div>
+<div class="api-item api-item-alias"><span id="Core_Text_NameCompare" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Text.NameCompare</span> <a class="api-item-permalink" href="#Core_Text_NameCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L8">src</a></div>
 <p>Compares names for a consumer-defined ordering, returning negative, zero or positive.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">NameCompare</span> = <span class="SKwd">func</span>||([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -21559,7 +21580,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Text_NameMatcher" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameMatcher</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L69">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Text_NameMatcher" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameMatcher</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L55">src</a></div>
 <p>A prepared text query that can be reused across many candidate names.</p>
 <p>Literal matching is a UTF-8 substring search using <span class="code-inline">comparisonType</span> when <span class="code-inline">matchCase</span> is false; setting <span class="code-inline">matchCase</span> selects exact case. Regular expressions use <a href="#Core_Parser_RegExp">Core.Parser.RegExp</a> and report malformed patterns from <a href="#Core_Text_NameMatcher_create">Core.Text.NameMatcher.create</a>. Whole-word boundaries use Unicode word-character rules. Results are byte ranges in the original candidate; empty regular-expression matches are skipped.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">using</span> <span class="SCst"><a href="#namespace_Core">Core</a></span>
@@ -21606,7 +21627,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Text_NameOrderOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameOrderOptions</span> <a class="api-item-permalink" href="#Core_Text_NameOrderOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L41">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Text_NameOrderOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameOrderOptions</span> <a class="api-item-permalink" href="#Core_Text_NameOrderOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L11">src</a></div>
 <p>Selects the shared textual ordering for names.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">NameOrderOptions</span></span></div>
 </section>
@@ -22125,6 +22146,18 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 </td></tr>
 </tbody>
 </table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Core_Utf8_ByteOffset" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Utf8.ByteOffset</span> <a class="api-item-permalink" href="#Core_Utf8_ByteOffset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L19">src</a></div>
+<p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Strict">Strict</a>]</span>
+<span class="SKwd">alias</span> <span class="SCst">ByteOffset</span> = <span class="STpe">u64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Core_Utf8_RuneIndex" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Utf8.RuneIndex</span> <a class="api-item-permalink" href="#Core_Utf8_RuneIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L15">src</a></div>
+<p>A zero-based position in a sequence of decoded runes.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Strict">Strict</a>]</span>
+<span class="SKwd">alias</span> <span class="SCst">RuneIndex</span> = <span class="STpe">u64</span></span></div>
+</section>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Core_Serialization_Write_Json" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Write.Json</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Json" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/json.swg#L22">src</a></div>
 <p>Writes declaration-driven JSON.</p>
@@ -25634,13 +25667,13 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Array_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Array.opSlice</span> <a class="api-item-permalink" href="#Core_Array_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/array.swg#L104">src</a></div>
-<p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 <p>The slice borrows the array storage. Reallocation invalidates it.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
-<p>Returns a read-only slice over the same inclusive range.</p>
+<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
+<p>Borrows a read-only slice over the same half-open range.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Array_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Array.opVisit</span> <a class="api-item-permalink" href="#Core_Array_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/array.swg#L182">src</a></div>
@@ -34019,14 +34052,14 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.create</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.create</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L73">src</a></div>
 <p>Prepares a query for repeated matching; fails when a regular expression is invalid.</p>
 <p><span class="code-inline">expression</span> can reuse a compiled regular expression owned by the caller. The caller keeps it alive and unchanged until the matcher is no longer used, and compiles it with the same case behavior selected by <span class="code-inline">options</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(query: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Core_Text_NameMatchOptions">NameMatchOptions</a></span> = {}, expression: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Text_NameMatcher">NameMatcher</a></span> <span class="SKwd">fail</span>
     <span class="SLgc">where</span> result from expression</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L135">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L121">src</a></div>
 <p>Appends each non-overlapping, non-empty match as a byte range in <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">findAll</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>}
     <span class="SLgc">where</span> .borrowedExpression keeps candidate
@@ -34035,7 +34068,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .borrowedExpression</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L95">src</a></div>
 <p>Returns whether the query has at least one non-empty match in <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isMatch</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> .borrowedExpression keeps candidate
@@ -38006,13 +38039,13 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_StaticArray_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StaticArray.opSlice</span> <a class="api-item-permalink" href="#Core_StaticArray_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/staticarray.swg#L52">src</a></div>
-<p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 <p>The slice borrows storage from this array.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
-<p>Returns a read-only slice over the same inclusive range.</p>
+<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
+<p>Borrows a read-only slice over the same half-open range.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_StaticArray_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StaticArray.opVisit</span> <a class="api-item-permalink" href="#Core_StaticArray_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/staticarray.swg#L128">src</a></div>
@@ -38708,9 +38741,9 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opSlice</span> <a class="api-item-permalink" href="#Core_String_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L183">src</a></div>
-<p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span></span></div>
+<div class="api-item api-item-func"><span id="Core_String_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opSlice</span> <a class="api-item-permalink" href="#Core_String_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L184">src</a></div>
+<p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_String_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opVisit</span> <a class="api-item-permalink" href="#Core_String_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L372">src</a></div>
@@ -38921,8 +38954,8 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="api-item api-item-func"><span id="Core_StringRunes_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StringRunes.opVisit</span> <a class="api-item-permalink" href="#Core_StringRunes_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L28">src</a></div>
 <p>Visits each decoded rune with its zero-based character index and UTF-8 byte offset.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Macro">Macro</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CalleeReturn">CalleeReturn</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(value: <span class="STpe">rune</span>, charIndex: <span class="STpe">u64</span>, byteIndex: <span class="STpe">u64</span>))
-    <span class="SLgc">where</span> <span class="SLgc">not</span> ptr</span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(value: <span class="STpe">rune</span>, charIndex: <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>, byteIndex: <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>))
+    when <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Sync_scopedLock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sync.scopedLock</span> <a class="api-item-permalink" href="#Core_Sync_scopedLock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/sync.swg#L7">src</a></div>
@@ -38957,10 +38990,11 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends data</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_TagBin_decodeTyped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TagBin.decodeTyped</span> <a class="api-item-permalink" href="#Core_Serialization_TagBin_decodeTyped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/tagbin/typed.swg#L741">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_TagBin_decodeTyped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TagBin.decodeTyped</span> <a class="api-item-permalink" href="#Core_Serialization_TagBin_decodeTyped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/tagbin/typed.swg#L776">src</a></div>
 <p>Decodes known fields into a caller-initialized reflected struct.</p>
-<p>Missing fields retain their current values. Unknown fields are retained in a field marked <a href="#Core_Serialization_TagBinUnknownFields">Core.Serialization.TagBinUnknownFields</a> when present. <span class="code-inline">String</span> fields own their decoded text; borrowed <span class="code-inline">string</span> and nullable <span class="code-inline">maybe string</span> fields require that sidecar to keep their text storage alive. A nullable field can decode <span class="code-inline">null</span> without an owner. The input slice is borrowed only for the call. Malformed documents, schema mismatches, and unsupported values fail with <a href="#Core_Errors_SerializationError">Core.Errors.SerializationError</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeTyped</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, destination: *<span class="STpe">void</span>, type: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>) <span class="SKwd">fail</span>
+<p>Missing fields retain their current values. Unknown fields are retained in a field marked <a href="#Core_Serialization_TagBinUnknownFields">Core.Serialization.TagBinUnknownFields</a> when present. <span class="code-inline">String</span> fields own their decoded text; borrowed <span class="code-inline">string</span> and nullable <span class="code-inline">maybe string</span> fields require that sidecar to keep their text storage alive. A nullable field can decode <span class="code-inline">null</span> without an owner. The input slice is borrowed only for the call. A failed tagged-union case decode preserves the previous case and its payload. Malformed documents, schema mismatches, and unsupported values fail with <a href="#Core_Errors_SerializationError">Core.Errors.SerializationError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NeedsTrust">NeedsTrust</a>("nothing says that the address shows a value of the type that the description states")]</span>
+<span class="SKwd">func</span> <span class="SFct">decodeTyped</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, destination: *<span class="STpe">void</span>, type: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>) <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends destination
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Serialization_UnknownField">UnknownField</a></span>}</span></div>
 </section>
@@ -38977,9 +39011,10 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeNamed</span>(data: *<span class="SKwd">const</span> <span class="STpe">void</span>, type: <span class="STpe">typeinfo</span>, schema: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>, substitute: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Serialization_TagBin_NamedValueEncoder">NamedValueEncoder</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_TagBin_encodeTyped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TagBin.encodeTyped</span> <a class="api-item-permalink" href="#Core_Serialization_TagBin_encodeTyped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/tagbin/typed.swg#L710">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_TagBin_encodeTyped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TagBin.encodeTyped</span> <a class="api-item-permalink" href="#Core_Serialization_TagBin_encodeTyped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/tagbin/typed.swg#L736">src</a></div>
 <p>Encodes a reflected struct using its explicit TagBin type and field IDs.</p>
-<p>The struct must declare a nonzero <a href="#Core_Serialization_TagBinTypeId">Core.Serialization.TagBinTypeId</a> and each serialized field must declare a unique nonzero <a href="#Core_Serialization_TagBinFieldId">Core.Serialization.TagBinFieldId</a>. Borrowed strings, including nullable <span class="code-inline">maybe string</span>, are copied into the encoded value. Unsupported field types, invalid schemas, and values beyond TagBin limits fail with <a href="#Core_Errors_SerializationError">Core.Errors.SerializationError</a>.</p>
+<p>A tagged union stores its raw tag bits and only the active payload. Scalar, numeric enum and owned String payloads are supported. Its case labels select payloads without per-payload field IDs.</p>
+<p>The struct or root tagged union must declare a nonzero <a href="#Core_Serialization_TagBinTypeId">Core.Serialization.TagBinTypeId</a> and each serialized record field must declare a unique nonzero <a href="#Core_Serialization_TagBinFieldId">Core.Serialization.TagBinFieldId</a>. Borrowed strings, including nullable <span class="code-inline">maybe string</span>, are copied into the encoded value. Unsupported field types, invalid schemas, and values beyond TagBin limits fail with <a href="#Core_Errors_SerializationError">Core.Errors.SerializationError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeTyped</span>(data: *<span class="SKwd">const</span> <span class="STpe">void</span>, type: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#Core_ConcatBuffer">ConcatBuffer</a></span>.firstBucket</span></div>
 </section>
@@ -39155,7 +39190,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bomLength</span>(encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L237">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L25">src</a></div>
 <p>Orders names ordinally or naturally, with case-insensitive natural ordering by default.</p>
 <p>For a domain-specific order, compare the consumer's typed keys first and use this operation as a textual tie-breaker. This keeps dates, sizes and other typed values out of name heuristics.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compareNames</span>(left, right: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Core_Text_NameOrderOptions">NameOrderOptions</a></span> = {})-&gt;<span class="STpe">s32</span></span></div>
@@ -39185,7 +39220,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasBom</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L253">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.literal.swg#L40">src</a></div>
 <p>Returns whether a byte range in <span class="code-inline">text</span> is separated from word characters on both sides.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isWholeWordMatch</span>(text: <span class="STpe">string</span>, start, length: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -39861,10 +39896,10 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">beautifyName</span>(name: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_byteIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.byteIndex</span> <a class="api-item-permalink" href="#Core_Utf8_byteIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L901">src</a></div>
-<p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
-<p><span class="code-inline">success</span> is false when <span class="code-inline">buffer</span> holds <span class="code-inline">charIndex</span> runes or fewer.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteIndex</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, charIndex: <span class="STpe">u64</span>)-&gt;{ index: <span class="STpe">u64</span>, success: <span class="STpe">bool</span> }</span></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_byteIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.byteIndex</span> <a class="api-item-permalink" href="#Core_Utf8_byteIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L909">src</a></div>
+<p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
+<p>If the index reaches or exceeds the rune count, returns the buffer's byte length with <span class="code-inline">success</span> false. Each byte of an invalid sequence counts as one rune.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteIndex</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, runeIndex: <span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>)-&gt;<span class="SKwd">struct</span> { index: <span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>, success: <span class="STpe">bool</span> }</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Utf8_compare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.compare</span> <a class="api-item-permalink" href="#Core_Utf8_compare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L1521">src</a></div>
@@ -40006,7 +40041,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <li><span class="code-inline">byteIdx</span>, the byte offset of the rune in <span class="code-inline">buffer</span>.</li>
 </ul>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Macro">Macro</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">visitRunes</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, stmt: <span class="SItr">#code</span>(c: <span class="STpe">rune</span>, charIdx: <span class="STpe">u64</span>, byteIdx: <span class="STpe">u64</span>))</span></div>
+<span class="SKwd">func</span> <span class="SFct">visitRunes</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, stmt: <span class="SItr">#code</span>(c: <span class="STpe">rune</span>, charIdx: <span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>, byteIdx: <span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>))</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Serialization_Value_addEntry" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Value.addEntry</span> <a class="api-item-permalink" href="#Core_Serialization_Value_addEntry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/value.swg#L686">src</a></div>
@@ -42699,6 +42734,8 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "s|Core.Serialization.Encoder|Core_Serialization_Encoder|Encodes reflected Swag values through a format backend such as Core.Serialization.Write.TagBin or Core.Seriali...",
 "v|Core.Serialization.Encoder.errorIfUnknown|Core_Serialization_Encoder_errorIfUnknown|Whether a value of an unsupported type fails the write instead of being skipped",
 "v|Core.Serialization.Encoder.serializer|Core_Serialization_Encoder_serializer|Serializer associated with this value.",
+"a|Core.Utf8.ByteOffset|Core_Utf8_ByteOffset|A zero-based offset measured in bytes from the start of a UTF-8 view.",
+"a|Core.Utf8.RuneIndex|Core_Utf8_RuneIndex|A zero-based position in a sequence of decoded runes.",
 "s|Core.Serialization.Write.Json|Core_Serialization_Write_Json|Writes declaration-driven JSON.",
 "v|Core.Serialization.Write.Json.options|Core_Serialization_Write_Json_options|Formatting options.",
 "s|Core.Serialization.Write.JsonOptions|Core_Serialization_Write_JsonOptions|Options for customizing JSON formatting.",
@@ -43842,7 +43879,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.Array.opIndexSet|Core_Array_opIndexSet|Assigns a copy of value to the element at index.",
 "f|Core.Array.opPostCopy|Core_Array_opPostCopy|Gives a copied array its own buffer holding copies of the elements.",
 "f|Core.Array.opSet|Core_Array_opSet|Replaces the content of the array with copies of the elements of arr.",
-"f|Core.Array.opSlice|Core_Array_opSlice|Returns a mutable slice over the elements from lower to upper, both included.",
+"f|Core.Array.opSlice|Core_Array_opSlice|Borrows the elements from first up to end, excluding end.",
 "f|Core.Array.opVisit|Core_Array_opVisit|Visits every element in order, binding item to the element and index to its position.",
 "f|Core.Array.pairs|Core_Array_pairs|Returns a zero-allocation view over adjacent elements.",
 "f|Core.Array.popBack|Core_Array_popBack|Removes the last element and returns it.",
@@ -44088,7 +44125,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.StaticArray.opIndexPtr|Core_StaticArray_opIndexPtr|Returns the address of the element at index.",
 "f|Core.StaticArray.opIndexSet|Core_StaticArray_opIndexSet|Assigns a copy of value to the element at index.",
 "f|Core.StaticArray.opSet|Core_StaticArray_opSet|Replaces the content of the array with copies of the elements of arr.",
-"f|Core.StaticArray.opSlice|Core_StaticArray_opSlice|Returns a mutable slice over the elements from lower to upper, both included.",
+"f|Core.StaticArray.opSlice|Core_StaticArray_opSlice|Borrows the elements from first up to end, excluding end.",
 "f|Core.StaticArray.opVisit|Core_StaticArray_opVisit|Visits every element in order, binding item to the element and index to its position.",
 "f|Core.StaticArray.pairs|Core_StaticArray_pairs|Returns a zero-allocation view over adjacent elements.",
 "f|Core.StaticArray.popBack|Core_StaticArray_popBack|Removes the last element and returns it.",
@@ -46033,7 +46070,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.String.opPostCopy|Core_String_opPostCopy|Gives a copied string storage of its own.",
 "f|Core.String.opPostMove|Core_String_opPostMove|Points a moved small string back at its own inline storage.",
 "f|Core.String.opSet|Core_String_opSet|Replaces the contents with a copy of value, which may view this string's own storage.",
-"f|Core.String.opSlice|Core_String_opSlice|Returns a view of the bytes from lower to upper, both included.",
+"f|Core.String.opSlice|Core_String_opSlice|Borrows the bytes from first up to end, excluding end.",
 "f|Core.String.opVisit|Core_String_opVisit|Visits each byte with its index, in storage order.",
 "f|Core.String.remove|Core_String_remove|Removes byteCount bytes starting at byteIndex.",
 "f|Core.String.removeBack|Core_String_removeBack|Removes the last byteCount bytes.",
@@ -46113,7 +46150,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.Utf16.lengthZeroTerminated|Core_Utf16_lengthZeroTerminated|Returns the number of UTF-16 units before the first zero in unbounded native storage.",
 "f|Core.Utf16.toZeroTerminated|Core_Utf16_toZeroTerminated|Returns the UTF-16 conversion of src followed by a zero unit, which count includes.",
 "f|Core.Utf8.beautifyName|Core_Utf8_beautifyName|Returns a camel-case identifier as capitalized, space-separated words for display.",
-"f|Core.Utf8.byteIndex|Core_Utf8_byteIndex|Returns the byte offset of the rune at index charIndex in buffer.",
+"f|Core.Utf8.byteIndex|Core_Utf8_byteIndex|Returns the byte offset of the rune at runeIndex in buffer.",
 "f|Core.Utf8.compare|Core_Utf8_compare|Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.",
 "f|Core.Utf8.contains|Core_Utf8_contains|Returns whether src contains the text what.",
 "f|Core.Utf8.countBytesAt|Core_Utf8_countBytesAt|Returns the number of bytes that encode the first rune of buffer.",

@@ -121,11 +121,13 @@ impl RichDocumentPage
         }
 
         let margin = .themeMetrics().floating_Inset
-        with .view = HtmlView.createText(me, "", style, progressive: true)
+        let html = HtmlView.createText(me, "", style, progressive: true)
+        .view = html
+        with html
         {
             .dockStyle   = .Center
             .margin      = {margin, 0, margin, 0}
-            .linkHandler = me.linkHandler
+            html.linkHandler = me.linkHandler
         }
 
         .status.hide()

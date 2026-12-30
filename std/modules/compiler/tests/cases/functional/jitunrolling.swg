@@ -229,9 +229,7 @@ impl LoopWriter
             .b.copy(.totals[2], .b.binary(.Xor, .type, .totals[2], .locals[.dice.below(cast(u32, .locals.count))]))
         }
 
-        .b.copy(outer, .b.binary(.Add, .I64, outer, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, outer, .b.constant(.I64, isShared and limit > 60 ? 1 : 3)), next, end)
-        .b.enter(end)
+        .b.nextTurnBelow(outer, isShared and limit > 60 ? 1 : 3, next, end)
         var result = .b.constant(.I64, 0)
         for i in 13_u32
         {
@@ -263,9 +261,7 @@ func countBlocks(turns: u32)->u64
     b.enter(loop)
     let value = b.load(.I64, b.binary(.Add, .I64, 0, b.binary(.Shl, .I64, index, b.constant(.I64, 3))))
     b.copy(total, b.binary(.Add, .I64, total, value))
-    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, turns)), loop, done)
-    b.enter(done)
+    b.nextTurnBelow(index, turns, loop, done)
     b.ret(.I64, total)
     optimizeModule(ref b.module, .Full)
     return b.module.functions[0].blocks.count
@@ -346,13 +342,8 @@ func addPasses(b: *IrBuilder, use: CounterUse)
     }
 
     b.copy(total, b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 31)), item))
-    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, index, count), inner, last)
-
-    b.enter(last)
-    b.copy(pass, b.binary(.Add, .I64, pass, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, pass, b.constant(.I64, 4)), outer, done)
-    b.enter(done)
+    b.nextTurn(index, count, inner, last)
+    b.nextTurnBelow(pass, 4, outer, done)
     b.ret(.I64, total)
 }
 
@@ -368,9 +359,7 @@ func addPasses(b: *IrBuilder, use: CounterUse)
         markConstants(ref b.module)
         var module   = b.module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var unroller: LoopUnroller
         Swag.require(unroller.run(function, ref graph) == (use == .Shift or use == .Test or use == .Table), place.toString())
         Swag.require(checkModule(ref module, ref b.module), place.toString())
@@ -416,27 +405,8 @@ func addSequence(b: *IrBuilder, factor: u64, isMixed: bool, twice = false)
     let product = b.binary(.Mul, .I32, input, b.constant(.I32, factor))
     b.copy(state, b.binary(.Add, .I32, product, isMixed ? total : b.constant(.I32, 7)))
     b.copy(total, b.binary(.Xor, .I32, total, state))
-    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 80)), loop, done)
-    b.enter(done)
+    b.nextTurnBelow(index, 80, loop, done)
     b.ret(.I64, b.emit(.ExtendU, .I64, .I64, total))
-}
-
-// Tells whether the machine code has the four bytes of `mark`.
-func holds(program: *const JitProgram, mark: u32)->bool
-{
-    let code = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
-    for i in code.count - 3
-    {
-        var found: u32
-        Memory.copy(ref found, ref code[i], 4)
-        if found == mark
-        {
-            return true
-        }
-    }
-
-    return false
 }
 
 // The second number of a copied sequence comes from the state before the first one, with the square of the factor.
@@ -449,8 +419,8 @@ func holds(program: *const JitProgram, mark: u32)->bool
         addSequence(ref b, Factor, isMixed)
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
-        Swag.require(holds(ref program, cast(u32, Factor)))
-        Swag.require(holds(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
+        Swag.require(holdsMark(ref program, cast(u32, Factor)))
+        Swag.require(holdsMark(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
     }
 }
 
@@ -465,7 +435,7 @@ func holds(program: *const JitProgram, mark: u32)->bool
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
         let step    = cast #wrap(u32, (Factor + 2) * Factor)
-        Swag.require(holds(ref program, step * #wrap step) != isMixed)
+        Swag.require(holdsMark(ref program, step * #wrap step) != isMixed)
     }
 }
 
@@ -492,13 +462,11 @@ func holds(program: *const JitProgram, mark: u32)->bool
         let c     = b.binary(.Mul, .I64, first, b.constant(.I64, Factor))
         b.copy(state, b.binary(.Add, .I64, c, b.constant(.I64, term)))
         b.copy(total, b.binary(.Add, .I64, total, b.binary(.Xor, .I64, state, first)))
-        b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
-        b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 80)), loop, done)
-        b.enter(done)
+        b.nextTurnBelow(index, 80, loop, done)
         b.ret(.I64, b.binary(.Xor, .I64, total, state))
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
-        Swag.require(holds(ref program, cast(u32, Factor * Factor)) == (term == 23))
+        Swag.require(holdsMark(ref program, cast(u32, Factor * Factor)) == (term == 23))
     }
 }
 

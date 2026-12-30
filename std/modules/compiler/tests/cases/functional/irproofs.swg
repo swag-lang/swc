@@ -1608,3 +1608,101 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectTrap(Format.toString("%\n#main { bytes[63] = 128\n Swag.print(run(64)) }", source), .Bounds, 8, 17)
     expectTrap(Format.toString("%\n#main { for i in 10 { bytes[i] = 128 }\n Swag.print(run(11)) }", source), .BadShift, 15, 34)
 }
+
+// A complete rectangular fill bounds both operands of each decreasing update.
+// When the fill admits a larger magnitude, overflow must still be reported.
+#test
+{
+    const Relax = """
+        const Rows = 24
+        const Columns = 64
+        const Far = %
+        var table: [Rows][Columns] s32
+        func run()->s32
+        {
+            for i in Rows
+            {
+                for j in Columns
+                {
+                    table[i][j] = i == j ? 0 : (i + j) & 7 == 0 ? 1 : Far
+                }
+            }
+
+            for k in Rows
+            {
+                for i in Rows
+                {
+                    let distance = table[i][k]
+                    for j in Columns
+                    {
+                        let proposed = distance + table[k][j]
+                        if proposed < table[i][j]
+                        {
+                            table[i][j] = proposed
+                        }
+                    }
+                }
+            }
+
+            return table[2][22]
+        }
+        """
+
+    let small = Format.toString(Relax, 1000000)
+    let large = Format.toString(Relax, 1500000000)
+    let below = Format.toString(Relax, -1500000000)
+    requireStops(small, 0)
+    expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "1")
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 22, 41)
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", below), .Overflow, 22, 41)
+}
+
+// A prefix of nonnegative increments gives a bounded nonnegative difference.
+// A prefix that can overflow must still stop before writing the failed turn.
+#test
+{
+    const Prefix = """
+        const Count = 128
+        const Step = %
+        var sizes: [Count] s32
+        var ends:  [Count + 1] s32
+        func run()->s64
+        {
+            for i in Count
+            {
+                sizes[i] = Step + cast(s32, i & 3)
+                if i & 7 == 7
+                {
+                    sizes[i] = -sizes[i]
+                }
+            }
+
+            var total = 0_s64
+            ends[0] = 0
+            for i in 1 to Count
+            {
+                ends[i] = ends[i - 1] + Swag.abs(sizes[i - 1]) + 1
+                var j = i
+                while j > 0
+                {
+                    j -= 1
+                    let empty = 95 - (ends[i] - ends[j])
+                    if empty < 0
+                    {
+                        break
+                    }
+
+                    total = total + #wrap (empty * empty)
+                }
+            }
+
+            return total
+        }
+        """
+
+    let small = Format.toString(Prefix, 4)
+    let large = Format.toString(Prefix, 1000000000)
+    requireStops(small, 1)
+    expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "4945222")
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 20, 31)
+}

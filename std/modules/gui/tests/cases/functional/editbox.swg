@@ -132,6 +132,15 @@ func editHeadlessEscape(_: *EditBox)
     host.sendRune(Input.Key.A, '3')
     host.sendRune(Input.Key.A, '4')
     Swag.require(edit.text() == "123")
+
+    edit.setSelection(1, 3)
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "23")
+    host.sendRune(Input.Key.A, 'é')
+    Swag.require(edit.text() == "1é")
+    edit.setSelection(edit.text().count, edit.text().count)
+    host.sendRune(Input.Key.A, '4')
+    Swag.require(edit.text() == "1é4")
 }
 
 // The cached caret/selection pixel offset must match the snapped position the

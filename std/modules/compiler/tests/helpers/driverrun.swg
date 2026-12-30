@@ -2,6 +2,12 @@
 
 using Core
 
+// The setups of a module that is a library or a program, with or without `core`.
+const LibrarySetup     = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
+const ProgramSetup     = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+const CoreLibrarySetup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
+const CoreProgramSetup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+
 // Holds a directory of sources on which a test runs the driver, deleted with the value.
 #[Swag.NoCopy]
 struct DriverWorkspace
@@ -40,6 +46,23 @@ impl DriverWorkspace
 
         // The driver keeps nothing that was written after it started: the next run has to start later.
         passClock()
+    }
+
+    // Writes the only source of a library `mm` and that of a program `use` that imports it, both with `core`.
+    mtd addPair(library, program: string)
+    {
+        const Setup = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+        .add("w/modules/mm/module.swg", CoreLibrarySetup)
+        .add("w/modules/mm/src/m.swg", library)
+        .add("w/modules/use/module.swg", Setup)
+        .add("w/modules/use/src/u.swg", program)
+    }
+
+    // Makes the driver keep what it compiles in a directory, for the version that the file `compiler` holds.
+    mtd keepIn(directory: string)
+    {
+        .options.cacheDirectory = Path.combine(.directory, directory)
+        .options.compiler       = Path.combine(.directory, "compiler")
     }
 
     // Returns the text of a source.

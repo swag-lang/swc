@@ -65,33 +65,33 @@ propose language declarations where they can express facts that the compiler can
   the interpreter and native code, with callers migrated and tests of empty and
   borrowed views.
 
-### language.design.050 — Require a qualifier when a leading dot can rebind
+### language.design.050 — Detect remaining leading-dot ambiguities
 
 - Tags: #design #language #compiler
 - Evidence: the [leading-dot rules](../reference/modules/language/src/011_005_leading_dot.swg)
-  combine the contextually expected type, the innermost `with` target and the receiver. Two
-  different members can share the spelling and the type, so an edit can change the binding
-  without breaking type checking.
-- Next: detect competing bindings on source in the Swag workspaces. Keep type-directed shorthand in
-  unambiguous positions. Diagnose collisions with both targets and their explicit qualifications,
-  then migrate existing calls without changing which member they select.
-- Done when: a newly competing receiver, `with` target or contextual type asks for a qualifier
-  instead of silently rebinding an existing access.
-- Related: std.compiler.054, std.compiler.056.
+  require an explicit qualifier for competing direct fields of the same type
+  and for a contextual enum member that competes with a direct field of that
+  type. Other leading-dot paths can still select a different declaration
+  after a small edit.
+- Next: inventory calls through the separate overload resolver, fields made
+  visible by `using`, contextual tagged cases, and uses in expansions. Show
+  which changes can silently rebind while preserving type checking. Extend
+  the diagnostic only where the compiler can identify two applicable targets
+  and describe how to qualify them.
+- Done when: each remaining kind of competing binding has an explicit rule
+  and tests show which declaration a change selects.
+- Related: std.compiler.054, std.compiler.056, language.design.080.
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
 - Tags: #design #api #language
-- Evidence: `opSlice` of `Array` and `String` receives an included upper endpoint, so `items[until 0]` and
-  `items[items.count to]` have no valid form. Release returns an empty slice and devmode panics. Seen
-  in the selected text of an edit box, in the worksheet reader of Swag Scope and twice in its sound markers
-  (`paintMarks`, `loopLine`), and in the DTS-HD downmix of Audio.
-- Next: classify collection slices and index loops in the Swag workspaces by whether their upper endpoint
-  is a bound/count or an included index. Prefer `until` for the first and migrate coherent
-  API families and examples. Pass an exclusive end to custom `opSlice` so empty slices can be
-  expressed. Check for overflow before converting an inclusive maximum endpoint.
-- Done when: the convention is documented and applied across collections, with empty, adjacent,
-  inverted and maximum-endpoint cases covered using existing syntax.
+- Evidence: the compiler and Core now use an exclusive end for `opSlice`, including empty slices.
+  Some index loops, including examples in AoC and the MP4 truncation fixtures, still express a
+  count boundary as `to count - 1`.
+- Next: audit the remaining index loops and slices whose upper endpoint is derived from a collection
+  count. Use `until` for count boundaries and keep `to` for included positions.
+- Done when: count-based loops and slices use the documented half-open convention and the migrated
+  consumers cover empty inputs and the final element.
 
 ### language.design.053 — Make units checkable at standard-library boundaries
 
@@ -100,10 +100,12 @@ propose language declarations where they can express facts that the compiler can
   use bytes, while [UTF-8 operations](../std/modules/core/src/text/utf8.swg) also use rune
   indices. Equal integer types allow those units to be swapped. Similar pairs appear in time
   and geometry APIs.
-- Next: start with byte offsets and rune indices. Use existing `Swag.Strict` aliases or
-  domain types at public boundaries where interchanging the values would be a bug. Use
-  unit-specific names and the existing types such as `Time.Duration` where they already fit.
-  Migrate real callers and provide explicit conversions at mixed-unit boundaries.
+- In place: `Utf8.RuneIndex` and `Utf8.ByteOffset` are distinct types in `Utf8.byteIndex`,
+  `Utf8.visitRunes` and `String.runes()`. The editor and Swag Scope convert at the boundary
+  with byte slices or counts. Compiler tests reject interchanging the two types.
+- Next: extend the convention to UTF-8 search and editing APIs that still exchange raw byte
+  positions. Then identify equivalent boundaries in time and geometry APIs and reuse existing
+  domain types such as `Time.Duration` where they fit.
 - Done when: passing a rune index to a byte-offset operation is diagnosed and common callers
   can obtain and combine the right quantities without generic casts.
 - Related: language.design.052.
@@ -139,22 +141,16 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.055 — Serialize tagged unions in TagBin
 
 - Tags: #feature #design #language
-- Evidence: a tagged union's `TypeInfoStruct.unionInfo()` supplies the tag enum and
-  maps its raw values to reflected payload fields
-  ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)).
-- Proposed contract: TagBin writes the tag and only its active payload. It rejects
-  any tag that the enum does not name, including for extensible or incomplete
-  enums. Decode replaces the tag and payload together, releasing the former
-  payload and preserving the destination if decoding fails.
-- Decisions: choose the wire encoding for tagged unions and specify how a tag with
-  no reflected payload is represented. `Scc.MetadataValue` uses explicit field
-  encoders and decoders and retains unknown field IDs
-  ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Decide how existing SCC
-  files and values with several populated fields are handled before migrating it.
-- Next: use the tag descriptor in the planned, direct, dynamic and named TagBin
-  paths, then migrate `Scc.MetadataValue` under the agreed wire policy.
-- Done when: TagBin round-trips only the active payload, rejects unknown tags and
-  preserves the previous value on failure, and SCC uses a tagged representation.
+- Evidence: the [typed and named TagBin paths](../std/modules/core/help/04-files-paths-and-serialization.md#tagged-unions)
+  use unsigned tag bits followed by the active payload, if any. They handle scalar, numeric
+  enum and owned `String` payloads. Planned and streaming paths report unsupported unions.
+- Next: extend atomic case replacement to structured payloads and sequences and use the
+  same representation in the planned and streaming paths. Decide whether to stage whole
+  records when a caller needs rollback across fields.
+- Decisions: `Scc.MetadataValue` uses explicit field encoders and decoders and retains unknown
+  field IDs ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Define how values with
+  several populated fields and unknown field IDs are handled when migrating to tagged cases.
+- Done when: all TagBin paths agree on tags and payloads, and SCC uses a tagged representation.
 - Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
@@ -503,16 +499,16 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
-- Evidence: a line that starts with `.name` is a member of the receiver, not of the line above. In a
-  method, `let r = .f()` followed by a line `.f()` at the same indentation is a second call on the
-  receiver. Only an unused result reports it, so a method without result, or
-  `#[Swag.Discardable]`, gives no message. An indented line is reported.
-- Evidence: the Swag workspaces write about 40000 lines that start with `.name` after a statement, so
-  the indentation is what tells them from a chain today.
-- Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
-  compiler also reports a `.name` below an expression whose value has that member.
-- Next: report such lines from semantic analysis alone, and count them in the workspaces.
-- Done when: the misread chain is either valid or reported in every case.
+- Evidence: a dot that starts a statement can still select `me` when the previous
+  expression looks like the start of a chain. `sema_warn_leading_dot_after_call` detects
+  adjacent same-indent `let value = .factory()` and `.method()` statements when both
+  non-null pointer receivers have an applicable direct, unambiguous method. The audit
+  found no reports in std, apps, examples or reference on Linux or Windows.
+- Next: use reproductions to assess cases with call arguments, overloads, and omitted
+  qualifiers after assignments or multiline initializers. Keep the receiver explicit in
+  the diagnostic whenever both interpretations are possible.
+- Done when: each potentially misread chain has an explicit spelling and is diagnosed
+  where the compiler can identify the two meanings.
 - Related: language.design.050.
 
 ### language.design.089 — Check the code that nothing instantiates or selects

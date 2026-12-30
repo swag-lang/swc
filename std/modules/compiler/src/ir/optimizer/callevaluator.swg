@@ -327,7 +327,7 @@ private impl CallEvaluator
         }
 
         .given.clear()
-        for value in rangeOf(ref function.arguments, call.b, call.imm)
+        for value in function.argumentsOf(call)
         {
             let definition = .definition[value]
             if definition >= Rewritten
@@ -526,7 +526,7 @@ private impl CallEvaluator
         let first = .frames.back().registers
         .frames.backPtr().at = next
         var arguments: [MaxArguments] EvaluatedValue
-        for value, i in rangeOf(ref function.arguments, inst.b, inst.imm)
+        for value, i in function.argumentsOf(inst)
         {
             arguments[i] = .registers[first + value]
         }

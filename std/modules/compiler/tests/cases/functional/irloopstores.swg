@@ -71,17 +71,13 @@ private func buildLoads(module: *IrModule, written: Written, isNested: bool)
         addWrite(ref b, written, table, other, place, moved, sum)
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 20)), loop, next)
-    b.begin(next)
+    b.nextTurnBelow(index, 20, loop, next)
     if isNested
     {
         addWrite(ref b, written, table, other, place, moved, sum)
     }
 
-    b.copy(round, b.op(.Add, .I64, round, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, round, b.integer(.I64, 9)), outer, done)
-    b.begin(done)
+    b.nextTurnBelow(round, 9, outer, done)
     for i in 8_u64
     {
         b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 7)), b.op(.Load, .I64, table, imm: i * 8)))
@@ -123,9 +119,7 @@ private func addWrite(b: *IrWriter, written: Written, table, other, place, moved
 // Returns how many loads the inner loop contains.
 private func loadsInInner(function: *IrFunction)->u32
 {
-    var graph: FlowGraph
-    graph.build(function)
-    graph.findLoops()
+    var graph = loopsOf(function)
     var result: u32
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue and graph.loops[graph.loopOf[i]].parent != NoValue
     {
@@ -150,9 +144,7 @@ private func loadsInInner(function: *IrFunction)->u32
             requireValid(ref source)
             var module   = source
             let function = ref module.functions[1]
-            var graph: FlowGraph
-            graph.build(function)
-            graph.findLoops()
+            var graph = loopsOf(function)
             var mover: LoopInvariantMover
             discard mover.run(function, [], ref graph)
             Swag.require(verifyModule(ref module).isValid(), place.toString())

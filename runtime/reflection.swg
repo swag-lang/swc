@@ -90,6 +90,7 @@ namespace Swag
         Record               = 0x00200000     // This is an anonymous record with named fields
         ReadOnlyStorage      = 0x00400000     // An 'any' value uses immutable backing storage
         TaggedUnion          = 0x00800000     // This descriptor provides a tag and its payload cases
+        CompleteUnionCases   = 0x01000000     // Every payload of the tagged union appears in reflection
     }
 
     // Runtime representation of an interface value.

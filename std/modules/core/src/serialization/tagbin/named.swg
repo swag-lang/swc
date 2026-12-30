@@ -56,6 +56,16 @@ internal func encodeNamedValue(data: [*] const u8, dataType: typeinfo, depth: u6
     }
 
     let type = Reflection.resolveAliases(dataType)
+    if isTagBinTaggedUnion(type)
+    {
+        if substitute
+        {
+            fail UnsupportedFormatError{"TagBin named tagged-union cases do not support substitution"}
+        }
+
+        return try encodeTypedValue(data, type, depth)
+    }
+
     if substitute
     {
         var value: Value
@@ -112,15 +122,21 @@ private func encodeNamedInterface(itf: *const Swag.Interface, depth: u64, substi
         fail SerializationError{"TagBin named interface key does not resolve to one registered type"}
     }
 
+    if isTagBinTaggedUnion(unwrap concrete)
+    {
+        fail UnsupportedFormatError{"TagBin named interfaces cannot contain tagged union objects"}
+    }
+
     var result = Value.array()
     try result.append(try Value.fromText(key))
-    var object = try encodeNamedValue(cast([*] const u8, itf.obj), unwrap concrete, depth + 1, substitute)
+    var object = try encodeNamedValue(cast([*] const u8, itf.obj), concrete, depth + 1, substitute)
     try result.appendMove(#move object)
     return result
 }
 
 private func encodeNamedItems(items: [*] const u8, elementType: typeinfo, count, depth: u64, substitute: maybe NamedValueEncoder)->Value fail
 {
+    try requireTagBinSequenceElement(elementType)
     if elementType == u8
     {
         if count > MaxValueBytes
@@ -201,6 +217,17 @@ private func restoreNamedValue(data: [*] u8,
     }
 
     let type = Reflection.resolveAliases(dataType)
+    if isTagBinTaggedUnion(type)
+    {
+        if substitute
+        {
+            fail UnsupportedFormatError{"TagBin named tagged-union cases do not support substitution"}
+        }
+
+        try decodeTypedValue(data, type, value, depth)
+        return
+    }
+
     if substitute and (try substitute(data, type, value))
     {
         return
@@ -216,6 +243,7 @@ private func restoreNamedValue(data: [*] u8,
     let elementType = Reflection.dynamicArrayElementType(type)
     if elementType and elementType != u8
     {
+        try requireTagBinSequenceElement(elementType)
         let items = try value.arrayItems()
         try resizeNamedArray(data, elementType, items.count)
         if items.count
@@ -232,6 +260,7 @@ private func restoreNamedValue(data: [*] u8,
         let arrayType = assume cast(*const Swag.TypeInfoArray, type)
         if arrayType.pointedType != u8
         {
+            try requireTagBinSequenceElement(arrayType.pointedType)
             let items = try value.arrayItems()
             if items.count != arrayType.count
             {
@@ -294,6 +323,11 @@ private func restoreNamedInterface(slot: *Swag.Interface,
     if not concrete or not Reflection.hasInterface(concrete, type)
     {
         fail SerializationError{"TagBin named interface type does not match the destination"}
+    }
+
+    if isTagBinTaggedUnion(concrete)
+    {
+        fail UnsupportedFormatError{"TagBin named interfaces cannot contain tagged union objects"}
     }
 
     let object = Memory.new(concrete)

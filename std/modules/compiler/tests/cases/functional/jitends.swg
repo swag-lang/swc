@@ -56,7 +56,7 @@ private func countEnds(module: *const IrModule)->u32
     requireValid(module)
     Swag.require(checkModule(module))
     let program = expect JitProgram.compile(module)
-    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    let code    = machineCodeOf(ref program)
     var count   = 0_u32
     for i in code.count - 3 where code[i] == Turns & 255 and code[i + 1] == Turns >> 8 and code[i + 2] == 0 and code[i + 3] == 0
     {

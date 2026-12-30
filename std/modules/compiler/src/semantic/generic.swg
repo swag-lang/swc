@@ -118,7 +118,7 @@ func endAttempt(program: *Program, hushed: u32)
     program.hushed = hushed
 }
 
-// Makes the next errors belong to the declarations of `scope`, whatever is being tried.
+// Makes the next errors belong to the declarations of `place`, whatever is being tried.
 func enterDeclaration(program: *Program, place: SymbolId)->OuterRequest
 {
     let result = OuterRequest{program.instance, program.quiet}
@@ -1010,7 +1010,7 @@ private struct Judgement
     type:   TypeId      // Type of its value, when it is not a `bool`
 }
 
-// Evaluates one constraint for the arguments declared in `scope`, and for the parameters of `function`.
+// Evaluates one constraint for the arguments declared in `place`, and for the parameters of `function`.
 private func judge(program: *Program, decl: GenericDecl, place: SymbolId, function: u32, node: NodeId)->Judgement
 {
     let tree     = program.treeOf(decl.unit)
@@ -1670,14 +1670,12 @@ func lookAt(body: *Body, node: NodeId)->Operand
     let kind   = body.tree().kindOf(node)
     let isName = kind == .AutoMemberAccessExpr
     let tried  = isName ? beginAttempt(body.program) : 0_u32
-    let mark   = body.builder.mark()
-    let ends   = body.defers.count
+    let mark   = body.mark()
     let facts  = saveFacts(body)
     body.untyped = insideParens(body.tree(), node)
     let result = evaluate(body, node)
     body.untyped = 0
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     restoreFacts(body, ref facts)
     if not isName
     {

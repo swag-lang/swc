@@ -595,21 +595,41 @@ private func runCatalogCommand(catalog: *const Commands.Catalog, entry: *const C
 }
 
 // Writes the JSON object `json` that a command answered as `key: value` pairs a reader can scan,
-// without its braces and quotes. An empty object writes nothing.
+// without its braces and quotes. An empty object writes nothing, and a line feed or another
+// control of a text writes a space.
 func readableRecord(json: string)->String
 {
     var result:   #returntype
     var inString: bool
     var escaped:  bool
+    var hexCount: u32     // Digits still to read of an escaped code point.
+    var code:     u32
     var depth:    s32
     for c in json
     {
         if inString
         {
-            if escaped
+            if hexCount
             {
-                result.append(c)
+                code     = code * 16 + cast(u32, Latin1.isDigit(c) ? c - '0' : Latin1.toLower(c) - 'a' + 10)
+                hexCount -= 1
+                if hexCount == 0
+                {
+                    // The writer escapes only the controls this way
+                    result.append(cast(rune, Math.max(code, 32)))
+                }
+            }
+            else if escaped
+            {
                 escaped = false
+                switch c
+                {
+                case 'n', 'r', 't', 'b', 'f': result.append(' '_u8)
+                case 'u':
+                    code     = 0
+                    hexCount = 4
+                default: result.append(c)
+                }
             }
             else if c == '\\'
             {

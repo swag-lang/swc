@@ -942,7 +942,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 493 | 98 of 487 |
-  | `gpu` | 64 of 173 | 26 of 173 |
+  | `gpu` | 64 of 174 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 486 of 570 | 356 of 418 |
@@ -993,7 +993,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: JPEG 2000 tile planning, sample loading, and quantization use bounded planes and
   rows in strict code. The 72 JPEG 2000 tests pass in both native Release configurations. All
   22 comparison streams match byte for byte, including partial tiles and a parallel multi-tile
-  encode. Packet assembly and the 9/7 coefficient representation are still in the legacy writer.
+  encode. The 9/7 transform now casts the coefficient bits in bounded `s32` planes and keeps
+  the vectorized four-column path. All 22 streams remain identical after that change. Packet
+  assembly, task outputs and the tile length backpatch remain in the legacy writer.
 - Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
   38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
   The frame scheduler still packs eleven disjoint rectangle views in a shape the checker
@@ -1100,10 +1102,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   lane masks. The 267 native tests retain their order and results in both Release configurations.
   Semantic analysis checks 407 Linux and 406 Windows cases. The benchmark reproduces the
   image samples and instruction counts. Timing also varied in the untouched path.
-- Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
+- Evidence: SoftGpu SPIR-V forwarding decisions and the destination rewrite are strict. A
+  regression verifies that a late conflict leaves both records untouched and that a copy onto
+  its own slot can be forwarded. The 268 native tests pass in both Release configurations. All
+  4,064 emitted words from four comparison shaders are identical. The alias collection pass
+  still needs a proof that its analysis arrays are apart from the input SPIR-V view.
+- Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
-  hierarchy callback. The native SoftGpu suite retains all 267 tests in both configurations.
+  hierarchy callback. The native SoftGpu suite retains all 268 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
   helper in native Linux Release and Release Safe and check on the Windows target.
@@ -1677,7 +1684,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 565 of 579. All three module
+  the pilot excluded. Swag Capture has 109 of 115, and Swag Scope 565 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
@@ -1689,6 +1696,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Linux Release application also builds. The encoding probes, reading-column layout, and
   failure descriptions also pass strict checking. The 33 reading, encoding and diagnostic cases
   pass natively in both Release configurations and check for Windows.
+- Evidence: the first six Swag Capture sources are strict, including command help, options,
+  the arrow model, recording clock and Linux audio stub. The Linux Release application builds.
+  The 27 functional cases pass natively in both Release configurations. The two Release-only
+  command presentation goldens pass in Release, and all 29 cases check on Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

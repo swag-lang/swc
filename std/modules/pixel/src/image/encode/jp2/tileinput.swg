@@ -177,6 +177,18 @@ internal func loadTile!{T, Lossy: bool}(image: *const Image, plan: *const WriteP
     return #move result
 }
 
+internal func transformTileComponent(plane: [..] s32, width, height, component: u32, plan: *const WritePlan)
+{
+    if component < plan.lossyColors
+    {
+        forward97(plane, width, height, plan.levels)
+    }
+    else
+    {
+        forward53(plane, width, height, plan.levels)
+    }
+}
+
 internal func quantizeBand(plane: [..] s32, stride, x, y, width, height: u32, quant: QuantizationSpec)
 {
     for row in height

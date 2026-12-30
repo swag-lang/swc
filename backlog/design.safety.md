@@ -1077,8 +1077,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   a splitter). `net`: design.safety.027. `audio`: the driver is a global that every task can write, on top of the open decision on `Voice` and `Bus`.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
-- `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
-  reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
+- Picture decoders of `video`, 2026-12-30: a sample that `PacketTrack.readPacket` lends can, as the signatures say, show what the borrowed bytes of the
+  source show, and `me apart from source` covers the source, not what it views. The decoder that receives the sample is refused with `shared_argument`.
+  `reorderedstream.swg` and the VP8 and VP9 tracks call their decoder under a trusted block. No notation says "apart from what the source views".
+  The checker also leaves the shared arguments of the calls inside a trusted block unjudged, so such a block is checked by hand.
 - VC-1 (`decode/vc1/frame.swg`), right code refused: a struct literal with `[..] u8` views of `Array!{u8}` fields of `me`, whose other field is an
   `Array!{Vector}`, gives "the bytes of 'Vector' leave the function"; a function that returns each view, `where result from plane`, passes.
 - VP9 `decoder.swg` and `tile.swg` wait: the presented picture is a view of a sibling field of the decoder, and tile tasks write one frame by columns.

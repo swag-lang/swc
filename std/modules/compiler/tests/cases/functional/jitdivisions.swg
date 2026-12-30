@@ -553,3 +553,51 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// A forced bit rules out zero. It need not rule out minus one or high bits.
+#test
+{
+    for op in DivisionOps
+    {
+        for mask in [1_u64, 0, Swag.U64.Max - 127]
+        {
+            for full in [false, true]
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "forced", .I64, [.I64, .I64, .I64, .I64])
+                let left  = b.op(.And, .I64, 0, b.integer(.I64, 255))
+                let input = full ? 1_u32 : b.op(.And, .I64, 1, b.integer(.I64, 255))
+                let right = b.op(.Or, .I64, input, b.op(.Const, .I64, imm: mask))
+                b.ret(b.op(op, .I64, left, right))
+                Swag.require(verifyModule(ref module).isValid())
+                var body: X64.Body
+                body.build(ref module, 0)
+                for ref inst in body.insts where inst.op == op
+                {
+                    Swag.require((inst.flags & .NonZero != .Zero) == (mask != 0))
+                    if mask
+                    {
+                        Swag.require((inst.form == .ShortDiv) == (not full and mask == 1))
+                    }
+                }
+
+                let variant = compileVariant(ref module, 0)
+                for x in [0_u64, 1, 255, 0x1_0000_0000, Swag.U64.Max]
+                {
+                    let divisor = (full ? x : x & 255) | mask
+                    let actual  = variant.call(0, 255, x, 0, 0)
+                    let trap    = variant.program.trap()
+                    if not divisor
+                    {
+                        Swag.require(trap.reason == .Trap and trap.code == .DivideByZero)
+                    }
+                    else
+                    {
+                        let expected = foldBinary(op, .I64, 255, divisor)
+                        Swag.require(trap.reason == .None and expected.isKnown and actual == expected.bits)
+                    }
+                }
+            }
+        }
+    }
+}

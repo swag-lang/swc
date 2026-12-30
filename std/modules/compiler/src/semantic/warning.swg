@@ -19,7 +19,7 @@ alias WarningLevels = u32
 // The warnings of the language. The first name stands for all of them.
 private const KnownWarnings =
     [
-        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning", "sanity_warn_possible_use_after_free"]
+        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning", "sanity_warn_possible_use_after_free", "sema_warn_leading_dot_after_call"]
 
 // Sets the level of the warnings that `names` holds, separated by `|`.
 //
@@ -119,6 +119,156 @@ private func warnBetween(body: *Body, id: DiagnosticId, first, last: TokenId, ar
     }
 
     return true
+}
+
+// A call on the line after a new local can look like it uses the local.
+func warnLostCall(body: *Body, previous, node: NodeId)
+{
+    let tree = body.tree()
+    if tree.kindOf(node) != .CallExpr or tree.kindOf(previous) != .SingleVarDecl or
+       body.expansion != 0 or body.isInferring or not body.subjects.isEmpty()
+    {
+        return
+    }
+
+    let callee = tree.child(node, Slot.CallExpr.Callee)
+    let init   = insideParens(tree, tree.child(previous, Slot.SingleVarDecl.Init))
+    if tree.kindOf(callee) != .AutoMemberAccessExpr or tree.childList(node, Slot.CallExpr.Arguments).count != 0 or
+       tree.kindOf(init) != .CallExpr or tree.kindOf(tree.child(init, Slot.CallExpr.Callee)) != .AutoMemberAccessExpr or
+       tree.child(previous, Slot.SingleVarDecl.Type) != 0 or tree.node(previous).flags & NodeFlag.VarConst
+    {
+        return
+    }
+
+    let self = body.findReceiver()
+    if self == 0
+    {
+        return
+    }
+
+    let program = body.program
+    let token   = tree.child(previous, Slot.SingleVarDecl.Name)
+    if token == NoToken
+    {
+        return
+    }
+
+    let local = body.findLocal(program.nameOf(body.unit, token))
+    if local == 0 or body.locals[local - 1].token != token or
+       not isNextCallLine(ref program.units[body.unit], tree.node(previous).token, tree.node(callee).token)
+    {
+        return
+    }
+
+    let member = body.nameOf(tree.child(callee, Slot.AutoMemberAccessExpr.Name))
+    if hasStandaloneMethod(body, body.locals[self - 1].value.type, member) and
+       hasStandaloneMethod(body, body.locals[local - 1].value.type, member)
+    {
+        let name = tree.child(callee, Slot.AutoMemberAccessExpr.Name)
+        discard warnBetween(body, .SemaWarnLeadingDotAfterCall, tree.node(callee).token, tree.node(name).token,
+                            {"sym", program.names.get(member)}, {"value", program.names.get(body.locals[local - 1].name)})
+    }
+}
+
+// This only needs the declaration of a direct method on a non-null pointer. Both calls
+// can be statements, and neither needs an argument or a choice between overloads.
+private func hasStandaloneMethod(body: *Body, subject: TypeId, name: NameId)->bool
+{
+    let program = body.program
+    let pointer = body.typeOf(subject)
+    if pointer.kind != .Pointer or pointer.flags & .Maybe or body.kindOf(pointer.element) != .Struct
+    {
+        return false
+    }
+
+    let owner = scopeOfType(program, pointer.element)
+    let found = owner == 0 ? 0_u32 : findOwned(body, owner, name)
+    let symbol = ref program.symbols[found]
+    if found == 0 or symbol.kind != .Function or symbol.parent != owner or symbol.next != 0 or program.find(owner, name) != found
+    {
+        return false
+    }
+
+    let method = program.function(symbol.index)
+    if method.kind != .Normal or method.node == 0 or not method.isMethod or method.receiver != pointer.element or
+       method.generic != 0 or method.hasConstraints or
+       method.attributes.flags & (AttributeFlags.Macro | .Mixin | .Compiler)
+    {
+        return false
+    }
+
+    let tree  = program.treeOf(method.unit)
+    let flags = tree.node(method.node).flags
+    let list  = tree.child(method.node, Slot.FunctionDecl.Params)
+    if flags & NodeFlag.FuncFallible or not (flags & NodeFlag.FuncConst) and pointer.flags & .Const or
+       tree.listOf(list, 0).count != 0
+    {
+        return false
+    }
+
+    let result = tree.child(method.node, Slot.FunctionDecl.ReturnType)
+    return method.attributes.flags & .Discardable or
+           result == 0 and not (flags & NodeFlag.FuncShort) or
+           result != 0 and program.tokenKind(method.unit, tree.node(result).token) == .TypeVoid or
+           method.signatureState == .Done and method.returnType == Native.Void
+}
+
+// These statements occupy consecutive lines with the same indentation. A blank
+// line or a comment separates them, and a multiline initializer has its own layout.
+private func isNextCallLine(unit: *const SourceUnit, declaration, dot: TokenId)->bool
+{
+    let tokens = ref unit.syntax.tokens
+    if declaration >= dot or tokens.items[dot - 1].kind != .SymRightParen or not (tokens.items[dot].flags & .EolBefore)
+    {
+        return false
+    }
+
+    let source  = unit.source
+    let bytes   = source.start()
+    let first   = tokens.items[declaration].start
+    let last    = tokens.items[dot - 1].start + 1
+    let next    = tokens.items[dot].start
+    let content = source.slice(first, last - first)
+    if Utf8.contains(content, "\r") or Utf8.contains(content, "\n")
+    {
+        return false
+    }
+
+    var start = first
+    while start != 0 and (bytes[start - 1] == ' '_u8 or bytes[start - 1] == '\t'_u8)
+    {
+        start -= 1
+    }
+
+    if start != 0 and bytes[start - 1] != '\r'_u8 and bytes[start - 1] != '\n'_u8
+    {
+        return false
+    }
+
+    var end = last
+    while end < next and (bytes[end] == ' '_u8 or bytes[end] == '\t'_u8)
+    {
+        end += 1
+    }
+
+    if bytes[end] == '\r'_u8
+    {
+        end += 1
+        if bytes[end] == '\n'_u8
+        {
+            end += 1
+        }
+    }
+    else if bytes[end] == '\n'_u8
+    {
+        end += 1
+    }
+    else
+    {
+        return false
+    }
+
+    return source.slice(start, first - start) == source.slice(end, next - end)
 }
 
 // Reports the statement `next`, which follows `last` in a block and never runs.

@@ -35,9 +35,7 @@ private func canAppend(source, capacity: u64, escapes = false, skip = 0_s64)->bo
     b.begin(stop)
     b.trap(.Bounds)
 
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     var appends: CheckedAppend
     let places  = [KeptPlace{16, 16}, KeptPlace{64, capacity}]
     let changed = appends.run(ref module.functions[0], ref graph, places)

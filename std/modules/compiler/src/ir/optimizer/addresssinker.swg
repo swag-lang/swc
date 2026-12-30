@@ -239,7 +239,7 @@ private impl AddressSinker
         return sum.shift != NoValue or .writes[inst.b] > 1
     }
 
-    // Follows the sums that hold through `block`, from its start.
+    // Follows through `inst` the sums that still hold, one bit of `held` for each.
     mtd follow(inst: *const IrInst, held: *u64)
     {
         if writesValue(inst)

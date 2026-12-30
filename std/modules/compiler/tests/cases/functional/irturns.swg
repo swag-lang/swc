@@ -8,9 +8,7 @@ using Core
 
 private func built(module: *IrModule)->FlowGraph
 {
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     return graph
 }
 

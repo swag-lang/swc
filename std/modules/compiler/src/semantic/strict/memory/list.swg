@@ -509,7 +509,7 @@ impl MemoryChecker
         return false
     }
 
-    // Returns whether something put the pointer of `origins` in a list before an instruction. `isDelete` tells that this one deletes it.
+    // Returns whether something put the pointer of `origins` in a list before an instruction.
     private mtd isGiven(at: u32)->bool
     {
         var own: Array!{u32}

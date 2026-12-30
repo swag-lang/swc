@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Finds the products of a function that a sum uses without rounding them first.
@@ -554,6 +555,7 @@ private func isArithmetic(inst: *const IrInst)->bool
 // When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
 // more than there were instructions. It is left as it is otherwise.
 func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null, isForDevice = false)
+    where ends function.code
     where ends function.slots
     where ends function.values
     where ends places

@@ -1122,7 +1122,7 @@ impl MemoryChecker
         }
 
         let types = ref .program!.types
-        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureCaptureSize + 8)
+        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureSize)
         return types.kindOf(type) == .Closure and types.get(types.plainOf(type)).element == Native.Void
     }
 
@@ -1392,7 +1392,7 @@ impl MemoryChecker
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
-        const ClosureWords = ClosureCaptureSize / 8 + 1
+        const ClosureWords = ClosureSize / 8
         let areClosures = .areClosures(sources)
         var ready       = 0_u64
         for word, i in words where i >= ready and not .graph.isOver()
@@ -2093,16 +2093,13 @@ impl MemoryChecker
             .graph.addType(region, item.type)
         }
 
-        var at = item.isVaried ? item.firstType : NoValue
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.isVaried ? item.firstType : NoValue)
         {
             let known = .graph.regionTypes[at]
             if .areNumbers(known.type)
             {
                 .graph.addType(region, known.type)
             }
-
-            at = known.next
         }
     }
 
@@ -2519,7 +2516,7 @@ impl MemoryChecker
             if way.word.type == Native.Invalid and way.word.use == .View and not .graph.codes.isEmpty()
             {
                 // What a closure captured is known better than by the type.
-                if closure != AnyOffset and way.word.offset < closure + ClosureCaptureSize + 8
+                if closure != AnyOffset and way.word.offset < closure + ClosureSize
                 {
                     continue
                 }

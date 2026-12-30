@@ -245,10 +245,6 @@ impl HiddenViews
     // Returns whether a function ends silently something that a field hides.
     mtd const isSilent(types: *const TypeTable, hider: *const SelfPlace)->bool => .silent.contains(keyOf(types, hider))
 
-    // Returns whether a function ends silently what a place owns, because a field hides it.
-    mtd const endsPlace(types: *const TypeTable, place, hider: *const SelfPlace)->bool =>
-        .silent.contains(mixed(keyOf(types, place), keyOf(types, hider)))
-
     private func placesAt(table: *const HashTable!{u64, Array!{SelfPlace}}, key: u64)->[..] const SelfPlace
     {
         let found = table.tryFind(key)
@@ -657,11 +653,9 @@ impl MemoryChecker
         }
 
         .addEnded(type, place.first, place.size, hiders)
-        var at = event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue
-        while at != NoValue
+        for at in .graph.linksFrom(event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue)
         {
             let link = .graph.links[at]
-            at = link.next
             if link.kind == .Inside
             {
                 .addEnded(.graph.regions[.graph.find(link.region)].type, link.first, link.size, hiders)
@@ -753,12 +747,10 @@ impl MemoryChecker
             return true
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             .addPart(known.type, offset, size)
-            at = known.next
         }
 
         return item.firstType != NoValue
@@ -1083,7 +1075,7 @@ impl MemoryChecker
         }
 
         let first = .shiftOf[value] == AnyOffset ? AnyOffset : .shiftOf[value] - #wrap shift
-        let found = .closuresOf(.regionOf[value], first, ClosureCaptureSize + 8)
+        let found = .closuresOf(.regionOf[value], first, ClosureSize)
         for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
         {
             let target = .codeOf(closure)
@@ -1380,12 +1372,10 @@ impl MemoryChecker
 
             // Nobody else has seen yet what a variable has, nor what is in new storage.
             let isOwn = item.flags == .Local or item.flags == .Zero and not .graph.hasPlace(region)
-            var at    = isOwn or owner != NoValue ? item.firstWord : NoValue
-            while at != NoValue
+            for at in .graph.wordsFrom(isOwn or owner != NoValue ? item.firstWord : NoValue)
             {
                 let word = .graph.words[at]
                 let next = .graph.find(word.target)
-                at = word.next
                 let from = word.use == .Owned ? region : NoValue
                 if word.use != .None and .shownFrom.add(.shownKeyOf(shownKey(next, from)), 1)
                 {

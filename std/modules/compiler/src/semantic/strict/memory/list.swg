@@ -596,16 +596,13 @@ impl MemoryChecker
             return .isPartIn(item.type, first, type) ? item.type : Native.Invalid
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             if .isPartIn(known.type, first, type)
             {
                 return known.type
             }
-
-            at = known.next
         }
 
         return Native.Invalid

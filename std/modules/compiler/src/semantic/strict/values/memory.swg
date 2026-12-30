@@ -299,11 +299,9 @@ private impl MemoryReader
 
             .walk.mark       = cast(u32, .saved.count)
             .firstNew[block] = cast(u32, .entries.count)
-            var merge = .placer.head[block]
-            while merge != NoValue
+            for merge in chainOf(ref .placer.merges, .placer.head[block])
             {
                 .change(.placer.merges[merge].value)
-                merge = .placer.merges[merge].next
             }
 
             let range = code.blocks[block]

@@ -583,8 +583,7 @@ impl MemoryChecker
         let region = .graph.find(.regionOf[address])
         let first  = .shiftOf[address]
         let isWhole = .isWholeVariable(region, first, size)
-        var word    = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue)
         {
             let item = .graph.words[word]
             if .isFollowed(word) and
@@ -592,8 +591,6 @@ impl MemoryChecker
             {
                 .giveValue(at, .flow.firstWord + word, .Fresh, 0, isActing, region)
             }
-
-            word = item.next
         }
     }
 

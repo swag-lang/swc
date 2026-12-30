@@ -289,11 +289,9 @@ impl MemoryChecker
                 .addNear(.leading[i] / 2)
             }
 
-            var at = ways.ownerOf[region]
-            while at != NoValue
+            for at in chainOf(ref ways.owners, ways.ownerOf[region])
             {
                 .addNear(ways.owners[at].region)
-                at = ways.owners[at].next
             }
         }
     }

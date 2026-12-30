@@ -125,7 +125,7 @@ impl MemoryChecker
             {
                 if goal.flags == .Result
                 {
-                    if not .isHandedOver(index)
+                    if not .isParamHandedOver(index)
                     {
                         return true
                     }
@@ -251,7 +251,7 @@ impl MemoryChecker
     }
 
     // Returns whether a value that a parameter received was handed over: it goes with what it shows.
-    private mtd isHandedOver(index: u32)->bool
+    private mtd isParamHandedOver(index: u32)->bool
     {
         let info = unwrap .info
         if index >= info.paramCount
@@ -279,7 +279,7 @@ impl MemoryChecker
             return .selfAccepted.contains(selfKeyOf(store, .graph.find(store.target.region), .graph.find(store.source))) ? .Right : .Escapes
         }
 
-        if .isHandedOver(index)
+        if .isParamHandedOver(index)
         {
             // The callers know that the value goes in the result and in the parameters that can have it, and nothing of a global or of what
             // is behind an object.
@@ -475,12 +475,10 @@ impl MemoryChecker
     {
         let item   = ref .graph.regions[region]
         var result = rootBitOf(item.flags, item.root)
-        var other  = item.firstAlias
-        while other != NoValue
+        for other in chainOf(ref .graph.aliases, item.firstAlias)
         {
             let named = ref .graph.aliases[other]
             result |= rootBitOf(named.flags, named.root)
-            other  = named.next
         }
 
         return result

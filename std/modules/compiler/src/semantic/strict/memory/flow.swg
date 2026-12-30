@@ -1330,12 +1330,10 @@ impl MemoryChecker
     private mtd readHolders(at, region: u32, name: NameId)
     {
         let item = ref .graph.regions[region]
-        var next = item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue
-        while next != NoValue
+        for next in .graph.linksFrom(item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue)
         {
             let link   = .graph.links[next]
             let holder = .graph.find(link.region)
-            next = link.next
 
             // The object can be one that a call made, whose views have no place.
             let isPart = link.size != WholeSize or .graph.regions[holder].isMade and .graph.regions[holder].isVaried

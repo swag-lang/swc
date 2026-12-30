@@ -939,7 +939,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Marked files also need semantic checks on their targets, exercise of their generic instances and review
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
-  All 13 standard module setup files have the file-level annotation.
+  All 13 standard module setup files have the file-level annotation. The target-aware
+  inventory with tests counts 1,792 of 3,196 production files and 1,117 of 2,741 test files
+  strict for Linux. It counts 1,706 of 3,098 production files and 1,080 of 2,653 test files
+  strict for Windows.
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
@@ -953,9 +956,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 495 | 98 of 488 |
   | `gpu` | 61 of 176 | 26 of 175 |
-  | `video` | 98 of 318 | 132 of 206 |
+  | `video` | 98 of 320 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 491 of 579 | 359 of 424 |
+  | `compiler` | 492 of 580 | 360 of 425 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1265,6 +1268,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   fixture `thread.publication.swg` checks the two callback slots and exactly one execution after
   start and wait. It passes natively in both Release configurations and checks for Windows.
   The engine startup contracts still carry that effect while the two steps share a checker model.
+- Evidence: Video resolves MP4 track color descriptions and completes display color metadata
+  in strict code. The 51 MP4, HEIF, AVIF and deep-frame cases pass natively in both Release
+  configurations and check for Windows. The display conversion and codec open paths still
+  need proofs for their separate output planes and stream owners.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -1768,8 +1775,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 565 of 579. All three module
-  setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
+  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 567 of 581. All three module
+  setup files are strict. Of 772 application test files, 747 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of

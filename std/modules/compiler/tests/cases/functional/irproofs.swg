@@ -952,3 +952,42 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectOutput(Format.toString("%\n#main { spans[0] = Span{31, 1}\nSwag.print(run(1, 0)) }", Search), "0")
     expectTrap(Format.toString("%\n#main { spans[0] = Span{32, 1}\nSwag.print(run(1, 0)) }", Search), .Bounds, 8, 28)
 }
+
+// A strict bound on the zero extension can justify incrementing the
+// narrow index. An inclusive maximum still admits overflow.
+#test
+{
+    for type in [IrType.I8, .I16, .I32]
+    {
+        for strict in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "next", .I64, [.I64, .I64, .I64, .I64])
+            let add   = b.addBlock()
+            let stop  = b.addBlock()
+            let bad   = b.addBlock()
+            let done  = b.addBlock()
+            let index = b.op(.Truncate, type, 0)
+            let wide  = b.op(.ExtendU, .I64, index)
+            let limit = b.integer(.I64, maskOf(type))
+            b.branch(b.op(strict ? IrOp.LtU : .LeU, .I64, wide, limit), add, stop)
+            b.begin(stop)
+            b.ret(1)
+            b.begin(add)
+            let next = b.op(.Add, type, index, b.integer(type, 1))
+            b.branch(b.op(.LtU, type, next, index), bad, done)
+            b.begin(bad)
+            b.trap(.Overflow)
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, next))
+            Swag.require(verifyModule(ref source).isValid())
+            var module   = source
+            let function = ref module.functions[0]
+            var optimizer: Optimizer
+            optimizer.graph.build(function)
+            discard optimizer.guards.run(function, ref optimizer.graph)
+            Swag.require(countOf(ref module, 0, .Branch) == (strict ? 1 : 2))
+            requireSame(793, ref source, ref module)
+        }
+    }
+}

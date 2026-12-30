@@ -1842,6 +1842,18 @@ private impl GuardProver
         }
 
         let def = .definitionOf(name)
+
+        // A bound on a zero extension also holds for the original unsigned value.
+        if limit.isKnown and
+           def and
+           def.op == .ExtendU and
+           def.a != NoValue and
+           (relation == .BelowU or relation == .AtMostU) and
+           limit.bits <= maskOf(.names[def.a].type)
+        {
+            .addFact(def.a, relation, NoValue, limit.bits, block, from)
+        }
+
         if not limit.isKnown or not def or def.op != .Add
         {
             return

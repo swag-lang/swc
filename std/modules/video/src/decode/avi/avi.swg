@@ -1,7 +1,7 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
 //! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, VC-1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
-//! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
-//! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
+//! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, PCM, G.711, ADPCM, AAC, AC-3, DTS,
+//! and MPEG Layer II and III audio, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
 //! Role: This file owns RIFF chunks, stream indexes, frame/audio packet lookup, and top-level decode.
 //
@@ -216,16 +216,56 @@ const IndexKeyFrameFlag = 0x0000_0010_u32
 // One playable audio stream found in the AVI header.
 private struct AudioTrack
 {
-    format:      AudioFormat
-    streamIndex: u32
+    format:       AudioFormat     // With the tag that an extensible description stands for.
+    speakerMask:  u32
+    config:       Array!{u8}     // What follows the format.
+    startSeconds: f64
+    streamIndex:  u32
 }
 
-// Packet locations for a playable audio stream, gathered in movie-chunk order.
-private struct AudioPackets
+// The chunks of a playable audio stream, in the order of the file.
+#[Swag.NoCopy]
+struct StoredSound
 {
-    format:   AudioFormat
-    encoding: SoundFileEncoding     // Layer of MPEG audio, from the first frame.
-    packets:  Array!{SoundPacket}
+    layout:     MpegPs.StreamLayout
+    marks:      SoundMarks
+    sound:      TimedSound
+    frameBytes: u32     // Size of an uncompressed sample frame, or zero for a coded sound.
+    start:      f64
+}
+
+impl StoredSound
+{
+    // Takes the next chunk of the stream, whose time only the first one states.
+    mtd add(chunk: Chunk)
+        where ends .layout.extents
+        where ends .layout.marks
+        where ends .marks.marks
+    {
+        if chunk.size
+        {
+            .marks.marks.add({.layout.count, chunk.size, .start, .marks.marks.isEmpty()})
+            .layout.append({offset: chunk.data, size: chunk.size})
+        }
+    }
+
+    // Moves the chunks of uncompressed sound to whole sample frames, which some writers cut.
+    private mtd closeMarks()
+    {
+        let frameBytes = cast(u64, .frameBytes)
+        if not frameBytes
+        {
+            return
+        }
+
+        let total = .layout.count / frameBytes * frameBytes
+        for ref mark in .marks.marks
+        {
+            let end = Math.min((mark.offset + mark.size + frameBytes - 1) / frameBytes * frameBytes, total)
+            mark.offset = Math.min((mark.offset + frameBytes - 1) / frameBytes * frameBytes, end)
+            mark.size   = end - mark.offset
+        }
+    }
 }
 
 // What walking the container found, before it is turned into a stream description.
@@ -554,10 +594,13 @@ private impl Layout
                     header.kind == AudioStreamId and
                     chunk.size >= #sizeof(AudioFormat)
             {
-                let format = try source.readNative!{AudioFormat}()
-                if format.isPlayable()
+                var track = try readAudioTrack(source, chunk)
+                if track.isPlayable()
                 {
-                    .audioTracks.add(AudioTrack{format, index})
+                    let unit = header.rate ? cast(f64, header.scale) / cast(f64, header.rate) : 0
+                    track.startSeconds = cast(f64, header.start) * unit
+                    track.streamIndex  = index
+                    .audioTracks.add(#move track)
                     hasAudio = true
                 }
             }
@@ -593,38 +636,45 @@ private impl Layout
 
 private impl AudioFormat
 {
-    // Reports whether chunks hold MPEG audio frames, whose headers state the layer.
-    mtd const isMpeg()->bool
-    {
-        let encoding = .encoding()
-        return encoding == .Mp2 or encoding == .Mp3
-    }
+    // Returns the encoding std/audio reads this format as. MPEG audio frames state their own layer.
+    mtd const encoding()->SoundFileEncoding => storedSoundEncoding(.formatTag, .bitsPerSample)
+}
 
+private impl AudioTrack
+{
     // Reports whether std/audio can stream this interleaved AVI format without conversion.
     mtd const isPlayable()->bool
     {
-        if not .channels or not .sampleRate
+        let encoding = .format.encoding()
+        let bits     = Audio.pcmSampleBits(encoding)
+        if bits and .format.blockAlign != .format.channels * bits / 8
         {
             return false
         }
 
-        if .isMpeg()
-        {
-            return .channels <= 2
-        }
+        return canPlayStoredSound(encoding, .format.sampleRate, .format.channels, .format.blockAlign, .config.toSlice())
+    }
+}
 
-        switch .encoding()
-        {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32: break
-        default: return false
-        }
-
-        let bytesPerFrame = cast(u32, .channels) * cast(u32, (.bitsPerSample / 8))
-        return bytesPerFrame <= Swag.U16.Max and .blockAlign == bytesPerFrame
+// Reads the `strf` chunk of a stream of sound, which holds an [[AudioFormat]] at least.
+private func readAudioTrack(source: *ByteSource, chunk: *const Chunk)->AudioTrack fail
+{
+    const CountBytes = 2_u64
+    var result: #returntype
+    result.format = try source.readNative!{AudioFormat}()
+    let left = chunk.size - #sizeof(AudioFormat)
+    if left < CountBytes
+    {
+        return result
     }
 
-    // Returns the encoding std/audio reads this format as. MPEG audio frames state their own layer.
-    mtd const encoding()->SoundFileEncoding => Wav.formatEncoding(.formatTag, .bitsPerSample)
+    let count = Math.min(cast(u64, try source.readLittleEndian!{u16}()), left - CountBytes)
+    result.config.resize(count)
+    try source.readExact(result.config.toSlice())
+    var tag = cast(u32, result.format.formatTag)
+    result.speakerMask      = readExtensibleFormat(ref tag, ref result.config)
+    result.format.formatTag = cast(u16, tag)
+    return result
 }
 
 // Reads AVI files one frame at a time.
@@ -643,23 +693,24 @@ struct Decoder
 {
     internal
     {
-        info:            StreamInfo             // What the container headers described.
-        frames:          Array!{FrameEntry}     // Where every frame of the video stream lies.
-        payload:         Array!{u8}             // Scratch storage of one encoded frame.
-        soundTracks:     Array!{SoundFile}      // Tracks streamed from the AVI file.
-        bytesPerPixel:   u64                    // Source bytes of one pixel of an uncompressed frame.
-        rowBytes:        u64                    // Padded length of one row of an uncompressed frame.
-        streamStartTime: f64                    // The video stream's initial time, in seconds.
-        nextIndex:       u64                    // Index of the frame the decoder is positioned on.
-        pictures:        Mpeg4.Mpeg4Stream      // Coded pictures, when frames are a coded stream.
-        isTopDown:       bool                   // Whether uncompressed rows start with the top one.
-        isJpeg:          bool                   // Whether frames are complete JPEG images.
-        isCoded:         bool                   // Whether frames are planes of an MPEG-4 Part 2 stream.
-        isElementary:    bool                   // Whether `track` holds the pictures.
-        track:           ElementaryTrack        // Pictures of the codecs that tell where they start.
-        slotRate:        FrameRate              // Rate of the slots, some of which can lack a picture.
-        pictureOnly:     bool                   // Whether the reader opens without sound tracks.
-        isRgb565:        bool                   // Whether uncompressed rows use explicit RGB565 masks.
+        info:            StreamInfo                    // What the container headers described.
+        frames:          Array!{FrameEntry}            // Where every frame of the video stream lies.
+        payload:         Array!{u8}                    // Scratch storage of one encoded frame.
+        storedSounds:    Array!{Own!{StoredSound}}     // What the tracks read, which stays in place while they live.
+        soundTracks:     Array!{SoundFile}             // Tracks streamed from the AVI file.
+        bytesPerPixel:   u64                           // Source bytes of one pixel of an uncompressed frame.
+        rowBytes:        u64                           // Padded length of one row of an uncompressed frame.
+        streamStartTime: f64                           // The video stream's initial time, in seconds.
+        nextIndex:       u64                           // Index of the frame the decoder is positioned on.
+        pictures:        Mpeg4.Mpeg4Stream             // Coded pictures, when frames are a coded stream.
+        isTopDown:       bool                          // Whether uncompressed rows start with the top one.
+        isJpeg:          bool                          // Whether frames are complete JPEG images.
+        isCoded:         bool                          // Whether frames are planes of an MPEG-4 Part 2 stream.
+        isElementary:    bool                          // Whether `track` holds the pictures.
+        track:           ElementaryTrack               // Pictures of the codecs that tell where they start.
+        slotRate:        FrameRate                     // Rate of the slots, some of which can lack a picture.
+        pictureOnly:     bool                          // Whether the reader opens without sound tracks.
+        isRgb565:        bool                          // Whether uncompressed rows use explicit RGB565 masks.
     }
 }
 
@@ -790,9 +841,9 @@ private func describeStream(source: *ByteSource, end: u64)->TrackInfo fail
         }
         else if chunk.id == StreamFormatId and result.kind == .Sound and chunk.size >= #sizeof(AudioFormat)
         {
-            let format = try source.readNative!{AudioFormat}()
-            result.codecId = Video.waveCodecName(format.formatTag, format.bitsPerSample)
-            result.setObstacle(format.isPlayable() ? .None : .Codec)
+            let track = try readAudioTrack(source, chunk)
+            result.codecId = Video.waveCodecName(track.format.formatTag, track.format.bitsPerSample)
+            result.setObstacle(track.isPlayable() ? .None : .Codec)
         }
 
         try source.seek(chunk.next)
@@ -1120,57 +1171,59 @@ impl IAudioDecoder for Decoder
 
 private impl Decoder
 {
-    // Exposes each supported stream as a sparse, file-backed audio source.
+    // Exposes each supported stream as a sparse, file-backed audio source. One that cannot be read is left out.
     mtd buildSoundTracks(source: *ByteSource, layout: *const Layout) fail
     {
-        let path = source.path()
-        if not path.count or layout.audioTracks.isEmpty()
+        if not source.path().count or layout.audioTracks.isEmpty()
         {
             return
         }
 
         // A zero slot means the file did not declare a supported stream at this ordinal.
         var trackForStream: [MaxStreamIndex + 1] u8
-        var tracks:         Array!{AudioPackets}
-        for track in layout.audioTracks where track.streamIndex <= MaxStreamIndex
+        for ref track in layout.audioTracks where track.streamIndex <= MaxStreamIndex
         {
-            tracks.add(AudioPackets{format: track.format})
-            trackForStream[track.streamIndex] = cast(u8, tracks.count)
+            var stored: StoredSound
+            with ref stored
+            {
+                .frameBytes        = Audio.pcmSampleBits(track.format.encoding()) ? track.format.blockAlign : 0
+                .marks.blockBytes  = track.format.blockAlign
+                .start             = track.startSeconds
+                .sound.encoding    = track.format.encoding()
+                .sound.sampleRate  = track.format.sampleRate
+                .sound.channels    = track.format.channels
+                .sound.speakerMask = track.speakerMask
+                if storedSoundNeedsConfig(.sound.encoding)
+                {
+                    .sound.config = track.config
+                }
+            }
+
+            .storedSounds.add(Own!{StoredSound}.create(#move stored))
+            trackForStream[track.streamIndex] = cast(u8, .storedSounds.count)
         }
 
-        if tracks.isEmpty()
+        if .storedSounds.isEmpty()
         {
             return
         }
 
-        try .walkSoundPackets(source, layout, trackForStream, ref tracks)
-        .soundTracks.reserve(tracks.count)
-        for ref track in tracks where not track.packets.isEmpty()
+        try .walkSoundPackets(source, layout, trackForStream)
+        for ref owner in .storedSounds
         {
-            let packets = track.packets.toSlice()
-            if track.format.isMpeg()
+            let stored = owner.getMutable()
+            stored.closeMarks()
+            var failure: Swag.Error
+            let sound = catch stored.marks.open(source, ref stored.layout, ref stored.sound, 0) into failure orelse {}
+            if failure.isEmpty()
             {
-                var frames = 0_u64
-                for packet in packets
-                {
-                    frames += packet.sampleFrameCount
-                }
-
-                let sound = try SoundFile.openPacketStream(path, track.encoding, track.format.sampleRate, track.format.channels, frames, packets, [])
                 .soundTracks.add(#move sound)
             }
-            else
-            {
-                let sound = try SoundFile.openPcmPacketStream(path, track.format.encoding(), track.format.sampleRate, track.format.channels, packets)
-                .soundTracks.add(#move sound)
-            }
-
-            track.packets.free()
         }
     }
 
-    // Walks each movie list once and routes each packet to its declared audio stream.
-    mtd walkSoundPackets(source: *ByteSource, layout: *const Layout, trackForStream: [..] const u8, tracks: *Array!{AudioPackets}) fail
+    // Walks each movie list once and gives each chunk to its declared audio stream.
+    mtd walkSoundPackets(source: *ByteSource, layout: *const Layout, trackForStream: [..] const u8) fail
     {
         #[Swag.Inline]
         func trackIndex(id: u32, trackForStream: [..] const u8)->u8
@@ -1190,55 +1243,6 @@ private impl Decoder
             return trackForStream[(tens - '0'_u32) * 10 + (ones - '0'_u32)]
         }
 
-        func addChunk(source: *ByteSource, chunk: *const Chunk, format: *const AudioFormat, encoding: *SoundFileEncoding, packets: *Array!{SoundPacket}) fail
-        {
-            if not chunk.size
-            {
-                return
-            }
-
-            if not format.isMpeg()
-            {
-                if chunk.size % format.blockAlign
-                {
-                    fail InvalidFormatError{"AVI PCM chunk does not hold complete sample frames"}
-                }
-
-                packets.add(SoundPacket{chunk.data, cast(u32, chunk.size), cast(u32, chunk.size / format.blockAlign)})
-                return
-            }
-
-            var position = chunk.data
-            let end      = chunk.data + chunk.size
-            while position < end
-            {
-                if end - position < 4
-                {
-                    fail InvalidFormatError{"AVI MPEG audio chunk ends inside a frame header"}
-                }
-
-                try source.seek(position)
-                if packets.isEmpty()
-                {
-                    deref encoding = Audio.mpegAudioEncoding(try source.peek(4))
-                }
-
-                let frame = try Audio.elementaryFrame(deref encoding, try source.peek(4))
-                if frame.byteSize > end - position
-                {
-                    fail InvalidFormatError{"AVI MPEG audio chunk ends inside a frame"}
-                }
-
-                if frame.sampleRate != format.sampleRate or frame.channels != format.channels
-                {
-                    fail InvalidFormatError{"AVI MPEG audio frame differs from the track sample rate or channel count"}
-                }
-
-                packets.add(SoundPacket{position, frame.byteSize, frame.sampleFrames})
-                position += frame.byteSize
-            }
-        }
-
         for movie in layout.movieLists
         {
             var position = movie.start
@@ -1249,8 +1253,7 @@ private impl Decoder
                 let index = trackIndex(chunk.id, trackForStream)
                 if index
                 {
-                    let track = ref tracks[index - 1]
-                    try addChunk(source, ref chunk, ref track.format, ref track.encoding, ref track.packets)
+                    .storedSounds[index - 1].getMutable().add(chunk)
                 }
                 else if chunk.id == ListId and
                         chunk.size >= FourCcSize and
@@ -1265,8 +1268,7 @@ private impl Decoder
                         let nestedIndex = trackIndex(nested.id, trackForStream)
                         if nestedIndex
                         {
-                            let track = ref tracks[nestedIndex - 1]
-                            try addChunk(source, ref nested, ref track.format, ref track.encoding, ref track.packets)
+                            .storedSounds[nestedIndex - 1].getMutable().add(nested)
                         }
 
                         nestedPosition = nested.next
@@ -2005,8 +2007,8 @@ private func storeRgb5658(target: [*] u8, pixels: Math.Simd.U16x8)
 }
 
 private func copyBitmapRows!{PIXEL_BYTES: u64}(pixels: [*] const u8,
-                                               output: [..] u8,
-                                               width: s32,
+                                               output:       [..] u8,
+                                               width:        s32,
                                                sourceStride: u64,
                                                topDown,
                                                isRgb565: bool,

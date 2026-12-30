@@ -103,21 +103,6 @@ struct PictureIndex
     isBroken: bool     // Pictures were lost since the last key picture.
 }
 
-// Where an object of a stream of sound starts, and its time.
-private struct SoundMark
-{
-    offset: u64
-    size:   u32
-    time:   s64
-}
-
-#[Swag.NoCopy]
-struct SoundObjects
-{
-    objects: ObjectAssembler
-    marks:   Array!{SoundMark}
-}
-
 #[Swag.NoCopy]
 struct SoundIndex
 {
@@ -126,7 +111,8 @@ struct SoundIndex
     name:       String
     isPlayable: bool
     obstacle:   TrackObstacle     // Why it is not, as the header tells.
-    using payload: SoundObjects
+    objects:    ObjectAssembler
+    payload:    SoundMarks
     sound:      TimedSound
 }
 
@@ -161,146 +147,32 @@ impl SoundIndex
     // Takes what the header states about the codec.
     private mtd describe(stream: *const Stream)
     {
+        var formatTag = stream.formatTag
+        var config    = stream.config
+        let speakers  = readExtensibleFormat(ref formatTag, ref config)
         .number   = stream.number
         .language = stream.language
         with .sound
         {
-            .sampleRate = stream.sampleRate
-            .channels   = stream.channels
-            .encoding   = Wav.formatEncoding(stream.formatTag, stream.sampleBits)
+            .sampleRate  = stream.sampleRate
+            .channels    = stream.channels
+            .speakerMask = speakers
+            .encoding    = storedSoundEncoding(formatTag, stream.sampleBits)
         }
 
-        .name = Video.waveCodecName(stream.formatTag, stream.sampleBits)
-        switch stream.formatTag
-        {
-        case Video.WaveTagAac: .sound.encoding = .AacLc
-        case Video.WaveTagAc3: .sound.encoding = .Ac3
-        case Video.WaveTagDts: .sound.encoding = .Dts
-        }
-
-        let encoding = .sound.encoding
-        let hasShape = stream.sampleRate != 0 and stream.channels != 0
-        .isPlayable = hasShape and
-                      stream.span == 1 and
+        .name       = Video.waveCodecName(formatTag, stream.sampleBits)
+        .isPlayable = stream.span == 1 and
                       not stream.isEncrypted and
-                      (Audio.pcmSampleBits(encoding) != 0 or
-                       encoding == .Mp2 or
-                       encoding == .Mp3 or
-                       encoding == .Ac3 or
-                       encoding == .Dts or
-                       (encoding == .AacLc and stream.config.count != 0))
+                      canPlayStoredSound(.sound.encoding, stream.sampleRate, stream.channels, stream.blockAlign, config.toSlice())
         .obstacle = .isPlayable ? .None : stream.isEncrypted ? .Protection : .Codec
-        if .isPlayable and encoding == .AacLc
+        if .isPlayable
         {
-            .sound.config = stream.config
+            .payload.blockBytes = stream.blockAlign
+            if storedSoundNeedsConfig(.sound.encoding)
+            {
+                .sound.config = #move config
+            }
         }
-    }
-}
-
-impl SoundObjects
-{
-    // Finds the packets of the codec in the objects, which need not hold a whole number of them.
-    private mtd const findPackets(source: *const ByteSource, sound: *TimedSound) fail
-        where ends sound.anchors
-        where sound.anchors apart from me, source
-        where ends sound.packets
-        where sound.packets apart from me, source
-    {
-        let encoding = sound.encoding
-        let bits     = Audio.pcmSampleBits(encoding)
-        if bits
-        {
-            let frameSize = sound.channels * bits / 8
-            for mark in .marks where mark.size >= frameSize
-            {
-                let frames  = mark.size / frameSize
-                let seconds = cast(f64, mark.time) / cast(f64, ClockRate)
-                sound.add({mark.offset, frames * frameSize, frames}, seconds)
-            }
-
-            return
-        }
-
-        var stream = try source.openLayout(ref .objects.layout, .ReadWrite | .Delete)
-        if encoding == .AacLc
-        {
-            let format = try Audio.aacFormat(sound.config.toSlice(), ref stream, [])
-            sound.sampleRate = format.coreSampleRate
-            sound.channels   = format.coreChannels
-            for mark in .marks
-            {
-                sound.add({mark.offset, mark.size, format.coreFrames}, cast(f64, mark.time) / cast(f64, ClockRate))
-            }
-
-            return
-        }
-
-        // Frames that describe themselves follow one another whatever the objects.
-        var position = 0_u64
-        var mark     = 0_u64
-        var seconds  = 0_f64
-        var isFirst  = true
-        while position + 4 <= stream.size()
-        {
-            try stream.seek(position)
-            let left  = stream.size() - position
-            let bytes = try stream.peek(Math.min(left, Audio.ElementaryFrameHeaderBytes))
-            let frame = catch Audio.elementaryFrame(sound.encoding, bytes) orelse {}
-            if not frame.byteSize or not frame.sampleFrames
-            {
-                position += Math.max(frame.byteSize, 1)
-                continue
-            }
-
-            if frame.byteSize > left
-            {
-                break
-            }
-
-            if isFirst
-            {
-                sound.sampleRate  = frame.sampleRate
-                sound.channels    = frame.channels
-                sound.speakerMask = frame.speakerMask
-                isFirst            = false
-            }
-
-            // The time of an object is that of the first frame that starts in it.
-            while mark < .marks.count and .marks[mark].offset <= position
-            {
-                if mark + 1 == .marks.count or .marks[mark + 1].offset > position
-                {
-                    seconds = cast(f64, .marks[mark].time) / cast(f64, ClockRate)
-                }
-
-                mark += 1
-            }
-
-            if frame.sampleRate == sound.sampleRate and frame.channels == sound.channels
-            {
-                sound.add({position, frame.byteSize, frame.sampleFrames}, seconds)
-                seconds += cast(f64, frame.sampleFrames) / cast(f64, frame.sampleRate)
-            }
-
-            position += frame.byteSize
-        }
-    }
-
-    // Opens the track, which borrows this index from then on.
-    mtd open(source: *const ByteSource, sound: *TimedSound, origin: f64)->SoundFile fail
-        where ends sound.anchors
-        where sound.anchors apart from me, source
-        where ends sound.packets
-        where sound.packets apart from me, source
-        where result from .objects.layout
-    {
-        try .findPackets(source, sound)
-        if sound.isEmpty()
-        {
-            fail InvalidFormatError{"ASF sound stream has no packet"}
-        }
-
-        return try sound.open(source.path(), origin, ref .objects.layout)
     }
 }
 
@@ -552,7 +424,7 @@ impl Index
             if sound.objects.accept(payload, ref lost)
             {
                 let first = sound.objects.current
-                sound.marks.add({sound.objects.start, first.size, first.time})
+                sound.payload.marks.add({sound.objects.start, first.size, cast(f64, first.time) / cast(f64, ClockRate), true})
             }
         }
     }

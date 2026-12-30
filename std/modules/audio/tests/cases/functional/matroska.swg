@@ -314,3 +314,81 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
         Swag.require(track.audioStart == cast(s64, start + 1) * 23_219_955)
     }
 }
+
+// Returns a Matroska file of stereo samples at 8 kHz, cut into blocks of 25 milliseconds. The third block comes
+// 200 milliseconds late, and the last one leaves out its last 5 milliseconds.
+private func samplesInMatroska(codecId: string, bits: u8, samples: [..] const u8)->Array!{u8}
+{
+    const BlockFrames = 200_u64
+    var audio, track, cluster: Array!{u8}
+    addElement(ref track, [0xD7], [1])
+    addElement(ref track, [0x73, 0xC5], [1])
+    addElement(ref track, [0x83], [2])
+    addElement(ref track, [0x86], cast([..] const u8, codecId))
+    addElement(ref audio, [0xB5], [0x45, 0xFA, 0x00, 0x00])
+    addElement(ref audio, [0x9F], [2])
+    addElement(ref audio, [0x62, 0x64], [bits])
+    addElement(ref track, [0xE1], audio.toSlice())
+    addElement(ref cluster, [0xE7], [0])
+    let blockBytes = BlockFrames * 2 * bits / 8
+    for index in samples.count / blockBytes
+    {
+        let time = index * 25 + (index >= 2 ? 200_u64 : 0)
+        var group, block: Array!{u8}
+        block.add([0x81_u8, cast(u8, time >> 8), cast(u8, time & 0xFF), 0])
+        block.add(samples[index * blockBytes until (index + 1) * blockBytes])
+        addElement(ref group, [0xA1], block.toSlice())
+        if (index + 1) * blockBytes == samples.count
+        {
+            addElement(ref group, [0x75, 0xA2], [0x4C, 0x4B, 0x40])
+        }
+
+        addElement(ref cluster, [0xA0], group.toSlice())
+    }
+
+    return matroskaOf(track.toSlice(), cluster.toSlice())
+}
+
+// The samples of an uncompressed track play as they are stored, on the timestamps of their blocks.
+#test
+{
+    struct Case
+    {
+        codecId:  string
+        bits:     u8
+        encoding: SoundFileEncoding
+    }
+
+    const Cases = [Case{"A_PCM/INT/LIT", 8, .Pcm8}, {"A_PCM/INT/LIT", 16, .Pcm16}, {"A_PCM/INT/LIT", 24, .Pcm24},
+                   {"A_PCM/INT/BIG", 16, .Pcm16Be}, {"A_PCM/INT/BIG", 24, .Pcm24Be}, {"A_PCM/FLOAT/IEEE", 32, .Float32},
+                   {"A_PCM/FLOAT/IEEE", 64, .Float64}]
+    const BlockFrames = 200_u64
+    const LeftOut     = 40_u64
+    const Silence     = 1600_u64
+    for entry in Cases
+    {
+        let frameBytes = 2_u64 * entry.bits / 8
+        var samples: Array!{u8}
+        for index in 4 * BlockFrames * frameBytes
+        {
+            samples.add(cast(u8, (index * 37 + index / 7) & 0x3F))
+        }
+
+        defer removeCopy()
+        let sound = expect openCopy(samplesInMatroska(entry.codecId, entry.bits, samples.toSlice()).toSlice())
+        Swag.require(sound.sampleEncoding() == entry.encoding and
+                     sound.sampleRateHz() == 8_000 and
+                     sound.numChannels() == 2)
+        Swag.require(sound.sampleFrameCount() == 4 * BlockFrames + Silence - LeftOut)
+
+        let gap   = 2 * BlockFrames * frameBytes
+        let bytes = expect sound.readPayload(0, sound.payloadSize())
+        Swag.require(bytes.toSlice()[until gap] == samples.toSlice()[until gap])
+        Swag.require(bytes.toSlice()[gap + Silence * frameBytes to ] == samples.toSlice()[gap until samples.count - LeftOut * frameBytes])
+    }
+
+    // A width that no encoding has leaves the track without a decoder.
+    defer removeCopy()
+    var samples: [4000] u8
+    requireError(try openCopy(samplesInMatroska("A_PCM/INT/LIT", 20, samples).toSlice()), Errors.UnsupportedFormatError)
+}

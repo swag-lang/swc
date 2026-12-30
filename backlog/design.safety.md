@@ -945,7 +945,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 64 of 172 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 485 of 569 | 353 of 415 |
+  | `compiler` | 486 of 570 | 356 of 418 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1658,7 +1658,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 579. All three module
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 565 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
@@ -1667,7 +1667,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
   reading API tests pass natively in both Release configurations and check for Windows. The
-  Linux Release application also builds.
+  Linux Release application also builds. The encoding probes, reading-column layout, and
+  failure descriptions also pass strict checking. The 33 reading, encoding and diagnostic cases
+  pass natively in both Release configurations and check for Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

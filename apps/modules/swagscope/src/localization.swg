@@ -568,6 +568,12 @@ struct AppStrings
     lens_FileIndexDenied:          string = "NTFS access denied on %"
     help_RestartForIndex:          string = "Reopen this session with access to the NTFS file index"
     ui_IndexRestartFailed:         string = "Could not restart Swag Scope as administrator"
+    lens_ClearDriverCache:         string = "Clear Graphics Cache"
+    help_ClearDriverCache:         string = "Clear the saved graphics data that slows the opening, at the next launch"
+    ui_SlowDriverCache:            string = "The graphics cache slowed the start"     // Toast after a slow start; the size of the cache follows.
+    ui_ClearDriverCache:           string = "Clear"     // Button of that toast.
+    ui_DriverCacheScheduled:       string = "The graphics cache will be cleared at the next launch"
+    ui_DriverCacheFailed:          string = "Could not prepare the clearing of the graphics cache"
     lens_LoadingIndex:             string = "Loading the file index…"
     lens_NoIndexedMatches:         string = "No indexed files match"
     lens_NoFileIndex:              string = "No file index available"
@@ -798,7 +804,7 @@ struct AppStrings
     arg_SheetSheet:                         string = "Number of a visible sheet, from 1."
     arg_IndexStatusRoot:                    string = "Indexed folder or volume to inspect. Without it, every index is listed."
     help_Print:                             string = "Print the current document."
-    help_Close:                             string = "Close the current file or folder. In a grid, the view stays and closes once it is empty."
+    help_Close:                             string = "Close the current file or folder."
     help_FullScreen:                        string = "Show the window full screen, or leave full screen."
     help_GeneralOptions:                    string = "Open the general options of Swag Scope."
     help_ViewerChoose:                      string = "Choose which viewer shows the current file."

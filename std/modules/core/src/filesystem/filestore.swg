@@ -925,11 +925,11 @@ impl Reader
 impl Reader
 {
     // Closes the SCC file while retaining decoded metadata.
-    mtd close()
+    mtd close()->void
         where ends .reader => .reader.close()
 
     // Releases the SCC file when this reader leaves scope.
-    mtd opDrop()
+    mtd opDrop()->void
         where ends .reader => .close()
 }
 

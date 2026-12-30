@@ -503,6 +503,7 @@ struct ViewerWorkspace
     modelPreviews:       Viewers.Model.ThumbnailWorker
     saveAfterRestore:    bool
     indexRestart:        IndexRestart
+    driverCacheNotice:   DriverCacheNotice
     indexRestartSession: IndexRestartSession
     startupFiles:        Array!{String}
     automation:          bool
@@ -2216,6 +2217,7 @@ impl IWnd for ViewerWorkspace
         }
 
         .primary.sendStateEvent(.Init)
+        .noticeSlowDriverCache()
         if .indexRestartSession.active
         {
             .restoreIndexRestart()
@@ -2265,6 +2267,13 @@ impl IWnd for ViewerWorkspace
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .driverCacheNotice.timer and evt.timer == .driverCacheNotice.timer
+        {
+            .stopTimer(ref .driverCacheNotice.timer)
+            .showDriverCacheNotice()
+            return
+        }
+
         if .indexRestart.timer and evt.timer == .indexRestart.timer
         {
             .pollIndexRestart()

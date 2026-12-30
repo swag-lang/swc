@@ -432,6 +432,6 @@ func runtimeFunction(program: *Program, kind: IntrinsicKind, name: string)->Symb
     }
 
     discard loadContext(program)
-    let id = program.find(runtimeScope(program), program.names.intern(name))
+    let id = runtimeSymbol(program, name)
     return id != 0 and program.symbols[id].kind == .Function ? id : 0_u32
 }

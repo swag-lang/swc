@@ -8,35 +8,35 @@ using Core
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler.
 private const RuntimeSources: [21] [..] const u8 = [
-    #include("../../../../../../runtime/atomic.swg"),
-    #include("../../../../../../runtime/bootstrapallocator.swg"),
-    #include("../../../../../../runtime/commandline.swg"),
-    #include("../../../../../../runtime/computeplacement.swg"),
-    #include("../../../../../../runtime/core.swg"),
-    #include("../../../../../../runtime/error.swg"),
-    #include("../../../../../../runtime/executor.swg"),
-    #include("../../../../../../runtime/memory.swg"),
-    #include("../../../../../../runtime/movedfunc.swg"),
-    #include("../../../../../../runtime/parallel.swg"),
-    #include("../../../../../../runtime/print.swg"),
-    #include("../../../../../../runtime/scratchallocator.swg"),
-    #include("../../../../../../runtime/symbols.swg"),
-    #include("../../../../../../runtime/sync.swg"),
-    #include("../../../../../../runtime/task.swg"),
-    #include("../../../../../../runtime/tests.swg"),
-    #include("../../../../../../runtime/thread.swg"),
-    #include("../../../../../../runtime/tls.swg"),
-    #include("../../../../../../runtime/valueborrow.swg"),
-    #include("../../../../../../runtime/work.swg"),
-    #include("../../../../../../runtime/workpressure.swg")]
+    #run codeOf(#include("../../../../../../runtime/atomic.swg")),
+    #run codeOf(#include("../../../../../../runtime/bootstrapallocator.swg")),
+    #run codeOf(#include("../../../../../../runtime/commandline.swg")),
+    #run codeOf(#include("../../../../../../runtime/computeplacement.swg")),
+    #run codeOf(#include("../../../../../../runtime/core.swg")),
+    #run codeOf(#include("../../../../../../runtime/error.swg")),
+    #run codeOf(#include("../../../../../../runtime/executor.swg")),
+    #run codeOf(#include("../../../../../../runtime/memory.swg")),
+    #run codeOf(#include("../../../../../../runtime/movedfunc.swg")),
+    #run codeOf(#include("../../../../../../runtime/parallel.swg")),
+    #run codeOf(#include("../../../../../../runtime/print.swg")),
+    #run codeOf(#include("../../../../../../runtime/scratchallocator.swg")),
+    #run codeOf(#include("../../../../../../runtime/symbols.swg")),
+    #run codeOf(#include("../../../../../../runtime/sync.swg")),
+    #run codeOf(#include("../../../../../../runtime/task.swg")),
+    #run codeOf(#include("../../../../../../runtime/tests.swg")),
+    #run codeOf(#include("../../../../../../runtime/thread.swg")),
+    #run codeOf(#include("../../../../../../runtime/tls.swg")),
+    #run codeOf(#include("../../../../../../runtime/valueborrow.swg")),
+    #run codeOf(#include("../../../../../../runtime/work.swg")),
+    #run codeOf(#include("../../../../../../runtime/workpressure.swg"))]
 
 // Those of Linux only.
 private const LinuxSources: [5] [..] const u8 = [
-    #include("../../../../../../runtime/os.linux.exception.swg"),
-    #include("../../../../../../runtime/os.linux.pressure.swg"),
-    #include("../../../../../../runtime/os.linux.process.swg"),
-    #include("../../../../../../runtime/os.linux.swg"),
-    #include("../../../../../../runtime/os.linux.symbols.swg")]
+    #run codeOf(#include("../../../../../../runtime/os.linux.exception.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.linux.pressure.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.linux.process.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.linux.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.linux.symbols.swg"))]
 
 // Their names, for the errors.
 private const RuntimeNames: [21] string = [
@@ -52,11 +52,11 @@ private const LinuxNames: [5] string = [
     "os.linux.symbols.swg"]
 
 // The source of each system that has the pages of the allocator. The one of Windows has everything else too.
-private const LinuxSource:   [..] const u8 = #include("../../../../../../runtime/os.linux.memory.swg")
-private const WindowsSource: [..] const u8 = #include("../../../../../../runtime/os.win32.swg")
-private const PagesSource                  = #include("../../../../../../runtime/allocator.pages.swg")
-private const AllocatorSource              = #include("../../../../../../runtime/allocator.swg")
-private const SchedulerSource              = #include("../../../../../../runtime/scheduler.swg")
+private const LinuxSource:   [..] const u8 = #run codeOf(#include("../../../../../../runtime/os.linux.memory.swg"))
+private const WindowsSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/os.win32.swg"))
+private const PagesSource                  = #run codeOf(#include("../../../../../../runtime/allocator.pages.swg"))
+private const AllocatorSource              = #run codeOf(#include("../../../../../../runtime/allocator.swg"))
+private const SchedulerSource              = #run codeOf(#include("../../../../../../runtime/scheduler.swg"))
 
 // What ends the allocator in a process that goes on. Each part follows its source, which alone reaches what it
 // frees.
@@ -176,8 +176,8 @@ private const SchedulerText = """
 
 // Those that only the test command has.
 private const RuntimeTestSources: [4] [..] const u8 = [
-    #include("../../../../../../runtime/allocator.testing.swg"), #include("../../../../../../runtime/core.testing.swg"),
-    #include("../../../../../../runtime/error.testing.swg"), #include("../../../../../../runtime/print.testing.swg")]
+    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")), #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/error.testing.swg")), #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
 
 private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
 

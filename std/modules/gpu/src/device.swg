@@ -595,12 +595,15 @@ struct VertexAttribute
 // - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
+// - `files` are the texts that come right after `text`, borrowed too. Stages that share their files then refer
+//   to the same texts, which the program holds once.
 struct StageSource
 {
     public
     {
-        text: string = ""     // Text of the stage, empty for none.
-        code: maybe *const Swag.ShaderCode     // Function of the program, which `text` does not replace.
+        text:  string = ""     // Text of the stage, or its start, empty for none.
+        files: [..] const string = []           // Rest of the text.
+        code:  maybe *const Swag.ShaderCode     // Function of the program, which `text` does not replace.
     }
 }
 
@@ -610,20 +613,42 @@ impl StageSource
     #[Swag.ConstExpr, Swag.Implicit]
     mtd opSet(value: string)
     {
-        .text = value
-        .code = null
+        .text  = value
+        .files = []
+        .code  = null
     }
 
     // Uses the code of a function, as `Swag.shaderOf` returns it.
     #[Swag.ConstExpr, Swag.Implicit]
     mtd opSet(value: *const Swag.ShaderCode)
     {
-        .text = ""
-        .code = value
+        .text  = ""
+        .files = []
+        .code  = value
     }
 
     // Returns whether the pipeline has no such stage.
     mtd const isEmpty()->bool => .code == null and .text.count == 0
+
+    // Returns the whole text of the stage in one piece.
+    mtd const wholeText()->String
+    {
+        var length = .text.count
+        for file in .files
+        {
+            length += file.count
+        }
+
+        var result: #returntype
+        result.reserve(length)
+        result += .text
+        for file in .files
+        {
+            result += file
+        }
+
+        return result
+    }
 }
 
 // Carries the shader stages of a pipeline, each as a function of the program or as a text.

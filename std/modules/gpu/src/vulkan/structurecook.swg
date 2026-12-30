@@ -37,7 +37,7 @@ func setAccelerationWord(bytes: [..] u8, offset, value: u64)
 impl VulkanAccelerationRestore
 {
     public mtd waitForReadiness(timeout: Time.Duration)->bool fail => try .ready.waitFor(timeout)
-    public mtd waitForRecording() => .work.wait()
+    public mtd waitForRecording()->void => .work.wait()
     public mtd const isRecording()->bool => .work.isPending()
 }
 

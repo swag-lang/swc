@@ -232,6 +232,7 @@ impl ViewerWindow
     {
         try registerFileIndexCommands(catalog)
         try .registerIndexRestartCommand(catalog)
+        try .registerDriverCacheCommand(catalog)
         try .registerLocationCommands(catalog)
         try .registerDocumentCommands(catalog)
         if .isExploring()

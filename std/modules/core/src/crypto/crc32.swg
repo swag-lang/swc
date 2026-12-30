@@ -601,7 +601,7 @@ public impl Crc32
     }
 
     // Returns the checksum accumulated since construction or the latest [[reset]].
-    mtd value() => .currentValue
+    mtd value()->u32 => .currentValue
 
     // Computes the CRC-32 checksum of `buffer` in one operation.
     #[Swag.ConstExpr]

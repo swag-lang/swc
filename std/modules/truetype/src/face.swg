@@ -910,7 +910,7 @@ public impl Face
     // the bitmap empty. The loaded advances are retained.
     // The result is stored in [[TrueType.GlyphSlot.bitmap]] and replaces any
     // previous bitmap from this face.
-    mtd renderGlyph() fail
+    mtd renderGlyph()->void fail
         where ends .glyph
         where ends .raster => try renderCurrentOutline(me, allowEmbeddedBitmap: true)
 
@@ -969,7 +969,7 @@ public impl Face
     //
     // `spread` is the pixel distance mapped across the field transition and is
     // clamped to 1 through 64. The result uses [[TrueType.PixelMode.Gray]].
-    mtd renderGlyphSdf(spread: u32 = 8) fail
+    mtd renderGlyphSdf(spread: u32 = 8)->void fail
         where ends .raster
         where ends .glyph => try renderCurrentOutlineSdf(me, spread)
 
@@ -978,7 +978,7 @@ public impl Face
     // `spread` is clamped to 1 through 64. The resulting four-byte pixels store
     // the multi-channel field in RGB and a true signed distance in alpha; the
     // bitmap reports [[TrueType.PixelMode.Rgba]].
-    mtd renderGlyphMsdf(spread: u32 = 8) fail
+    mtd renderGlyphMsdf(spread: u32 = 8)->void fail
         where ends .raster
         where ends .glyph
         where waits => try renderCurrentOutlineMsdf(me, spread)

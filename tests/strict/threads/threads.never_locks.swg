@@ -17,7 +17,7 @@ func takesOne()
     g_Count += 1
 }
 
-func callsOneThatDoes() => tellsIt()     // swc-expected-error {{strict_err_effect}}
+func callsOneThatDoes()->void => tellsIt()     // swc-expected-error {{strict_err_effect}}
 
 private func isPrivate()
 {
@@ -25,7 +25,7 @@ private func isPrivate()
     g_Count += 1
 }
 
-func runsAnything(work: func()) => work()     // swc-expected-error {{strict_err_effect}}
+func runsAnything(work: func())->void => work()     // swc-expected-error {{strict_err_effect}}
 
 // Right.
 func isSmall(value: u32)->bool => value < 10

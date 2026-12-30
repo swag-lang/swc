@@ -263,7 +263,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
     let vertexBits = bits & (ShaderKey.PrimitiveMask | (3_u64 << ShaderKey.AlphaShift)) | visibility
     if pass == .VisibilityResolve
     {
-        result.vertex   = VisibilityTiles.PlaceTileSwag
+        result.vertex   = VisibilityTiles.PlaceTileSwag.wholeText()
         result.fragment = swagStage(entry, [surface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [bits, options])
         return result
     }

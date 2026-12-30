@@ -21,7 +21,7 @@ impl IDevice for VulkanDevice
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
         => try .createDeviceBuffer(desc, data)
 
-    mtd impl destroyBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: false)
+    mtd impl destroyBuffer(buffer: BufferHandle)->void => .retireBuffer(buffer, tracked: false)
 
     mtd impl mapBuffer(buffer: BufferHandle)->[..] u8 fail
     {
@@ -453,8 +453,9 @@ impl IDevice for VulkanDevice
         }
 
         var state          = try .pipelineState(desc)
-        let vertexStage    = try requiredStage(desc.shaders.vertex)
-        let fragmentStage  = try requiredStage(desc.shaders.fragment)
+        var vertexText, fragmentText, baseVertexText, baseFragmentText: String
+        let vertexStage    = wholeStage(try requiredStage(desc.shaders.vertex), ref vertexText)
+        let fragmentStage  = wholeStage(try requiredStage(desc.shaders.fragment), ref fragmentText)
         let vertexSource   = stageRequest(vertexStage, .Vertex, "vertex")
         let fragmentSource = stageRequest(fragmentStage, .Fragment, "fragment")
 
@@ -478,8 +479,8 @@ impl IDevice for VulkanDevice
         var cooking     = false
         if not vertex.found or not fragment.found
         {
-            let baseVertexSource   = stageRequest(desc.fallback.vertex, .Vertex, "fallback-vertex")
-            let baseFragmentSource = stageRequest(desc.fallback.fragment, .Fragment, "fallback-fragment")
+            let baseVertexSource   = stageRequest(wholeStage(desc.fallback.vertex, ref baseVertexText), .Vertex, "fallback-vertex")
+            let baseFragmentSource = stageRequest(wholeStage(desc.fallback.fragment, ref baseFragmentText), .Fragment, "fallback-fragment")
             var baseVertex, baseFragment: StageLookup
             if localFirst
             {
@@ -1145,14 +1146,15 @@ internal impl VulkanDevice
         let cookingWork = .beginPipelineWork("Create mesh pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
         let state = try .pipelineState(desc)
+        var taskText, meshText, fragmentText: String
         var task: StageWords
         if not desc.shaders.task.isEmpty()
         {
-            task = try .loadStage(stageRequest(try .requiredMeshStage(desc.shaders.task), .Task, "task"), desc.shaders.name)
+            task = try .loadStage(stageRequest(wholeStage(try .requiredMeshStage(desc.shaders.task), ref taskText), .Task, "task"), desc.shaders.name)
         }
 
-        var mesh     = try .loadStage(stageRequest(try .requiredMeshStage(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
-        var fragment = try .loadStage(stageRequest(try requiredStage(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
+        var mesh     = try .loadStage(stageRequest(wholeStage(try .requiredMeshStage(desc.shaders.mesh), ref meshText), .Mesh, "mesh"), desc.shaders.name)
+        var fragment = try .loadStage(stageRequest(wholeStage(try requiredStage(desc.shaders.fragment), ref fragmentText), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
         return .trackShaders(try .addPipeline(#move pipeline), desc.shaders)
     }
@@ -1256,7 +1258,7 @@ internal impl VulkanDevice
     }
 
     // Releases a buffer and lets a residency budget query when its native memory is reclaimed.
-    public mtd destroyTrackedBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: true)
+    public mtd destroyTrackedBuffer(buffer: BufferHandle)->void => .retireBuffer(buffer, tracked: true)
 
     // Reports whether a buffer released by [[destroyTrackedBuffer]] still holds native memory.
     public mtd const bufferAwaitingRetirement(buffer: BufferHandle)->bool => .trackedRetirements.contains(buffer.id)
@@ -2120,8 +2122,8 @@ impl IStorageTextureLayers for VulkanDevice
 impl IPipelinePreparation for VulkanDevice
 {
     mtd impl canCookStage()->bool => .shaderStore()?.canCookStage() orelse false
-    mtd impl prepareGraphics(desc: PipelineDesc) => .preparePipeline(desc)
-    mtd impl prepareCompute(desc: ComputePipelineDesc) => .prepareComputePipeline(desc)
+    mtd impl prepareGraphics(desc: PipelineDesc)->void => .preparePipeline(desc)
+    mtd impl prepareCompute(desc: ComputePipelineDesc)->void => .prepareComputePipeline(desc)
 }
 
 impl IPipelineAdoption for VulkanDevice

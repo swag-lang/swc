@@ -2267,10 +2267,10 @@ impl PdfView
     }
 
     // Turns every page one quarter turn clockwise, as [[Gui.PdfView.setRotation]] does.
-    mtd rotateRight() => .setRotation(.rotation + 1)
+    mtd rotateRight()->void => .setRotation(.rotation + 1)
 
     // Turns every page one quarter turn counter-clockwise, as [[Gui.PdfView.setRotation]] does.
-    mtd rotateLeft() => .setRotation(.rotation + 3)
+    mtd rotateLeft()->void => .setRotation(.rotation + 3)
 
     // Stops the work in progress on the decoded pages and releases them.
     internal mtd releasePages()

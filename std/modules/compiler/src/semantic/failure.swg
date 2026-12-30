@@ -569,16 +569,14 @@ private func errorType(program: *Program)->TypeId => libraryType(program, progra
 func knownErrorType(program: *Program)->TypeId
     where ends program.names
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]
+    let known = ref program.symbols[librarySymbol(program, program.hasRuntime ? "__Failure" : "Error")]
     return known.state == .Done ? known.type : Native.Invalid
 }
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let id    = program.find(space, program.names.intern(name))
+    let id = librarySymbol(program, name)
     resolveSymbol(program, id)
     completeType(program, program.symbols[id].type)
     return program.symbols[id].type
@@ -588,8 +586,7 @@ func libraryType(program: *Program, name: string)->TypeId
 func callLibrary(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let index   = program.symbols[program.find(space, program.names.intern(name))].index
+    let index   = program.symbols[librarySymbol(program, name)].index
     resolveSignature(program, index)
     return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }
@@ -677,7 +674,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
         else
         {
-            result = body.isAggregate(value.type) ? body.addStorage(value.type) : newRegister(body, value.type)
+            result = newResult(body, value.type)
             discard give(body, result, value, guard.operand)
         }
     }
@@ -700,12 +697,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let built      = setAside(body, started)
     let successEnd = isFallback ? builder.addBlock() : after
-    discard keepCaught(body, target, false)
-    builder.jump(successEnd)
-    let passed = saveFacts(body)
-    restoreFacts(body, ref facts)
-    forgetChanged(body, guard.operand)
-    builder.begin(onFail)
+    let passed     = beginFailure(body, target, successEnd, onFail, ref facts, guard.operand)
     if guard.word != .KwdCatch
     {
         stopWithError(body, state, node)
@@ -907,12 +899,7 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     body.failures = failures
     let isDead = builder.isDead
-    discard keepCaught(body, target, false)
-    builder.jump(after)
-    let passed = saveFacts(body)
-    restoreFacts(body, ref facts)
-    forgetChanged(body, guard.operand)
-    builder.begin(onFail)
+    let passed = beginFailure(body, target, after, onFail, ref facts, guard.operand)
     if guard.word != .KwdCatch
     {
         stopWithError(body, state, node)
@@ -1010,6 +997,19 @@ private func holdCaught(body: *Body, guard: *const Guard, target: ErrorTarget, s
     }
 
     return held
+}
+
+// Ends the code of a guard that did not fail, which goes to `after`, and begins the one that runs when it did. Returns what the first one
+// knows, while the second one only knows `facts`, which were known before the operand.
+private func beginFailure(body: *Body, target: ErrorTarget, after, onFail: u32, facts: *const FactSet, operand: NodeId)->FactSet
+{
+    discard keepCaught(body, target, false)
+    body.builder.jump(after)
+    let passed = saveFacts(body)
+    restoreFacts(body, facts)
+    forgetChanged(body, operand)
+    body.builder.begin(onFail)
+    return passed
 }
 
 // Gives the variable that `into` names the error of a guard that just ended, or none without a failure.

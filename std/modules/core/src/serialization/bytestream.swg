@@ -130,7 +130,7 @@ public impl ByteStream
     // Writes the bytes of `slice` and advances past them.
     //
     // `slice` may borrow from the destination.
-    mtd writeBytes(slice: [..] const u8)
+    mtd writeBytes(slice: [..] const u8)->void
         where ends .writeBuffer.buffer => .writeSegment(slice, sized: false)
 
     // Reads a value of type `T` laid out as the host stores it, and advances past it.

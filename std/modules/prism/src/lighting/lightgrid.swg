@@ -346,7 +346,7 @@ impl LightGrid
     // Builds the cluster lists of the lights of `world` seen from `view`.
     //
     // Replaces the shadow views of the previous build.
-    mtd build(world: *const RenderWorld, view: LightView) => .buildWithSun(world, view, {})
+    mtd build(world: *const RenderWorld, view: LightView)->void => .buildWithSun(world, view, {})
 
     // With `onGpu`, the build stops at the screen rectangles of the lights in each slice, and the
     // passes of [[LightGrid.recordClusters]] list them on the GPU after the upload.
@@ -1096,9 +1096,9 @@ internal impl LightGrid
     // Returns the stage of a pass.
     func clusterShaders(pass: u32)->ShaderSources
     {
-        const Swags: [ClusterPassCount] string = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
-                                                  #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
-                                                  #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
+        const Swags: [ClusterPassCount] StageSource = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
+                                                       #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
+                                                       #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
         return {compute: Swags[pass], name: "lightclusters.comp"}
     }
 

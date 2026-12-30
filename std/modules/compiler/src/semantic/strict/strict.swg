@@ -70,6 +70,13 @@ func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
     return program.placeOf(function.info.unit, node)
 }
 
+// Returns a finding at an instruction of a function, whose values are for the caller to give.
+func findingAt(function: *const StrictFunction, at: u32, id: DiagnosticId)->StrictFinding
+{
+    let place = strictPlace(function, at)
+    return StrictFinding{unit: place.unit, start: place.start, length: place.length, id: id}
+}
+
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {
@@ -656,7 +663,7 @@ private func checkAgain(program: *const Program, founds: *Array!{StrictFound}, u
 }
 
 // Returns what the checkers read of a function.
-private func functionOf(program: *const Program, signatures: *StrictSignatures, index: u32, effects: *const ThreadEffects)->StrictFunction
+private func functionOf(program: *const Program, signatures: *const StrictSignatures, index: u32, effects: *const ThreadEffects)->StrictFunction
 {
     let info = program.functions.opIndexPtr(index)
     return StrictFunction{
@@ -826,14 +833,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
         }
 
         lends.clear()
-        let function = StrictFunction{
-            program: program,
-            signatures: signatures,
-            index: index,
-            info: info,
-            code: ref program.module.functions[info.target],
-            marks: program.marksOf(info.target),
-            effects: effects}
+        let function = functionOf(program, signatures, index, effects)
         checker.readLends(ref function, ref lends)
         effects.setLends(index, ref lends)
         effects.leaveOwnLocks(program, index, ref checker)

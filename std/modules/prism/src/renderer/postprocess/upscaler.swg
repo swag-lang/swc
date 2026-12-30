@@ -67,9 +67,9 @@ impl Upscaler
     const SharpenSource = #run swagFile("sharpen.swg", #include("shaders/sharpen.swg"))
 
     private const SwagUpscale  = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
-    private const TemporalSwag = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
-    private const SpatialSwag  = #run kept(swagStage("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale]))
-    private const SharpenSwag  = #run kept(swagStage("sharpenScene", [SwagCommon, SharpenSource]))
+    private const TemporalSwag = #run stageOf("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale])
+    private const SpatialSwag  = #run stageOf("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale])
+    private const SharpenSwag  = #run stageOf("sharpenScene", [SwagCommon, SharpenSource])
 
     // Reports whether a device with `features` runs the upscalers.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)

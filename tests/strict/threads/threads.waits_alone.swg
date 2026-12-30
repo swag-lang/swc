@@ -32,7 +32,7 @@ func waitForAll(queue: *Queue)
 }
 
 // Right.
-func waitsToo(queue: *Queue) where waits => waitForAll(queue)
+func waitsToo(queue: *Queue)->void where waits => waitForAll(queue)
 
 // Right.
 func waitsAtTheEnd(queue: *Queue, count: u32)

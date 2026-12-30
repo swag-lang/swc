@@ -530,7 +530,7 @@ impl Hud
 
 impl IEmitter for Hud
 {
-    mtd impl emit(context: *const OverlayContext, writer: *Writer) => .emitAt(context, writer, Time.monotonicMilliseconds())
+    mtd impl emit(context: *const OverlayContext, writer: *Writer)->void => .emitAt(context, writer, Time.monotonicMilliseconds())
 }
 
 internal impl Hud

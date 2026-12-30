@@ -323,20 +323,7 @@ private impl ValueAnalyzer
         var row = .rowOf[block]
         if row == NoValue
         {
-            if .freeRows.isEmpty()
-            {
-                row       = .rowCount
-                .rowCount += 1
-                if .rows.count < .rowCount
-                {
-                    .rows.resize(.rowCount)
-                }
-            }
-            else
-            {
-                row = .freeRows.popBack()
-            }
-
+            row           = takeRow(ref .rows, ref .freeRows, ref .rowCount)
             .rowOf[block] = row
             .isChanged    = .isChanged or .keepsRow(block)
             let entries = ref .rows[row]
@@ -1055,4 +1042,22 @@ private impl ValueAnalyzer
         let isDecided = isAddress and (inst.op == .Eq or inst.op == .Ne)
         .setFact(inst.dst, isDecided ? knownFact(inst.op == .Ne ? 1 : 0) : {})
     }
+}
+
+// Returns a row that no block uses: one that was given back, or the one after the `count` first ones.
+func takeRow!{T}(rows: *Array!{T}, freeRows: *Array!{u32}, count: *u32)->u32
+{
+    if not freeRows.isEmpty()
+    {
+        return freeRows.popBack()
+    }
+
+    let row = deref count
+    deref count += 1
+    if rows.count < deref count
+    {
+        rows.resize(deref count)
+    }
+
+    return row
 }

@@ -433,6 +433,9 @@ no code for the panes that a ray goes through, and one whose surfaces all stop t
 only embeds the widest stage: the text of another one has other arguments on its first line, and is made when its pipeline is. While
 that pipeline compiles, a wider one gives the same image, and a narrower one sees new panes as surfaces for some frames.
 
+A stage of Prism holds its first line and refers to its files: `stageOf` of `swagshader.swg` makes one. The same files serve many
+stages, and copies of them would take 14 MB in the program instead of 1.3 MB.
+
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
 

@@ -81,7 +81,7 @@ func lowerShaderLink(body: *Body, node, vertex, fragment, pushType: NodeId)->Ope
         return fs
     }
 
-    let space = program.find(runtimeScope(program), program.names.intern("Shader"))
+    let space = runtimeSymbol(program, "Shader")
     let id    = program.find(space, program.names.intern("LinkedStages"))
     if id == 0
     {
@@ -381,20 +381,22 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         return
     }
 
-    var lowered = lowerSources(sources, {
-        arch: .SpirV,
-        shaders: places.toSlice(),
-        modules: options.modules,
-        config: options.config,
-        configuration: options.configuration,
-        tags: options.tags,
-        cpu: options.cpu,
-        system: options.system,
-        workers: options.workers,
-        canStop: options.canStop,
-        contractsFloats: options.contractsFloats,
-        hasTests: false,
-        skipsValues: true})
+    var lowered = lowerDevice(sources,
+                              {
+                                  arch: .SpirV,
+                                  shaders: places.toSlice(),
+                                  modules: options.modules,
+                                  config: options.config,
+                                  configuration: options.configuration,
+                                  tags: options.tags,
+                                  cpu: options.cpu,
+                                  system: options.system,
+                                  workers: options.workers,
+                                  canStop: options.canStop,
+                                  contractsFloats: options.contractsFloats,
+                                  hasTests: false,
+                                  skipsValues: true},
+                              program.parts)
     if lowered.errorCount != 0
     {
         return

@@ -719,7 +719,7 @@ impl ShallowWater
     // Advances numerical time with as many stable substeps as needed, including any
     // time queued by [[Prism.ShallowWater.advanceFrame]]. Resets display interpolation.
     // Fails before advancing for a negative or nonfinite duration.
-    mtd advance(seconds: f64) fail => try .advanceWithBudget(seconds, null)
+    mtd advance(seconds: f64)->void fail => try .advanceWithBudget(seconds, null)
 
     internal mtd advanceWithBudget(seconds: f64, budget: maybe *ShallowWaterBudget) fail
     {

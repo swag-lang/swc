@@ -236,7 +236,7 @@ impl GpuParticleSystem
     }
 
     // Releases the storage and pipeline while the device is live, also done at scope exit.
-    mtd release() => .opDrop()
+    mtd release()->void => .opDrop()
 
     mtd opDrop()
     {
@@ -315,10 +315,10 @@ internal const GpuParticleWindSource = #run swagFile("windfield.swg", #include("
 internal const ParticleRecordSource  = #run swagFile("particlerecord.swg", #include("shaders/particlerecord.swg"))
 internal const GpuParticleSource     = #run swagFile("gpuparticles.swg", #include("shaders/gpuparticles.swg"))
 internal const GpuParticleDispatchOffset = cast(u64, Shading.GpuParticleDispatchWord) * #sizeof(u32)
-private const GpuParticleResetSource = #run kept(swagStage("resetGpuParticlePool", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-private const GpuParticleStepSource  = #run kept(swagStage("stepGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+private const GpuParticleResetSource     = #run stageOf("resetGpuParticlePool", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
+private const GpuParticleStepSource      = #run stageOf("stepGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
 
-internal func gpuParticlePipeline(device: IDevice, source, name: string, pushBytes: u32)->PipelineHandle fail
+internal func gpuParticlePipeline(device: IDevice, source: StageSource, name: string, pushBytes: u32)->PipelineHandle fail
 {
     return try device.createComputePipeline({shaders: {compute: source, name: name}, pushConstantBytes: pushBytes})
 }

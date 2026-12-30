@@ -100,6 +100,14 @@ private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expect
     return true
 }
 
+// Returns the type of the field `name` of the receiver, or `Native.Invalid`.
+private func receiverFieldType(body: *const Body, name: NameId)->TypeId
+{
+    let types = ref body.program.types
+    let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
+    return field == NoValue ? Native.Invalid : types.fields[field].type
+}
+
 // Returns the type of a part of the receiver or of a `let` variable that names and indices reach without following an
 // address, or `Native.Invalid`.
 //
@@ -127,13 +135,10 @@ private func partByName(body: *Body, node: NodeId, isWhole: bool, isComputed = f
             return isFixed ? Native.Invalid : local.value.type
         }
 
-        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
-        return field == NoValue ? Native.Invalid : types.fields[field].type
+        return receiverFieldType(body, name)
 
     case .AutoMemberAccessExpr:
-        let name  = body.nameOf(tree.child(node, Slot.AutoMemberAccessExpr.Name))
-        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
-        return field == NoValue ? Native.Invalid : types.fields[field].type
+        return receiverFieldType(body, body.nameOf(tree.child(node, Slot.AutoMemberAccessExpr.Name)))
 
     case .MemberAccessExpr:
         let name = tree.child(node, Slot.MemberAccessExpr.Name)
@@ -331,7 +336,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
-        if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+        if mayBeNull(record, value)
         {
             return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }
@@ -2053,8 +2058,7 @@ private func compareData(body: *Body, left, right: Operand)->Operand
         for i in layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
-            let index = left.type == right.type ? layout.firstField + i : findField(ref program.types, program.types.structOf(right.type), field.name)
-            let other = deref ref program.types.fields[index]
+            let other = sameField(program, left.type, right.type, layout.firstField + i)
             if not isCompared(program, field)
             {
                 continue
@@ -2072,6 +2076,13 @@ private func compareData(body: *Body, left, right: Operand)->Operand
     default:
         return Operand.error()
     }
+}
+
+// Returns the field of `right` that has the name of the field number `index` of all, which is one of `left`.
+private func sameField(program: *const Program, left, right: TypeId, index: u32)->Field
+{
+    let types = ref program.types
+    return types.fields[left == right ? index : findField(types, types.structOf(right), types.fields[index].name)]
 }
 
 func compareKnown(body: *Body, left, right: Operand)->Operand
@@ -2140,8 +2151,7 @@ func equalValues(body: *Body, left, right: Operand)->IrValue
         for i in layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
-            let index = left.type == right.type ? layout.firstField + i : findField(ref program.types, program.types.structOf(right.type), field.name)
-            let other = deref ref program.types.fields[index]
+            let other = sameField(program, left.type, right.type, layout.firstField + i)
             if not isCompared(program, field)
             {
                 continue

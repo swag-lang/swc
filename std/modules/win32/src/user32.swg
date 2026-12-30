@@ -521,8 +521,8 @@ const SW_SHOWDEFAULT     = 10
 const SW_FORCEMINIMIZE   = 11
 const SW_MAX             = 11
 
-func MAKEINTRESOURCEA(val: s32) => cast(LPCSTR, cast(u64, val))
-func MAKEINTRESOURCEW(val: s32) => cast(LPCWSTR, cast(u64, val))
+func MAKEINTRESOURCEA(val: s32)->maybe [*] const u8 => cast(LPCSTR, cast(u64, val))
+func MAKEINTRESOURCEW(val: s32)->maybe [*] const u16 => cast(LPCWSTR, cast(u64, val))
 
 const WHEEL_DELTA = 120
 

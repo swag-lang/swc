@@ -601,11 +601,8 @@ private impl TurnChecker
         if isWrite and function.effects.isRunByMany(function.index)
         {
             // Several tasks can have one closure, and with it its own copy of a value.
-            let place = .origins.places.placeOf(address)
-            let isOwn = place.root == .Value and
-                        place.index + 1 == function.code.paramCount and
-                        .origins.definitionOf(place.index) == NoValue
-            let capture = isOwn ? captureAt(function, place.offset + offset) : null
+            let place   = .origins.places.placeOf(address)
+            let capture = .isInClosure(place) ? captureAt(function, place.offset + offset) : null
             if capture
             {
                 form = {capture: capture.offset, isStorage: true}
@@ -965,16 +962,21 @@ private impl TurnChecker
         }
     }
 
+    // Returns whether a place is in the closure that the function received.
+    mtd const isInClosure(place: ThreadPlace)->bool
+    {
+        return place.root == .Value and
+               place.index + 1 == .function!.code.paramCount and
+               .origins.definitionOf(place.index) == NoValue
+    }
+
     // Returns the captured value that a splitter is, by its place among the captured ones, or `NoValue`.
     mtd const holderOf(address: IrValue)->u32
     {
         // It is in the closure, or the closure has its address.
         let function = unwrap .function
         let place    = .origins.places.placeOf(address)
-        let isOwn    = place.root == .Value and
-                       place.index + 1 == function.code.paramCount and
-                       .origins.definitionOf(place.index) == NoValue
-        if isOwn
+        if .isInClosure(place)
         {
             let capture = captureAt(function, place.offset)
             return capture != null and capture.offset == place.offset and not capture.isAddress ? cast(u32, place.offset) : NoValue
@@ -987,10 +989,7 @@ private impl TurnChecker
         }
 
         let base = .origins.places.placeOf(function.code.code[from].a).at(function.code.code[from].imm)
-        let isIn = base.root == .Value and
-                   base.index + 1 == function.code.paramCount and
-                   .origins.definitionOf(base.index) == NoValue
-        return isIn ? cast(u32, base.offset) : NoValue
+        return .isInClosure(base) ? cast(u32, base.offset) : NoValue
     }
 
     // Finds what an address that a variable of the turn holds leads to: a part of a splitter, or anything.

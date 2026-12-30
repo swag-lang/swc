@@ -7,26 +7,26 @@ using Swag
 #[Inline, ConstExpr]
 {
     // Returns whether `c` is an ASCII byte, below 0x80.
-    func isAscii(c: u8) => c <= 0x7F
+    func isAscii(c: u8)->bool => c <= 0x7F
 
     // Returns whether `c` is a decimal digit, '0' to '9'.
     //
     // These are the only Latin-1 characters of the Unicode decimal digit category, so a parser can
     // take `c - '0'` as the digit value.
-    func isDigit(c: u8)
+    func isDigit(c: u8)->bool
         where never writes => c >= '0' and c <= '9'
 
     // Returns whether `c` is a Latin-1 number.
     //
     // Besides the decimal digits, Latin-1 counts the superscripts U+00B2, U+00B3 and U+00B9 and
     // the fractions U+00BC to U+00BE, which have no decimal value.
-    func isNumber(c: u8) => cast(bool, (CharProperties[c] & .Digit))
+    func isNumber(c: u8)->bool => cast(bool, (CharProperties[c] & .Digit))
 
     // Returns whether `c` is a binary digit, '0' or '1'.
-    func isBinDigit(c: u8) => cast(bool, (CharProperties[c] & .BinDigit))
+    func isBinDigit(c: u8)->bool => cast(bool, (CharProperties[c] & .BinDigit))
 
     // Returns whether `c` is a hexadecimal digit: '0' to '9', 'a' to 'f' or 'A' to 'F'.
-    func isHexDigit(c: u8) => cast(bool, (CharProperties[c] & .HexDigit))
+    func isHexDigit(c: u8)->bool => cast(bool, (CharProperties[c] & .HexDigit))
 
     // Returns the value of the hexadecimal digit `c`, or 0xFF when it is not one.
     func hexValue(c: u8)->u8
@@ -40,40 +40,40 @@ using Swag
     }
 
     // Returns whether `c` is a Latin-1 upper-case letter.
-    func isUpper(c: u8) => cast(bool, (CharProperties[c] & .Upper))
+    func isUpper(c: u8)->bool => cast(bool, (CharProperties[c] & .Upper))
 
     // Returns whether `c` is a Latin-1 lower-case letter.
-    func isLower(c: u8) => cast(bool, (CharProperties[c] & .Lower))
+    func isLower(c: u8)->bool => cast(bool, (CharProperties[c] & .Lower))
 
     // Returns whether `c` is a Latin-1 punctuation character.
-    func isPunctuation(c: u8) => cast(bool, (CharProperties[c] & .Punctuation))
+    func isPunctuation(c: u8)->bool => cast(bool, (CharProperties[c] & .Punctuation))
 
     // Returns whether `c` is a Latin-1 letter.
-    func isLetter(c: u8) => cast(bool, (CharProperties[c] & .Letter))
+    func isLetter(c: u8)->bool => cast(bool, (CharProperties[c] & .Letter))
 
     // Returns whether `c` is a Latin-1 letter or digit.
-    func isLetterOrDigit(c: u8) => cast(bool, (CharProperties[c] & (.Letter | .Digit)))
+    func isLetterOrDigit(c: u8)->bool => cast(bool, (CharProperties[c] & (.Letter | .Digit)))
 
     // Returns whether `c` is one of the 62 ASCII letters and digits.
-    func isAsciiLetterOrDigit(c: u8) => isAscii(c) and isLetterOrDigit(c)
+    func isAsciiLetterOrDigit(c: u8)->bool => isAscii(c) and isLetterOrDigit(c)
 
     // Returns whether `c` is Latin-1 white space.
     //
     // That is a tab, a line feed, a vertical tab, a form feed, a carriage return, a space,
     // U+0085 or U+00A0.
-    func isSpace(c: u8) => cast(bool, (CharProperties[c] & .Spacing))
+    func isSpace(c: u8)->bool => cast(bool, (CharProperties[c] & .Spacing))
 
     // Returns whether `c` is a Latin-1 control character.
-    func isControl(c: u8) => cast(bool, (CharProperties[c] & .Control))
+    func isControl(c: u8)->bool => cast(bool, (CharProperties[c] & .Control))
 
     // Returns whether `c` is a Latin-1 symbol, such as a currency or mathematical sign.
-    func isSymbol(c: u8) => cast(bool, (CharProperties[c] & .Symbol))
+    func isSymbol(c: u8)->bool => cast(bool, (CharProperties[c] & .Symbol))
 
     // Returns whether `c` is a word character: a Latin-1 letter or digit, or '_'.
-    func isWord(c: u8) => isLetter(c) or isDigit(c) or c == '_'
+    func isWord(c: u8)->bool => isLetter(c) or isDigit(c) or c == '_'
 
     // Returns the lowercase Latin-1 byte, preserving bytes with no lowercase mapping.
-    func toLower(c: u8) => isUpper(c) ? (c | 0x20_u8) : c
+    func toLower(c: u8)->u8 => isUpper(c) ? (c | 0x20_u8) : c
 
     // Returns the uppercase Latin-1 byte, preserving bytes with no uppercase mapping.
     func toUpper(c: u8)->u8

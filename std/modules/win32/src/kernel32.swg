@@ -250,7 +250,7 @@ const FORMAT_MESSAGE_MAX_WIDTH_MASK  = 0x000000FF
 
 const LANG_ENGLISH    = 0x09
 const SUBLANG_DEFAULT = 0x01
-func MAKELANGID(p, s: WORD) => (s << 10) | p
+func MAKELANGID(p, s: WORD)->u16 => (s << 10) | p
 
 const WAIT_OBJECT_0      = 0x00000000
 const WAIT_ABANDONED     = 0x00000080
@@ -266,8 +266,8 @@ const THREAD_PRIORITY_ABOVE_NORMAL = 1
 const THREAD_PRIORITY_HIGHEST      = 2
 const THREAD_PRIORITY_ERROR_RETURN = 0x7FFFFFFF
 
-func LOWORD(l: u64) => cast(u32, (l & 0xFFFF))
-func HIWORD(l: u64) => cast(u32, ((l >> 16) & 0xFFFF))
+func LOWORD(l: u64)->u32 => cast(u32, (l & 0xFFFF))
+func HIWORD(l: u64)->u32 => cast(u32, ((l >> 16) & 0xFFFF))
 
 alias SRWLOCK = maybe *void
 const SRWLOCK_INIT = cast(SRWLOCK, null)
@@ -782,6 +782,7 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func GetProcAddress(hModule: HMODULE, lpProcName: LPCSTR)->maybe *const void
         where result from hModule
     func GetCurrentProcess()->HANDLE
+    func GetProcessIoCounters(hProcess: HANDLE, lpIoCounters: *IO_COUNTERS)->BOOL
     func GetCurrentProcessId()->DWORD
     func GetModuleFileNameW(hModule: HMODULE, lpFilename: LPWSTR, nSize: DWORD)->DWORD
     func GetModuleHandleA(lpModuleName: LPCSTR)->HMODULE

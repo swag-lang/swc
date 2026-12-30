@@ -159,7 +159,7 @@ public impl IWnd for ScrollWnd
                                            options)
     }
 
-    mtd impl onDestroyEvent(_: *DestroyEvent) => .stopTimer(ref .restTimer)
+    mtd impl onDestroyEvent(_: *DestroyEvent)->void => .stopTimer(ref .restTimer)
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {

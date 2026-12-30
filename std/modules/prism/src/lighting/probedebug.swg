@@ -22,8 +22,8 @@ struct ProbeDebug
 impl ProbeDebug
 {
     private const SwagViews = #run swagFile("probedebug.swg", #include("shaders/probedebug.swg"))
-    private const PlaceSwag = #run kept(swagStage("placeProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
-    private const PaintSwag = #run kept(swagStage("paintProbeDebug", [SwagCommon, SwagProbes, SwagViews]))
+    private const PlaceSwag = #run stageOf("placeProbeDebug", [SwagCommon, SwagProbes, SwagViews])
+    private const PaintSwag = #run stageOf("paintProbeDebug", [SwagCommon, SwagProbes, SwagViews])
 
     // Fraction of a cascade's spacing a probe's sphere spans as its radius.
     const SphereRadius = 0.15_f32

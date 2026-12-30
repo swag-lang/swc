@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // A long sentence must not push the toast action outside its bounded pill.
 #test
@@ -51,4 +51,24 @@ using Swag, Core
     Swag.require(toast.position.bottom() == bounds.bottom() - metrics.toast_Bottom)
     toast.setPlacementBounds()
     Swag.require(toast.position == resting)
+}
+
+// A short detail does not cut a sentence that fits, and a long one leaves it most of the room.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 400)
+    let toast   = Toast.create(ref host.root)
+    let metrics = toast.themeMetrics()
+    let font    = toast.theme().createDefaultFont(metrics.toast_MessageSize, .Bold)
+    let mono    = toast.theme().createDefaultFontFs(metrics.defaultFontSize - 1)
+    let message = "The graphics cache slowed the start"
+    let words   = Painter.measureString(message, font).width
+    toast.show(message, "140 MB", .Warning, "Clear")
+    let status = toast.statusSize() + metrics.toast_Gap
+    let room   = toast.actionRect.x - metrics.toast_ActionGap - metrics.toast_Padding - status
+    Swag.require(words > room * 0.7 and toast.messageRoom(room, font, mono) >= words)
+
+    toast.show(message, "C:/a/long/folder/name/that/takes/more/than/its/share/of/the/line.txt")
+    Swag.require(toast.messageRoom(100, font, mono) == 70)
 }

@@ -186,11 +186,7 @@ func checkLifetimeFunction(program: *Program, index: u32)
                   info.generic == 0
     if not isRight or program.types.kindOf(info.receiver) != .Struct
     {
-        program.reportToken(info.unit, .SemaErrSpecOpSignature, symbol.token, {"tok", name})
-        program.reportToken(info.unit,
-                            .SemaNoteExpectedSignature,
-                            symbol.token,
-                            {"value", Format.toString("mtd %()", name)})
+        reportShape(program, info, name, Format.toString("mtd %()", name))
     }
 }
 

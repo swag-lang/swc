@@ -36,8 +36,8 @@ alias ConstF64 = Const!{f64}
 #[Swag.ConstExpr, Swag.Inline]
 {
     // Returns the sign of `x`: -1 when negative, 1 when positive, and 0 for zero.
-    func sign(x: f32) => cast(f32, (x > 0)) - cast(f32, (x < 0))
-    func sign(x: f64) => cast(f64, (x > 0)) - cast(f64, (x < 0))
+    func sign(x: f32)->f32 => cast(f32, (x > 0)) - cast(f32, (x < 0))
+    func sign(x: f64)->f64 => cast(f64, (x > 0)) - cast(f64, (x < 0))
 
     // Returns the magnitude of `x` carrying the sign of `y`.
     //
@@ -46,8 +46,8 @@ alias ConstF64 = Const!{f64}
     func copysign(x, y: f64)->f64 => cast #bit (f64, ((cast #bit (u64, x) & 0x7FFF_FFFF_FFFF_FFFF) | (cast #bit (u64, y) & 0x8000_0000_0000_0000)))
 
     // Returns `x` clamped to the range [0, 1].
-    func saturate(x: f32) => clamp(x, 0_f32, 1_f32)
-    func saturate(x: f64) => clamp(x, 0_f64, 1_f64)
+    func saturate(x: f32)->f32 => clamp(x, 0_f32, 1_f32)
+    func saturate(x: f64)->f64 => clamp(x, 0_f64, 1_f64)
 
     // Returns the linear interpolation from `x` to `y` at `factor`.
     //
@@ -187,15 +187,15 @@ alias ConstF64 = Const!{f64}
     //
     // It rises from 0 at 0 to 1 at 1 with a zero slope at both ends. `t` is not clamped; use
     // [[Core.Math.smoothstep]] to map and clamp a range first.
-    func interpHermite(t: f32) => t * t * (3 - 2 * t)
-    func interpHermite(t: f64) => t * t * (3 - 2 * t)
+    func interpHermite(t: f32)->f32 => t * t * (3 - 2 * t)
+    func interpHermite(t: f64)->f64 => t * t * (3 - 2 * t)
 
     // Returns the quintic easing `6t⁵ - 15t⁴ + 10t³` of `t`.
     //
     // It rises from 0 at 0 to 1 at 1 with zero slope and zero curvature at both ends. `t` is not
     // clamped.
-    func interpQuintic(t: f32) => t * t * t * (t * (t * 6 - 15) + 10)
-    func interpQuintic(t: f64) => t * t * t * (t * (t * 6 - 15) + 10)
+    func interpQuintic(t: f32)->f32 => t * t * t * (t * (t * 6 - 15) + 10)
+    func interpQuintic(t: f64)->f64 => t * t * t * (t * (t * 6 - 15) + 10)
 
     // Returns the fractional part of `x`, computed as `x - floor(x)`.
     //
@@ -258,28 +258,28 @@ alias ConstF64 = Const!{f64}
     }
 
     // Returns the angle `x`, given in radians, converted to degrees.
-    func toDegrees(x: f32) => x * 57.295779513082320876798154814105_f32
-    func toDegrees(x: f64) => x * (180_f64 / ConstF64.Pi)
+    func toDegrees(x: f32)->f32 => x * 57.295779513082320876798154814105_f32
+    func toDegrees(x: f64)->f64 => x * (180_f64 / ConstF64.Pi)
 
     // Returns the angle `x`, given in degrees, converted to radians.
-    func toRadians(x: f32) => x * 0.017453292519943295769236907684886_f32
-    func toRadians(x: f64) => x * (ConstF64.Pi / 180_f64)
+    func toRadians(x: f32)->f32 => x * 0.017453292519943295769236907684886_f32
+    func toRadians(x: f64)->f64 => x * (ConstF64.Pi / 180_f64)
 
     // Returns whether `x` is closer to zero than `eps`.
-    func isZeroEpsilon(x: f32, eps = ConstF32.Epsilon) => abs(x) < eps
-    func isZeroEpsilon(x: f64, eps = ConstF64.Epsilon) => abs(x) < eps
+    func isZeroEpsilon(x: f32, eps = ConstF32.Epsilon)->bool => abs(x) < eps
+    func isZeroEpsilon(x: f64, eps = ConstF64.Epsilon)->bool => abs(x) < eps
 
     // Returns whether `x` and `y` differ by less than `eps`.
     //
     // The tolerance is absolute, so it suits values of known magnitude rather than arbitrary ones.
-    func isEqualEpsilon(x, y: f32, eps = ConstF32.Epsilon) => abs(x - y) < eps
-    func isEqualEpsilon(x, y: f64, eps = ConstF64.Epsilon) => abs(x - y) < eps
+    func isEqualEpsilon(x, y: f32, eps = ConstF32.Epsilon)->bool => abs(x - y) < eps
+    func isEqualEpsilon(x, y: f64, eps = ConstF64.Epsilon)->bool => abs(x - y) < eps
 
     // Returns whether `x` is NaN.
     #[Swag.Safety(.NaN, false)]
-    func isNaN(x: f32) => x != x
+    func isNaN(x: f32)->bool => x != x
     #[Swag.Safety(.NaN, false)]
-    func isNaN(x: f64) => x != x
+    func isNaN(x: f64)->bool => x != x
 
     // Returns whether `value` is finite, neither infinite nor NaN.
     func isFinite(value: f32)->bool
@@ -348,88 +348,88 @@ alias ConstF64 = Const!{f64}
 #[Swag.ConstExpr, Swag.Inline]
 {
     // Returns the angle of the point (`x`, `y`) from the positive X axis, in radians within [-π, π].
-    func atan2(y, x: f32) => Swag.atan2(y, x)
-    func atan2(y, x: f64) => Swag.atan2(y, x)
+    func atan2(y, x: f32)->f32 => Swag.atan2(y, x)
+    func atan2(y, x: f64)->f64 => Swag.atan2(y, x)
 
     // Returns the square root of `x`.
-    func sqrt(x: f32) => Swag.sqrt(x)
-    func sqrt(x: f64) => Swag.sqrt(x)
+    func sqrt(x: f32)->f32 => Swag.sqrt(x)
+    func sqrt(x: f64)->f64 => Swag.sqrt(x)
 
     // Returns the sine of the angle `x`, in radians.
-    func sin(x: f32) => Swag.sin(x)
-    func sin(x: f64) => Swag.sin(x)
+    func sin(x: f32)->f32 => Swag.sin(x)
+    func sin(x: f64)->f64 => Swag.sin(x)
 
     // Returns the cosine of the angle `x`, in radians.
-    func cos(x: f32) => Swag.cos(x)
-    func cos(x: f64) => Swag.cos(x)
+    func cos(x: f32)->f32 => Swag.cos(x)
+    func cos(x: f64)->f64 => Swag.cos(x)
 
     // Returns the tangent of the angle `x`, in radians.
-    func tan(x: f32) => Swag.tan(x)
-    func tan(x: f64) => Swag.tan(x)
+    func tan(x: f32)->f32 => Swag.tan(x)
+    func tan(x: f64)->f64 => Swag.tan(x)
 
     // Returns the hyperbolic sine of `x`.
-    func sinh(x: f32) => Swag.sinh(x)
-    func sinh(x: f64) => Swag.sinh(x)
+    func sinh(x: f32)->f32 => Swag.sinh(x)
+    func sinh(x: f64)->f64 => Swag.sinh(x)
 
     // Returns the hyperbolic cosine of `x`.
-    func cosh(x: f32) => Swag.cosh(x)
-    func cosh(x: f64) => Swag.cosh(x)
+    func cosh(x: f32)->f32 => Swag.cosh(x)
+    func cosh(x: f64)->f64 => Swag.cosh(x)
 
     // Returns the hyperbolic tangent of `x`.
-    func tanh(x: f32) => Swag.tanh(x)
-    func tanh(x: f64) => Swag.tanh(x)
+    func tanh(x: f32)->f32 => Swag.tanh(x)
+    func tanh(x: f64)->f64 => Swag.tanh(x)
 
     // Returns the inverse hyperbolic sine of `x`.
-    func asinh(x: f32) => Swag.asinh(x)
-    func asinh(x: f64) => Swag.asinh(x)
+    func asinh(x: f32)->f32 => Swag.asinh(x)
+    func asinh(x: f64)->f64 => Swag.asinh(x)
 
     // Returns the inverse hyperbolic cosine of `x`, for `x` greater than or equal to one.
-    func acosh(x: f32) => Swag.acosh(x)
-    func acosh(x: f64) => Swag.acosh(x)
+    func acosh(x: f32)->f32 => Swag.acosh(x)
+    func acosh(x: f64)->f64 => Swag.acosh(x)
 
     // Returns the inverse hyperbolic tangent of `x`, for `x` in [-1, 1].
-    func atanh(x: f32) => Swag.atanh(x)
-    func atanh(x: f64) => Swag.atanh(x)
+    func atanh(x: f32)->f32 => Swag.atanh(x)
+    func atanh(x: f64)->f64 => Swag.atanh(x)
 
     // Returns the arc sine of `x`, in radians within [-π/2, π/2].
-    func asin(x: f32) => Swag.asin(x)
-    func asin(x: f64) => Swag.asin(x)
+    func asin(x: f32)->f32 => Swag.asin(x)
+    func asin(x: f64)->f64 => Swag.asin(x)
 
     // Returns the arc cosine of `x`, in radians within [0, π].
-    func acos(x: f32) => Swag.acos(x)
-    func acos(x: f64) => Swag.acos(x)
+    func acos(x: f32)->f32 => Swag.acos(x)
+    func acos(x: f64)->f64 => Swag.acos(x)
 
     // Returns the arc tangent of `x`, in radians within [-π/2, π/2].
-    func atan(x: f32) => Swag.atan(x)
-    func atan(x: f64) => Swag.atan(x)
+    func atan(x: f32)->f32 => Swag.atan(x)
+    func atan(x: f64)->f64 => Swag.atan(x)
 
     // Returns the natural logarithm of `x`.
-    func log(x: f32) => Swag.log(x)
-    func log(x: f64) => Swag.log(x)
+    func log(x: f32)->f32 => Swag.log(x)
+    func log(x: f64)->f64 => Swag.log(x)
 
     // Returns the base-two logarithm of `x`.
-    func log2(x: f32) => Swag.log2(x)
-    func log2(x: f64) => Swag.log2(x)
+    func log2(x: f32)->f32 => Swag.log2(x)
+    func log2(x: f64)->f64 => Swag.log2(x)
 
     // Returns the base-ten logarithm of `x`.
-    func log10(x: f32) => Swag.log10(x)
-    func log10(x: f64) => Swag.log10(x)
+    func log10(x: f32)->f32 => Swag.log10(x)
+    func log10(x: f64)->f64 => Swag.log10(x)
 
     // Returns `x` rounded down to an integer value.
-    func floor(x: f32) => Swag.floor(x)
-    func floor(x: f64) => Swag.floor(x)
+    func floor(x: f32)->f32 => Swag.floor(x)
+    func floor(x: f64)->f64 => Swag.floor(x)
 
     // Returns `x` rounded up to an integer value.
-    func ceil(x: f32) => Swag.ceil(x)
-    func ceil(x: f64) => Swag.ceil(x)
+    func ceil(x: f32)->f32 => Swag.ceil(x)
+    func ceil(x: f64)->f64 => Swag.ceil(x)
 
     // Returns `x` rounded toward zero to an integer value.
-    func trunc(x: f32) => Swag.trunc(x)
-    func trunc(x: f64) => Swag.trunc(x)
+    func trunc(x: f32)->f32 => Swag.trunc(x)
+    func trunc(x: f64)->f64 => Swag.trunc(x)
 
     // Returns `x` rounded to the nearest integer value, halfway cases away from zero.
-    func round(x: f32) => Swag.round(x)
-    func round(x: f64) => Swag.round(x)
+    func round(x: f32)->f32 => Swag.round(x)
+    func round(x: f64)->f64 => Swag.round(x)
 
     // Returns `x` rounded to the nearest integer value, halfway cases to even.
     func roundEven(x: f32)->f32
@@ -477,79 +477,79 @@ alias ConstF64 = Const!{f64}
     }
 
     // Returns `x` rounded down and converted to `s32`.
-    func floorS32(x: f32) => cast(s32, Swag.floor(x))
+    func floorS32(x: f32)->s32 => cast(s32, Swag.floor(x))
 
     // Returns `x` rounded down and converted to `s64`.
-    func floorS64(x: f64) => cast(s64, Swag.floor(x))
+    func floorS64(x: f64)->s64 => cast(s64, Swag.floor(x))
 
     // Returns `x` rounded up and converted to `s32`.
-    func ceilS32(x: f32) => cast(s32, Swag.ceil(x))
+    func ceilS32(x: f32)->s32 => cast(s32, Swag.ceil(x))
 
     // Returns `x` rounded up and converted to `s64`.
-    func ceilS64(x: f64) => cast(s64, Swag.ceil(x))
+    func ceilS64(x: f64)->s64 => cast(s64, Swag.ceil(x))
 
     // Returns `x` rounded toward zero and converted to `s32`.
-    func truncS32(x: f32) => cast(s32, Swag.trunc(x))
+    func truncS32(x: f32)->s32 => cast(s32, Swag.trunc(x))
 
     // Returns `x` rounded toward zero and converted to `s64`.
-    func truncS64(x: f64) => cast(s64, Swag.trunc(x))
+    func truncS64(x: f64)->s64 => cast(s64, Swag.trunc(x))
 
     // Returns `x` rounded to the nearest integer, halfway cases away from zero, and converted to `s32`.
-    func roundS32(x: f32) => cast(s32, Swag.round(x))
+    func roundS32(x: f32)->s32 => cast(s32, Swag.round(x))
 
     // Returns `x` rounded to the nearest integer, halfway cases away from zero, and converted to `s64`.
-    func roundS64(x: f64) => cast(s64, Swag.round(x))
+    func roundS64(x: f64)->s64 => cast(s64, Swag.round(x))
 
     // Returns the absolute value of `x`.
-    func abs(x: f32) => Swag.abs(x)
-    func abs(x: f64) => Swag.abs(x)
+    func abs(x: f32)->f32 => Swag.abs(x)
+    func abs(x: f64)->f64 => Swag.abs(x)
 
     // Returns the smaller of `x` and `y`.
-    func min(x, y: f32) => Swag.min(x, y)
-    func min(x, y: f64) => Swag.min(x, y)
+    func min(x, y: f32)->f32 => Swag.min(x, y)
+    func min(x, y: f64)->f64 => Swag.min(x, y)
 
     // Returns the larger of `x` and `y`.
-    func max(x, y: f32) => Swag.max(x, y)
-    func max(x, y: f64) => Swag.max(x, y)
+    func max(x, y: f32)->f32 => Swag.max(x, y)
+    func max(x, y: f64)->f64 => Swag.max(x, y)
 
     // Returns Euler's number raised to the power `x`.
-    func exp(x: f32) => Swag.exp(x)
-    func exp(x: f64) => Swag.exp(x)
+    func exp(x: f32)->f32 => Swag.exp(x)
+    func exp(x: f64)->f64 => Swag.exp(x)
 
     // Returns two raised to the power `x`.
-    func exp2(x: f32) => Swag.exp2(x)
-    func exp2(x: f64) => Swag.exp2(x)
+    func exp2(x: f32)->f32 => Swag.exp2(x)
+    func exp2(x: f64)->f64 => Swag.exp2(x)
 
     // Returns `x` raised to the power `y`.
-    func pow(x, y: f32) => Swag.pow(x, y)
-    func pow(x, y: f64) => Swag.pow(x, y)
+    func pow(x, y: f32)->f32 => Swag.pow(x, y)
+    func pow(x, y: f64)->f64 => Swag.pow(x, y)
 
     // Returns Euler's number raised to the power `x`, minus one, exact also for a small `x`.
-    func expm1(x: f32) => Swag.expm1(x)
-    func expm1(x: f64) => Swag.expm1(x)
+    func expm1(x: f32)->f32 => Swag.expm1(x)
+    func expm1(x: f64)->f64 => Swag.expm1(x)
 
     // Returns the natural logarithm of `1 + x`, exact also for a small `x`.
-    func log1p(x: f32) => Swag.log1p(x)
-    func log1p(x: f64) => Swag.log1p(x)
+    func log1p(x: f32)->f32 => Swag.log1p(x)
+    func log1p(x: f64)->f64 => Swag.log1p(x)
 
     // Returns the cube root of `x`, which has the sign of `x`.
-    func cbrt(x: f32) => Swag.cbrt(x)
-    func cbrt(x: f64) => Swag.cbrt(x)
+    func cbrt(x: f32)->f32 => Swag.cbrt(x)
+    func cbrt(x: f64)->f64 => Swag.cbrt(x)
 
     // Returns the square root of `x * x + y * y`, without the overflow of a square.
     //
     // The result is infinite when one number is, even if the other is NaN.
-    func hypot(x, y: f32) => Swag.hypot(x, y)
-    func hypot(x, y: f64) => Swag.hypot(x, y)
+    func hypot(x, y: f32)->f32 => Swag.hypot(x, y)
+    func hypot(x, y: f64)->f64 => Swag.hypot(x, y)
 
     // Returns `x * y + z`.
     //
     // The product rounds to the result type before the addition. Each operation keeps its
     // own rounding, even when the build enables floating-point contraction.
-    func mulAdd(x, y, z: f32) => Swag.mulAdd(x, y, z)
-    func mulAdd(x, y, z: f64) => Swag.mulAdd(x, y, z)
+    func mulAdd(x, y, z: f32)->f32 => Swag.mulAdd(x, y, z)
+    func mulAdd(x, y, z: f64)->f64 => Swag.mulAdd(x, y, z)
 
     // Returns `x * y + z` with one correctly rounded result.
-    func fma(x, y, z: f32) => Swag.fusedMulAdd(x, y, z)
-    func fma(x, y, z: f64) => Swag.fusedMulAdd(x, y, z)
+    func fma(x, y, z: f32)->f32 => Swag.fusedMulAdd(x, y, z)
+    func fma(x, y, z: f64)->f64 => Swag.fusedMulAdd(x, y, z)
 }

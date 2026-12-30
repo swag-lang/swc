@@ -953,15 +953,15 @@ impl IconButton
     }
 
     // Replaces the displayed icon.
-    mtd setIcon(icon: Icon)
+    mtd setIcon(icon: Icon)->void
         where .icon.imageList keeps icon
         where .icon keeps icon.imageList => .button.setIcon(icon)
 
     // Removes the displayed icon.
-    mtd clearIcon() => .button.clearIcon()
+    mtd clearIcon()->void => .button.clearIcon()
 
     // Overrides the icon draw size; zero preserves an axis from the icon descriptor.
-    mtd setIconSize(width, height: f32) => .button.setIconSize(width, height)
+    mtd setIconSize(width, height: f32)->void => .button.setIconSize(width, height)
 
     // Changes the icon tint; a transparent color restores the current theme color.
     mtd setIconColor(color: Color)

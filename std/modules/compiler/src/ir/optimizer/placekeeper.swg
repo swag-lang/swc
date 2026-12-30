@@ -132,19 +132,7 @@ private impl PlaceKeeper
         }
 
         // In a long loop, a store is over before the next load, and the registers are needed elsewhere.
-        for i in cast(u32, graph.loops.count)
-        {
-            if .sizes[i] > MaxSize
-            {
-                graph.closeAround(ref .isClosed, i)
-            }
-
-            let parent = graph.loops[i].parent
-            if parent != NoValue
-            {
-                .sizes[parent] += .sizes[i]
-            }
-        }
+        graph.closeLong(ref .isClosed, .sizes.toSlice(), MaxSize)
 
         .finder.prepare(function)
         for ref access in .accesses
@@ -331,12 +319,7 @@ private impl PlaceKeeper
 
 private func isSamePlace(a: PlaceAccess, b: *const PlaceAccess)->bool
 {
-    return a.place.isFixed and
-           b.place.isFixed and
-           a.place.object == b.place.object and
-           a.place.number == b.place.number and
-           a.place.offset == b.place.offset and
-           a.type == b.type
+    return a.place.isFixed and b.place.isFixed and a.place.isAt(ref b.place) and a.type == b.type
 }
 
 // The new code.

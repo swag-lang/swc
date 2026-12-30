@@ -37,7 +37,7 @@ struct KeptStage
 
 impl KeptStage
 {
-    func of(stage: StageSource)->KeptStage => {text: String.from(stage.text), code: stage.code}
+    func of(stage: StageSource)->KeptStage => {text: stage.wholeText(), code: stage.code}
 
     mtd const isEmpty()->bool => .code == null and .text.isEmpty()
 
@@ -53,6 +53,20 @@ impl KeptStage
         .text.clear()
         .code = null
     }
+}
+
+// Returns a stage whose text is in one piece. `storage` holds this text when the stage refers to files.
+func wholeStage(stage: StageSource, storage: *String)->StageSource
+    where result from stage or storage
+    where ends storage.buffer
+{
+    if stage.files.count == 0
+    {
+        return stage
+    }
+
+    deref storage = stage.wholeText()
+    return {text: storage.toString(), code: stage.code}
 }
 
 // Returns a stage that a pipeline needs.

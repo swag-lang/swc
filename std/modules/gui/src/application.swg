@@ -1738,13 +1738,13 @@ impl Application
     #[Swag.Inline]
     {
         // Returns a mutable borrow of the keyboard state.
-        mtd keyboardRef() => ref .keyboard
+        mtd keyboardRef()->*Input.Keyboard => ref .keyboard
 
         // Returns a mutable borrow of the mouse state.
-        mtd mouseRef() => ref .mouse
+        mtd mouseRef()->*Input.Mouse => ref .mouse
 
         // Returns the duration of the current frame, in seconds.
-        mtd const deltaSeconds() => .timing.deltaSeconds
+        mtd const deltaSeconds()->f32 => .timing.deltaSeconds
     }
 
     // Sets the lower and upper bounds applied to measured frame durations, in seconds.

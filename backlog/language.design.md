@@ -563,26 +563,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.096 — Keep one spelling per declaration and per loop
-
-- Tags: #refactor #design #language
-- Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
-  `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
-  form of `for`, `for {}` and `while true`.
-- Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
-  function states its return type instead of inferring it from `=>`.
-- Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
-  reports adjacent lists with a source edit that the formatter applies. Module interface exports
-  add their foreign binding to the same list.
-- Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
-  as an edit and the formatter applies it. Brace initializers use `{ ... }`.
-- Implemented: write `for { ... }` for unconditional iteration. The parser reports `while true` and
-  parenthesized spellings of that literal condition, with a source edit for the formatter.
-- Implemented: write `for binding in expression` for iteration and use `_` to discard the binding.
-  The formatter adds `_ in` to old headers. The C-style form can specify its own step and condition.
-- Next: require an explicit return type on public expression-bodied functions.
-- Done when: the listed pairs have one accepted form.
-
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
 - Tags: #design #api #language
@@ -611,17 +591,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
 - Related: language.design.094.
-
-### language.design.104 — Name several places in one clause
-
-- Tags: #feature #design #safety #language
-- Evidence: `ends` takes one place (`parseClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg)), so
-  `clear` and `reserve` of [syntaxtree.swg](../std/modules/compiler/src/syntax/syntaxtree.swg) repeat `where ends`. The
-  compiler has about 1100 such lines.
-- Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
-  accept a list the same way.
-- Next: count the signatures with several clauses of the same word.
-- Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
 
 ### language.design.105 — Declare the absent value of an index type
 

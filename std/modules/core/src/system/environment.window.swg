@@ -244,14 +244,14 @@ impl Window
     // already presented the new placement.
     // Platform coordinate limits may reject the request. Fails for a closed window, a rejected
     // native request, or a call outside the window-owning thread.
-    mtd setPosition(x, y: s32) fail => try .setPositionNative(x, y)
+    mtd setPosition(x, y: s32)->void fail => try .setPositionNative(x, y)
 
     // Hides the window without releasing its drawable or callbacks.
     //
     // Repeated calls on an open hidden window are harmless. Call [[Core.Env.Window.show]] to
     // display it again. Fails for a closed window, a rejected native request, or a call outside
     // the window-owning thread. The desktop may deliver focus loss during this operation.
-    mtd hide() fail => try .hideNative()
+    mtd hide()->void fail => try .hideNative()
 
     // Requests keyboard focus for an open, visible window.
     //
@@ -259,7 +259,7 @@ impl Window
     // override the request; [[Core.Env.WindowCallbacks.onFocus]] reports actual transitions.
     // Fails for a closed or hidden window, a rejected native request, or a call outside the
     // window-owning thread. Focus callbacks may run before this call returns.
-    mtd requestFocus() fail => try .requestFocusNative()
+    mtd requestFocus()->void fail => try .requestFocusNative()
 
     // Shows the window and updates its client area.
     //

@@ -5173,7 +5173,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Print_IPageSource_pageSize">IPageSource.pageSize</a></td><td><p>Returns the dimensions of the zero-based page in points (1/72 inch).</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Print_IPageSource_renderPage">IPageSource.renderPage</a></td><td><p>Rasterizes the given page region in points at <span class="code-inline">scale</span> output pixels per point. Long operations</p>
+<tr><td class="code-type"><a href="#Gui_Print_IPageSource_renderPage">IPageSource.renderPage</a></td><td><p>Rasterizes the page region at <span class="code-inline">scale</span> pixels per point.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_IPropertyEditor_canEdit">IPropertyEditor.canEdit</a></td><td><p>Returns whether this editor handles a field of type <span class="code-inline">type</span>.</p>
 </td></tr>
@@ -21111,7 +21111,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Print_IPageSource_pageSize">pageSize</a></td><td><p>Returns the dimensions of the zero-based page in points (1/72 inch).</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Print_IPageSource_renderPage">renderPage</a></td><td><p>Rasterizes the given page region in points at <span class="code-inline">scale</span> output pixels per point. Long operations</p>
+<tr><td class="code-type"><a href="#Gui_Print_IPageSource_renderPage">renderPage</a></td><td><p>Rasterizes the page region at <span class="code-inline">scale</span> pixels per point.</p>
 </td></tr>
 </tbody>
 </table>
@@ -29364,9 +29364,12 @@ view.<span class="SFct">updateVideoFrame</span>(<span class="SKwd">ref</span> pl
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#namespace_Gui_Pdf">Pdf</a></span>.<span class="SCst"><a href="#Gui_Pdf_Reader">Reader</a></span>.parser</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Print_IPageSource_renderPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPageSource.renderPage</span> <a class="api-item-permalink" href="#Gui_Print_IPageSource_renderPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/print/pagesource.swg#L20">src</a></div>
-<p>Rasterizes the given page region in points at <span class="code-inline">scale</span> output pixels per point. Long operations should yield to cancellation when <a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a> reports it.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderPage</span>(index: <span class="STpe">u64</span>, scale: <span class="STpe">f32</span>, region: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
+<div class="api-item api-item-func"><span id="Gui_Print_IPageSource_renderPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPageSource.renderPage</span> <a class="api-item-permalink" href="#Gui_Print_IPageSource_renderPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/print/pagesource.swg#L23">src</a></div>
+<p>Rasterizes the page region at <span class="code-inline">scale</span> pixels per point.</p>
+<p>The region is in points. Rendering can wait for page data. Long operations should yield to cancellation when <a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a> reports it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderPage</span>(index: <span class="STpe">u64</span>, scale: <span class="STpe">f32</span>, region: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#namespace_Gui_Pdf">Pdf</a></span>.<span class="SCst"><a href="#Gui_Pdf_Reader">Reader</a></span>.parser
+    <span class="SLgc">where</span> waits</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_IPropertyEditor_canEdit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPropertyEditor.canEdit</span> <a class="api-item-permalink" href="#Gui_IPropertyEditor_canEdit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/controls/property/propertieseditors.swg#L21">src</a></div>
@@ -41227,7 +41230,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.ThemeTone.from|Gui_ThemeTone_from|Returns a tone that fills with block, writes ink on it, and points with block until the theme has to deepen it...",
 "f|Gui.Print.IPageSource.pageCount|Gui_Print_IPageSource_pageCount|Returns the number of pages in document order.",
 "f|Gui.Print.IPageSource.pageSize|Gui_Print_IPageSource_pageSize|Returns the dimensions of the zero-based page in points (1/72 inch).",
-"f|Gui.Print.IPageSource.renderPage|Gui_Print_IPageSource_renderPage|Rasterizes the given page region in points at scale output pixels per point. Long operations",
+"f|Gui.Print.IPageSource.renderPage|Gui_Print_IPageSource_renderPage|Rasterizes the page region at scale pixels per point.",
 "f|Gui.Testing.actionAccept|Gui_Testing_actionAccept|Asks the action type T whether it accepts the command, through its Gui.IActionUI interface.",
 "f|Gui.Testing.actionExecute|Gui_Testing_actionExecute|Executes the action type T through its Gui.IActionUI interface, as the command dispatch would.",
 "f|Gui.Testing.actionUpdate|Gui_Testing_actionUpdate|Updates the command state of the action type T through its Gui.IActionUI interface.",

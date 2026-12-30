@@ -731,8 +731,7 @@ private func fullNameOf(body: *Body, node: NodeId)->Operand
 private func namedConstant(body: *Body, node: NodeId, type, value: string)->Operand
 {
     let program = body.program
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let found   = symbolOperand(body, program.find(space, program.names.intern(type)), node)
+    let found   = symbolOperand(body, librarySymbol(program, type), node)
     completeType(program, found.type)
     return enumValue(program, found.type, program.names.intern(value))
 }

@@ -588,6 +588,23 @@ private impl FlowGraph
             at = .loops[at].parent
         }
     }
+
+    // Closes the loops of more than `limit` instructions. `sizes` has those of each loop alone, and gets those of the ones inside.
+    internal mtd const closeLong(isClosed: *Array!{bool}, sizes: [..] u32, limit: u32)
+    {
+        for loop, i in .loops
+        {
+            if sizes[i] > limit
+            {
+                .closeAround(isClosed, cast(u32, i))
+            }
+
+            if loop.parent != NoValue
+            {
+                sizes[loop.parent] += sizes[i]
+            }
+        }
+    }
 }
 
 // Gives `variable` another name until [[Compiler.restoreNames]] takes back what `saved` holds.

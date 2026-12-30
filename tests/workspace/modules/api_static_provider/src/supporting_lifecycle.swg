@@ -45,9 +45,9 @@ struct SupportingLifecycleValue
 impl SupportingLifecycleValue
 {
     mtd arm() { .payload.active = true }
-    mtd const isArmed() => .payload.active
+    mtd const isArmed()->bool => .payload.active
 }
 
-func supportingLifecycleDrops()  => g_SupportingDrops
-func supportingLifecycleCopies() => g_SupportingCopies
-func supportingLifecycleMoves()  => g_SupportingMoves
+func supportingLifecycleDrops()->u32 => g_SupportingDrops
+func supportingLifecycleCopies()->u32 => g_SupportingCopies
+func supportingLifecycleMoves()->u32 => g_SupportingMoves

@@ -3,7 +3,7 @@
 
 using Core
 
-const ContextSource: [..] const u8 = #include("../../../../../../runtime/context.swg")
+const ContextSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/context.swg"))
 
 // The functions of the host that [[ContextText]] needs, whatever runs the program.
 //
@@ -579,9 +579,7 @@ func loadProcess(program: *Program)->bool
 func addTestGuard(program: *Program)->u32
 {
     discard loadProcess(program)
-    let index = program.symbols[program.find(runtimeScope(program), program.names.intern("__isTestRun"))].index
-    resolveSignature(program, index)
-    return targetOf(program, index)
+    return targetOf(program, runtimeFunction(program, "__isTestRun"))
 }
 
 // Reads the runtime, unless it is already known. Returns whether it did.
@@ -632,9 +630,7 @@ func loadContext(program: *Program)->bool
 // Writes a function of the runtime that the code finds with [[Compiler.Semantic.runtimeEntry]].
 private func keepEntry(program: *Program, name: string)
 {
-    let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
-    resolveSignature(program, index)
-    discard targetOf(program, index)
+    discard targetOf(program, runtimeFunction(program, name))
 }
 
 // Lets a program recognize the values of the others of its process, whose types have descriptions of their own.
@@ -691,7 +687,7 @@ func stopName(program: *const Program)->string  => program.isLoaded ? "__stopLoa
 func runtimeEntry(program: *Program, name: string)->u32
     where ends program.names
 {
-    return program.function(program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index).target
+    return program.function(program.symbols[runtimeSymbol(program, name)].index).target
 }
 
 // Applies what the sources read from the postponed place `first` left for later.
@@ -920,8 +916,7 @@ func contextPlace(program: *Program, name: string)->u64
         return Swag.U64.Max
     }
 
-    let space  = program.find(RootSymbol, program.names.intern("Swag"))
-    let symbol = ref program.symbols[program.find(space, program.names.intern(name))]
+    let symbol = ref program.symbols[librarySymbol(program, name)]
     return symbol.state == .Done ? symbol.value.bits : Swag.U64.Max
 }
 

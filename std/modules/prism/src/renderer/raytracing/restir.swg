@@ -96,16 +96,16 @@ impl EmissiveLighting
     // The rays of the camera look for the opaque surfaces behind the layers of the image.
     //
     // Each pass has its pipeline: the filter needs a quarter of the registers of the others, and then runs with more threads.
-    private const DrawSwag:   [2] string = [#run passShader("drawEmissive", .Behind), #run passShader("drawEmissive", .Top | .Behind)]
-    private const ShadeSwag:  [2] string = [#run passShader("shadeEmissive", .None), #run passShader("shadeEmissive", .Top)]
-    private const FilterSwag: string     = #run kept(swagStage("filterEmissive", shaderFiles()))
+    private const DrawSwag:   [2] StageSource = [#run passShader("drawEmissive", .Behind), #run passShader("drawEmissive", .Top | .Behind)]
+    private const ShadeSwag:  [2] StageSource = [#run passShader("shadeEmissive", .None), #run passShader("shadeEmissive", .Top)]
+    private const FilterSwag: StageSource     = #run stageOf("filterEmissive", shaderFiles())
 
     private func shaderFiles()->[6] string
     {
         return [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("restir.swg", #include("shaders/restir.swg"))]
     }
 
-    private func passShader(entry: string, mode: Shading.TraceMode)->string => kept(swagStage(entry, shaderFiles(), [cast(u64, mode)]))
+    private func passShader(entry: string, mode: Shading.TraceMode)->StageSource => stageOf(entry, shaderFiles(), [cast(u64, mode)])
 
     // Returns the pipeline of a pass.
     func pipelineDesc(device: IDevice, pass: u32)->ComputePipelineDesc

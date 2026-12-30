@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -11,7 +12,10 @@ using Swag
     let start    = bytes.count
     var deflater: Compress.Deflate
     deflater.init(.NoCompression)
-    expect deflater.compress(ref bytes, bytes.toSlice())
+    #[Swag.Trusted("compress documents that the source can borrow from the output, and preserves its bytes before the output moves")]
+    {
+        expect deflater.compress(ref bytes, bytes.toSlice())
+    }
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
@@ -52,7 +56,10 @@ func fillText(buffer: [..] u8)
     let end      = bytes.count
     var deflater: Compress.Deflate
     deflater.init(.Default)
-    expect deflater.compress(ref bytes, bytes.toSlice()[7 until end - 3])
+    #[Swag.Trusted("compress documents that the source can borrow from the output, and preserves its bytes before the output moves")]
+    {
+        expect deflater.compress(ref bytes, bytes.toSlice()[7 until end - 3])
+    }
     Swag.require(Slice.equals(bytes.toSlice()[until end], original.toSlice()))
 
     var inflater: Compress.Inflate
@@ -80,12 +87,14 @@ func fillText(buffer: [..] u8)
         let start = output.count
         output.reserve(start + size)
         let capacity = output.capacity
-        let source   = output.storage() + start
-        Memory.copy(source, original.storage(), size)
-
         var deflater: Compress.Deflate
         deflater.init(level)
-        expect deflater.compress(ref output, Swag.makeSlice(source, size))
+        #[Swag.Trusted("The reserve above made room for size bytes past the count, and compress documents that its source can borrow them")]
+        {
+            let source = output.storage() + start
+            Memory.copy(source, original.storage(), size)
+            expect deflater.compress(ref output, Swag.makeSlice(source, size))
+        }
         Swag.require(output.capacity > capacity)
         if start
         {

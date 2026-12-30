@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core.Errors
@@ -35,7 +36,7 @@ using Swag, Core.Errors
         deref byte = Pattern[index % Pattern.count]
     }
 
-    let text = String.join(Swag.makeString(prefix.buffer, prefix.count), Tail)
+    let text = String.join(cast(string, prefix[0 to]), Tail)
     for includeBom in [false, true]
     {
         let bomCount   = includeBom ? Bom.count : 0_u64
@@ -66,11 +67,11 @@ using Swag, Core.Errors
     // A truncated rune after complete ASCII blocks must fail before opening the destination.
     const PrefixSize = 64 * 1024 + 1
     var input: [PrefixSize + 2] u8
-    Memory.set(input.buffer, 'a'_u8, PrefixSize)
+    Slice.fill(input[0 until PrefixSize], 'a'_u8)
 
     input[PrefixSize]     = 0xF0
     input[PrefixSize + 1] = 0x9F
-    let malformed = Swag.makeString(input.buffer, input.count)
+    let malformed = cast(string, input[0 to])
     for encoding in [Text.Encoding.Utf8, .Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be]
     {
         for includeBom in [false, true] where includeBom or encoding == .Utf8
@@ -105,7 +106,10 @@ func requireWholeFileText(value: *const String, expected: string)
     Swag.require(Slice.equals(value.toSlice(), expected))
     let buffer = value.buffer
     Swag.require(buffer and value.capacity > value.length)
-    Swag.require(buffer[value.length] == 0)
+    #[Swag.Trusted("The capacity is above the length as checked above, so the byte that follows the text is allocated")]
+    {
+        Swag.require(buffer[value.length] == 0)
+    }
 }
 
 // Whole UTF-8 reads skip a leading mark and own terminated text across storage boundaries.
@@ -118,13 +122,13 @@ func requireWholeFileText(value: *const String, expected: string)
         requireWholeFileText(ref copied, expected)
         Swag.require(copied.buffer != value.buffer)
 
-        let copiedBuffer = copied.buffer
+        let copiedAddress = cast(u64, copied.buffer)
         var moved: String
         moved = #move copied
         requireWholeFileText(ref moved, expected)
         if moved.capacity <= StringSmallSize
         {
-            Swag.require(moved.buffer != copiedBuffer)
+            Swag.require(cast(u64, moved.buffer) != copiedAddress)
         }
     }
 
@@ -154,17 +158,24 @@ func requireWholeFileText(value: *const String, expected: string)
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: IAllocator = ref scratch
+    var allocator: IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        allocator = ref scratch
+    }
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)
-        Memory.set(storage, 0xA5, ScratchSize)
+        #[Swag.Trusted("The allocation above has this count of bytes")]
+        {
+            Memory.set(storage, 0xA5, ScratchSize)
+        }
     }
 
     scratch.releaseAll()
     for length in [Tail.count, StringSmallSize - 1, StringSmallSize, StringSmallSize + 1, LargeSize]
     {
-        let expected = String.join(Swag.makeString(prefix.storage(), length - Tail.count), Tail)
+        let expected = String.join(cast(string, prefix.toSlice()[until length - Tail.count]), Tail)
         for includeBom in [false, true]
         {
             let input = String.join(includeBom ? Bom : "", expected)
@@ -227,7 +238,10 @@ func requireWholeFileText(value: *const String, expected: string)
         invalidBytes[index] = 0xFF
     }
 
-    Memory.copy(ref invalidMode, invalidBytes.buffer, invalidBytes.count)
+    #[Swag.Trusted("The array has the size of the value that it overwrites, which the test gives only to a call that rejects it")]
+    {
+        Memory.copy(ref invalidMode, invalidBytes.buffer, invalidBytes.count)
+    }
 
     requireError(try File.open(missing, invalidMode, .ReadWrite, .Zero), BadParameterError)
     Swag.require(not File.exists(missing))
@@ -458,7 +472,7 @@ func requireWholeFileText(value: *const String, expected: string)
         var chunk = String.from(leading)
         ascii.fill(cast(u8, ('a'_u64 + index)))
         let asciiCount = Limit - index - 1 - chunk.count
-        chunk.append(Swag.makeString(ascii.storage(), asciiCount))
+        chunk.append(cast(string, ascii.toSlice()[until asciiCount]))
         fixture.addBytes(chunk.toSlice())
         expected.add(#move chunk)
         leading = nextRune
@@ -496,11 +510,17 @@ func requireWholeFileText(value: *const String, expected: string)
     for chunk, index in kept
     {
         Swag.require(chunk == expected[index])
-        Swag.require(chunk.capacity > chunk.count and chunk.storage()[chunk.count] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(chunk.capacity > chunk.count and chunk.storage()[chunk.count] == 0)
+        }
     }
 
     Swag.require(tail == expectedTail)
-    Swag.require(tail.capacity > tail.count and tail.storage()[tail.count] == 0)
+    #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+    {
+        Swag.require(tail.capacity > tail.count and tail.storage()[tail.count] == 0)
+    }
 }
 
 // Text chunks reject a buffer too small for one complete UTF-8 rune before moving the cursor.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress
@@ -118,7 +119,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         }
         else
         {
-            Memory.set(data.storage() + start, cast(u8, block), count)
+            Slice.fill(data[start until start + count], cast(u8, block))
         }
     }
 
@@ -127,7 +128,11 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(1024 * 1024, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = ref scratch
+    var allocator: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        allocator = ref scratch
+    }
     Memory.withAllocator(allocator)
     {
         let serial = expect Lz4Frame.compress(data.toSlice())
@@ -162,7 +167,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     var start = Sizes[0]
     for index in 1 until Sizes.count
     {
-        Memory.set(data.storage() + start, cast(u8, index), Sizes[index])
+        Slice.fill(data[start until start + Sizes[index]], cast(u8, index))
         start += Sizes[index]
     }
 
@@ -205,7 +210,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     requireError(try Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1), Errors.UnsupportedFormatError)
 
     buffer.resize(data.count + 4096)
-    Memory.set(buffer.storage() + data.count, 0xA7, buffer.count - data.count)
+    Slice.fill(buffer[data.count until data.count + buffer.count - data.count], 0xA7)
     let writtenWithoutSize = expect Lz4Frame.decompressInto(buffer.toSlice(), withoutSize.toSlice())
     Swag.require(writtenWithoutSize == data.count)
     Swag.require(Slice.equals(buffer.toSlice()[until writtenWithoutSize], data.toSlice()))
@@ -227,7 +232,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         0x50, 't', 'a', 'i', 'l', '!', 0, 0, 0, 0]
     const Expected = "abcdefghabcdefgtail!"
     var output: [64] u8
-    Memory.set(ref output[0], 0xA7, output.count)
+    Slice.fill(output[0 to], 0xA7)
     let written = expect Lz4Frame.decompressInto(output, Frame)
     Swag.require(written == Expected.count and Slice.equals(output[until written], Expected))
     for value in output[written to]
@@ -246,7 +251,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     const Digest: [?] u8 = [0x05, 0xEA, 0xEA, 0x08]
     var data: Array!{u8}
     data.resize(Blocks * BlockBytes)
-    Memory.set(data.storage(), 0xA7, data.count)
+    Slice.fill(data.toSlice(), 0xA7)
 
     var frame: Array!{u8}
     frame.add(Header)
@@ -261,7 +266,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
     var output: Array!{u8}
     output.resize(data.count + 19)
-    Memory.set(output.storage() + data.count, 0xD5, output.count - data.count)
+    Slice.fill(output[data.count until data.count + output.count - data.count], 0xD5)
     let written = expect Lz4Frame.decompressInto(output.toSlice(), frame.toSlice())
     Swag.require(written == data.count and Slice.equals(output.toSlice()[until written], data.toSlice()))
     for byte in output.toSlice()[written to]

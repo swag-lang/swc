@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -7,6 +8,7 @@ using Swag
 // String 'opSet' overloads, which read the existing value of the target.
 struct Vec!{T}
 {
+    #[Swag.View]
     buffer:   maybe [*] T
     count:    u64
     capacity: u64
@@ -14,6 +16,7 @@ struct Vec!{T}
 
 impl Vec
 {
+    #[Swag.Trusted("The block has eight slots, and the test adds at most three values, each to the first free slot")]
     mtd push(value: #fwd T)
     {
         if not .buffer
@@ -27,6 +30,7 @@ impl Vec
         .count += 1
     }
 
+    #[Swag.Trusted("The block has eight slots, and the test adds at most three values, so the shift stays in it and overwrites the free slot first")]
     mtd insertMoved(index: u64, value: #fwd T)
     {
         var staged: T = #fwd value
@@ -48,5 +52,8 @@ impl Vec
     v.push("two")
     v.insertMoved(0, "x")
     let b = unwrap v.buffer
-    Swag.require(b[0] == "x" and b[1] == "one" and b[2] == "two")
+    #[Swag.Trusted("The three slots hold the values that the calls above wrote")]
+    {
+        Swag.require(b[0] == "x" and b[1] == "one" and b[2] == "two")
+    }
 }

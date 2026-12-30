@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -15,11 +16,26 @@ using Swag
     }
 
     let input  = storage[until packed.count]
-    var output = Array!{u8}{buffer: cast([*] u8, ref storage[0]) + 4, capacity: storage.count - 4}
-    defer output.buffer = null
+    var output: Array!{u8}
+    #[Swag.Trusted("The empty array shows the local storage past its first 4 bytes, and lets it go before it is dropped")]
+    {
+        output.buffer   = cast([*] u8, ref storage[0]) + 4
+        output.capacity = storage.count - 4
+    }
+
+    defer
+    {
+        #[Swag.Trusted("The array gives the local storage back, so that its drop frees nothing")]
+        {
+            output.buffer = null
+        }
+    }
 
     var reader: Compress.ZLib
-    requireError(try reader.decompress(ref output, input), Errors.BadParameterError)
+    #[Swag.Trusted("decompress compares the two ranges and refuses the call before it writes anything")]
+    {
+        requireError(try reader.decompress(ref output, input), Errors.BadParameterError)
+    }
 }
 
 // A truncated Adler-32 trailer is rejected at every byte boundary.
@@ -138,7 +154,7 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     for run in (input.count + RunBytes - 1) / RunBytes
     {
         let start = run * RunBytes
-        Memory.set(input.storage() + start, cast(u8, run), Math.min(RunBytes, input.count - start))
+        Slice.fill(input[start until start + Math.min(RunBytes, input.count - start)], cast(u8, run))
     }
 
     for size in [4_u64, 18, 19, RunBytes, 32769, input.count]
@@ -351,7 +367,7 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
 #test
 {
     var input: [4097] u8
-    Memory.set(ref input[0], 0x5A, input.count)
+    Slice.fill(input[0 to], 0x5A)
     var codec: Compress.ZLib
     let packed = expect codec.compress(input)
 

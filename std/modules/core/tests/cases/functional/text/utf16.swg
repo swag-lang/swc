@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -7,19 +8,13 @@ func assertUtf16(values: Array!{u16}, expected: [..] const u16)->bool => Slice.e
 func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
 {
     var count      = 0_u64
-    var srcPtr     = src.buffer
-    var destPtr    = dest.buffer
-    var srcLength  = src.count
-    var destLength = dest.count
-    while srcLength
+    var at = 0_u64
+    while at < src.count
     {
-        let {c, eat} = Utf8.decodeRune(Swag.makeSlice(srcPtr, srcLength))
-        let eatDest  = Utf16.encodeRune(Swag.makeSlice(destPtr, destLength), c)
-        srcPtr     += eat
-        srcLength  -= eat
-        destPtr    += eatDest
-        destLength -= eatDest
-        count      += eatDest
+        let {c, eat} = Utf8.decodeRune(src[at to])
+        let eatDest  = Utf16.encodeRune(dest[count until], c)
+        at    += eat
+        count += eatDest
     }
 
     return count
@@ -120,8 +115,14 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
     }
 
     Swag.require(zero[6] == 0)
-    Swag.require(Utf16.lengthZeroTerminated(zero.buffer) == 6)
-    Swag.require(Utf16.lengthZeroTerminated(null) == 0)
+    #[Swag.Trusted("The array has a zero after its six units, as the line above checks")]
+    {
+        Swag.require(Utf16.lengthZeroTerminated(zero.buffer) == 6)
+    }
+    #[Swag.Trusted("A null text is documented to have no length, so nothing is read")]
+    {
+        Swag.require(Utf16.lengthZeroTerminated(null) == 0)
+    }
     Swag.require(Utf16.lengthUntilZero(zero.toSlice()) == 6)
 }
 
@@ -176,7 +177,7 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         let actualCount   = Utf16.fromUtf8(actual, src)
         let expectedCount = scalarUtf16FromUtf8(expected, src)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 
     for index in 48
@@ -198,7 +199,7 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         let actualCount   = Utf16.fromUtf8(actual, src)
         let expectedCount = scalarUtf16FromUtf8(expected, src)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }
 
@@ -229,7 +230,7 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         let continuationActual   = Utf16.fromUtf8(actual, continuationSrc)
         let continuationExpected = scalarUtf16FromUtf8(expected, continuationSrc)
         Swag.require(continuationActual == continuationExpected)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
 
         for index in prefix
         {
@@ -249,7 +250,7 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         let truncatedActual   = Utf16.fromUtf8(actual, truncatedSrc)
         let truncatedExpected = scalarUtf16FromUtf8(expected, truncatedSrc)
         Swag.require(truncatedActual == truncatedExpected)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
 
         for index in prefix
         {
@@ -269,6 +270,6 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         let overlongActual   = Utf16.fromUtf8(actual, overlongSrc)
         let overlongExpected = scalarUtf16FromUtf8(expected, overlongSrc)
         Swag.require(overlongActual == overlongExpected)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }

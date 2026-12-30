@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -256,9 +257,9 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         expected.add(ExtensionBytes)
         for offset in [aligned, aligned + 1]
         {
-            let start = backing.buffer + offset
-            Memory.copy(start, text.toSlice().buffer, text.count)
-            let encoded = expect Text.encode(Swag.makeString(start, text.count), .Windows1252, includeBom: true)
+            let window = backing[offset until offset + text.count]
+            Slice.copy(window, text.toSlice())
+            let encoded = expect Text.encode(cast(string, window), .Windows1252, includeBom: true)
             Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
         }
     }
@@ -275,7 +276,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 #test
 {
     let invalidBytes: [2] u8 = [0xC0, 0x80]
-    requireError(try encodeText(Swag.makeString(ref invalidBytes[0], invalidBytes.count), .Utf8), Errors.InvalidFormatError)
+    requireError(try encodeText(cast(string, invalidBytes[0 to]), .Utf8), Errors.InvalidFormatError)
 
     requireError(try encodeText("😀", .Windows1252), Errors.InvalidFormatError)
 }
@@ -407,11 +408,11 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     var run:      [19] u8
     tail.add(Acute)
     expected.add(Acute)
-    Memory.set(run.buffer, 0xFF, run.count)
+    Slice.fill(run[0 to], 0xFF)
     appendInvalid(ref tail, ref expected, run)
     tail.add(Astral)
     expected.add(Astral)
-    Memory.set(run.buffer, 0x80, run.count)
+    Slice.fill(run[0 to], 0x80)
     appendInvalid(ref tail, ref expected, run)
     tail.add(Acute)
     expected.add(Acute)
@@ -440,7 +441,10 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         Swag.require(bytes.count == prefixSize + expected.count)
         Swag.require(Slice.equals(bytes[until prefixSize], prefix))
         Swag.require(Slice.equals(bytes[prefixSize to], expected.toSlice()))
-        Swag.require(decoded.capacity > decoded.length and decoded.storage()[decoded.length] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(decoded.capacity > decoded.length and decoded.storage()[decoded.length] == 0)
+        }
     }
 
     var invalid: [65] u8
@@ -458,7 +462,10 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         let replacementBytes = wanted.count
         let terminal         = Text.decode(wire.toSlice(), .Utf8)
         Swag.require(Slice.equals(terminal.toSlice(), wanted.toSlice()))
-        Swag.require(terminal.capacity > terminal.length and terminal.storage()[terminal.length] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(terminal.capacity > terminal.length and terminal.storage()[terminal.length] == 0)
+        }
 
         for restart in ["Z", "\u00E9", "\u20AC", "\U0001F600"]
         {
@@ -543,12 +550,12 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     Swag.require((cast(u64, ref bytes[0]) & 15) == 1)
 
     // The pair straddles the eighth unit, while the later high surrogate leaves H intact.
-    Memory.copy(bytes.buffer, Utf16.buffer, Utf16.count)
+    Slice.copy(bytes[0 until Utf16.count], Utf16)
     let utf16 = bytes[until Utf16.count]
     Swag.require(Text.decode(utf16, .Utf16Be) == "ABCDEFG😀�H")
     Swag.require(Text.decode(utf16[until 16], .Utf16Be) == "ABCDEFG�")
 
-    Memory.copy(bytes.buffer, Utf32.buffer, Utf32.count)
+    Slice.copy(bytes[0 until Utf32.count], Utf32)
     let utf32 = bytes[until Utf32.count]
     Swag.require(Text.decode(utf32, .Utf32Be) == "ABCD�€😀Z�")
 }
@@ -562,7 +569,10 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         let actual   = Text.decode(bytes, .Windows1252)
         let expected = Utf8.fromUnicode(mapped)
         Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
-        Swag.require(actual.capacity > actual.count and actual.storage()[actual.count] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(actual.capacity > actual.count and actual.storage()[actual.count] == 0)
+        }
 
         let encoded = expect Text.encode(expected, .Windows1252)
         Swag.require(Slice.equals(encoded.toSlice(), bytes))

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress, Swag
@@ -16,12 +17,12 @@ func octal(result: [..] u8, value: u64)
 func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: string = "", mode: u64 = 420)
 {
     var header: [512] u8
-    Memory.copy(ref header[0], name.buffer, name.count)
+    Slice.copy(header[0 until name.count], name)
     octal(header[100 until 108], mode)
     octal(header[124 until 136], content.count)
     header[156] = type
-    Memory.copy(ref header[157], link.buffer, link.count)
-    Memory.copy(ref header[257], "ustar".buffer, 5)
+    Slice.copy(header[157 until 157 + link.count], link)
+    Slice.copy(header[257 until 262], "ustar")
 
     for index in 148 until 156
     {
@@ -141,7 +142,10 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault)
     {
         let path = Path.combine(directory, "bin/run")
         var status: Linux.stat
-        Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
+        #[Swag.Trusted("The path is a String, which ends with a zero byte, and the kernel writes one stat structure in status")]
+        {
+            Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
+        }
         Swag.require((status.st_mode & 0x40) != 0)
     }
 }

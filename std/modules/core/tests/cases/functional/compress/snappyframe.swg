@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress
@@ -75,7 +76,11 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = ref scratch
+    var allocator: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        allocator = ref scratch
+    }
     Memory.withAllocator(allocator)
     {
         let single = expect SnappyFrame.compress(input.toSlice()[until input.count - 4])
@@ -108,11 +113,11 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 
     frame.resize(Identifier.count)
     var large = Array!{u8}.createBuffer(64 * 1024 + 1)
-    Memory.set(large.storage(), 7, large.count)
+    Slice.fill(large.toSlice(), 7)
     let packed = expect Snappy.compress(large.toSlice())
-    let prefix = cast([*] u32, frame.emplaceAddress(8))
-    prefix[0] = Math.nativeToLittleEndian(cast(u32, (packed.count + 4) << 8))
-    prefix[1] = 0
+    frame.resize(frame.count + 8)
+    Slice.storeAt(frame[frame.count - 8 to], 0, Math.nativeToLittleEndian(cast(u32, (packed.count + 4) << 8)))
+    Slice.storeAt(frame[frame.count - 4 to], 0, 0_u32)
     frame.add(packed.toSlice())
     requireError(try SnappyFrame.decompress(frame.toSlice(), large.count), Errors.InvalidFormatError)
 }
@@ -140,7 +145,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     for size, index in Lengths
     {
         let wire = expect SnappyFrame.compress(input[until size])
-        let crc  = Math.littleEndianToNative(cast([*] const u32, wire.storage() + Identifier.count + 4)[0])
+        let crc  = Math.littleEndianToNative(Slice.loadAt!{u32}(wire.toSlice(), Identifier.count + 4))
         Swag.require(crc == Markers[index])
     }
 }

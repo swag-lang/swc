@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -46,11 +47,12 @@ func murmur3Reference(a, b: u64)->u64
 }
 
 #[Swag.Safety(.Overflow, false)]
-func murmur3Reference(key: [*] const u8, len: u64, seed: u64)->u64
+func murmur3Reference(key: [..] const u8, seed: u64)->u64
 {
     const M = 0xC6A4_A793_5BD1_E995_u64
     const R = 47
 
+    let len     = key.count
     var h       = seed ^ (len * M)
     let nblocks = len / 8
 
@@ -70,7 +72,7 @@ func murmur3Reference(key: [*] const u8, len: u64, seed: u64)->u64
         h *= M
     }
 
-    let data2 = key + nblocks * 8
+    let data2 = key[nblocks * 8 until]
     switch len & 7
     {
     case 7:
@@ -171,11 +173,10 @@ func assertMurmur3Pair(a, b: u64)
 
     for length in 34
     {
-        let ptr   = cast([*] const u8, view.buffer)
         let hash0 = Hash.murmur3(view[until length], 0)
         let hash1 = Hash.murmur3(view[until length], 0x1234_5678_9ABC_DEF0_u64)
-        Swag.require(hash0 == murmur3Reference(ptr, length, 0))
-        Swag.require(hash1 == murmur3Reference(ptr, length, 0x1234_5678_9ABC_DEF0_u64))
+        Swag.require(hash0 == murmur3Reference(view[until length], 0))
+        Swag.require(hash1 == murmur3Reference(view[until length], 0x1234_5678_9ABC_DEF0_u64))
         Swag.require(hash0 == Hash.murmur3(copied[until length], 0))
         Swag.require(hash1 == Hash.murmur3(copied[until length], 0x1234_5678_9ABC_DEF0_u64))
     }

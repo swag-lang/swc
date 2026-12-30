@@ -148,8 +148,7 @@ private impl Emitter
         let start = asm.size()
         move(asm, scratch, isCopy, Rcx)
         asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
-        let end = asm.skipIf(.Less)
-        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+        asm.repeatIf(.Less, start)
 
         // The last block overlaps what is already done.
         move(asm, scratch, isCopy, NoReg)
@@ -446,8 +445,7 @@ private impl Emitter
         asm.dword(0)
         let differs = asm.size()
         asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
-        let end = asm.skipIf(.Less)
-        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+        asm.repeatIf(.Less, start)
         .emitEqualMask(R10, true, 0)
         asm.aluImm(.Cmp, false, regOperand(R10), -1)
         return differs

@@ -419,7 +419,7 @@ private impl Allocator
             return not (inst.flags & .Vector)
         }
 
-        return (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
+        return inst.isFused()
     }
 
     func clobbersOf(module: *const IrModule, body: *const Body, inst: *const Inst, abi: *const Abi)->u32

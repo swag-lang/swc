@@ -997,9 +997,7 @@ private func writeGenericValues(program: *Program, offset: u64, number: u32)
         let value = program.genericArgs[instance.firstArg + i]
         let name  = program.names.get(program.genericParams[program.generics[index].firstParam + i].name)
         let place = list + i * Size
-        writeText(program, place + #offsetof(Swag.TypeValue.name), name)
-        program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
-        program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, value.type))
+        writeValue(program, place, name, value.type)
         if value.kind != .Type
         {
             let record = deref types.get(value.type)
@@ -1008,6 +1006,14 @@ private func writeGenericValues(program: *Program, offset: u64, number: u32)
             program.relocate(place + #offsetof(Swag.TypeValue.value), stored)
         }
     }
+}
+
+// Writes the name and the type of a `Swag.TypeValue`.
+private func writeValue(program: *Program, place: u64, name: string, type: TypeId)
+{
+    writeText(program, place + #offsetof(Swag.TypeValue.name), name)
+    program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
+    program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, type))
 }
 
 // Writes the functions that the implementation blocks of a struct declare.
@@ -1051,9 +1057,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
         let index = program.symbols[item].index
         let name  = program.names.get(program.symbols[item].name)
         let place = list + j * Size
-        writeText(program, place + #offsetof(Swag.TypeValue.name), name)
-        program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
-        program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, types[j]))
+        writeValue(program, place, name, types[j])
         if not program.function(index).hasConstraints
         {
             // One with a `where` has no address, since the arguments of the struct can refuse it.
@@ -1166,17 +1170,7 @@ private func nameInside(program: *const Program, symbol: SymbolId, hidesModule: 
     if program.symbols[symbol].kind == .Struct and program.symbols[symbol].index != 0
     {
         // An instance is named by its arguments.
-        let instance = program.instances[program.symbols[symbol].index - 1]
-        let decl     = program.generics[instance.generic]
-        name = program.names.get(decl.name)
-        name.append("!{")
-        for i in decl.paramCount
-        {
-            name.append(i != 0 ? ", " : "")
-            name.append(argumentText(program, program.genericArgs[instance.firstArg + i], true).toString())
-        }
-
-        name.append("}")
+        name = nameOfInstance(program, program.symbols[symbol].index - 1, true)
     }
 
     let isLast = parent == 0 or hidesModule and isModuleSpace(program, parent)

@@ -208,17 +208,7 @@ private impl Combiner
         let right = .innerDef(inst.b)
         if not left or
            not right or
-           left == right or
-           left.op == right.op or
-           (left.op != .Shl and left.op != .ShrU) or
-           (right.op != .Shl and right.op != .ShrU) or
-           left.flags != .ImmB or
-           right.flags != .ImmB or
-           left.form != .None or
-           right.form != .None or
-           left.type != inst.type or
-           right.type != inst.type or
-           left.a != right.a or
+           not areOpposite(left, right, inst.type, .ImmB) or
            left.imm + right.imm != 8_u64 << sizeLog2(inst.type) or
            not .isSame(left.a, Math.min(.body().indexOf(left), .body().indexOf(right)))
         {
@@ -239,6 +229,19 @@ private impl Combiner
         return true
     }
 
+    // Tells whether two instructions shift one value of `type`, one to the left and the other to the right.
+    func areOpposite(left, right: *const Inst, type: IrType, flags: InstFlags)->bool
+    {
+        return (left.op == .Shl and right.op == .ShrU or left.op == .ShrU and right.op == .Shl) and
+               left.flags == flags and
+               right.flags == flags and
+               left.form == .None and
+               right.form == .None and
+               left.type == type and
+               right.type == type and
+               left.a == right.a
+    }
+
     // Finds a rotation whose count is not a constant.
     mtd rotateBy(inst: *Inst)->bool
     {
@@ -250,16 +253,7 @@ private impl Combiner
         if inst.op != .Or or
            not left or
            not right or
-           left.op == right.op or
-           (left.op != .Shl and left.op != .ShrU) or
-           (right.op != .Shl and right.op != .ShrU) or
-           left.flags != .Zero or
-           right.flags != .Zero or
-           left.form != .None or
-           right.form != .None or
-           left.type != inst.type or
-           right.type != inst.type or
-           left.a != right.a
+           not areOpposite(left, right, inst.type, .Zero)
         {
             return false
         }

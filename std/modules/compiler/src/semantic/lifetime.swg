@@ -739,15 +739,7 @@ func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
     }
 
     // The message shows the variable, not the word before it.
-    let tree   = body.tree()
-    var source = node
-    while tree.kindOf(source) == .ParenExpr or
-          tree.kindOf(source) == .InitializerExpr or
-          tree.kindOf(source) == .UnaryExpr and
-          isMoveWord(body, source)
-    {
-        source = tree.slot(source, 0)
-    }
+    let source = movedNode(body, node)
 
     let name = body.locals[value.local - 1].name
     let size = cast(u32, body.sizeOf(value.type))
@@ -963,6 +955,22 @@ func isMoveWord(body: *Body, node: NodeId)->bool
 {
     let word = body.operatorOf(node)
     return word == .ModifierMove or word == .ModifierFwd
+}
+
+// Returns the expression that a moved value comes from, without the parentheses, the braces and the words around it.
+func movedNode(body: *Body, node: NodeId)->NodeId
+{
+    let tree   = body.tree()
+    var source = node
+    while tree.kindOf(source) == .ParenExpr or
+          tree.kindOf(source) == .InitializerExpr or
+          tree.kindOf(source) == .UnaryExpr and
+          isMoveWord(body, source)
+    {
+        source = tree.slot(source, 0)
+    }
+
+    return source
 }
 
 // Evaluates what follows `#move`, and marks it for its next use to take.

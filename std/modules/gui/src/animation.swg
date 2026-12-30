@@ -505,7 +505,8 @@ private impl Animator
 
     mtd requestCancellation(target: *Wnd)
     {
-        for index in reversed(.animations.count)
+        // The completion of one animation can end others: the list may have shrunk since the last step.
+        for index in reversed(.animations.count) where index < .animations.count
         {
             let run     = unwrap .animations[index]
             var matches = false
@@ -536,7 +537,8 @@ private impl Animator
 
     mtd requestCancellation(target: *Wnd, channel: AnimationChannel)
     {
-        for index in reversed(.animations.count)
+        // The completion of one animation can end others: the list may have shrunk since the last step.
+        for index in reversed(.animations.count) where index < .animations.count
         {
             let run     = unwrap .animations[index]
             var matches = false
@@ -1092,26 +1094,30 @@ impl Animator
 
     internal mtd advance(deltaSeconds: f32)
     {
-        .duringAdvance = true
-        var index        = 0_u64
-        var initialCount = .animations.count
-        while index < initialCount
+        // A completion can end other animations or start some, and the list is in the order of the
+        // identifiers. Following them reaches each animation of this pass once.
+        let endId = .nextId
+        var index = 0_u64
+        while index < .animations.count and .animations[index]!.id < endId
         {
-            let run  = unwrap .animations[index]
+            let run = unwrap .animations[index]
+            let id  = run.id
+
+            .duringAdvance = true
             let done = not run.cancelRequested and .advanceRun(run, deltaSeconds)
+            .duringAdvance = false
             if run.cancelRequested or done
             {
-                .duringAdvance = false
                 .finishAt(index, run.cancelRequested ? .Cancelled : .Completed)
-                .duringAdvance = true
-                initialCount   -= 1
-                continue
             }
 
-            index += 1
+            // The first animation that follows this one, wherever it stands now.
+            index = Math.min(index + 1, .animations.count)
+            while index and .animations[index - 1]!.id > id
+            {
+                index -= 1
+            }
         }
-
-        .duringAdvance = false
     }
 
     internal mtd cancelTarget(target: *Wnd)
@@ -1126,10 +1132,13 @@ impl Animator
 
     internal mtd finishDecorative()
     {
-        for index in reversed(.animations.count)
+        for index in reversed(.animations.count) where index < .animations.count
         {
-            let run = unwrap .animations[index]
-            for track in run.tracks
+            // As in 'finishAll', a callback can cancel the animation that calls it.
+            let run          = unwrap .animations[index]
+            let wasAdvancing = .duringAdvance
+            .duringAdvance = true
+            for track in run.tracks where not run.cancelRequested
             {
                 let value = unwrap track
                 if value.finished or value.options.motion == .Essential
@@ -1138,12 +1147,19 @@ impl Animator
                 }
 
                 .applyTrack(value, restProgress(value))
-                .completeTrack(value, .Completed)
+                if not run.cancelRequested
+                {
+                    .completeTrack(value, .Completed)
+                }
             }
 
-            if .advanceRun(run, 0)
+            let done = not run.cancelRequested and .advanceRun(run, 0)
+            .duringAdvance = wasAdvancing
+
+            // The pass that is advancing the animations ends this one when it reaches it.
+            if not wasAdvancing and (done or run.cancelRequested)
             {
-                .finishAt(index, .Completed)
+                .finishAt(index, run.cancelRequested ? .Cancelled : .Completed)
             }
         }
     }

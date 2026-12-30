@@ -534,7 +534,7 @@ private impl Vectorizer
                 break
             }
 
-            if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
+            if inst.op == .Nop or inst.isFused()
             {
                 continue
             }
@@ -3623,7 +3623,7 @@ private impl Vectorizer
         for i in .body().blocks[.block].first until .body().blocks[.latch].end
         {
             let inst = ref .body().insts[i]
-            if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
+            if inst.op == .Nop or inst.isFused()
             {
                 continue
             }
@@ -3703,7 +3703,7 @@ private impl Vectorizer
             }
         }
 
-        if (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
+        if inst.isFused()
         {
             return
         }

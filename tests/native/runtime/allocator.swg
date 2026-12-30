@@ -1102,11 +1102,11 @@ func allocatorRemoteFreeThread(param: maybe *void)->u32
     var alloc: Allocator
     var exchange = AllocatorExchange{allocator: makeAllocator(ref alloc, fillMemory: false)}
 
-    for wave in 3
+    for wave in 3_u64
     {
         var workers: [4] AllocatorExchangeWorker
         var handles: [4] maybe *void
-        for i in 4
+        for i in 4_u64
         {
             workers[i].exchange = ref exchange
             workers[i].seed     = 0x9E37_79B9_u64 * (wave * 4 + i + 1)

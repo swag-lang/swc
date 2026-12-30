@@ -941,7 +941,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 110 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 492 | 98 of 487 |
+  | `pixel` | 43 of 493 | 98 of 487 |
   | `gpu` | 64 of 173 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
@@ -990,6 +990,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.
+- Evidence: JPEG 2000 tile planning, sample loading, and quantization use bounded planes and
+  rows in strict code. The 72 JPEG 2000 tests pass in both native Release configurations. All
+  22 comparison streams match byte for byte, including partial tiles and a parallel multi-tile
+  encode. Packet assembly and the 9/7 coefficient representation are still in the legacy writer.
 - Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
   38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
   The frame scheduler still packs eleven disjoint rectangle views in a shape the checker

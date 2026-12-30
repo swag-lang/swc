@@ -475,12 +475,10 @@ impl MemoryChecker
     {
         let item   = ref .graph.regions[region]
         var result = rootBitOf(item.flags, item.root)
-        var other  = item.firstAlias
-        while other != NoValue
+        for other in chainOf(ref .graph.aliases, item.firstAlias)
         {
             let named = ref .graph.aliases[other]
             result |= rootBitOf(named.flags, named.root)
-            other  = named.next
         }
 
         return result

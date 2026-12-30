@@ -587,8 +587,7 @@ impl BorrowTable
             return .content({parent.root, AnyWord, 0}, isPart)
         }
 
-        var child = parent.firstChild
-        while child != NoValue
+        for child in chainOf(ref .regions, parent.firstChild)
         {
             let known = ref .regions[child]
             if known.offset == place.offset and
@@ -599,8 +598,6 @@ impl BorrowTable
             {
                 return {child, .restStride(child), 0}
             }
-
-            child = known.next
         }
 
         let result = cast(u32, .regions.count)
@@ -741,8 +738,7 @@ impl BorrowTable
         let hash = cast #wrap (u32, sum ^ sum >> 32)
 
         let bucket = (hash ^ hash >> 15) % Buckets
-        var set    = .buckets[bucket]
-        while set != NoValue
+        for set in chainOf(ref .sets, .buckets[bucket])
         {
             let known = ref .sets[set]
             if known.hash == hash and known.count == .work.count
@@ -758,8 +754,6 @@ impl BorrowTable
                     return set
                 }
             }
-
-            set = known.next
         }
 
         let result = cast(PlaceSet, .sets.count)

@@ -2093,16 +2093,13 @@ impl MemoryChecker
             .graph.addType(region, item.type)
         }
 
-        var at = item.isVaried ? item.firstType : NoValue
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.isVaried ? item.firstType : NoValue)
         {
             let known = .graph.regionTypes[at]
             if .areNumbers(known.type)
             {
                 .graph.addType(region, known.type)
             }
-
-            at = known.next
         }
     }
 

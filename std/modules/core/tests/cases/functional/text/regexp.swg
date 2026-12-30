@@ -1987,11 +1987,11 @@ func firstSpan(pattern: string, subject: string)->Parser.Span fail
     }
 
     let cases: [..] const Case = [
-        {"[^\\x{0}-\\x{10FFFF}]b?",    false},
-        {"[^\\s\\S]+",                 false},
-        {"a[^\\s\\S]b?",               false},
-        {"[^\\s\\S]b?|c[^\\s\\S]",     false},
-        {"[^\\s\\S]b?|cd?",            true}]
+        {"[^\\x{0}-\\x{10FFFF}]b?", false},
+        {"[^\\s\\S]+",              false},
+        {"a[^\\s\\S]b?",            false},
+        {"[^\\s\\S]b?|c[^\\s\\S]",  false},
+        {"[^\\s\\S]b?|cd?",         true}]
 
     for ref item in cases
     {

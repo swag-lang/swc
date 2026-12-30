@@ -259,15 +259,12 @@ impl MemoryChecker
     // Returns whether a region has an address of its own at an offset.
     private mtd const isNamed(region: u32, offset: u64)->bool
     {
-        var word = .graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue)
         {
             if .graph.words[word].offset == offset
             {
                 return true
             }
-
-            word = .graph.words[word].next
         }
 
         return false

@@ -59,23 +59,6 @@ private func outputOf(work: *DriverWorkspace, body, command, engine, configurati
     return work.run(Format.toString("% -f h.swg -od out --engine % -bc %", command, engine, configuration))
 }
 
-private func countOf(text: *const String, part: string)->u32
-{
-    var result = 0_u32
-    var rest   = cast([..] const u8, deref text)
-    for
-    {
-        let place = Utf8.indexOf(rest, part)
-        if place == Swag.U64.Max
-        {
-            return result
-        }
-
-        result += 1
-        rest   = rest[place + part.count to]
-    }
-}
-
 // A program whose own handler of a fault panics ends with this panic: from its code, from a function of the system, on a
 // stack of the handler, and on another thread.
 #test
@@ -135,10 +118,10 @@ private func countOf(text: *const String, part: string)->u32
 {
     var work: DriverWorkspace
     let tests = outputOf(ref work, "#test { handle()\n    fault() }\n#test { Swag.print(\"next\") }\n#test { handle()\n    fault() }\n", "test", "jit", "devmode")
-    Swag.require(countOf(ref tests, "panic: in the handler") == 2, tests.toString())
-    Swag.require(countOf(ref tests, "event=pass") == 1 and countOf(ref tests, "event=fail") == 2, tests.toString())
+    Swag.require(countText(tests, "panic: in the handler") == 2, tests.toString())
+    Swag.require(countText(tests, "event=pass") == 1 and countText(tests, "event=fail") == 2, tests.toString())
     let run = outputOf(ref work, "#run { handle()\n    fault() }\n#main {}\n", "run", "jit", "devmode")
-    Swag.require(countOf(ref run, "panic: in the handler") == 1, run.toString())
+    Swag.require(countText(run, "panic: in the handler") == 1, run.toString())
 }
 
 // `catchPanic` takes back the panic of the handler as often as it comes, then the program ends.
@@ -161,6 +144,6 @@ private func countOf(text: *const String, part: string)->u32
     for engine in ["jit", "native"]
     {
         let actual = outputOf(ref work, Body, "run", engine, "release")
-        Swag.require(countOf(ref actual, "true in the handler\n") == 3 and countOf(ref actual, "exit 0\n") == 1, actual.toString())
+        Swag.require(countText(actual, "true in the handler\n") == 3 and countText(actual, "exit 0\n") == 1, actual.toString())
     }
 }

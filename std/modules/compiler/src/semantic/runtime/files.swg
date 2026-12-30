@@ -7,7 +7,7 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler.
-private const RuntimeSources: [21] [..] const u8 = [
+private const RuntimeSources: [22] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/atomic.swg")),
     #run codeOf(#include("../../../../../../runtime/bootstrapallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/commandline.swg")),
@@ -19,6 +19,7 @@ private const RuntimeSources: [21] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/movedfunc.swg")),
     #run codeOf(#include("../../../../../../runtime/parallel.swg")),
     #run codeOf(#include("../../../../../../runtime/print.swg")),
+    #run codeOf(#include("../../../../../../runtime/procpressure.swg")),
     #run codeOf(#include("../../../../../../runtime/scratchallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/symbols.swg")),
     #run codeOf(#include("../../../../../../runtime/sync.swg")),
@@ -39,11 +40,11 @@ private const LinuxSources: [5] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/os.linux.symbols.swg"))]
 
 // Their names, for the errors.
-private const RuntimeNames: [21] string = [
+private const RuntimeNames: [22] string = [
     "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "computeplacement.swg",
     "core.swg",
     "error.swg", "executor.swg", "memory.swg", "movedfunc.swg",
-    "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
+    "parallel.swg", "print.swg", "procpressure.swg", "scratchallocator.swg", "symbols.swg",
     "sync.swg", "task.swg", "tests.swg", "thread.swg",
     "tls.swg", "valueborrow.swg", "work.swg", "workpressure.swg"]
 

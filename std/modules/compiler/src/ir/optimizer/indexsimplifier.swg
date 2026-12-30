@@ -393,7 +393,7 @@ private impl IndexSimplifier
             return Unbounded
         }
 
-        // The step is `value = value + growth`, in one instruction or two.
+        // The step adds a constant or shifts to the left, in one instruction or two.
         var sum   = function.code[step.at]
         var sumAt = step.at
         if sum.op == .Copy
@@ -418,7 +418,7 @@ private impl IndexSimplifier
         // The test that ends the loop comes after, on the new value, by either of its names.
         let test = .definitionOf(function, last.dst)
         var growth: u64
-        if sum.op != .Add or
+        if (sum.op != .Add and (sum.op != .Shl or sum.type != .I64)) or
            sum.a != value or
            not .isConstant(function, sum.b, ref growth) or
            not test or
@@ -453,6 +453,11 @@ private impl IndexSimplifier
         let top   = maskOf(test.type) >> (isSigned ? 1_u32 : 0)
         let limit = Swag.min(top, .mostOf(function, graph, test.b, steps))
         most = Swag.max(most, isStrict and limit ? limit - 1 : limit)
+        if sum.op == .Shl
+        {
+            return growth < 64 and most <= top >> cast(u32, growth) ? most << cast(u32, growth) : Unbounded
+        }
+
         return most <= top and growth <= top - most ? most + growth : Unbounded
     }
 }

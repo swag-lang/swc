@@ -43,13 +43,18 @@ private struct Walk
     step:    u32     // Instruction that writes the counter
     before:  u32     // Block that enters the loop
     value:   u32
+    test:    u32 = NoValue
+    limit:   u32
     growth:  u32     // What each turn adds to the variable
 }
 
 impl StrideReducer
 {
     // Rewrites the loops, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph, indices: *IndexSimplifier)->bool
+        where indices.definitions keeps graph
+        where ends indices.firstWriter
+        where ends indices.writers
     {
         if not graph.loops.count or not hasProduct(function, graph)
         {
@@ -74,6 +79,22 @@ impl StrideReducer
         if .walks.isEmpty()
         {
             return false
+        }
+
+        var prepared: bool
+        for ref walk, i in .walks where walk.stride == NoValue
+        {
+            if not prepared
+            {
+                indices.prepare(function, graph)
+                prepared = true
+            }
+
+            .useScaledTest(function, graph, indices, walk)
+            if walk.test != NoValue
+            {
+                .walkOf[walk.test] = cast(u32, i)
+            }
         }
 
         .rebuild(function)
@@ -385,10 +406,53 @@ private impl StrideReducer
         return seen.count
     }
 
+    // Compare the byte offset directly when both operands stay in range
+    // after scaling. This lets the original induction variable disappear.
+    mtd useScaledTest(function: *IrFunction, graph: *const FlowGraph, indices: *IndexSimplifier, walk: *Walk)
+    {
+        let block  = function.terminatorOf(walk.before).a
+        let header = function.blocks[block]
+        let end    = header.first + header.count - 1
+        let branch = function.code[end]
+        if branch.op != .Branch or
+           branch.a != block or
+           walk.step < header.first or
+           walk.step + 2 != end
+        {
+            return
+        }
+
+        let step = function.code[walk.step]
+        let test = function.code[end - 1]
+        if (test.op != .LtS and test.op != .LtU) or
+           test.type != .I64 or
+           test.dst != branch.dst or
+           (test.a != walk.counter and (step.op != .Copy or test.a != step.a))
+        {
+            return
+        }
+
+        for at in header.first until end where writesValue(ref function.code[at]) and function.code[at].dst == test.b
+        {
+            return
+        }
+
+        let top = (test.op == .LtU ? Swag.U64.Max : Swag.U64.Max >> 1) >> cast(u32, walk.shift)
+        if indices.mostOf(function, graph, walk.counter, 6) <= top and indices.mostOf(function, graph, test.b, 6) <= top
+        {
+            walk.test = end - 1
+        }
+    }
+
     mtd rebuild(function: *IrFunction)
     {
         for ref walk in .walks
         {
+            if walk.test != NoValue
+            {
+                walk.limit = function.addValue(.I64)
+            }
+
             walk.value  = function.addValue(.I64)
             walk.growth = function.addValue(.I64)
         }
@@ -408,7 +472,16 @@ private impl StrideReducer
                 var inst = function.code[at]
                 if .walkOf[at] != NoValue
                 {
-                    inst = IrInst{op: .Copy, type: .I64, dst: inst.dst, a: .walks[.walkOf[at]].value, position: inst.position}
+                    let walk = ref .walks[.walkOf[at]]
+                    if walk.test == at
+                    {
+                        inst.a = walk.value
+                        inst.b = walk.limit
+                    }
+                    else
+                    {
+                        inst = IrInst{op: .Copy, type: .I64, dst: inst.dst, a: walk.value, position: inst.position}
+                    }
                 }
 
                 .code.add(inst)
@@ -434,6 +507,10 @@ private impl StrideReducer
             .code.add(IrInst{op: .Const, type: .I64, dst: count, imm: walk.count, position: position})
             .startWalk(function, walk, walk.value, walk.counter, position)
             .startWalk(function, walk, walk.growth, count, position)
+            if walk.test != NoValue
+            {
+                .startWalk(function, walk, walk.limit, function.code[walk.test].b, position)
+            }
         }
     }
 

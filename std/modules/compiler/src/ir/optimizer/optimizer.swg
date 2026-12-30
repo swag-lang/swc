@@ -1033,7 +1033,7 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
-        if .strides.run(function, ref .graph)
+        if .strides.run(function, ref .graph, ref .indices)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

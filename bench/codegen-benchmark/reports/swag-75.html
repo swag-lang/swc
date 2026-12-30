@@ -35,19 +35,19 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>5,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:77.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 58 fois</div><div class="bad">Le concurrent gagne 17 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>6,4 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:78.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 59 fois</div><div class="bad">Le concurrent gagne 16 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,4 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:84.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 63 fois</div><div class="bad">Release-safe gagne 12 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,3 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:82.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 62 fois</div><div class="bad">Release-safe gagne 13 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>0,6 %</b> de temps en plus</span></div>
-<div class="bar"><i style="width:48.00000%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 36 fois</div><div class="bad">Le concurrent gagne 39 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>0,1 %</b> de temps en plus</span></div>
+<div class="bar"><i style="width:49.33333%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 37 fois</div><div class="bad">Le concurrent gagne 38 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -69,7 +69,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>collatz</td><td><b class="ok">801,477</b></td><td>806,915</td><td>Rust</td><td>809,257</td></tr>
 <tr><td>crc</td><td><b class="ok">168,381</b></td><td>173,108</td><td>Clang O3 v3</td><td>221,244</td></tr>
 <tr><td>csv</td><td>207,374</td><td>179,516</td><td>GCC O3 v3</td><td><b class="ok">176,243</b></td></tr>
-<tr><td>dct</td><td><b class="ok">48,286</b></td><td>77,410</td><td>Clang O3 v3</td><td>49,951</td></tr>
+<tr><td>dct</td><td><b class="ok">49,078</b></td><td>67,322</td><td>Clang O3 v3</td><td>52,860</td></tr>
 <tr><td>digits</td><td><b class="ok">182,810</b></td><td>190,668</td><td>Clang O2</td><td>207,627</td></tr>
 <tr><td>edit</td><td><b class="ok">232,427</b></td><td>243,425</td><td>Clang O3 v3</td><td>241,909</td></tr>
 <tr><td>expr</td><td><b class="ok">203,353</b></td><td>230,848</td><td>Clang O3 v3</td><td>221,353</td></tr>
@@ -127,10 +127,10 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>varint</td><td><b class="ok">291,648</b></td><td>306,408</td><td>GCC O2</td><td>295,325</td></tr>
 <tr><td>vm</td><td>524,850</td><td><b class="ok">492,834</b></td><td>Clang O3 v3</td><td>546,513</td></tr>
 <tr><td>words</td><td>320,616</td><td>344,288</td><td>Clang O3 v3</td><td><b class="ok">320,570</b></td></tr>
-<tr><td>wrap</td><td>107,786</td><td>119,601</td><td>Clang O3 v3</td><td><b class="ok">107,075</b></td></tr>
+<tr><td>wrap</td><td>96,133</td><td><b class="ok">94,515</b></td><td>GCC O2</td><td>100,226</td></tr>
 <tr><td>yuv</td><td><b class="ok">56,337</b></td><td>61,388</td><td>Clang O3 v3</td><td>104,390</td></tr>
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 68985c7db5, 7 mesures après échauffement. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 68985c7db5, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour dct (50c2f8aa80) et wrap (ff75151b34). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

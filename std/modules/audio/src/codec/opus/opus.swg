@@ -735,9 +735,11 @@ private impl StreamDecoder
     }
 }
 
+// The most channels that a stream plays.
+internal const MaxChannels = 8_u32
+
 // Marks an output channel that plays nothing, as a mapping table spells it.
 private const SilentChannel = 255_u32
-private const MaxChannels   = 8_u32
 
 // How the channels of a sound map onto the elementary streams of its packets.
 internal struct ChannelMapping

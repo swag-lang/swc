@@ -858,7 +858,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 77 of 160 | 37 of 167 | |
+  | `gpu` | 77 of 160 | 29 of 167 | |
   | `video` | 120 of 315 | 202 of 202 | 1 |
   | `gui` | 215 of 281 | 358 of 358 | 1 |
   | `compiler` | 533 of 534 | 372 of 386 | 1 |

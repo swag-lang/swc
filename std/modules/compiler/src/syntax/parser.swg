@@ -3515,7 +3515,7 @@ private impl SyntaxParser
     {
         let token = .index
         let list  = .parseDeclarationAttributes()
-        let block = .kind == .SymLeftCurly and not (kind == .Statements and .atDestructuring())
+        let block = .kind == .SymLeftCurly
         return .add(.AttributeList, token, list, block ? .parseBlockOf(kind) : .parseElement(kind))
     }
 
@@ -4595,41 +4595,25 @@ private impl SyntaxParser
         return field
     }
 
-    // Returns whether a `{` or a `(` opens the left side of a destructuring assignment.
-    mtd const atDestructuring()->bool
+    // Reads a pattern that assigns to existing places.
+    mtd parseDestructuringAssignment()->NodeId
     {
-        let isParen = .kind == .SymLeftParen
-        var nested  = 0_u32
-        var comma   = false
-        for i in .index until .last
+        let word = .consume()
+        if .kind != .SymLeftCurly and .kind != .SymLeftParen
         {
-            switch .items[i].kind
-            {
-            case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:
-                nested += 1
-
-            case .SymRightParen, .SymRightBracket, .SymRightCurly:
-                nested -= 1
-                if nested == 0
-                {
-                    let expected = isParen ? TokenKind.SymRightParen : TokenKind.SymRightCurly
-                    return .items[i].kind == expected and
-                           (comma or not isParen) and
-                           .items[i + 1].kind == .SymEqual
-                }
-
-            case .SymComma:
-                if nested == 1
-                {
-                    comma = true
-                }
-
-            default:
-                break
-            }
+            .error(.ParserErrDestructureNeedsPattern, word)
+            return 0
         }
 
-        return false
+        let left  = .parsePattern(null)
+        let token = .expectToken(.SymEqual, .ParserErrExpectedTokenBefore)
+        if token == NoToken
+        {
+            return 0
+        }
+
+        let modifiers = .parseModifiers()
+        return .add(.AssignStmt, token, left, .parseExpression(), 0, modifiers)
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4646,7 +4630,7 @@ private impl SyntaxParser
         }
 
         var node: NodeId
-        if .kind == .SymLeftCurly and not .atDestructuring()
+        if .kind == .SymLeftCurly
         {
             let afterCall = .isCallStatement(.lastStatement)
             if not afterCall
@@ -4719,7 +4703,7 @@ private impl SyntaxParser
         defer .nesting -= 1
         switch .kind
         {
-        case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen:
+        case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen, .KwdDestructure:
             return .parseAssignment()
 
         case .CompilerUniq0, .CompilerUniq1, .CompilerUniq2, .CompilerUniq3, .CompilerUniq4,
@@ -4790,7 +4774,7 @@ private impl SyntaxParser
             return .parseParallelFor(false)
 
         case .SymLeftCurly:
-            return .atDestructuring() ? .parseAssignment() : .parseCodeBlock()
+            return .parseCodeBlock()
 
         case .SymSemiColon:
             .reportStatementSemicolon()
@@ -4879,31 +4863,35 @@ private impl SyntaxParser
 
     mtd parseAssignment()->NodeId
     {
-        var left: NodeId
-        if .kind == .SymLeftCurly or (.kind == .SymLeftParen and .atDestructuring())
+        if .kind == .KwdDestructure
         {
-            left = .parsePattern(null)
+            return .parseDestructuringAssignment()
         }
-        else
+
+        let first = .index
+        var left  = .parseExpression()
+        if left == 0
         {
-            left = .parseExpression()
-            if left == 0
+            return 0
+        }
+
+        if .kind == .SymEqual and .tree.kindOf(left) == .StructLiteral and
+           .tree.node(left).token == first and .kindAt(first) == .SymLeftParen
+        {
+            .error(.ParserErrDestructureNeedsWord, first)
+        }
+
+        if .kind == .SymComma
+        {
+            let token = .index
+            let mark  = .scratch.count
+            .pushNode(left)
+            while .accept(.SymComma)
             {
-                return 0
+                .pushNode(.accept(.KwdUnnamed) ? .add(.AssignIgnore, .index) : .parseExpression())
             }
 
-            if .kind == .SymComma
-            {
-                let token = .index
-                let mark  = .scratch.count
-                .pushNode(left)
-                while .accept(.SymComma)
-                {
-                    .pushNode(.accept(.KwdUnnamed) ? .add(.AssignIgnore, .index) : .parseExpression())
-                }
-
-                left = .add(.AssignList, token, 0, .takeList(mark))
-            }
+            left = .add(.AssignList, token, 0, .takeList(mark))
         }
 
         if .kind == .SymColon and not .startsLine() and .touchesAfter(.index, .SymEqual)

@@ -94,7 +94,7 @@ struct Options
         moduleNamespace: String                          // Namespace that holds the declarations of the sources given one by one or by directory, or nothing for their name
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         workDirectory:   String                          // Directory that the setup of a module reads as `workDir`, or nothing; the compiler writes nothing there
-        configuration:   BuildConfiguration              // Choices about the generated code
+        configuration:   BuildConfiguration = .ReleaseSafe // Choices about the generated code
         hasDebugInfo:    bool                            // Let a debugger show the lines and the variables, whatever the configuration
         hasLevel:        bool                            // Take `level` instead of the choice of the configuration and of the setup
         level:           OptimizationLevel               // Work of the optimizer
@@ -105,6 +105,7 @@ struct Options
         engines:         Array!{Engine}                  // What executes the program, one after the other; when empty, the JIT, then a file for the tests of an executable
         testsInMemory:   bool             = true         // Run the tests with the JIT, without `engines`
         testsAsFile:     bool             = true         // Run the tests of an executable as a file, without `engines`
+        isDelivery:      bool                            // Run only a native test executable with the build's safety policy
         hasOutput:       bool             = true         // Let `test` write files
         runTimeout:      u32              = 300          // Seconds that a file which runs tests or `smoke` can take
         frames:          u32              = 50           // Number of frames of `smoke`
@@ -165,7 +166,7 @@ impl Options
     internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty() or choosesTests(ref .arguments)
 
     // Returns whether it is a mistake that no test runs.
-    internal mtd const needsTests()->bool => .isFiltered() and not listsTests(ref .arguments)
+    internal mtd const needsTests()->bool => (.isDelivery or .isFiltered()) and not listsTests(ref .arguments)
 
     // Returns whether the options ask for something that only the code of the program tells, so that it is made again.
     internal mtd const showsCode()->bool => .showsChecks or .showsShaders or .shaderDirectory.length != 0
@@ -257,6 +258,7 @@ private enum OptionKind: u8
     SyntaxOnly
     SemaOnly
     CheckOnly
+    Delivery
 }
 
 private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean", "smoke", "new", "fix", "info", "audit"]
@@ -312,13 +314,14 @@ private const Specs: [?] OptionSpec = [
     {"--artifact-kind",         "-ak",  .ArtifactKind,    "executable, shared-library, static-library, object, export, test", "sema, doc, test, build, run",               "Set the kind of file to write; the tests of an executable also run as a file"},
     {"--artifact-name",         "-n",   .ArtifactName,    "",                                                                 "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
     {"--module-namespace",      "",     .ModuleNamespace, "",                                                                 "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
-    {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",                                   "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code"},
+    {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",                                   "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code; the default is release-safe"},
     {"--debug",                 "",     .Debug,           "",                                                                 "test, build, run, suite",                   "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
     {"--arch",                  "-a",   .Arch,            "x86_64",                                                           "!clean, new, fix, info",                    "Set the processor that the program is made for"},
     {"--out-dir",               "-od",  .OutDir,          "",                                                                 "sema, doc, build, run, test, suite, clean", "Set the directory of the written files"},
     {"--work-dir",              "-wd",  .WorkDir,         "",                                                                 "!new, fix, info",                           "Set the work directory that the setup of a module reads; this compiler writes no intermediate file"},
     {"--num-cores",             "-j",   .NumCores,        "",                                                                 "!clean, new, fix, info",                    "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",                "-e",   .Engine,          "jit, interpreter, native",                                         "run, test, suite",                          "Execute the program with this engine; repeat the option to use several"},
+    {"--delivery",              "",     .Delivery,        "",                                                                 "test",                                      "Build and run native tests with the build's safety and optimization settings"},
     {"--test-file",             "",     .TestFile,        "",                                                                 "test",                                      "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
     {"--test-tag",              "",     .TestTag,         "",                                                                 "test",                                      "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
     {"--tag",                   "",     .Tag,             "",                                                                 "sema, doc, test, build, run, suite",        "Give a value to the sources, as Name, Name=value or Name:type=value; repeat the option to give more"},
@@ -815,6 +818,7 @@ private impl ArgumentReader
         case .RebuildModule: .isPartial = isOn
         case .TestJit:       .options.testsInMemory = isOn
         case .TestNative:    .options.testsAsFile = isOn
+        case .Delivery:      .options.isDelivery = isOn
         case .Output:        .options.hasOutput = isOn
         case .Silent:        .options.isSilent = isOn
         case .LexOnly:       .stages[0] = isOn
@@ -1071,7 +1075,7 @@ private func isFlag(kind: OptionKind)->bool
     switch kind
     {
     case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .CheckClauses, .IncludeTests, .RebuildModule,
-         .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .CheckOnly, .TestJit, .TestNative, .Output,
+         .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .CheckOnly, .TestJit, .TestNative, .Delivery, .Output,
          .ShowConfig, .ShowChecks, .ShowShaders, .DumpConfig, .VerboseVerify, .Debug:
         return true
 

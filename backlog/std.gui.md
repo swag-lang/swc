@@ -543,3 +543,13 @@ Operating-system integrations, including native accessibility and input methods,
 - Next: decide what an application promises to the callbacks it holds when it drops: run none of them, or run them before
   the globals of the program are dropped.
 - Done when: a completion that reads a global is safe when the program ends in the middle of its animation, with a test.
+
+### std.gui.084 — Edit text that is wrapped
+
+- Tags: #bug #robustness
+- Evidence: `RichEditCtrl` keeps display lines, so a cursor and an undo record of a document with `WordWrap` name a place that the next
+  layout moves. Backspace at the start of a continuation removes nothing, and undoing an edit made before the text was wrapped again
+  can insert in the wrong line or read past it. Every user of `WordWrap` in the repository also sets `ReadOnly`.
+- Next: keep logical positions in the undo records, convert them with `cursorFromLogicalPosition`, and let the deletions cross the
+  boundary of a continuation.
+- Done when: random edits of a wrapped document, with their undo and redo, give the same text as those of an unwrapped one.

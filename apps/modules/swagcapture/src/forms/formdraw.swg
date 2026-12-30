@@ -162,7 +162,7 @@ impl IForm for FormDraw
         if .subKind == .PixSel
         {
             pl.close()
-            {bSize, dash} = .applyPixSelStyle(painter, cxt)
+            destructure {bSize, dash} = .applyPixSelStyle(painter, cxt)
             .backColor.a  = 5
             painter.fillPath(ref pl, .backColor)
         }

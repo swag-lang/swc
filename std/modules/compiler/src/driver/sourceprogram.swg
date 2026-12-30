@@ -240,20 +240,33 @@ impl SourceProgram
 
         var passed, refused = 0_u32
         defer .passed = passed
-        if options.engines.isEmpty()
+        if options.isDelivery
         {
-            .executeEach(ref passed, ref refused)
+            if .hasEntry(.Test)
+            {
+                .execute(.Native, ref passed, ref refused)
+            }
         }
-
-        for engine in options.engines
+        else
         {
-            .execute(engine, ref passed, ref refused)
+            if options.engines.isEmpty()
+            {
+                .executeEach(ref passed, ref refused)
+            }
+
+            for engine in options.engines
+            {
+                .execute(engine, ref passed, ref refused)
+            }
         }
 
         if isTest
         {
             // One module of a workspace can have no test with the tag.
-            if options.needsTests() and passed + refused == 0 and options.workspace.isEmpty()
+            if options.needsTests() and
+               passed + refused == 0 and
+               options.workspace.isEmpty() and
+               (not options.isDelivery or not .writer.errorCount)
             {
                 reportNoTest(.writer)
             }
@@ -330,16 +343,18 @@ impl SourceProgram
         return count
     }
 
-    // Returns the checks of the program, which the setup of the module chose from those of the configuration.
+    // Returns the runtime checks that the program uses, after the module setup.
+    private mtd const safetyGuards()->Swag.SafetyWhat => .config ? .config.safetyGuards : guardsOf(.options.configuration)
+
     private mtd const safety(isTest: bool)->SafetyOptions
     {
-        let guards = .config ? .config.safetyGuards : guardsOf(.options.configuration)
+        let guards = .safetyGuards()
         return {
             overflow: guards.has(.Overflow),
             bounds: guards.has(.BoundCheck),
             math: guards.has(.Math),
             nullness: guards.has(.Expect),
-            asserts: isTest or guards.has(.Assert),
+            asserts: (isTest and not .options.isDelivery) or guards.has(.Assert),
             cases: guards.has(.Switch),
             borrows: guards.has(.ValueBorrow)}
     }
@@ -1478,6 +1493,19 @@ impl SourceProgram
         var watch: Time.Stopwatch
         watch.start()
         let shown = displayPath(.options.directory, path)
+        if .options.isDelivery
+        {
+            let guards = .safetyGuards()
+            .stage("delivery",
+                   [shown,
+                    configurationName(.options.configuration),
+                    Format.toString("optimization=O%", cast(u8, .level())),
+                    Format.toString("safety=0x%{X04}", cast(u16, guards)),
+                    guards.has(.Assert) ? "assertions=on" : "assertions=off"],
+                   .making.elapsedMicroseconds(),
+                   errors)
+        }
+
         let given = .runArguments("swag.sandbox")
         var arguments: Array!{string}
         for ref argument in given

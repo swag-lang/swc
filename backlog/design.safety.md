@@ -1285,7 +1285,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
-  reference has 21 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
 - Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,

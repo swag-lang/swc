@@ -131,7 +131,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
     var first:  s32
     var second: s32
     #[Swag.Safety(.Overflow, false)]
-    {y: second, x: first} = point
+    destructure {y: second, x: first} = point
     Swag.require(first == 51)
     Swag.require(second == 52)
 
@@ -139,7 +139,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
     second = 0
     if true
     {
-        {x: first, y: second} = point
+        destructure {x: first, y: second} = point
     }
     Swag.require(first == 51)
     Swag.require(second == 52)
@@ -148,12 +148,12 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
     second = 0
     #static if true
     {
-        {y: second, x: first} = point
+        destructure {y: second, x: first} = point
     }
     Swag.require(first == 51)
     Swag.require(second == 52)
 
-    {x: point.y, y: point.x} = point
+    destructure {x: point.y, y: point.x} = point
     Swag.require(point.x == 52)
     Swag.require(point.y == 51)
 }
@@ -163,12 +163,12 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
     var namedThenUnnamed = {x: 61_s32, item1: 62_s32}
     var first:  s32
     var second: s32
-    {item1: second, x: first} = namedThenUnnamed
+    destructure {item1: second, x: first} = namedThenUnnamed
     Swag.require(first == 61)
     Swag.require(second == 62)
 
     var unnamedThenNamed = {item0: 71_s32, y: 72_s32}
-    {y: second, item0: first} = unnamedThenNamed
+    destructure {y: second, item0: first} = unnamedThenNamed
     Swag.require(first == 71)
     Swag.require(second == 72)
 }
@@ -177,15 +177,15 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 {
     var first:  s32
     var second: s32
-    (first, second) = (81, 82)
+    destructure (first, second) = (81, 82)
     Swag.require(first == 81)
     Swag.require(second == 82)
 
-    {x: first, item1: second} = {x: 83, item1: 84}
+    destructure {x: first, item1: second} = {x: 83, item1: 84}
     Swag.require(first == 83)
     Swag.require(second == 84)
 
-    {item0: first, y: second} = {item0: 85, y: 86}
+    destructure {item0: first, y: second} = {item0: 85, y: 86}
     Swag.require(first == 85)
     Swag.require(second == 86)
 }
@@ -194,7 +194,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 {
     var first:  u32
     var second: u32
-    {first, second} = jitMakeAssignDestructRet(11, 22)
+    destructure {first, second} = jitMakeAssignDestructRet(11, 22)
     Swag.require(first == 11)
     Swag.require(second == 22)
 }
@@ -202,7 +202,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 #test
 {
     var second: u32
-    {first: _, second} = jitMakeAssignDestructRet(33, 44)
+    destructure {first: _, second} = jitMakeAssignDestructRet(33, 44)
     Swag.require(second == 44)
 }
 
@@ -210,7 +210,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 {
     var first:  u32 = 7
     var second: u32
-    {first, second} = jitMakeAssignDestructRet(first + 1, first + 2)
+    destructure {first, second} = jitMakeAssignDestructRet(first + 1, first + 2)
     Swag.require(first == 8)
     Swag.require(second == 9)
 }
@@ -219,7 +219,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 {
     var first:  u32
     var second: u32
-    {first, second} = jitMakeAnonymousAssignDestructRet(55, 66)
+    destructure {first, second} = jitMakeAnonymousAssignDestructRet(55, 66)
     Swag.require(first == 55)
     Swag.require(second == 66)
 }
@@ -227,7 +227,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 #test
 {
     var second: u32
-    {first: _, second} = jitMakeAnonymousAssignDestructRet(77, 88)
+    destructure {first: _, second} = jitMakeAnonymousAssignDestructRet(77, 88)
     Swag.require(second == 88)
 }
 
@@ -244,12 +244,12 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 
             var next = value
             var sum: u32
-            {next, sum} = read(value + 1)
+            destructure {next, sum} = read(value + 1)
             return {next: next, sum: sum + value}
         }
 
         var total: u32
-        {next: _, sum: total} = read(1)
+        destructure {next: _, sum: total} = read(1)
         return total
     }
 
@@ -280,7 +280,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
         for i in nc
         {
             var sum: u32
-            {next: start, sum} = read(n, start)
+            destructure {next: start, sum} = read(n, start)
             childValues[i]     = sum
         }
 
@@ -306,6 +306,6 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
     Swag.require(sumBranch == 0)
 
     var total: u32
-    {next: _, sum: total} = read(data[to], 0)
+    destructure {next: _, sum: total} = read(data[to], 0)
     Swag.require(total == 66)
 }

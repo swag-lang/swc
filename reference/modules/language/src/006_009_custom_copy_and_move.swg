@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -226,8 +227,9 @@ rejects proven reads from moved-from locals and writes through pointers into the
 predate the move. Reassigning the source or taking a fresh pointer can reinitialize it;
 'opPostMove' can repair self-pointers in the destination.
 
-The separate '.Lifecycle' runtime safety guard, enabled by default in 'devmode', poisons
-abandoned or dropped storage with '0xDD' bytes to expose stale reads the proof misses.
+The separate '.Lifecycle' runtime safety guard is enabled by default in 'devmode' and
+'release-safe'. It poisons abandoned or dropped storage with '0xDD' bytes to expose stale reads
+the proof misses.
 Poisoning does not detect writes through stale pointers. A '#move' of a type with 'opDrop',
 and a '#relocate' out of such a local whose lifetime goes on, reset the source to its defaults
 instead, which is defined behavior.
@@ -290,7 +292,7 @@ else owns, is accepted.
     Swag.require(a.x == 666 and a.y == 666 and a.z == 666)     // 'a' reset to defaults after move.
 }
 
-var g_forwardCopies: s32
+tls var g_forwardCopies: s32
 
 struct Forwarded
 {
@@ -315,6 +317,7 @@ impl Forwarded
 
     func make(value: s32)->Forwarded => {value: value}
 
+    g_forwardCopies = 0
     var stored: Forwarded
     keep(ref stored, Forwarded{1})     // A struct literal: no copy.
     keep(ref stored, {2})              // An untyped literal takes the parameter type: no copy.

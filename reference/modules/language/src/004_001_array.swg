@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -43,16 +44,17 @@ The '.count' intrinsic returns the number of elements in an array, while
 # Obtaining the Address of an Array
 
 The '.buffer' intrinsic retrieves the address of the first element in an array.
+Use the array or a slice to index its elements with the bound still available.
 */
 #test
 {
     var array: [2] s32
-    var ptr0 = array.buffer
-    ptr0[0] = 1
+    let ptr   = array.buffer
+    let first = ref array[0]
+    Swag.require(ptr == cast([*] s32, first))
 
-    var ptr1 = cast([*] s32, ref array[0])
-    ptr1[1] = 2
-
+    deref first = 1
+    array[1]    = 2
     Swag.require(array[0] == 1)
     Swag.require(array[1] == 2)
 }

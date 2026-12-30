@@ -54,7 +54,7 @@ impl RecordHandle { mtd opDrop() {} }
 {
     let source = {handle: RecordHandle{7}, count: 2}
     var target: RecordHandle
-    {handle: target} = source     // swc-expected-error {{sema_err_cannot_copy_nocopy}}
+    destructure {handle: target} = source     // swc-expected-error {{sema_err_cannot_copy_nocopy}}
 }
 
 #test

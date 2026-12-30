@@ -55,6 +55,11 @@ struct ExplorerFolderTree
 
     timer:      maybe *Timer     // Follows the folders and drives while the tree is visible.
     probeTimer: maybe *Timer     // Waits for the end of a scroll before asking about the new rows.
+
+    // The tree opens branch by branch as the drives answer. Its picture waits for the last one, or for
+    // this timer when a drive is slow.
+    arrivalTimer: maybe *Timer
+    arriving = true
     entries:    HashTable!{u32, ExplorerFolderTreeEntry}     // By row identity, which the list never reuses.
     disks:      ArrayPtr!{ExplorerFolderDisk}     // One worker for each drive with an open branch.
 
@@ -97,6 +102,7 @@ impl ExplorerFolderTree
 {
     const PollInterval: Time.Duration = 500_ms
     const ProbeDelay:   Time.Duration = 80_ms
+    const ArrivalLimit: Time.Duration = 700_ms
 
     // The most open branches kept from one session to the next.
     const MaxOpenFolders = 64_u64
@@ -145,6 +151,7 @@ impl ExplorerFolderTree
             .sigKeyPressed += func|tree|(_, evt)
             {
                 tree.guiding = false
+                tree.finishArrival()
                 if tree.dragging and evt.key == .Escape
                 {
                     tree.endPinDrag()
@@ -186,8 +193,44 @@ impl ExplorerFolderTree
             }
         }
 
+        tree.list.setPresentationOpacity(0)
         tree.applyRowHeight()
         return tree
+    }
+
+    // Shows the tree once the current folder is selected and the branches of the last session are open.
+    private mtd showWhenSettled()
+    {
+        if not .arriving or .retiring or .roots.isPending() or .revealing
+        {
+            return
+        }
+
+        for disk in .disks where disk!.started and (not disk.read.isEmpty() or not disk.probes.isEmpty())
+        {
+            return
+        }
+
+        .finishArrival()
+    }
+
+    private mtd finishArrival()
+    {
+        if not .arriving
+        {
+            return
+        }
+
+        .arriving = false
+        .stopTimer(ref .arrivalTimer)
+        let line = .list.selectedLine()
+        let row  = line ? .visibleRow(line) : Swag.U32.Max
+        if row != Swag.U32.Max
+        {
+            .list.ensureVisibleLine(row)
+        }
+
+        discard .app().animator.fadeIn(.list, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
     }
 
     // The rows are closer here than in a list of files: a tree of places is read at a glance.
@@ -460,6 +503,11 @@ impl ExplorerFolderTree
         if not .timer
         {
             .timer = .addTimer(PollInterval)
+            if .arriving and not .arrivalTimer
+            {
+                .arrivalTimer = .addTimer(ArrivalLimit)
+            }
+
             .followDisks()
         }
 
@@ -482,6 +530,7 @@ impl ExplorerFolderTree
         .retiring = true
         .stopTimer(ref .timer)
         .stopTimer(ref .probeTimer)
+        .stopTimer(ref .arrivalTimer)
         .roots.task.cancel()
         for index in reversed(.disks.count)
         {
@@ -1119,6 +1168,8 @@ impl ExplorerFolderTree
         {
             .revealWhenVisible()
         }
+
+        .showWhenSettled()
     }
 
     // Marks a branch the reader opened, with the open ones below it, to be listed at once.
@@ -1609,6 +1660,7 @@ impl ExplorerFolderTree
 
         .revealWhenVisible()
         .readBranches()
+        .showWhenSettled()
     }
 
     // Stops following a drive. Its watches close on its worker, which reports back here.
@@ -2155,6 +2207,12 @@ impl ExplorerFolderTree
     // event stops here.
     private mtd handleMouse(evt: *MouseEvent)->bool
     {
+        // Nobody can aim at rows that do not show yet.
+        if .arriving
+        {
+            return true
+        }
+
         if evt.kind == .Move
         {
             if .dragRow(evt) or .dragPin(evt)
@@ -2352,6 +2410,12 @@ impl IWnd for ExplorerFolderTree
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .arrivalTimer and evt.timer == .arrivalTimer
+        {
+            .finishArrival()
+            return
+        }
+
         if .probeTimer and evt.timer == .probeTimer
         {
             .stopTimer(ref .probeTimer)

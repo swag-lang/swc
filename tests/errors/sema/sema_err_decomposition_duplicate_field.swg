@@ -13,5 +13,5 @@ struct Pair
 #test
 {
     var first, second: s32
-    {y: first, y: second} = Pair{1, 2}     // swc-expected-error {{sema_err_decomposition_duplicate_field}}
+    destructure {y: first, y: second} = Pair{1, 2}     // swc-expected-error {{sema_err_decomposition_duplicate_field}}
 }

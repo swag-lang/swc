@@ -103,7 +103,7 @@ impl RecentCaptureCache
         {
             .capture  = capture
             .revision = current
-            .bytes    = size
+            entry.bytes    = size
         }
 
         .bytes += size

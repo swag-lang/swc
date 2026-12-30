@@ -481,13 +481,9 @@ internal impl Properties
         {
             item.editBox.sigCommitted += func|prop = me, item|(ed)
             {
-                if ed.isValid()
+                if prop.takesEdit(ed, prop.fieldIsMixed(item))
                 {
                     prop.validateNative(item)
-                }
-                else
-                {
-                    ed.restoreOriginalText()
                 }
             }
         }

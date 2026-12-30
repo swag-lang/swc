@@ -32,7 +32,7 @@ struct NativeWithWrapper
 
 struct NativeWithShadow
 {
-    value: s32
+    value: s16
 }
 
 struct NativeWithOwner

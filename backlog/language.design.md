@@ -65,19 +65,22 @@ propose language declarations where they can express facts that the compiler can
   the interpreter and native code, with callers migrated and tests of empty and
   borrowed views.
 
-### language.design.050 — Require a qualifier when a leading dot can rebind
+### language.design.050 — Detect remaining leading-dot ambiguities
 
 - Tags: #design #language #compiler
 - Evidence: the [leading-dot rules](../reference/modules/language/src/011_005_leading_dot.swg)
-  combine the contextually expected type, the innermost `with` target and the receiver. Two
-  different members can share the spelling and the type, so an edit can change the binding
-  without breaking type checking.
-- Next: detect competing bindings on source in the Swag workspaces. Keep type-directed shorthand in
-  unambiguous positions. Diagnose collisions with both targets and their explicit qualifications,
-  then migrate existing calls without changing which member they select.
-- Done when: a newly competing receiver, `with` target or contextual type asks for a qualifier
-  instead of silently rebinding an existing access.
-- Related: std.compiler.054, std.compiler.056.
+  require an explicit qualifier for competing direct fields of the same type
+  and for a contextual enum member that competes with a direct field of that
+  type. Other leading-dot paths can still select a different declaration
+  after a small edit.
+- Next: inventory calls through the separate overload resolver, fields made
+  visible by `using`, contextual tagged cases, and uses in expansions. Show
+  which changes can silently rebind while preserving type checking. Extend
+  the diagnostic only where the compiler can identify two applicable targets
+  and describe how to qualify them.
+- Done when: each remaining kind of competing binding has an explicit rule
+  and tests show which declaration a change selects.
+- Related: std.compiler.054, std.compiler.056, language.design.080.
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 

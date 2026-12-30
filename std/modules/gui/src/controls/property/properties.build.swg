@@ -497,13 +497,34 @@ internal impl Properties
             item.level = 0
         }
 
-        .sections.add({item, lvl: 1})
-        if topLevel
+        // The rows of a dynamic array come and go: a category among them leads nowhere for long.
+        if not isInDynamicArray(item)
         {
-            .lastCategory = item
+            .sections.add({item, lvl: 1})
+            if topLevel
+            {
+                .lastCategory = item
+            }
         }
 
         return item
+    }
+
+    // Reports whether `item` stands under an array that can grow or shrink.
+    func isInDynamicArray(item: *PropertiesItem)->bool
+    {
+        var scan = item.parent
+        while scan
+        {
+            if Reflection.isDynamicArray(scan.type)
+            {
+                return true
+            }
+
+            scan = scan.parent
+        }
+
+        return false
     }
 
     // Reports whether no other top-level category opened since the last one, so rows added now

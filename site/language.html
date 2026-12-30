@@ -10435,17 +10435,13 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_011_005_leading_dot_swg">Leading Dot</h3>
 <h3 id="_011_005_leading_dot_swg_The_Leading_Dot">The Leading Dot</h3>
-<p>A leading dot always names a member of an implicit subject. The subject is never guessed from the name: it is decided by the position, on one of two planes.</p>
+<p>A leading dot names a member of an implicit subject. The position can supply a type or select a value in scope.</p>
 <ul>
 <li>The <b>type plane</b>. Where the position already requires a type — a call argument, an assignment to a typed place, a <span class="code-inline">case</span> of a <span class="code-inline">switch</span>, an operand compared against a typed value — the subject is that type.</li>
 <li>The <b>subject plane</b>. The subject is a value in scope: the innermost <span class="code-inline">with</span> target, and <span class="code-inline">me</span> when no <span class="code-inline">with</span> is open.</li>
 </ul>
-<p>The planes are ordered by how much the position really settles:</p>
-<div class="blockquote blockquote-default">
-<p>An enum required by the position wins over every subject. Any other required type is a fallback, taken only when no subject has the name.</p>
-</div>
-<p>An enum member has no other reading in a typed slot, which is what makes 'case .Red' and <span class="code-inline">paint(.Blue)</span> unambiguous. A non-enum required type is a much weaker signal — an operand type travels to the other side of a comparison, so 'if size &gt;= .count' would start reading <span class="code-inline">.count</span> on the left operand's type rather than on the subject the method is written against.</p>
-<p>The rules below are pinned by the tests on this page, so a change to how a dot resolves shows up as a test failure rather than as a surprise in a caller.</p>
+<p>An expected enum supplies the member in 'case .Red' or <span class="code-inline">paint(.Blue)</span> when the position has no equally typed field with that name. If the nearest subject has an accessible direct field of that enum type, qualify either reading, as in <span class="code-inline">Channel.Red</span> or <span class="code-inline">me.Red</span>.</p>
+<p>An ordinary field access uses the nearest subject. When two active subjects have accessible direct fields with the same name and type, write the subject explicitly.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Channel</span>
 {
     <span class="SCst">Red</span>
@@ -10519,7 +10515,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">mtd</span> <span class="SFct">intensity</span>(c: <span class="SCst">Channel</span>)-&gt;<span class="STpe">s32</span>
     {
-        <span class="SCmt">// The label requires a 'Channel', so '.Red' is 'Channel.Red', not 'me.Red'.</span>
+        <span class="SCmt">// The label requires a 'Channel'. The field 'me.Red' is an 's32'.</span>
         <span class="SLgc">switch</span> c
         {
         <span class="SLgc">case</span> .<span class="SCst">Red</span>: <span class="SLgc">return</span> .<span class="SCst">Red</span>
@@ -10527,13 +10523,32 @@ swc test -w path/to/workspace -m messages</span></div>
         }
     }
 }</span></div>
-<h3 id="_011_005_leading_dot_swg_The_Enum_Wins">The Enum Wins</h3>
-<p>When the position requires an enum, the enum answers even inside a method whose receiver has a member of the same name. The body of the <span class="code-inline">case</span> is an ordinary position again, so the same dot there reads the receiver.</p>
+<h3 id="_011_005_leading_dot_swg_Contextual_Enum_Members">Contextual Enum Members</h3>
+<p>When the position requires an enum, a receiver field of a different type leaves the enum member unambiguous. The body of this <span class="code-inline">case</span> expects an <span class="code-inline">s32</span>, so the dot there reads the receiver.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> palette: <span class="SCst">Palette</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(palette.<span class="SFct">intensity</span>(.<span class="SCst">Red</span>) == <span class="SNum">255</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(palette.<span class="SFct">intensity</span>(.<span class="SCst">Blue</span>) == <span class="SNum">0</span>)
+}
+
+<span class="SKwd">struct</span> <span class="SCst">Swatch</span>
+{
+    <span class="SCst">Red</span>: <span class="SCst">Channel</span> = .<span class="SCst">Blue</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">Swatch</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">choices</span>()-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SLgc">return</span> <span class="SFct">channelScore</span>(<span class="SCst">Channel</span>.<span class="SCst">Red</span>) * <span class="SNum">10</span> + <span class="SFct">channelScore</span>(<span class="STpe">me</span>.<span class="SCst">Red</span>)
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> swatch: <span class="SCst">Swatch</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(swatch.<span class="SFct">choices</span>() == <span class="SNum">13</span>)
 }
 
 <span class="SKwd">struct</span> <span class="SCst">Reading</span>
@@ -10568,7 +10583,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_011_005_leading_dot_swg_The_Innermost_Subject_Answers">The Innermost Subject Answers</h3>
 <p>Where several subjects are live, the nearest one answers, and only that one: a leading dot never reaches past it to an enclosing subject. A <span class="code-inline">with</span> target is nearer than the receiver it is written inside, and a nested <span class="code-inline">with</span> is nearer than the one that encloses it.</p>
 <p>The rule exists to keep the reader out of the classic <span class="code-inline">with</span> defect, where a block silently captures a name the reader expected to come from the enclosing method. When the innermost subject has no such member, the access is reported and the source names the subject it meant.</p>
-<p>When two live subjects both carry the name, the innermost one answers. That is the whole rule: nesting decides, and nothing else is consulted.</p>
+<p>If both the nearest subject and an enclosing subject provide an accessible direct field of the same type, qualify the access. The receiver can be named with <span class="code-inline">me</span>. An expression in a <span class="code-inline">with</span> header can be bound to a local name so its fields can be qualified.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> reading:  <span class="SCst">Reading</span>
@@ -10577,6 +10592,39 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(reading.tag == <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(recorder.total == <span class="SNum">2</span>)
+}
+
+<span class="SKwd">struct</span> <span class="SCst">Counters</span>
+{
+    value: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">Counters</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">readPair</span>(other: *<span class="SCst">Counters</span>)-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SKwd">with</span> other
+        {
+            <span class="SLgc">return</span> other.value * <span class="SNum">10</span> + <span class="STpe">me</span>.value
+        }
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> self = <span class="SCst">Counters</span>{<span class="SNum">1</span>}
+    <span class="SKwd">var</span> other = <span class="SCst">Counters</span>{<span class="SNum">2</span>}
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(self.<span class="SFct">readPair</span>(<span class="SKwd">ref</span> other) == <span class="SNum">21</span>)
+
+    <span class="SKwd">with</span> other
+    {
+        <span class="SKwd">with</span> other
+        {
+            <span class="SCmt">// Both names already stand for the same place.</span>
+            .value = <span class="SNum">4</span>
+        }
+    }
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(other.value == <span class="SNum">4</span>)
 }</span></div>
 <h3 id="_011_005_leading_dot_swg__with__Takes_a_Value"><span class="code-inline">with</span> Takes a Value</h3>
 <p>The subject of a <span class="code-inline">with</span> is always a value: a variable, a field, an element, or a value the header declares. A namespace, an enum, or a struct type names a scope rather than a value, and <span class="code-inline">using</span> is what brings a scope into the current context.</p>
@@ -13603,7 +13651,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|The Leading Dot|_011_005_leading_dot_swg_The_Leading_Dot|",
 "h|The Type Plane|_011_005_leading_dot_swg_The_Type_Plane|",
 "h|The Subject Plane|_011_005_leading_dot_swg_The_Subject_Plane|",
-"h|The Enum Wins|_011_005_leading_dot_swg_The_Enum_Wins|",
+"h|Contextual Enum Members|_011_005_leading_dot_swg_Contextual_Enum_Members|",
 "h|The Innermost Subject Answers|_011_005_leading_dot_swg_The_Innermost_Subject_Answers|",
 "h|with Takes a Value|_011_005_leading_dot_swg__with__Takes_a_Value|",
 "h|The Right-Hand Side of a Dot|_011_005_leading_dot_swg_The_Right-Hand_Side_of_a_Dot|",

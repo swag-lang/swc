@@ -100,7 +100,7 @@ func countPairs(module: *const IrModule)->u32
         var writer = RootWriter{dice: IrDice{seed}, b: IrWriter{ref module, 0, 0}, places: [0, 0]}
         writer.write(ref module)
         requireValid(ref module)
-        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
+        requireRight(ref module, seed)
         pairs += countPairs(ref module)
     }
 

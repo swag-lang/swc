@@ -337,13 +337,13 @@ impl SearchWriter
             }
 
             requireValid(ref module)
-            Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+            requireAlike(ref module, source, seed)
         }
 
         var module = deref source
         optimizeModule(ref module, .Full)
         requireValid(ref module)
-        Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        requireAlike(ref module, source, seed)
     }
 
     Swag.require(quicks > seeds / 4, Format.toString("% of %", quicks, seeds).toString())
@@ -514,7 +514,7 @@ func addBitSearch(b: *IrBuilder, dice: *IrDice)
 
         module.functions.add(#move main)
         requireValid(ref module)
-        Swag.require(checkModule(ref module, ref b.module), Format.toString("seed %", seed).toString())
+        requireAlike(ref module, ref b.module, seed)
     }
 
     Swag.require(skipped > seeds / 6, Format.toString("% of %", skipped, seeds).toString())

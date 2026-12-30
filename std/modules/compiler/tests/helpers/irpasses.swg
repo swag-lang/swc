@@ -12,6 +12,22 @@ func requireValid(module: *const IrModule, caller = #callerlocation)
     }
 }
 
+// Checks that a module that a number gave does in every variant what interpreting it does, and tells the number otherwise.
+func requireRight(module: *const IrModule, seed: u64, caller = #callerlocation) => requireAlike(module, module, seed, caller)
+
+// Checks that a module that a number gave does what `reference` does in every variant, and tells the number otherwise.
+func requireAlike(module, reference: *const IrModule, seed: u64, caller = #callerlocation)
+{
+    Swag.require(checkModule(module, reference), Format.toString("seed %", seed).toString(), caller)
+}
+
+// Does the same for what a module does in every variant, once it is improved as much as possible.
+func requireOptimized(module: *IrModule, reference: *const IrModule, seed: u64, caller = #callerlocation)
+{
+    optimizeModule(module, .Full)
+    Swag.require(checkModule(module, reference), Format.toString("optimized seed %", seed).toString(), caller)
+}
+
 // Improves a module as much as possible, and checks it before and after.
 func optimizeSafely(module: *IrModule, caller = #callerlocation)
 {

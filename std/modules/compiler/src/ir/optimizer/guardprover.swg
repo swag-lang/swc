@@ -3143,8 +3143,9 @@ private impl GuardProver
         case .Truncate:
             if isSigned and .assumed.count == 0
             {
-                let value = .beforeCopy(def.a)
-                let sum   = .definitionOf(value)
+                let value  = .beforeCopy(def.a)
+                let update = .definitionOf(value)
+                let sum    = update and update.op == .Sub ? .definitionOf(update.a) : update
                 if sum and
                    sum.op == .Add and
                    sum.a != NoValue and
@@ -4648,15 +4649,25 @@ private impl GuardProver
             return limit
         }
 
-        let lower     = .rangeOf(delta.a, true, true, moment, MaxRange)
-        let upper     = .rangeOf(delta.a, true, false, moment, MaxRange)
+        return .feedbackLimit(delta.a, shift, moment, isLeast, isDamped: false)
+    }
+
+    // When the sample is added before damping, keep m * (d - 1) at the
+    // loop header. Adding a sample reaches at most m * d and subtracting
+    // the truncated quotient brings both ends back into that interval.
+    mtd feedbackLimit(sample, shift: u32, moment: Moment, isLeast, isDamped: bool)->Wide
+    {
+        let type      = .names[sample].type
+        let limit     = limitOf(type, true, isLeast)
+        let lower     = .rangeOf(sample, true, true, moment, MaxRange)
+        let upper     = .rangeOf(sample, true, false, moment, MaxRange)
         let magnitude = nearest(lower.negated(), upper, true)
-        if magnitude.high != 0 or magnitude.low > (maskOf(delta.type) >> 1) >> shift
+        if magnitude.high != 0 or magnitude.low > (maskOf(type) >> 1) >> shift
         {
             return limit
         }
 
-        let bound = Wide{magnitude.low << shift, 0}
+        let bound = Wide{(magnitude.low << shift) - (isDamped ? magnitude.low : 0), 0}
         return isLeast ? bound.negated() : bound
     }
 
@@ -4686,13 +4697,32 @@ private impl GuardProver
         let input   = .beforeCopy(.inputs[name.input + back])
         let update  = .updateOnBackEdge(value, input, latch, initial)
         let sum     = .definitionOf(update)
-        if not sum or sum.op != .Add or sum.a != value and sum.b != value
+        if not sum or sum.op != .Add and sum.op != .Sub
         {
             return limit
         }
 
         .findsSum = true
         defer .findsSum = false
+        if sum.op == .Sub and isSigned and initial.isKnown and initial.bits == 0 and update == input
+        {
+            let added = .definitionOf(sum.a)
+            let shift = .feedbackShift(sum.a, sum.b)
+            if shift and
+               added and
+               added.op == .Add and
+               added.a == value and
+               (result == NoValue or result == sum.a or result == update)
+            {
+                return .feedbackLimit(added.b, shift, Moment{.names[sum.a].block}, isLeast, isDamped: result != sum.a)
+            }
+        }
+
+        if sum.op != .Add or sum.a != value and sum.b != value
+        {
+            return limit
+        }
+
         if isSigned and
            initial.isKnown and
            initial.bits == 0 and

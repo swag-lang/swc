@@ -293,6 +293,20 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(extra, .Overflow, 5, 11)
 }
 
+// Removing one sixteenth after adding the sample leaves at most 15 copies
+// of it. The intermediate sum can still contain 16 copies.
+#test
+{
+    requireStops("func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }", 0)
+    let extra = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4370) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4369)) }"
+    requireStops(extra, 1)
+    expectTrap(extra, .Overflow, 6, 11)
+    let early = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n out[i] = cast(s16, level)\n level -= level / 16 }\n return out[255] }\n#main { Swag.print(run(4368)) }"
+    expectTrap(early, .Overflow, 5, 11)
+    let seed = "func run(a: u32)->s32\n{ var level = 40000\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4368)) }"
+    expectTrap(seed, .Overflow, 6, 11)
+}
+
 // A product of 64 bits is tested on its high half, or on the number that a constant multiplies.
 #test
 {

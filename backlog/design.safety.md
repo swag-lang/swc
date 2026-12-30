@@ -926,7 +926,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 101 |
+  | `audio` | 7 of 141 | 22 of 103 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 490 | 98 of 487 |
   | `gpu` | 65 of 170 | 26 of 173 |
@@ -1132,6 +1132,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sample views. Three unchanged no-sound playback cases still need a proof for the local
   SoundFile that the global driver keeps. All 17 tests pass natively on Linux and check
   on Windows in Release and Release Safe.
+- Evidence: the four AIFF and AIFC decoder fixtures and their fixture builder are strict.
+  The unchanged no-sound playback fixture remains separate with the same driver lifetime
+  issue. All five tests pass natively on Linux and check on Windows in both configurations.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

@@ -44,14 +44,13 @@ using Core
     for engine in ["interpreter", "jit", "native"]
     {
         let actual = work.run(Format.toString("test -w w -od out --test-tag integration.x --engine %", engine))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "test true true true\nargument swag.test\nargument swag.test-tag\nargument swag.sandbox\nargument swag.sandbox.corpus\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "exit 0\n"), actual.toString())
+        requirePart(actual, "test true true true\nargument swag.test\nargument swag.test-tag\nargument swag.sandbox\nargument swag.sandbox.corpus\n")
+        requirePart(actual, "exit 0\n")
         Swag.require(File.exists(kept) and not work.has("escaped"))
     }
 
     let actual = work.run("run -w w")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "main false 1\n"), actual.toString())
+    requirePart(actual, "main false 1\n")
 }
 
 // No test runs when the library does not isolate them.
@@ -66,9 +65,9 @@ using Core
     for engine in ["interpreter", "jit"]
     {
         let actual = work.run(Format.toString("test -w w --engine %", engine))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "error[cmd_err_program_not_loaded]: the tests do not run: the program is not isolated from the machine\n"), actual.toString())
-        Swag.require(not Utf8.contains(bytes, "ran 3") and Utf8.contains(bytes, "exit 5\n"), actual.toString())
+        requirePart(actual, "error[cmd_err_program_not_loaded]: the tests do not run: the program is not isolated from the machine\n")
+        requireNoPart(actual, "ran 3")
+        requirePart(actual, "exit 5\n")
     }
 }
 
@@ -78,7 +77,7 @@ using Core
     var work: DriverWorkspace
     work.add("t.swg", "#test { Swag.print(\"tests\\n\") }\n#main { Swag.print(\"main\\n\") }\n")
     let built = work.run("build -f t.swg -ak test -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+    requirePart(built, "exit 0\n")
     let path  = Path.combine(work.directory, "out/t.test")
     let alone = expect Env.runProcess(path)
     Swag.require(alone.exitCode() == 0 and alone.standardOutput() == "main\n", alone.standardOutput())

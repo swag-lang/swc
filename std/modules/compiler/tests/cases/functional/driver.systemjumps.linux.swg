@@ -64,7 +64,7 @@ private const Source = """
             {
                 let actual = work.run(Format.toString("run -f % -od out --engine % -bc %", name, engine, configuration))
                 let bytes  = cast([..] const u8, actual)
-                Swag.require(Utf8.contains(bytes, "true three\ntrue three\ndepth 1000\n"), actual.toString())
+                requirePart(actual, "true three\ntrue three\ndepth 1000\n")
                 Swag.require(Utf8.contains(bytes, "panic: last") == hasStop, actual.toString())
                 Swag.require(Utf8.contains(bytes, "exit 0\n") != hasStop, actual.toString())
             }

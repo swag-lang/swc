@@ -353,6 +353,11 @@ impl IWnd for View
 
         case .Leave:
             .pointerChose = false
+            if .hotPicture.row != Swag.U64.Max
+            {
+                .hotPicture = {}
+                .invalidate()
+            }
 
         case .Pressed:
             if evt.button != .Left
@@ -870,7 +875,11 @@ impl View
     mtd open(query: string = "")
     {
         .updateBackdrop()
-        .returnFocus = .focusedWindow()
+        if not .isOpen()
+        {
+            .returnFocus = .focusedWindow()
+        }
+
         .escapeWidth = 0
         .input.setPlaceholder(strings().lens_Placeholder)
         .input.style.setFont(.theme().createDefaultFontFamily(.themeMetrics().lens_InputFontSize))
@@ -907,7 +916,9 @@ impl View
         discard .app().animator.leave(me)
         let back = .returnFocus
         .returnFocus = null
-        if back and back.focusPolicy != .None and not back.isPendingDestroy and back.isVisible()
+
+        // A command run with the lens kept open can have destroyed the control that had the keyboard
+        if back and holdsWindow(.topView(), back) and back.focusPolicy != .None and back.isVisible()
         {
             back.setFocus()
             return
@@ -1033,6 +1044,7 @@ impl View
         .app().animator.cancel(.glide.motion)
         .scroll       = 0
         .pointerChose = false
+        .hotPicture   = {}
         .chosen       = Swag.U64.Max
         .moveChoice(1)
         .itf.onLayout()
@@ -1051,7 +1063,13 @@ impl View
         let anchor  = pointed ? .rowAt(.pointer) : .chosen
         let gliding = .app().animator.isActive(.glide.motion)
         let scroll  = gliding ? .glide.target : .scroll
-        let touched = pointed or scroll > 0 or (.chosen != Swag.U64.Max and .chosen != .firstSelectable())
+        let strip   = .chosenStrip()
+        let line    = .chosen < .rows.count and .rows[.chosen].entry == InlineRow ? .rows[.chosen].section : null
+        let touched = pointed or
+                      scroll > 0 or
+                      (.chosen != Swag.U64.Max and .chosen != .firstSelectable()) or
+                      (strip and .chosenPicture != 0) or
+                      (line and .segment != .restingSegment(line))
         if not touched
         {
             .refresh()
@@ -1070,8 +1088,13 @@ impl View
             top       = .rows[anchor].top - scroll
         }
 
-        let chosen  = .chosen
+        // A strip of pictures or a line of choices goes by its place, and by its label.
+        let whole   = strip orelse line
+        let label   = whole ? String.from(whole.label) : String{}
+        let kind    = strip ? PictureRow : InlineRow
+        let picture = .chosenPicture
         let segment = .segment
+        let onStrip = .hotPicture.row != Swag.U64.Max
         .refresh()
 
         .scroll = scroll
@@ -1109,18 +1132,26 @@ impl View
                 kept = under
             }
         }
-        else if not named and chosen < .rows.count and .isSelectable(chosen)
+
+        if whole and not named and kept == Swag.U64.Max
         {
-            kept     = chosen
-            .segment = segment
+            for row, index in .rows where row.entry == kind and row.section.label == label and .isSelectable(index)
+            {
+                kept     = index
+                .segment = segment
+                break
+            }
         }
 
         if kept != Swag.U64.Max
         {
+            let section = .rows[kept].section
+            let count   = section.pictures.count + (section.link.isEmpty() ? 0 : 1)
             .chosen        = kept
-            .chosenPicture = 0
+            .chosenPicture = .rows[kept].entry == PictureRow and picture < count ? picture : 0
         }
 
+        .hotPicture   = onStrip ? .pictureAt(.pointer) : PictureHit{}
         .pointerChose = pointed
         .placePaging()
         .syncInlineSelection()
@@ -3239,6 +3270,20 @@ private func prefixWords(prefix: Prefix)->string
     case .File:   return strings().lens_Files
     case .Action: return strings().lens_Console
     }
+}
+
+// Reports whether `wnd` still stands under `root`, without reading it.
+private func holdsWindow(root: *Wnd, wnd: *Wnd)->bool
+{
+    for child in root.children
+    {
+        if child == wnd or holdsWindow(child, wnd)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns the lines of `text` set in `font` and wrapped at its spaces to `width`, borrowing `text`.

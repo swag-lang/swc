@@ -70,5 +70,6 @@ const Message = "error[safety_err_runtime]: value is null"
     work.add("b.swg", "func two()->string { let value = 1\n    return #location(value).fileName }\n")
     work.add("c.swg", "#main { Swag.print(one(), \"\\n\", two(), \"\\n\") }\n")
     let actual = work.run("run -f a.swg -f b.swg -f c.swg -s")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "a.swg\n") and Utf8.contains(cast([..] const u8, actual), "b.swg\n"), actual.toString())
+    requirePart(actual, "a.swg\n")
+    requirePart(actual, "b.swg\n")
 }

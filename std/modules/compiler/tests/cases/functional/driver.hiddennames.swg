@@ -81,9 +81,9 @@ private func check(called, method, module: string)->String
     for module in ["mm", "use"]
     {
         let wrong = check("named", "wipe", module)
-        Swag.require(Utf8.contains(cast([..] const u8, wrong), "error[strict_err_ended_view]: 'text' shows storage that 'named' ended"), wrong.toString())
+        requirePart(wrong, "error[strict_err_ended_view]: 'text' shows storage that 'named' ended")
         let right = check("unnamed", "wipe", module)
-        Swag.require(not Utf8.contains(cast([..] const u8, right), "error["), right.toString())
+        requireNoPart(right, "error[")
     }
 }
 
@@ -91,7 +91,7 @@ private func check(called, method, module: string)->String
 #test
 {
     let result = check("unnamed", "hide", "use")
-    Swag.require(Utf8.contains(cast([..] const u8, result), "error[sema_err_unknown_public_member]"), result.toString())
+    requirePart(result, "error[sema_err_unknown_public_member]")
 }
 
 // The view of the storage leaves the module by `first`, so that the module has to say what `wipe` ends.
@@ -178,12 +178,11 @@ private func give(clause: string, isAlone: bool)->String
     for isAlone in [true, false]
     {
         let silent = give("", isAlone)
-        Swag.require(Utf8.contains(cast([..] const u8, silent), "error[strict_err_missing_clause]"), silent.toString())
+        requirePart(silent, "error[strict_err_missing_clause]")
         let told = give(" where ends .texts", isAlone)
-        let text = cast([..] const u8, told)
-        Swag.require(not Utf8.contains(text, "error[strict_err_missing_clause]: "), told.toString())
-        Swag.require(Utf8.contains(text, "error[strict_err_ended_view]: 'direct' shows storage that 'wipe' ended"), told.toString())
-        Swag.require(Utf8.contains(text, "error[strict_err_ended_view]: 'inner' shows storage that 'mine' ended"), told.toString())
-        Swag.require(not Utf8.contains(text, "'after' shows"), told.toString())
+        requireNoPart(told, "error[strict_err_missing_clause]: ")
+        requirePart(told, "error[strict_err_ended_view]: 'direct' shows storage that 'wipe' ended")
+        requirePart(told, "error[strict_err_ended_view]: 'inner' shows storage that 'mine' ended")
+        requireNoPart(told, "'after' shows")
     }
 }

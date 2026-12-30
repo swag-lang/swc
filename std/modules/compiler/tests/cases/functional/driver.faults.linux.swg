@@ -58,10 +58,9 @@ private const Source = """
         for configuration in ["devmode", "release"]
         {
             let actual = work.run(Format.toString("test -f f.swg -od out --engine % -bc %", engine, configuration))
-            let bytes  = cast([..] const u8, actual)
-            Swag.require(Utf8.contains(bytes, "true value is null 5:28\ntrue memory access violation 8\ntrue 5\n"), actual.toString())
-            Swag.require(Utf8.contains(bytes, engine == "jit" ? "f.swg:5:28-33: error[safety_err_runtime]: value is null" : "f.swg:5:28: error: value is null"), actual.toString())
-            Swag.require(Utf8.contains(bytes, "next\n") == (engine == "jit"), actual.toString())
+            requirePart(actual, "true value is null 5:28\ntrue memory access violation 8\ntrue 5\n")
+            requirePart(actual, engine == "jit" ? "f.swg:5:28-33: error[safety_err_runtime]: value is null" : "f.swg:5:28: error: value is null")
+            Swag.require(Utf8.contains(actual, "next\n") == (engine == "jit"), actual.toString())
         }
     }
 }
@@ -77,7 +76,7 @@ private const Source = """
 
         """)
     let built = work.run("build -f f.swg -ak test -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+    requirePart(built, "exit 0\n")
     let path  = Path.combine(work.directory, "out/f.test")
     let alone = expect Env.runProcess(path)
     Swag.require(alone.exitCode() == 139)     // Linux SIGSEGV uses signal number 11.

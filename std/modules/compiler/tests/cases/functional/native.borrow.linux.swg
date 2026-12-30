@@ -84,7 +84,7 @@ func requireConflict(source: string)
     let process   = runCompiled(ref program)
     Swag.require(process.exitCode() != 0)
     let message = process.standardError()
-    Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+    requirePart(message, "conflicts with the 16 bytes borrowed")
 }
 
 // Requires that `update` needs no check to write apart from what it borrows, and what the program prints.
@@ -170,7 +170,7 @@ func requireApart(source, expected: string, loc = #callerlocation)
         {
             Swag.require(process.exitCode() != 0)
             let message = process.standardError()
-            Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+            requirePart(message, "conflicts with the 16 bytes borrowed")
         }
     }
 }

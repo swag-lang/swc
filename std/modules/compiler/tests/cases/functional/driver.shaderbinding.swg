@@ -21,7 +21,7 @@ using Core
              """)
 
     let accepted = work.run("run -f binding.swg")
-    Swag.require(Utf8.contains(accepted, "exit 0"), accepted.toString())
+    requirePart(accepted, "exit 0")
 
     work.add("bad.swg",
              """
@@ -38,6 +38,7 @@ using Core
              """)
 
     let refused = work.run("sema -f bad.swg")
-    Swag.require(Utf8.contains(refused, "sema_err_shader_push_type"), refused.toString())
-    Swag.require(Utf8.contains(refused, "'Reordered'") and Utf8.contains(refused, "'Push'"), refused.toString())
+    requirePart(refused, "sema_err_shader_push_type")
+    requirePart(refused, "'Reordered'")
+    requirePart(refused, "'Push'")
 }

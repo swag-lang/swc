@@ -1524,7 +1524,13 @@ impl MenuCtrl
         for item in .items where item!.widget != null
         {
             let widget    = unwrap item.widget
-            let leftInset = item.widgetFullWidth ? 0 : leadingWidth
+            var leftInset = item.widgetFullWidth ? 0 : leadingWidth
+            if item.widgetFullWidth and widget is ComboBox
+            {
+                // What the first value shows lines up with the glyphs of the other entries.
+                leftInset = metrics.menuPopup_IconMargin - metrics.choice_Padding
+            }
+
             let span      = .itemRect(item)
             let widgetX   = span.x + leftInset
             let widgetW   = span.width - leftInset
@@ -2214,7 +2220,8 @@ public impl MenuCtrl
     //
     // `widget` must already be a direct child of this popup and remain alive while the row is
     // registered. The menu measures it and normally positions it in the text column; set
-    // `fullWidth` for a centered toolbar spanning the popup content. Pointer events reach the
+    // `fullWidth` for a centered toolbar spanning the popup content, or for a segmented combo box,
+    // whose first value then stands under the glyphs of the other entries. Pointer events reach the
     // child while the popup owns mouse capture. When the popup handles keyboard navigation, it
     // forwards Left, Right, Enter and Space to the selected widget row. The row is not an
     // ordinary command selection.

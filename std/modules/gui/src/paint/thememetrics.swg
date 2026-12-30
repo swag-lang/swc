@@ -47,8 +47,8 @@ struct ThemeMetrics
         // part painted in code rather than from a tile takes its corner from here.
         corner_Floating: f32 = 12     // Corner of a floating surface: a lens, a sheet, an inspector, a dialog, a popover.
         corner_Menu:     f32 = 10     // Corner of a menu and of a popup list.
-        corner_Control:  f32 = 6      // Corner of a button, a field, a combo box, a segment frame, a tool tip.
-        corner_Chip:     f32 = 4      // Corner of a chip, a swatch, a keycap, an inner segment, a check box.
+        corner_Control:  f32 = 6      // Corner of a button, a field, a combo box, a tool tip.
+        corner_Chip:     f32 = 4      // Corner of a chip, a swatch, a keycap, a segment, a check box.
 
         // Heights of a button or a field in the two contexts that do not use the ordinary 32.
         control_DialogHeight:    f32 = 34     // Height of a button or a field inside a dialog.
@@ -93,9 +93,9 @@ struct ThemeMetrics
         action_Gap:      f32 = 2      // Air between two neighboring icon actions of a bar or a line of readings: the rhythm of the top strip.
 
         tabBar_FlatHeight:   f32 = 40     // Height of a flat tab bar.
-        tabBar_RoundHeight:  f32 = 32     // Height of a round tab bar: a segment group.
+        tabBar_RoundHeight:  f32 = 32     // Height of a round tab bar.
         tabBar_ButtonHeight: f32 = 32     // Height of a button tab bar.
-        tabBar_SegmentInset: f32 = 3      // Air between the raised frame of a segment group and the chosen segment.
+        tabBar_SegmentInset: f32 = 3      // Air between a round tab bar and the ground of its chosen tab.
 
         // The button a bar grows when it cannot show every tab. It is chrome standing in the row
         // of tabs, so the glyph keeps air inside the button and the button keeps air on both
@@ -167,6 +167,13 @@ struct ThemeMetrics
         menuPopup_DetailSize:      u32 = 11     // Size of the second line of an entry.
         menuPopup_DetailOverlap:   f32 = 4      // How far that line rises into the air of the line above it.
 
+        // An exclusive choice whose values stand side by side, wherever it shows.
+        choice_Height:     f32 = 26     // Height of the ground of the value in force.
+        choice_Padding:    f32 = 10     // Air on each side of what a value shows.
+        choice_MinPadding: f32 = 6      // Air a value keeps when the room is short.
+        choice_Gap:        f32 = 2      // Air between two values.
+        choice_BorderSize: f32 = 1      // Weight of the line round the value in force.
+
         // An option sheet: one row per setting, the pages of its choices sliding inside one frame.
         optionSheet_Width:           f32 = 300     // Width of an anchored sheet, and of the column of a bottom sheet.
         optionSheet_SidePanelWidth:  f32 = 380     // Width of a side panel, before the window bounds it.
@@ -225,8 +232,6 @@ struct ThemeMetrics
         lens_PictureWidth:   f32 = 72       // Width of a picture in the strip of a section, such as a recent document.
         lens_PictureHeight:  f32 = 44       // Height of that picture.
         lens_PictureGap:     f32 = 8        // Air between two pictures of the strip, and around the strip.
-        lens_SegmentInset:   f32 = 10       // Air on each side of the words of a segment, in a section shown as one row.
-        lens_SegmentHeight:  f32 = 28       // Height of the ground of the segment the keys chose.
 
         // The information sheet a key opens: a title, an identity line, facts and readings.
         infoSheet_Width:         f32 = 320     // Width of an information sheet, floating or docked until the reader resizes it.
@@ -289,7 +294,7 @@ struct ThemeMetrics
         comboBox_Height:         f32 = 32      // Height of a combo box.
         comboBox_RightMargin:    f32 = 30      // Room kept for the drop-down marker at the trailing edge of a combo box.
         comboBox_Padding:        f32 = 10      // Leading inset of the content of a combo box.
-        comboBox_SegmentInset:   f32 = 2       // Air between the frame of a segmented combo box and its segments.
+        comboBox_ChevronInset:   f32 = 2       // Least air between the marker of a compact drop-down and its field.
         comboBox_IconTextMargin: f32 = 6       // Air between the glyph and the wording of a combo box entry.
 
         stepper_Width:       f32 = 120     // Default width of a stepper.

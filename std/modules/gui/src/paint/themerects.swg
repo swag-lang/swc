@@ -101,8 +101,8 @@ struct ThemeImageRects
         circular_Mark: ThemeImageRect = {Math.Rectangle{57, 141, 27, 27}, 13, 8.5}     // Knob of a circular control.
 
         tabItem_FlatSelected:       ThemeImageRect = {Math.Rectangle{57, 95, 27, 27}, 5, 0}            // Ground of the selected tab of a flat bar.
-        tabItem_RoundSelected:      ThemeImageRect = {Math.Rectangle{57, 197, 27, 27}, 5, 4}           // Ground of the chosen segment of a round bar.
-        tabItem_RoundHot:           ThemeImageRect = {Math.Rectangle{57, 197, 27, 27}, 5, 4}           // Ground of a segment of a round bar under the pointer.
+        tabItem_RoundSelected:      ThemeImageRect = {Math.Rectangle{57, 197, 27, 27}, 5, 4}           // Ground of the chosen tab of a round bar.
+        tabItem_RoundHot:           ThemeImageRect = {Math.Rectangle{57, 197, 27, 27}, 5, 4}           // Ground of a tab of a round bar under the pointer.
         tabItem_ButtonSelected:     ThemeImageRect = {Math.Rectangle{113, 309, 27, 27}, 9, 9}          // Ground of the selected tab of a button bar.
         tabItem_ButtonHot:          ThemeImageRect = {Math.Rectangle{113, 309, 27, 27}, 9, 9}          // Ground of a tab of a button bar under the pointer.
         tabItem_PushButtonSelected: ThemeImageRect = {Math.Rectangle{113, 309, 27, 27}, 13, 11.58}     // Ground of the selected tab of a push-button bar.
@@ -111,7 +111,7 @@ struct ThemeImageRects
         tabItem_PushButtonBorder:   ThemeImageRect = {Math.Rectangle{29, 1, 27, 27}, 13, 12.5}         // Border of a tab of a push-button bar.
         tabBar_FlatBk:              ThemeImageRect = {Math.Rectangle{57, 95, 27, 27}, 5, 0}            // Ground of a flat tab bar.
         tabBar_FlatRoundBk:         ThemeImageRect = {Math.Rectangle{57, 253, 27, 27}, 13, 11.5}       // Ground of a flat tab bar with rounded ends.
-        tabBar_RoundBk:             ThemeImageRect = {Math.Rectangle{1, 57, 27, 27}, 7, 6}             // Raised frame of a round tab bar, which holds its segments.
+        tabBar_RoundBk:             ThemeImageRect = {Math.Rectangle{1, 57, 27, 27}, 7, 6}             // Ground of a round tab bar.
         tabView_FlatBk:             ThemeImageRect = {Math.Rectangle{1, 29, 27, 27}, 10, 0}            // Ground of the page of a flat tab control.
         tabView_RoundBk:            ThemeImageRect = {Math.Rectangle{153, 95, 27, 27}, 10, 10}         // Ground of the page of a round tab control.
 

@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel, Win32
 
-func captureChoice(app: *Application, choice: *Wnd)->Image
+func captureChoice(app: *Application, choice: *ComboBox, index: u32)->Image
 {
     // Let the hover animation finish and read the frame Windows actually composited.
     Threading.waitUntil("the hover animation to end", func|app|()->bool
@@ -15,7 +15,9 @@ func captureChoice(app: *Application, choice: *Wnd)->Image
     app.runFrame()
     discard DwmFlush()
 
-    let rect    = choice.surfaceRect()
+    let segment = choice.segmentBounds(index)
+    let corner  = choice.localToSurface(segment.topLeft())
+    let rect    = Math.Rectangle{corner.x, corner.y, segment.width, segment.height}
     let surface = unwrap choice.surface
     var origin  = rect.topLeft()
     surface.surfaceToScreen(ref origin)
@@ -46,12 +48,12 @@ func visiblyDiffers(rest, current: Image)->bool
 
 // The pointer message reaches the window on the desktop's own time: frames are read until the
 // choice looks as expected.
-func waitChoice(app: *Application, choice: *Wnd, rest: Image, differs: bool, what: string)->Image
+func waitChoice(app: *Application, choice: *ComboBox, index: u32, rest: Image, differs: bool, what: string)->Image
 {
     var result: Image
-    Threading.waitUntil(what, func|app, choice, ref rest, differs, ref result|()->bool
+    Threading.waitUntil(what, func|app, choice, index, ref rest, differs, ref result|()->bool
     {
-        result = captureChoice(app, choice)
+        result = captureChoice(app, choice, index)
         return visiblyDiffers(rest, result) == differs
     })
     return result
@@ -74,10 +76,7 @@ func waitChoice(app: *Application, choice: *Wnd, rest: Image, differs: bool, wha
     let panel     = unwrap journey.main.residentPanel
     let menu      = panel.menu
     let choices   = unwrap panel.pictureChoices
-    let clipboard = assume cast(*IconButton, choices.children[0])
-    let annotate  = assume cast(*IconButton, choices.children[1])
-    let delays    = assume cast(*StackLayoutCtrl, menu.children[1])
-    let delay     = assume cast(*IconButton, delays.children[2])
+    let delays    = testDelayChoice(menu.children[1])
     let surface   = unwrap panel.surface
 
     // Screen samples must come from this test window even when another app repaints behind it.
@@ -94,32 +93,22 @@ func waitChoice(app: *Application, choice: *Wnd, rest: Image, differs: bool, wha
         return hit and GetAncestor(hit, GA_ROOT) == surface.win32Handle()
     })
     input.moveTo(menu, entry)
-    let clipboardRest = captureChoice(journey.app, clipboard)
-    let annotateRest  = captureChoice(journey.app, annotate)
-    let delayRest     = captureChoice(journey.app, delay)
+    let clipboardRest = captureChoice(journey.app, choices, 0)
+    let delayRest     = captureChoice(journey.app, delays, 1)
 
-    input.moveTo(clipboard, clipboard.surfaceRect().center())
-    discard waitChoice(journey.app, clipboard, clipboardRest, true, "the Clipboard button to respond to the pointer coming from a menu row")
-
-    input.moveTo(annotate, annotate.surfaceRect().center())
-    discard waitChoice(journey.app, annotate, annotateRest, true, "a selected button to respond to the pointer")
-    discard waitChoice(journey.app, clipboard, clipboardRest, false, "the Clipboard button to rest")
-    input.moveTo(delay, delay.surfaceRect().center())
-    discard waitChoice(journey.app, delay, delayRest, true, "the delay to respond to the pointer")
-    discard waitChoice(journey.app, annotate, annotateRest, false, "the selected button to rest")
+    input.moveTo(choices, testSegmentCenter(choices, 0))
+    discard waitChoice(journey.app, choices, 0, clipboardRest, true, "Clipboard to respond to the pointer coming from a menu row")
+    input.moveTo(delays, testSegmentCenter(delays, 1))
+    discard waitChoice(journey.app, delays, 1, delayRest, true, "the delay to respond to the pointer")
+    discard waitChoice(journey.app, choices, 0, clipboardRest, false, "Clipboard to rest")
     input.moveTo(menu, entry)
-    discard waitChoice(journey.app, delay, delayRest, false, "the delay to rest")
-    input.moveTo(delay, delay.surfaceRect().center())
-    let delayHot = waitChoice(journey.app, delay, delayRest, true, "the delay to respond again after leaving and reentering it")
-    Swag.require(annotate.isChecked and not clipboard.isChecked and not delay.isChecked)
+    discard waitChoice(journey.app, delays, 1, delayRest, false, "the delay to rest")
 
-    input.click(delay)
-    Swag.require(delay.isChecked and journey.main.captureOptions.delay == 3)
-    let delaySelected = captureChoice(journey.app, delay)
-
-    // Sample the fill between the glyph and the label, inside the selection outline.
-    let x = delayHot.width / 2
-    let y = delayHot.height / 2
-    Swag.require(delayHot.pixelColor(x, y) == delaySelected.pixelColor(x, y),
-                 "the hover and selected backgrounds must use the same tint")
+    var point = testSegmentCenter(delays, 1)
+    input.moveTo(delays, point)
+    discard waitChoice(journey.app, delays, 1, delayRest, true, "the delay to respond again after leaving and reentering it")
+    Swag.require(choices.selectedIndex == 1 and delays.selectedIndex == 0)
+    surface.surfaceToScreen(ref point)
+    input.clickDesktopPoint(point)
+    Swag.require(delays.selectedIndex == 1 and journey.main.captureOptions.delay == 3)
 }

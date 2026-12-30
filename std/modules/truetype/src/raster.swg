@@ -84,7 +84,7 @@ func cubicFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y: f64, tolerance: f64
     let by = 3.0 * p2y - p0y - 2.0 * p3y
     let dx = Math.max(ax * ax, bx * bx)
     let dy = Math.max(ay * ay, by * by)
-    return dx + dy <= 16.0 * tolerance * tolerance
+    return dx + dy <= tolerance * tolerance
 }
 
 func flattenCubic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, x3, y3, tolerance: f64, depth: u32 = 0)

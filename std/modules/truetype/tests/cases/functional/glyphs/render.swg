@@ -353,3 +353,22 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
         }
     }
 }
+
+// The chords of a curve stay close enough to it for a small disc to keep its weight, whichever curves draw it.
+#test
+{
+    const Handle = 0.5522847498
+    var edges: Array!{Edge}
+    flattenCubic(ref edges, 1, 0, 1, Handle, Handle, 1, 0, 1, 0.05)
+    flattenCubic(ref edges, 0, 1, -Handle, 1, -1, Handle, -1, 0, 0.05)
+    flattenCubic(ref edges, -1, 0, -1, -Handle, -Handle, -1, 0, -1, 0.05)
+    flattenCubic(ref edges, 0, -1, Handle, -1, 1, -Handle, 1, 0, 0.05)
+
+    var area = 0.0_f64
+    for edge in edges
+    {
+        area += (edge.x0 * edge.y1 - edge.x1 * edge.y0) / 2
+    }
+
+    Swag.require(area > 0.99 * Math.ConstF64.Pi and area < 1.001 * Math.ConstF64.Pi)
+}

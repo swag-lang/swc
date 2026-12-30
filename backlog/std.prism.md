@@ -1606,6 +1606,10 @@ window samples the scene texture directly. Headless callers can request CPU read
     rasterization. On two fixed-camera runs, 10–41 s, peak observed traced placement
     job fell from 620 to 55 ms, traced scene from 108 to 2 ms. Frame medians of
     233 and 252 ms respectively do not show an overall gain. GPU spikes remain.
+  - Reuse the selected ray coverage seeds across proxy arrivals. The same 10–41 s
+    window showed 1.83 ms peak sampled placement work compared with 55 ms. Median
+    total frame time was still 266 ms, with a 1.10 s spike. Do not equate this CPU
+    saving with a faster frame or a complete view.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

@@ -582,6 +582,8 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedSelection:  u64
+    seedRevision:       u64
+    selectedSeeds:      Array!{u32}
     preparedOffsets:    bool
     preparedIrradiance: u64     // Baked binding revision of the ordered instance table.
     preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
@@ -796,6 +798,8 @@ impl RayScene
         .preparedIrradiance = 0
         .placementCursor    = {}
         .placementStarts.clear()
+        .selectedSeeds.clear()
+        .seedRevision = 0
         .preparedInstances  = 0
         .placementBuildCost = 0
         .placementCost      = 0
@@ -1713,6 +1717,10 @@ internal impl RayScene
         var emitters   = 0_u64
         var reassigned = false
         var coverageSeeds: Array!{u32}
+        if not sameSelection or not selection.active or not revision or revision != .seedRevision or .preparedWorld != world.lifetime
+        {
+            .selectedSeeds.clear()
+        }
         let hasIrradiance = not world.irradianceSlots.isEmpty()
         let trackSlots = not selection.active and world.liveCount >= MinRefitPlacements and not .hasBlendedMaterials and not .hasVariant
         .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
@@ -1760,12 +1768,27 @@ internal impl RayScene
                 var instance = .instanceOfPlacement(cast(u32, primitive), cast(u32, slot), transform, ref placement)
                 if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
                 {
-                    if coverageSeeds.isEmpty()
+                    if selection.active
                     {
-                        coverageSeeds = placementCoverageSeeds(world)
-                    }
+                        // Proxy publication changes the ray tables independently of
+                        // the authored placements. Reuse their stable identities.
+                        if .selectedSeeds.isEmpty()
+                        {
+                            .selectedSeeds = placementCoverageSeeds(world)
+                            .seedRevision = revision
+                        }
 
-                    instance.coverageSeed = coverageSeeds[slot]
+                        instance.coverageSeed = .selectedSeeds[index]
+                    }
+                    else
+                    {
+                        if coverageSeeds.isEmpty()
+                        {
+                            coverageSeeds = placementCoverageSeeds(world)
+                        }
+
+                        instance.coverageSeed = coverageSeeds[slot]
+                    }
                 }
 
                 if not .emission[primitive].isEmpty()
@@ -2881,9 +2904,23 @@ private impl RayScene
     func placementCoverageSeeds(world: *const RenderWorld)->Array!{u32}
     {
         var result: #returntype
-        result.resize(world.slotCount())
-        for ref seed, slot in result
+        let selection = ref world.raySelection
+        var starts: Array!{u32}
+        if selection.active
         {
+            var start = 0_u32
+            starts.reserve(selection.masks.count)
+            for mask in selection.masks
+            {
+                starts.add(start)
+                start += cast(u32, Math.countOnes(mask))
+            }
+        }
+
+        result.resize(selection.active ? selection.slots.count : world.slotCount())
+        for ref seed, index in result
+        {
+            let slot = selection.active ? cast(u64, selection.slots[index]) : index
             let identity: [3] u32 = [cast(u32, slot), world.generations[slot], 0]
             deref seed = Hash.hash32(identity)
         }
@@ -2891,10 +2928,11 @@ private impl RayScene
         // A composed scene may reuse nodes copied from several imported assets. Those whose
         // source indices collide use their scene node indices, like nodes built by a caller.
         var seen, reused: HashSet!{u32}
-        seen.reserve(world.placementSources.count)
-        for source, index in world.placementSources where source != Swag.U32.Max
+        seen.reserve(world.nodePlacements.count)
+        for index in world.nodePlacements where index < world.placementSources.count
         {
-            if world.nodePlacements[world.placementNodes[index]] != index
+            let source = world.placementSources[index]
+            if source == Swag.U32.Max
             {
                 continue
             }
@@ -2909,12 +2947,26 @@ private impl RayScene
 
         for placement, index in world.placements where world.contains(placement)
         {
+            var target = placement.slot
+            if selection.active
+            {
+                let block = placement.slot / 64
+                let bit = 1_u64 << (placement.slot % 64)
+                let mask = selection.masks[block]
+                if not (mask & bit)
+                {
+                    continue
+                }
+
+                target = starts[block] + cast(u32, Math.countOnes(mask & (bit - 1)))
+            }
+
             let node     = world.placementNodes[index]
             let ordinal  = cast(u32, index) - world.nodePlacements[node]
             let source   = world.placementSources[index]
             let authored = source != Swag.U32.Max and not reused.contains(source)
             let identity: [3] u32 = [authored ? source : node, ordinal, authored ? 2 : 1]
-            result[placement.slot] = Hash.hash32(identity)
+            result[target] = Hash.hash32(identity)
         }
 
         return result

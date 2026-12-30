@@ -683,18 +683,23 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     rays.place(ref world)
     Swag.require(world.instanceCount() == 3 and rays.placedCount() == 1)
     Swag.require(rays.placedInstance(0).toWorld[0].w == 0)
+    let firstSeeds = RayScene.placementCoverageSeeds(ref world)
     let revision = world.raySelection.revision
     world.updateDistanceBlocks(ref scene, {0, 0, 1}, false)
     Swag.require(world.raySelection.revision == revision)
     world.updateDistanceBlocks(ref scene, {40, 0, 0}, false)
     rays.place(ref world)
     Swag.require(rays.placedCount() == 1 and rays.placedInstance(0).toWorld[0].w == 40)
+    let secondSeeds = RayScene.placementCoverageSeeds(ref world)
     world.updateDistanceBlocks(ref scene, {80, 0, 0}, false)
     rays.place(ref world)
     Swag.require(not rays.placedCount())
     world.updateDistanceBlocks(ref scene, {}, true)
     rays.place(ref world)
     Swag.require(rays.placedCount() == 3 and world.still)
+    let seeds = RayScene.placementCoverageSeeds(ref world)
+    Swag.require(firstSeeds.count == 1 and secondSeeds.count == 1)
+    Swag.require(firstSeeds[0] == seeds[0] and secondSeeds[0] == seeds[1] and seeds[0] != seeds[1])
 }
 
 // Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,

@@ -11,6 +11,7 @@ internal struct DistanceBlock
     count: u32
     centers: Bounds
     active: bool
+    full: bool
 }
 
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
@@ -440,6 +441,7 @@ struct RenderWorld
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
     distanceBlocks: Array!{DistanceBlock}
+    distanceOrder: Array!{u32}
     distanceEye: Vector3
     distanceAll: bool
     distanceView: bool
@@ -998,6 +1000,7 @@ impl RenderWorld
         .primitiveBoxes.clear()
         .placements.clear()
         .distanceBlocks.clear()
+        .distanceOrder.clear()
         .distanceView = false
         .distanceAll = false
         .placementNodes.clear()
@@ -2122,17 +2125,39 @@ private impl RenderWorld
         if .distanceView and .extracting and shown and node.instanceEndDistance > 0 and not node.instances.isEmpty()
         {
             let local = .meshBoxes[node.mesh].center
-            for block in (count + StreamPlacementBlockSize - 1) / StreamPlacementBlockSize
+            // The file can interleave distant regions. Group nearby centers before
+            // allocating render slots, keeping the source order for placement handles.
+            const Leaf = InstanceTree.Fanout
+            var points: Array!{Vector3}
+            var bounds: Bounds
+            points.reserve(count)
+            for instance in node.instances
             {
-                let first = block * StreamPlacementBlockSize
-                let end = Math.min(first + StreamPlacementBlockSize, count)
+                let center = instance.toMatrix4x4().multiplied(world).transformPoint(local)
+                points.add(center)
+                bounds.add(center)
+            }
+
+            var order: Array!{u64}
+            if count > Leaf
+            {
+                order = MeshPageCook.mortonOrder(points.toSlice(), [], bounds)
+            }
+
+            for block in (count + Leaf - 1) / Leaf
+            {
+                let first = block * Leaf
+                let end   = Math.min(first + Leaf, count)
+                let start = cast(u32, .distanceOrder.count)
                 var centers: Bounds
-                for instance in node.instances.toSlice()[first until end]
+                for item in first until end
                 {
-                    centers.add(instance.toMatrix4x4().multiplied(world).transformPoint(local))
+                    let source = cast(u32, order.isEmpty() ? item : order[item] & 0xFFFF_FFFF)
+                    .distanceOrder.add(source)
+                    centers.add(points[source])
                 }
 
-                .distanceBlocks.add({index, cast(u32, first), cast(u32, end - first), centers})
+                .distanceBlocks.add({index, start, cast(u32, end - first), centers})
             }
 
             return count
@@ -2193,16 +2218,29 @@ private impl RenderWorld
                 continue
             }
 
+            let far = Vector3.max(eye - block.centers.min, block.centers.max - eye)
+            let inside = all or far.lengthSquared() <= radius2
+            if inside and block.full
+            {
+                continue
+            }
+
             let world = .nodeWorlds[block.node]
             let center = .meshBoxes[node.mesh].center
             let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
             block.active = false
-            for i in block.first until block.first + block.count
+            block.full = inside
+            for i in .distanceOrder.toSlice()[block.first until block.first + block.count]
             {
-                let entry = .nodePlacements[block.node] + i
+                let entry  = .nodePlacements[block.node] + i
                 let handle = .placements[entry]
-                let transform = node.instances[i].toMatrix4x4().multiplied(world)
-                let visible = all or (transform.transformPoint(center) - eye).lengthSquared() <= radius2
+                var transform: Matrix4x4
+                if touches
+                {
+                    transform = node.instances[i].toMatrix4x4().multiplied(world)
+                }
+
+                let visible = inside or (touches and (transform.transformPoint(center) - eye).lengthSquared() <= radius2)
                 block.active = block.active or visible
                 if visible == .contains(handle)
                 {

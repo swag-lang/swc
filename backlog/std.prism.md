@@ -1561,6 +1561,14 @@ window samples the scene texture directly. Headless callers can request CPU read
     nodes (app.scope.model.022). This leaves most of the world active. The next fixed
     run still reached 202 M input primitives. The measurement harness stopped the run
     after 25 s as available memory fell to 733 MiB. No speed or memory gate passed.
+  - Fixed camera, spatial leaves for instances with an authored end distance. Morton
+    ordering in each node keeps source indices stable. Of 409,045 placements in 6,475
+    leaves, 91,029 were in fully covered leaves and 50,792 in partly active leaves.
+    All remaining leaves had no live slots. 1,717,762 slots still live across the world.
+    At 28.8 s the frame took 276 ms with 445 visible meshes still missing. The memory
+    guard stopped the run at 29.5 s with 766 MiB available. No sustained gain claimed.
+    Discarded a separate CPU draw filter for boxes missing every pixel center. It ran
+    too late to save streaming and visibility work and showed no stable frame gain.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

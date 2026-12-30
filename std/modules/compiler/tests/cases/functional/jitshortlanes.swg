@@ -153,8 +153,7 @@ private func buildLanes(dice: *IrDice)->IrModule
         var dice   = IrDice{seed + 2400}
         let source = buildLanes(ref dice)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
         vectors += countVectorLoops(ref module) != 0 ? 1_u32 : 0

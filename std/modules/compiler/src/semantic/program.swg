@@ -250,6 +250,7 @@ struct Program
     isTooLong:       bool                               // A chain of declarations that need each other was reported
     isPartial:       bool                               // Something unsupported was reported, and left out
     withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
+    assertionOperands: Array!{AssertionOperand}         // Effects of assertion operands to check once the bodies are known
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in

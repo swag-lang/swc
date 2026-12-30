@@ -43,8 +43,7 @@ impl ElfDirectory
     // Builds `module`, runs it and returns the finished process.
     mtd const run(module: *const IrModule, options: NativeOptions, arguments: [..] const string = [])->Env.Process
     {
-        let check = verifyModule(module)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(module)
         let bytes = expect buildNative(module, options)
         let file  = .add("program", bytes.toSlice())
         return expect Env.runProcess(file.toString(), arguments)

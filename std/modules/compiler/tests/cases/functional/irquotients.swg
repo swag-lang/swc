@@ -77,8 +77,7 @@ private func buildQuotients(type: IrType, divisor, limit: u64, isSigned, isLost:
         limit   = limit & mask
         let source = buildQuotients(type, divisor, limit, isSigned, dice.chance(50))
         let place  = Format.toString("% % % %", type, divisor, limit, isSigned)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         var tester: QuotientTester
         found += tester.run(ref module.functions[0]) ? 1_u32 : 0

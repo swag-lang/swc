@@ -104,10 +104,6 @@ struct ThemePalette
         // ground and marks it with an ink underline, because Voltage is never written on paper.
         currentMatch: ThemeTone
 
-        // Ground of the chosen segment of a toggle group. Encre washes it in the selection; Papier
-        // lifts it white out of the raised frame, where a blue wash would read as a second accent.
-        segment: Color
-
         // A tool tip: its ground, its ink, and the hairline around it. Encre writes it on the
         // surface; Papier turns it over, ink with paper text, so it never vanishes on white.
         tip: ThemeTone

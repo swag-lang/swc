@@ -48,36 +48,17 @@ struct ElfRela
 // writer uses.
 struct ElfReader
 {
-    bytes:    [..] const u8
+    using file: FileBytes
     sections: Array!{ElfSection}
     segments: Array!{ElfSegment}
 }
 
 impl ElfReader
 {
-    mtd const read!{T}(offset: u64)->T
-    {
-        Swag.require(offset + #sizeof(T) <= .bytes.count)
-        var value: T
-        Memory.copy(ref value, ref .bytes[offset], #sizeof(T))
-        return value
-    }
-
-    mtd const text(offset: u64)->String
-    {
-        var end = offset
-        while .read!{u8}(end)
-        {
-            end += 1
-        }
-
-        return String.from(cast(string, .bytes[offset until end]))
-    }
-
     // Reads the tables of a file for x86-64 and checks what holds for every file.
     func open(bytes: [..] const u8, type: u16)->ElfReader
     {
-        var it = ElfReader{bytes: bytes}
+        var it = ElfReader{file: {bytes}}
         Swag.require(it.read!{u32}(0) == 0x464C_457F)
         Swag.require(it.read!{u8}(4) == 2 and it.read!{u8}(5) == 1)
         Swag.require(it.read!{u16}(16) == type)

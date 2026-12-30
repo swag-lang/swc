@@ -159,8 +159,7 @@ private func buildWalk(seed: u64, isDown: *bool)->IrModule
         var isDown: bool
         let source = buildWalk(seed, ref isDown)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
         var body: X64.Body

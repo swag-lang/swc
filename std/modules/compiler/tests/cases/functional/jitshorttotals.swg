@@ -68,8 +68,7 @@ private func buildTotal(dice: *IrDice, isSimple: *bool)->IrModule
         var isSimple: bool
         let source = buildTotal(ref dice, ref isSimple)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
         if isSimple

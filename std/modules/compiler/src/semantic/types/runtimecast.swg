@@ -65,7 +65,5 @@ func castToInfo(body: *Body, goal: Operand, operand, node: NodeId)->Operand
 
 private func callRuntimeCast(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
-    let program = body.program
-    let index   = runtimeFunction(program, name)
-    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+    return callFunction(body, runtimeFunction(body.program, name), values, node)
 }

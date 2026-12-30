@@ -173,24 +173,10 @@ impl ColumnWriter
         var writer: ColumnWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
-
-        var module = deref source
-        optimizeModule(ref module, .Full)
+        let module = optimizedLike(source, seed)
         for ref inst in module.functions[0].code where inst.op == .Store and inst.type == .V128
         {
             vectors += 1
-        }
-
-        if not checkModule(ref module, source)
-        {
-            Console.println("seed ", seed)
-            Swag.require(false)
         }
     }
 

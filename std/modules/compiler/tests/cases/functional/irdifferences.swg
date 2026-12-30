@@ -128,7 +128,7 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
     b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, b.op(.ExtendS, .I64, last), b.integer(.I64, 1000)), b.op(.Add, .I64, sum, index)))
     b.begin(done)
     b.ret(sum)
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
 }
 
 // The loop compares the numbers, and its end computes the difference.
@@ -146,7 +146,7 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
         graph.findLoops()
         let isMoved = tester.run(ref module.functions[0], ref graph)
         Swag.require(isMoved == (shape < FirstRefused), Format.toString("%", shape).toString())
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("%", shape).toString())
 
         // Numbers extended in the same way are compared as they are read.
@@ -189,7 +189,7 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
 
         if isMoved
         {
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
         }
     }

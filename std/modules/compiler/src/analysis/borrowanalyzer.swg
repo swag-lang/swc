@@ -669,7 +669,7 @@ private impl BorrowAnalyzer
                     .findings[i].route = .routeOf(value, .findings[i].source)
                 }
 
-                .judgeFresh(set, position)
+                .judgeWritten(set, position, false)
             }
         }
 
@@ -1638,8 +1638,9 @@ private impl BorrowAnalyzer
         }
     }
 
-    // Judges what the function wrote in the memory that it returns, and that a call created.
-    mtd judgeFresh(set: PlaceSet, position: u32)
+    // Judges what is in the memory that a call created and that the result leads to: what calls wrote there, or what the
+    // function wrote.
+    mtd judgeWritten(set: PlaceSet, position: u32, isByCalls: bool)
     {
         for i in .table.placesOf(set).count
         {
@@ -1657,7 +1658,9 @@ private impl BorrowAnalyzer
                     break
                 }
 
-                if not entry.isRange and not entry.isUnsure and not entry.isWeak
+                if not entry.isRange and
+                   not entry.isUnsure and
+                   (isByCalls ? entry.isCall : not entry.isWeak)
                 {
                     .judgeLeaving(.kept(entry.set), position, "a return value")
                 }
@@ -1834,34 +1837,7 @@ private impl BorrowAnalyzer
 
             let set = .kept(entry.set)
             .judgeLeaving(set, position, "a return value")
-            .judgeBlocks(set, position)
-        }
-    }
-
-    // Judges what calls wrote in the blocks that others made, and that the result leads to.
-    mtd judgeBlocks(set: PlaceSet, position: u32)
-    {
-        for i in .table.placesOf(set).count
-        {
-            let region = .table.placesOf(set)[i].region
-            if not .table.isCreated(region)
-            {
-                continue
-            }
-
-            for index in .now.find(region, 0) until .now.entries.count
-            {
-                let entry = .now.entries[index]
-                if entry.region != region
-                {
-                    break
-                }
-
-                if entry.isCall and not entry.isRange and not entry.isUnsure
-                {
-                    .judgeLeaving(.kept(entry.set), position, "a return value")
-                }
-            }
+            .judgeWritten(set, position, true)
         }
     }
 

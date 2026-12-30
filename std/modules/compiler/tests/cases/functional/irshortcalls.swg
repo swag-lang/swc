@@ -49,7 +49,7 @@ func callsAfter(count, extra: u32, isLoop: bool)->u32
 {
     var module: IrModule
     addCalls(ref module, count, extra, isLoop)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     let source = module
     optimizeModule(ref module)
     var calls = 0_u32

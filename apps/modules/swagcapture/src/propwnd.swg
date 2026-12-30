@@ -5,7 +5,6 @@ const CapPlainStroke  = 6.0     // Stroke a plain end is drawn on: heavy enough 
 const CapAnchorStroke = 2.0     // Stroke an anchor is drawn on.
 const CapAnchorScale  = 5.0     // Scale across the stroke, so anchors read at glyph size.
 const CapAnchorDepth  = 1.0     // Keep the anchor short enough to leave a visible shaft.
-const CapGlyphInset   = 5.0     // Air between the sample and the sides of its cell.
 
 // Air the panel layout of the property grid keeps before each of its rows: the label column of a
 // generated field is that much narrower than the inspector's, so both columns end on one edge.
@@ -63,8 +62,8 @@ func drawCapGlyph(painter: *Painter, cap: LineCapStyle, begin: bool, pos: Math.R
 
     let {l: reach} = Painter.capStyleExtent(cap, size, CapAnchorScale)
     let y          = pos.vertCenter()
-    var x0         = pos.x + CapGlyphInset
-    var x1         = pos.right() - CapGlyphInset
+    var x0         = pos.x
+    var x1         = pos.right()
     var stop: f32
     if begin
     {
@@ -114,9 +113,9 @@ func drawShapeGlyph(painter: *Painter, kind: FormShapeKind, pos: Math.Rectangle,
 const ColorSwatchSize     = 20.0     // Side of the swatch of a colour row.
 const ChoiceGap           = 4.0      // Air between two glyphs of a choice row.
 const ChoiceGlyphSize     = 14.0     // Side of the shape a shape glyph draws.
-const ChoiceGlyphInset    = 5.0      // Air between a dash sample and the edges of its cell.
 const DashStroke          = 2.0      // Weight of a dash sample: heavy enough for its dots, light enough for its gaps.
-const ChoiceWideCellWidth = 34.0     // Shared width of shape and dash choices; holds a whole dash pattern.
+const ChoiceDashWidth     = 23.0     // Shared width of shape and dash choices; holds a whole dash pattern.
+const ChoiceCapWidth      = 18.0     // Width of a line end with its stem.
 const MaxLayerRows        = 12       // Layers the inspector lists for several objects.
 const PositionLetterWidth = 14.0     // Width of the letter before a value of the position strip.
 
@@ -833,8 +832,7 @@ impl PropWnd
             drawShapeGlyph(painter, FormShapeKindValues[value], pos, color, ChoiceGlyphSize)
 
         case .Dash:
-            var rect = pos
-            rect.inflate(-ChoiceGlyphInset, 0)
+            let rect = pos
             let pen = Pen.createDash(DashStyleValues[value], color, DashStroke)
             painter.drawLine(rect.x, rect.vertCenter(), rect.right(), rect.vertCenter(), pen)
 
@@ -843,55 +841,34 @@ impl PropWnd
         }
     }
 
-    // Appends the glyphs of the choice `row` to `cell`, the current one checked.
+    // Appends the glyphs of the choice `row` to `cell`, the current one chosen.
     mtd addChoiceGlyphs(cell: *Wnd, row: ChoiceRow, tip: string)
     {
-        let metrics    = .themeMetrics()
-        let size       = metrics.control_InspectorHeight
-        with let stack = StackLayoutCtrl.create(cell, .Left, {})
+        with let choices = ComboBox.create(cell, flags: .Segmented)
         {
-            .dockStyle = .Center
-            .spacing   = ChoiceGap
+            .dockStyle      = .Center
+            .segmentContent = .Glyphs
+            .minSize.y      = cell.themeMetrics().control_InspectorHeight
         }
 
-        let current = .choiceCurrent(row)
+        let current = me.choiceCurrent(row)
         for i in choiceCount(row)
         {
             let value = choiceValue(row, i)
-
-            // A radio: a press on the glyph already chosen keeps it chosen; the row unchecks the
-            // others itself.
-            let width       = row == .StartCap or row == .EndCap ? size : ChoiceWideCellWidth
-            with let button = IconButton.create(stack, {}, {0, 0, width, size}, flags: .Radio)
+            let name  = row == .ShapeKind or row == .StepKind ? shapeChoiceName(enumFromStoredValue!{FormShapeKind}(value)) : tip
+            with let item = choices.addItem(name)
             {
-                .userData = enumToUserData(value)
-                .toolTip  = row == .ShapeKind or row == .StepKind
-                            ? shapeChoiceName(enumFromStoredValue!{FormShapeKind}(value))
-                            : tip
-                .setForm(.RoundedRectangle)
-                .setCheckIndicator(.Full)
-                .setChecked(value == current)
+                .paintWidth = row == .StartCap or row == .EndCap ? ChoiceCapWidth : ChoiceDashWidth
+                .paint      = func|row, value|(painter, rect, ink) { paintChoice(painter, row, value, rect, ink) }
             }
 
-            // The glyph takes the whole cell: a button without an icon hands its painter no room.
-            button.iconPainter = func|row|(btn, bc, _, flags)
+            if value == current
             {
-                let colors = btn.themeColors()
-                let color  = flags & .Checked ? colors.btnIcon_CheckedIcon : colors.btnIcon_Icon
-                paintChoice(bc.painter, row, cast(u32, cast(u64, btn.userData)), btn.clientRect(), color)
-            }
-
-            button.sigPressed += func|prop = me, row, stack|(btn)
-            {
-                let value = cast(u32, cast(u64, btn.userData))
-                sendStyleChoice(prop.main, row, value)
-                for other in stack.children
-                {
-                    let glyph = assume cast(*IconButton, other)
-                    glyph.setChecked(cast(u32, cast(u64, glyph.userData)) == value)
-                }
+                choices.setSelectedIndex(i, notify: false)
             }
         }
+
+        choices.sigChanged += func|prop = me, row|(_, index) { sendStyleChoice(prop.main, row, choiceValue(row, index)) }
     }
 
     // Returns the colour rows the selection has, with the name each colour takes on it.

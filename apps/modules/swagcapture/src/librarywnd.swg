@@ -1949,7 +1949,7 @@ impl LibraryWnd
             if stars != 0
             {
                 .paintWidth = stars * (RatingStarSize + RatingStarGap) - RatingStarGap
-                .paint      = func|libWnd = me, stars|(painter, rect) { libWnd.paintRatingStars(painter, rect, stars) }
+                .paint      = func|libWnd = me, stars|(painter, rect, _) { libWnd.paintRatingStars(painter, rect, stars) }
             }
 
             let id = RatingCommandIds[stars]

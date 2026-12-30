@@ -16,7 +16,15 @@ enum ComboBoxFlags
     None = 0      // Always paints the field background and border.
     Flat          // Paints the field only while hovered or open.
     TransparentBackground     // Keeps the parent background visible behind the field border.
-    Segmented     // Shows every entry side by side as segments of a raised frame, chosen with a click; no list opens.
+    Segmented     // Shows every entry side by side, chosen with a click. Entries too wide for the field open as a list.
+}
+
+// Selects what the entries of a segmented combo box show.
+enum ComboBoxSegments
+{
+    Words              // Shows the label of each entry.
+    Glyphs             // Shows the icon of each entry, and its label as a tooltip.
+    GlyphsAndWords     // Shows the icon of each entry before its label.
 }
 
 // Stores one selectable item or separator in a combo box.
@@ -35,8 +43,8 @@ struct ComboBoxItem
         disabled: bool
 
         // Paints alternate content in a segmented combo; `name` remains the popup label. The
-        // callback receives a borrowed painter and content rectangle.
-        paint: maybe func||(*Painter, Math.Rectangle)
+        // callback receives a borrowed painter, the content rectangle and the ink of the entry.
+        paint: maybe func||(*Painter, Math.Rectangle, Color)
 
         // Width of the alternate segment content in logical units; zero measures `name`.
         paintWidth: f32
@@ -56,6 +64,7 @@ struct ComboBox
         maximumPopupHeight: f32 = 300     // Maximum drop-down height in logical units.
         popupItemHeight:    f32 = 24      // Height of each selectable row in the drop-down list.
         popupIconSize:      f32 = 16      // Icon size used by drop-down entries; zero uses each icon's size.
+        segmentContent:     ComboBoxSegments     // What each entry shows when segmented.
         sigChanged:         SigArray!{func||(*Wnd, u32)}     // Emitted after a notifying selection change.
         sigPopupChanged:    SigArray!{func||(*Wnd, *PopupListCtrl, bool)}     // Emitted after opening and before closing the drop-down.
 
@@ -82,11 +91,9 @@ struct ComboBox
     pointerFocusReturn:   maybe *Wnd                       // Focus owner restored after pointer use.
     maxIconSize:          s32                              // Widest item icon, sizing the icon column.
     hotSegment:           u32 = Swag.U32.Max               // Segment under the pointer, when segmented.
-    segmentWidths:        Array!{f32}                      // Optional content widths for a hosted segmented choice.
     sigSegmentReselected: SigArray!{func||(*Wnd, u32)}     // A pressed segment that was already selected.
 
     internal quietCell:     bool     // Reads as an inline value while the list is closed.
-    internal glyphSegments: bool     // Uses each item's glyph in place of its label when showing segments.
     internal popupLayout:   maybe func||(*ComboBox, bool)     // Lays out the field before anchoring its popup and after dismissal.
 
     aniBk:     BlendColor     // Color animation of the background.
@@ -155,9 +162,15 @@ impl IWnd for ComboBox
         let painter = evt.paintContext.painter
         if .showsSegments()
         {
-            .paintSegments(painter, bc.isDisabled)
+            // The keyboard stands on the value in force, not on the field around it.
+            .wndFlags.add(.NoFocusRing)
+            .segmentStrip().paint(me,
+                                  painter,
+                                  {selected: .selectedIndex, hot: .hotSegment, keyboard: .showsFocusRing(), disabled: bc.isDisabled})
             return
         }
+
+        .wndFlags.remove(.NoFocusRing)
 
         let theme   = .theme()
         let colors  = .themeColors()
@@ -269,31 +282,9 @@ impl IWnd for ComboBox
     mtd impl measureContent(_: Math.Point)->Math.Point
     {
         let metrics = .themeMetrics()
-        if .flags.has(.Segmented)
+        if .canSegment()
         {
-            var width = 0_f32
-            if .segmentWidths.count == .items.count
-            {
-                for segmentWidth in .segmentWidths
-                {
-                    width += segmentWidth
-                }
-            }
-            else
-            {
-                for itemIt in .items
-                {
-                    let item = unwrap itemIt
-                    if item.isSeparator
-                    {
-                        continue
-                    }
-
-                    width += .segmentContentWidth(item) + 2 * metrics.comboBox_Padding
-                }
-            }
-
-            return Math.Point{width + 2 * metrics.comboBox_SegmentInset, metrics.comboBox_Height}
+            return Math.Point{.segmentStrip().naturalWidth(me), metrics.comboBox_Height}
         }
 
         var format: RichStringFormat
@@ -374,17 +365,15 @@ impl IWnd for ComboBox
         case .Move:
             if .showsSegments()
             {
-                let index = .segmentAt(.surfaceToLocal(evt.surfacePos), includeDisabled: .glyphSegments)
+                let index = .segmentAt(.surfaceToLocal(evt.surfacePos), includeDisabled: .segmentContent == .Glyphs)
                 if index != .hotSegment
                 {
                     .hotSegment = index
                     .invalidate()
-                    if .glyphSegments
+                    if .segmentContent == .Glyphs
                     {
                         ToolTip.hide(me)
-                        if index < .items.count and
-                           .items[index]!.icon.isValid() and
-                           not .items[index]!.paint
+                        if index < .items.count
                         {
                             ToolTip.show(me, evt.surfacePos, .items[index]!.name.text)
                         }
@@ -399,7 +388,7 @@ impl IWnd for ComboBox
         case .Leave:
             .isHot      = false
             .hotSegment = Swag.U32.Max
-            if .glyphSegments
+            if .segmentContent == .Glyphs
             {
                 ToolTip.hide(me)
             }
@@ -486,152 +475,51 @@ impl IWnd for ComboBox
 
 private impl ComboBox
 {
-    // Reports whether the entries stand as segments: the combo asks for it and every entry fits
-    // its share of the width. A choice whose words do not fit stays a list that opens.
+    // Reports whether the entries stand as segments: the combo asks for it and every entry fits.
+    // A choice whose words do not fit stays a list that opens.
     mtd showsSegments()->bool
+    {
+        return .canSegment() and .segmentStrip().fits
+    }
+
+    // Reports whether the entries may stand side by side, whatever the room: separators need a list.
+    mtd canSegment()->bool
     {
         if not .flags.has(.Segmented) or .items.isEmpty()
         {
             return false
         }
 
-        let metrics = .themeMetrics()
-        if .segmentWidths.count == .items.count
+        for item in .items where item!.isSeparator
         {
-            var total = 2 * metrics.comboBox_SegmentInset
-            for item, index in .items
-            {
-                let item = unwrap item
-                if item.isSeparator
-                {
-                    return false
-                }
-
-                let width = .segmentContentWidth(item)
-                if width + 2 * metrics.comboBox_Padding > .segmentWidths[index]
-                {
-                    return false
-                }
-
-                total += .segmentWidths[index]
-            }
-
-            return total <= .clientRect().width
-        }
-
-        let share = (.clientRect().width - 2 * metrics.comboBox_SegmentInset) / cast(f32, .items.count)
-        for item in .items
-        {
-            let item  = unwrap item
-            let width = .segmentContentWidth(item)
-            if item.isSeparator or width + 2 * metrics.comboBox_Padding > share
-            {
-                return false
-            }
+            return false
         }
 
         return true
     }
 
-    // Returns the rectangle of segment `index` among `count`, in local coordinates: the frame
-    // shares its width evenly, inset by the gap the chosen segment keeps from the frame.
-    mtd segmentRect(index, count: u64)->Math.Rectangle
+    // Returns the entries as the shared strip, placed in the field.
+    mtd segmentStrip()->ChoiceStrip
     {
-        let gap   = .themeMetrics().comboBox_SegmentInset
-        var frame = .clientRect()
-        frame.inflate(-gap)
-        if .segmentWidths.count == count
+        var strip: #returntype
+        strip.content = .segmentContent
+        let regular = unwrap .font().regular
+        for item in .items where not item!.isSeparator
         {
-            var x = frame.x
-            for i in index
-            {
-                x += .segmentWidths[i]
-            }
-
-            return Math.Rectangle{x, frame.y, .segmentWidths[index], frame.height}
+            strip.values.add({name: item.name.text.toString(),
+                              icon: item.icon,
+                              face: .font().getFont(item.fontStyle) orelse regular,
+                              paint: item.paint,
+                              paintWidth: item.paintWidth,
+                              disabled: item.disabled})
         }
 
-        let width = frame.width / cast(f32, Math.max(count, 1))
-        return Math.Rectangle{frame.x + width * cast(f32, index), frame.y, width, frame.height}
+        strip.layout(me, .clientRect())
+        return strip
     }
 
     // Returns the segment under `pos`, in local coordinates, or `U32.Max`.
-    mtd segmentAt(pos: Math.Point, includeDisabled = false)->u32
-    {
-        let count = .items.count
-        for i in count where .segmentRect(i, count).contains(pos)
-        {
-            if .items[i]!.disabled and not includeDisabled
-            {
-                return Swag.U32.Max
-            }
-
-            return cast(u32, i)
-        }
-
-        return Swag.U32.Max
-    }
-
-    // Paints the entries as segments: a raised frame, the chosen segment on its own ground,
-    // lifted where the theme lifts it, the others in the soft ink.
-    mtd paintSegments(painter: *Painter, disabled: bool)
-    {
-        let colors  = .themeColors()
-        let metrics = .themeMetrics()
-        let rects   = .themeRects()
-        let theme   = .theme()
-        let count   = .items.count
-        let font    = unwrap .font().regular
-
-        theme.drawSubRect(painter, .clientRect(), ref rects.tabBar_RoundBk, colors.tabBar_RoundBk)
-        painter.setParams(.Antialiased)
-        for item, i in .items
-        {
-            let item = unwrap item
-            let rect = .segmentRect(i, count)
-            if i == .selectedIndex
-            {
-                let lift = colors.tabItem_RoundLift
-                if lift.a
-                {
-                    var shade = rect
-                    shade.offset(0, 1)
-                    painter.fillRoundRect(shade, rects.tabItem_RoundSelected.radius, rects.tabItem_RoundSelected.radius, lift)
-                }
-
-                theme.drawSubRect(painter, rect, ref rects.tabItem_RoundSelected, colors.tabItem_RoundSelected)
-            }
-            else if i == .hotSegment and not item.disabled
-            {
-                theme.drawSubRect(painter, rect, ref rects.tabItem_RoundSelected, colors.tabItem_ButtonHot)
-            }
-
-            var ink = i == .selectedIndex ? colors.tabItem_SelectedText : colors.tabItem_HotText
-            if disabled or item.disabled
-            {
-                ink = colors.comboBox_DisabledText
-            }
-
-            if item.paint
-            {
-                var content = rect
-                content.inflate(-metrics.comboBox_Padding, 0)
-                item.paint(painter, content)
-            }
-            else if .glyphSegments and item.icon.isValid()
-            {
-                let glyphInk = disabled or item.disabled ? colors.comboBox_DisabledText : (i == .selectedIndex ? colors.arc : colors.softText)
-                paintComboBoxGlyph(painter, item.icon, rect.center(), glyphInk)
-            }
-            else
-            {
-                let face  = .font().getFont(item.fontStyle) orelse font
-                let text  = item.name.text
-                let width = Painter.measureString(text, face).width
-                painter.drawString(Math.round(rect.horzCenter() - width * 0.5), face.opticalLineTop(rect.vertCenter()), text, face, ink)
-            }
-        }
-    }
+    mtd segmentAt(pos: Math.Point, includeDisabled = false)->u32 => .segmentStrip().partAt(pos, includeDisabled)
 
     // Move the selection by 'dir' (+1/-1), skipping separators and clamping at the
     // ends (no wrap-around, matching native combo boxes).
@@ -791,7 +679,7 @@ impl ComboBox
     func paintCompactDropDown(theme: *Theme, painter: *Painter, field: Math.Rectangle, ground: Color, hot, applied: bool)
         where ends painter
     {
-        let inset = theme.metrics.comboBox_SegmentInset
+        let inset = theme.metrics.comboBox_ChevronInset
         let size  = Math.min(theme.metrics.chevron_Size, Math.min(field.width, field.height) - inset * 2)
         if size <= 0
         {
@@ -887,7 +775,7 @@ impl ComboBox
         where ends any Application.toolTip
     {
         .hidePopup()
-        if .glyphSegments
+        if .segmentContent == .Glyphs
         {
             ToolTip.hide(me)
         }
@@ -1008,38 +896,16 @@ impl ComboBox
         .invalidateLayout()
     }
 
-    // Measures the content painted inside a segment, before its padding.
-    internal mtd segmentContentWidth(item: *ComboBoxItem)->f32
+    // Returns the room of the entry at `index` in local coordinates, or an empty rectangle while the
+    // entries do not stand side by side.
+    mtd segmentBounds(index: u32)->Math.Rectangle
     {
-        if item.paintWidth > 0
-        {
-            return item.paintWidth
-        }
-
-        if .glyphSegments and not item.paint and item.icon.isValid()
-        {
-            return item.icon.sizeX
-        }
-
-        let regular = unwrap .font().regular
-        let face    = .font().getFont(item.fontStyle) orelse regular
-        return Painter.measureString(item.name.text, face).width
+        let strip = .segmentStrip()
+        return .showsSegments() and index < strip.parts.count ? strip.parts[index] : {}
     }
 
-    // Gives a hosted segmented combo the measured width of each item, instead of equal shares.
-    // An empty list restores the usual equal-width rule.
-    internal mtd setSegmentWidths(widths: Array!{f32})
-        where ends .segmentWidths
-    {
-        .segmentWidths.clear()
-        for width in widths
-        {
-            .segmentWidths.add(width)
-        }
-
-        .invalidate()
-        .invalidateLayout()
-    }
+    // Returns the width the entries take side by side.
+    internal mtd segmentsWidth()->f32 => .segmentStrip().naturalWidth(me)
 }
 
 private impl ComboBox

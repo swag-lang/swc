@@ -56,15 +56,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
   in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
-  does not take any bytes (`memory.plain_union.swg`). A union of this kind that shows something is refused when a function returns it as it came
-  (`tests/strict/open/memory.union_copied.swg`).
+  does not take any bytes (`memory.plain_union.swg`). A whole copy may carry a union without
+  selecting a field. A call returning it preserves the source of each possible view, including
+  inside a containing value (`memory.union_copied.swg`). A local view still cannot leave the
+  function through a call, even when another branch returns a different copy.
 - Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
   value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
-- Open: an element of each of two lists is refused, since both lists can show the same one (`memory.two_lists.swg`).
+- Open: an element of each of two lists is refused in `memory.two_lists.swg`. The graph gives both
+  traversals one view target at depth one because their element types match. Check the distinct
+  array roots and keep the rejection when a stored view links the lists.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -824,18 +828,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 18 memory fixtures outside the normal strict suite. Eleven
+- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
   produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
   diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
   `raw_release`. Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
+- Evidence: on the compiler before the untagged-union fix, `SWAG_TEST_SEEDS=25` reported no accepted
+  faults among 3,850 programs with an observed fault. Of the programs where the interpreter
+  observed no fault, the checker accepted 7,637 and refused 4,513. Review those refusals in the
+  precision gate alongside the named open cases.
 - Evidence: a scan of the merged result at its last write misses a view returned by a call in an
   earlier branch. It also reported seven lifetime or result-clause errors when checking Video
-  and its imports. Collect the view at the call that writes it and check which owner travels
-  with it. Verify the raw union copy and forwarded local views alongside the Audio, Pixel and
-  Video test bodies for both targets before promoting the rule.
+  and its imports. The replacement records the view at the call that writes it, including
+  calls in alternative branches. If a conditional copies those same bytes back into the
+  result, it reports the same escaping view once at the call. The normal corpus exercises
+  whole copies, returned local views and independent conditional paths.
 - Next: classify each open fixture by checker and prerequisite. Check that the cases for the documented
   guarantees run in the normal suite when their rule is implemented, including view fields written as
   slices and strings. Rerun the extended watcher on stored closures with real `core` and repeated task orders.
@@ -860,7 +869,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 30 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 62 of 396 | 77 of 328 |
+  | `core` | 61 of 396 | 77 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
@@ -869,7 +878,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 160 | 27 of 168 |
   | `video` | 112 of 316 | 152 of 202 |
   | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 530 of 541 | 366 of 390 |
+  | `compiler` | 531 of 542 | 367 of 391 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1240,8 +1249,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Building a test artifact uses the build command in those conditions.
 - Evidence: on Windows, the full `gpu` test check reports two ended views after `createHeap` in
   `cases/integration/vulkan/slots.swg`. The same diagnostics occur before and after the strict
-  soft GPU fixture migration. The two migrated files pass when checked with their module source
-  and test helpers.
+  soft GPU fixture migration. `IDevice.createHeap` declares `ends me`, which ends the device
+  shown by the interface. The Vulkan body can change `.heaps`, `.freeHeaps` and, on cleanup,
+  `.memory.blocks`. An interface clause cannot name fields of the backend. A dedicated rollback
+  for heap creation avoids ending the free lists used by placed allocations. The Vulkan override
+  still needs a checked view contract for the allocation stored in the heap slot. The two
+  migrated files pass when checked with their module source and test helpers.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.
@@ -1294,12 +1307,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 121 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
-- Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
+- Evidence: the five remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
   bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an

@@ -1,29 +1,24 @@
 #global #[Swag.StrictSafety]
 
-private func assertionCondition(count: *s32)->bool
+private func fraction(divisor: s32)->s32
 {
-    deref count += 1
-    return true
+    return 1 / divisor
 }
 
-private func assertionMessage(count: *s32)->string
+private func assertionMessage(divisor: s32)->string
 {
-    deref count += 10
-    return "assertion message"
+    return fraction(divisor) == 1 ? "one" : "another value"
 }
 
 // This test is about the assertion itself, so its body writes 'Swag.assert' on purpose.
 #[Swag.Safety(.Assert, true), Swag.Warning("sema_warn_assert_in_test", .Disable)]
 #test
 {
-    var count = 0
-    Swag.assert(assertionCondition(ref count), assertionMessage(ref count))
-    Swag.require(count == 1)
+    var divisor = 0
+    Swag.assert(divisor == 0, assertionMessage(divisor))
     #[Swag.Safety(.Assert, false)]
     {
-        Swag.assert(assertionCondition(ref count), assertionMessage(ref count))
+        Swag.assert(fraction(divisor) == 0, assertionMessage(divisor))
         Swag.assert(false)
     }
-
-    Swag.require(count == 1)
 }

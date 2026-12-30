@@ -64,15 +64,8 @@ private func constantPlace(body: *Body, node: NodeId)->Operand
 // The function is then written again with its own copy of the value.
 private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expected: TypeId)->bool
 {
-    let tree = body.tree()
-    var root = operand
-    while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .ParenExpr
-    {
-        root = tree.slot(root, 0)
-    }
-
     // An address that is only compared, or a value that has no copy, stays the one of the caller.
-    let index = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    let index = localWithFields(body, operand)
     if index == 0 or
        body.compared == operand or
        not (value.flags & .Parameter) or
@@ -737,11 +730,7 @@ func isLooseChoice(body: *const Body, node: NodeId)->bool
         }
     }
 
-    var inner = node
-    while tree.kindOf(inner) == .ParenExpr
-    {
-        inner = tree.slot(inner, 0)
-    }
+    let inner = insideParens(tree, node)
 
     return tree.kindOf(inner) == .ConditionalExpr and isLoose(body, inner)
 }

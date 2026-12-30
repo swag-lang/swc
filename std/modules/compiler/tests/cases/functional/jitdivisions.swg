@@ -232,8 +232,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
     {
         var b: IrBuilder
         discard addNarrowLoop(ref b, seed, NoValue)
-        let state = verifyModule(ref b.module)
-        Swag.require(state.isValid(), state.message.toString())
+        requireValid(ref b.module)
         Swag.require(checkModule(ref b.module), Format.toString("seed %", seed).toString())
     }
 }

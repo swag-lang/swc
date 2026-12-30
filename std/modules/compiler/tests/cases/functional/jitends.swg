@@ -53,7 +53,7 @@ private func buildTurns(module: *IrModule, sides: u32, extra = 0_u32, step = NoV
 // Returns how many times the machine code compares with the number of turns.
 private func countEnds(module: *const IrModule)->u32
 {
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
     Swag.require(checkModule(module))
     let program = expect JitProgram.compile(module)
     let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())

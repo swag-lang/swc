@@ -14,18 +14,16 @@ How many total feet of ribbon should they order?
 
 using Core
 
-func day2B()
+func day2B(presents: [..] const Day2Present)
 {
-    day2B0()
-    day2B1()
+    day2B0(presents)
+    day2B1(presents)
 }
 
-func day2B0()
+func day2B0(presents: [..] const Day2Present)
 {
-    day2EnsurePresents()
-
     var total: u64
-    for gift in day2Presents
+    for gift in presents
     {
         let x = gift.x
         let y = gift.y
@@ -35,12 +33,10 @@ func day2B0()
     Swag.assert(total == 3783758)
 }
 
-func day2B1()
+func day2B1(presents: [..] const Day2Present)
 {
-    day2EnsurePresents()
-
     var total: u64
-    for gift in day2Presents
+    for gift in presents
     {
         total += gift.x * gift.y * gift.z + 2 * gift.x + 2 * gift.y
     }

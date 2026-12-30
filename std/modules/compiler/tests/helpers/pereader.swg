@@ -26,36 +26,17 @@ struct PeSymbol
 // Reads the bytes of a Windows file by the numbers of its specification, without the names that the writer uses.
 struct PeReader
 {
-    bytes:    [..] const u8
+    using file: FileBytes
     header:   u64     // Place of the machine
     sections: Array!{PeSection}
 }
 
 impl PeReader
 {
-    mtd const read!{T}(offset: u64)->T
-    {
-        Swag.require(offset + #sizeof(T) <= .bytes.count)
-        var value: T
-        Memory.copy(ref value, ref .bytes[offset], #sizeof(T))
-        return value
-    }
-
-    mtd const text(offset: u64)->String
-    {
-        var end = offset
-        while .read!{u8}(end)
-        {
-            end += 1
-        }
-
-        return String.from(cast(string, .bytes[offset until end]))
-    }
-
     // Reads the sections of an image, and checks what the system wants of every one.
     func openImage(bytes: [..] const u8)->PeReader
     {
-        var it = PeReader{bytes: bytes}
+        var it = PeReader{file: {bytes}}
         Swag.require(it.read!{u16}(0) == 0x5A4D)
         let start = cast(u64, it.read!{u32}(60))
         Swag.require(it.read!{u32}(start) == 0x4550)
@@ -80,7 +61,7 @@ impl PeReader
 
     func openObject(bytes: [..] const u8)->PeReader
     {
-        var it = PeReader{bytes: bytes}
+        var it = PeReader{file: {bytes}}
         it.readSections()
         return it
     }

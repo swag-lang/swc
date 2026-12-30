@@ -173,10 +173,7 @@ func countStores(module: *const IrModule)->u32
         var writer: FieldWriter
         writer.write(seed)
         let source = ref writer.b.module
-        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        discard optimizedLike(source, seed)
         joined  += countStores(source) < countWritten(source) ? 1 : 0
         swapped += countStores(source, .I16, true) + countStores(source, .I32, true) + countStores(source, .I64, true) ? 1 : 0
     }

@@ -89,7 +89,7 @@ func addReads(module: *IrModule, shape: EarlyShape)
     b.jump(large)
     b.begin(large)
     b.ret(b.op(.Add, .I64, sum, b.op(.Load, .I64, index)))
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
 }
 
 // What a test reads is read before the test that comes first, when nothing between them can matter.
@@ -107,7 +107,7 @@ func addReads(module: *IrModule, shape: EarlyShape)
         let isMoved = loader.run(ref module.functions[0], ref graph)
         Swag.require(isMoved == (shape < FirstRefused), Format.toString("%", shape).toString())
         Swag.require(countLoads(ref module.functions[0], 0) == (isMoved ? 1 : 0))
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("%", shape).toString())
         optimizeModule(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized %", shape).toString())
@@ -138,7 +138,7 @@ func addReads(module: *IrModule, shape: EarlyShape)
         if isMoved
         {
             changed += 1
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
         }
     }

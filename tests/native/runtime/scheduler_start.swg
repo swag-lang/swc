@@ -131,7 +131,8 @@ func checkSchedulerPublication()
     let requestedMaximum = initialCount > 6 ? initialCount : 6_u32
     let capacity         = Swag.schedulerInstance().capacity
     let maximum          = requestedMaximum > capacity ? capacity : requestedMaximum
-    Swag.assert(Swag.workerCount() == maximum)
+    let workers = Swag.workerCount()
+    Swag.assert(workers == maximum)
     for probe in probes
     {
         Swag.assert(probe.scheduler == probes[0].scheduler)

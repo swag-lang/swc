@@ -388,3 +388,70 @@ func narrowWords()
         }
     }
 }
+
+var aligned: [64] s32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func incrementAligned()
+{
+    for i in aligned.count
+    {
+        aligned[i] = aligned[i] + 1
+    }
+}
+
+// A complete last row needs no scalar tail. If that row fails, restart
+// it at its first lane so that earlier updates happen exactly once.
+#test
+{
+    for i in aligned.count
+    {
+        aligned[i] = 4
+    }
+
+    incrementAligned()
+    for value in aligned
+    {
+        Swag.require(value == 5)
+    }
+
+    aligned[62] = Swag.S32.Max
+    let caught = Swag.catchPanic(func() { incrementAligned() })
+    Swag.require(caught.raised)
+    for value, i in aligned
+    {
+        Swag.require(value == (i < 62 ? 6 : i == 62 ? Swag.S32.Max : 5))
+    }
+}
+
+var factors: [64] u32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func scaleFactors()
+{
+    for i in factors.count
+    {
+        factors[i] = factors[i] * 3
+    }
+}
+
+// Unsigned multiplication uses a mask of successful comparisons. Both
+// halves must pass even when only the last lane of a pair overflows.
+#test
+{
+    for stop in factors.count
+    {
+        for i in factors.count
+        {
+            factors[i] = 4
+        }
+
+        factors[stop] = Swag.U32.Max
+        let caught = Swag.catchPanic(func() { scaleFactors() })
+        Swag.require(caught.raised)
+        for value, i in factors
+        {
+            Swag.require(value == (i < stop ? 12 : i == stop ? Swag.U32.Max : 4))
+        }
+    }
+}

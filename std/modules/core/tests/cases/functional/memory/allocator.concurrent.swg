@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -24,7 +25,11 @@ struct RemoteFreeShared
 
 func remoteFreeWorker(thread: *const Threading.Thread)
 {
-    let shared = cast(*RemoteFreeShared, unwrap thread.userParam)
+    var shared: *RemoteFreeShared
+    #[Swag.Trusted("The thread was started with the address of this type, which the test keeps until it waits for the thread")]
+    {
+        shared = cast(*RemoteFreeShared, unwrap thread.userParam)
+    }
     discard Swag.atomicAdd(ref shared.ready, 1)
     while Swag.atomicLoad(ref shared.start) == 0
     {
@@ -36,16 +41,20 @@ func remoteFreeWorker(thread: *const Threading.Thread)
     {
         let i       = first + offset
         let address = shared.addresses[i]
-        let bytes   = cast([*] u8, address)
-        if bytes[0] != cast(u8, i) or bytes[63] != cast(u8, i ^ 0xA5)
+        #[Swag.Trusted("The test allocated 64 bytes at this address, and only this worker reads and frees them")]
         {
-            discard Swag.atomicAdd(ref shared.errors, 1)
+            let bytes = cast([*] u8, address)
+            if bytes[0] != cast(u8, i) or bytes[63] != cast(u8, i ^ 0xA5)
+            {
+                discard Swag.atomicAdd(ref shared.errors, 1)
+            }
+
+            var request: AllocatorRequest
+            request.address = cast(*void, address)
+            request.size    = 64
+            shared.allocator.free(ref request)
         }
 
-        var request: AllocatorRequest
-        request.address = cast(*void, address)
-        request.size    = 64
-        shared.allocator.free(ref request)
         if (offset & 7) == 7
         {
             Threading.Thread.yield()
@@ -57,7 +66,11 @@ func remoteFreeWorker(thread: *const Threading.Thread)
 
 func pageCommitWorker(thread: *const Threading.Thread)
 {
-    let shared = cast(*PageCommitShared, unwrap thread.userParam)
+    var shared: *PageCommitShared
+    #[Swag.Trusted("The thread was started with the address of this type, which the test keeps until it waits for the thread")]
+    {
+        shared = cast(*PageCommitShared, unwrap thread.userParam)
+    }
     discard Swag.atomicAdd(ref shared.ready, 1)
     while Swag.atomicLoad(ref shared.start) == 0
     {
@@ -73,26 +86,34 @@ func pageCommitWorker(thread: *const Threading.Thread)
         {
             var request: AllocatorRequest
             request.size = size
-            shared.allocator.alloc(ref request)
-            Swag.require(request.address != null)
-            let bytes = cast([*] u8, request.address)
-            bytes[0]        = cast(u8, i)
-            bytes[size - 1] = cast(u8, (round & 255))
-            addresses[i]    = cast(u64, request.address)
+            #[Swag.Trusted("The allocator gives a block of the requested size, which is the one that the offsets stay below")]
+            {
+                shared.allocator.alloc(ref request)
+                Swag.require(request.address != null)
+                let bytes = cast([*] u8, request.address)
+                bytes[0]        = cast(u8, i)
+                bytes[size - 1] = cast(u8, (round & 255))
+                addresses[i]    = cast(u64, request.address)
+            }
+
         }
 
         Threading.Thread.yield()
         for i in addresses.count
         {
-            let bytes = cast([*] u8, addresses[i])
-            if bytes[0] != cast(u8, i) or bytes[size - 1] != cast(u8, (round & 255))
+            #[Swag.Trusted("This worker allocated 'size' bytes at this address, and only it reads and frees them")]
             {
-                discard Swag.atomicAdd(ref shared.errors, 1)
+                let bytes = cast([*] u8, addresses[i])
+                if bytes[0] != cast(u8, i) or bytes[size - 1] != cast(u8, (round & 255))
+                {
+                    discard Swag.atomicAdd(ref shared.errors, 1)
+                }
+
+                var request: AllocatorRequest
+                request.address = cast(*void, addresses[i])
+                shared.allocator.free(ref request)
             }
 
-            var request: AllocatorRequest
-            request.address = cast(*void, addresses[i])
-            shared.allocator.free(ref request)
         }
 
         Swag.releaseAllocatorThreadCache()
@@ -107,7 +128,14 @@ func pageCommitWorker(thread: *const Threading.Thread)
     var allocator: Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    var shared = PageCommitShared{allocator: ref allocator}
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of the test, which waits for its workers before it releases it")]
+    {
+        backing = ref allocator
+    }
+
+    var shared = PageCommitShared{allocator: backing}
+
     var threads: [4] Threading.Thread
     for ref thread in threads
     {
@@ -152,17 +180,27 @@ func pageCommitWorker(thread: *const Threading.Thread)
     allocator.setup()
     defer allocator.releaseAll()
 
-    var shared = RemoteFreeShared{allocator: ref allocator}
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of the test, which waits for its workers before it releases it")]
+    {
+        backing = ref allocator
+    }
+
+    var shared = RemoteFreeShared{allocator: backing}
+
     for i in shared.addresses.count
     {
         var request: AllocatorRequest
         request.size = 64
-        shared.allocator.alloc(ref request)
-        Swag.require(request.address != null)
-        let bytes = cast([*] u8, request.address)
-        bytes[0]  = cast(u8, i)
-        bytes[63] = cast(u8, i ^ 0xA5)
-        shared.addresses[i] = cast(u64, request.address)
+        #[Swag.Trusted("The allocator gives a block of 64 bytes, which is the requested size")]
+        {
+            shared.allocator.alloc(ref request)
+            Swag.require(request.address != null)
+            let bytes = cast([*] u8, request.address)
+            bytes[0]  = cast(u8, i)
+            bytes[63] = cast(u8, i ^ 0xA5)
+            shared.addresses[i] = cast(u64, request.address)
+        }
     }
 
     var threads: [4] Threading.Thread

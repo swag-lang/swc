@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -8,13 +9,13 @@ using Swag
 
 const TimerTestMarker = 0x5741474E_u64
 
-var g_timerFired:  s32
-var g_timerMarker: u64
+var g_timerFired:  Swag.AtomicValue!{u32}
+var g_timerMarker: Swag.AtomicValue!{u64}
 
 func timerTestCallback(_: *Time.Timer)
 {
-    g_timerMarker = Swag.getContext().user0
-    Atomic.add(ref g_timerFired, 1)
+    g_timerMarker.store(Swag.getContext().user0)
+    g_timerFired.add(1)
 }
 
 #test
@@ -22,8 +23,10 @@ func timerTestCallback(_: *Time.Timer)
     requireError(try Time.Timer.create(0_ms, ref timerTestCallback), Errors.BadParameterError, "timer delay must be positive and finite")
 
     var infiniteDelay = Time.Duration.fromSeconds(1)
-    let seconds       = cast(*f64, ref infiniteDelay)
-    deref seconds = Swag.F64.Inf
+    #[Swag.Trusted("A duration is one f64 of seconds")]
+    {
+        deref cast(*f64, ref infiniteDelay) = Swag.F64.Inf
+    }
     requireError(try Time.Timer.create(infiniteDelay, ref timerTestCallback), Errors.BadParameterError, "timer delay must be positive and finite")
 
     let tooLong = Time.Duration.fromSeconds(cast(f64, Swag.U32.Max) / 1000.0)
@@ -40,8 +43,8 @@ func timerTestCallback(_: *Time.Timer)
     var timer = expect Time.Timer.create(1_ms, ref timerTestCallback)
 
     // The worker thread is scheduled by the operating system.
-    Threading.waitUntil("the timer fires", func||()->bool => Atomic.get(ref g_timerFired) != 0)
-    Swag.require(g_timerMarker == TimerTestMarker)
+    Threading.waitUntil("the timer fires", func||()->bool => g_timerFired.load() != 0)
+    Swag.require(g_timerMarker.load() == TimerTestMarker)
 
     timer.release()
 }
@@ -123,11 +126,14 @@ func timerAllocatorCallback(_: *Time.Timer)
 {
     g_TimerHasDefault.reset()
     g_TimerDone.reset()
-    Memory.withTemporaryAllocator()
+    #[Swag.Trusted("The temporary allocator belongs to the thread, and the timer is released inside the block")]
     {
-        var timer = expect Time.Timer.create(1_ms, ref timerAllocatorCallback)
-        Threading.waitUntil("the timer fires", func||()->bool => g_TimerDone.isRaised())
-        timer.release()
+        Memory.withTemporaryAllocator()
+        {
+            var timer = expect Time.Timer.create(1_ms, ref timerAllocatorCallback)
+            Threading.waitUntil("the timer fires", func||()->bool => g_TimerDone.isRaised())
+            timer.release()
+        }
     }
 
     Swag.require(g_TimerHasDefault.isRaised())

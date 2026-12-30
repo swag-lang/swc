@@ -454,7 +454,7 @@ private impl Encoder
                     if not key
                     {
                         var empty: [16] s16
-                        discard bits.residual4(empty.buffer,
+                        discard bits.residual4(empty,
                                                .lumaNc(nonZero.toSlice(), mbX, mbY, 0, 0, sliceStartY))
                     }
                     else
@@ -1105,7 +1105,7 @@ private impl Encoder
                 let bx          = cast(u32, (quad & 1) * 2 + (cell & 1))
                 let by          = cast(u32, (quad >> 1) * 2 + (cell >> 1))
                 let block       = by * 4 + bx
-                let blockLevels = levels + block * 16
+                let blockLevels = levels[block * 16 until (block + 1) * 16]
                 let context     = .lumaNc(nonZero, mbX, mbY, bx, by, sliceStartY)
                 let index       = (cast(u64, mbY) * .mbWidth + mbX) * 16 + block
                 if simpleLumaMask & (1_u32 << block)
@@ -1272,7 +1272,7 @@ private impl Encoder
 
         for plane in 2_u64
         {
-            if not bits.chromaDc(dc + plane * 4)
+            if not bits.chromaDc(dc[plane * 4 until (plane + 1) * 4])
             {
                 return false
             }
@@ -1290,8 +1290,9 @@ private impl Encoder
                 let bx      = block & 1
                 let by      = block >> 1
                 let context = .chromaNc(nonZero, mbX, mbY, plane, bx, by, sliceStartY)
-                let levels  = ac + (plane * 4 + block) * 16
-                if not bits.residual15(levels + 1, context)
+                let start   = (plane * 4 + block) * 16
+                let levels  = ac[start until start + 16]
+                if not bits.residual15(levels[1 until], context)
                 {
                     return false
                 }

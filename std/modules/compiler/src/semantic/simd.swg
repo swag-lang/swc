@@ -746,9 +746,17 @@ private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, le
         return vectorAt(shape.type, result)
     }
 
+    if type != .I64
+    {
+        let size   = code.run(.Abs, type, source)
+        let amount = isQuotient ? code.shift(.ShrU, type, size, shift) : code.both(size, code.fill(type, mask))
+        let result = code.run(.ApplySign, type, amount, source)
+        return vectorAt(shape.type, isQuotient and divisor.isNegative ? code.run(.Sub, type, code.zero(), result) : result)
+    }
+
     let zero = code.zero()
     let sign = code.run(.Gt, type, zero, source)
-    if isQuotient and type == .I64
+    if isQuotient
     {
         // There is no arithmetic shift of 64-bit lanes. Shift the unsigned magnitude,
         // which also represents the magnitude of the least signed number.
@@ -758,18 +766,11 @@ private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, le
         return vectorAt(shape.type, result)
     }
 
-    // Bias negative lanes so that the shift rounds toward zero. Removing the bias
-    // from the low bits gives the remainder with the sign of the dividend.
+    // Bias the negative lanes, then remove the bias from their low bits.
     let low      = code.fill(type, mask)
     let bias     = code.both(sign, low)
     let adjusted = code.run(.Add, type, source, bias)
-    if not isQuotient
-    {
-        return vectorAt(shape.type, code.run(.Sub, type, code.both(adjusted, low), bias))
-    }
-
-    let divided = code.shift(.ShrS, type, adjusted, shift)
-    return vectorAt(shape.type, divisor.isNegative ? code.run(.Sub, type, zero, divided) : divided)
+    return vectorAt(shape.type, code.run(.Sub, type, code.both(adjusted, low), bias))
 }
 
 // A uniform non-power divisor on 16- or 32-bit lanes uses the high half of a product.
@@ -842,7 +843,7 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
         sizes      = splat(body, shape, Operand.value(shape.lane, size))
         if isQuotient and shape.isSigned
         {
-            signs = splat(body, shape, Operand.value(shape.lane, mask))
+            signs = splat(body, shape, Operand.value(shape.lane, divisor))
         }
     }
     else
@@ -855,11 +856,8 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
             let by    = body.program.wideOf(item)
             size[i]   = by.magnitude
             factor[i] = maskOf(type) / by.magnitude
-            if by.isNegative
-            {
-                mask[i]     = Swag.U64.Max
-                hasNegative = true
-            }
+            mask[i]   = by.toBits()
+            hasNegative = hasNegative or by.isNegative
         }
 
         factors = code.known(sizeOf(type), factor)
@@ -880,13 +878,11 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
     var result   = isQuotient ? code.run(.Sub, type, quotient, adjust) : code.run(.Sub, type, rest, code.both(adjust, sizes))
     if shape.isSigned
     {
-        var sign = code.shift(.ShrS, type, source, shape.bits - 1)
+        result = code.run(.ApplySign, type, result, source)
         if signs != NoValue
         {
-            sign = code.differ(sign, signs)
+            result = code.run(.ApplySign, type, result, signs)
         }
-
-        result = code.run(.Sub, type, code.differ(result, sign), sign)
     }
 
     return vectorAt(shape.type, result)

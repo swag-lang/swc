@@ -36,8 +36,8 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>12,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:89.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 67 fois</div><div class="bad">Le concurrent gagne 8 fois</div></div>
+<div class="bar"><i style="width:88.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 66 fois</div><div class="bad">Le concurrent gagne 9 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,7 %</b> de temps en moins</span></div>
@@ -46,8 +46,8 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </article>
 <article>
 <div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>5,3 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:65.33333%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 49 fois</div><div class="bad">Le concurrent gagne 26 fois</div></div>
+<div class="bar"><i style="width:64.00000%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 48 fois</div><div class="bad">Le concurrent gagne 27 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -59,7 +59,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>base64</td><td><b class="ok">202,174</b></td><td>222,857</td><td>Clang O3 v3</td><td>265,482</td></tr>
 <tr><td>bigint</td><td>158,560</td><td>161,147</td><td>Rust</td><td><b class="ok">155,864</b></td></tr>
 <tr><td>blur</td><td><b class="ok">27,410</b></td><td>29,675</td><td>Clang O3 v3</td><td>75,575</td></tr>
-<tr><td>btree</td><td><b class="ok">441,520</b></td><td>462,827</td><td>Clang O2</td><td>472,837</td></tr>
+<tr><td>btree</td><td>463,743</td><td>496,589</td><td>Clang O3 v3</td><td><b class="ok">462,890</b></td></tr>
 <tr><td>bvh</td><td><b class="ok">227,852</b></td><td>241,571</td><td>Clang O3 v3</td><td>232,135</td></tr>
 <tr><td>bytes</td><td><b class="ok">0,355</b></td><td>1,110</td><td>GCC O3 v3</td><td>17,925</td></tr>
 <tr><td>chacha</td><td>146,527</td><td><b class="ok">142,424</b></td><td>Clang O2</td><td>142,969</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 286e8eb68f, 7 mesures après échauffement. Derniers contrôles sur master, 18 mesures pour trie (81661f486a) et 9 pour poker (4f456b4373) et mandel (92c067fe35). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 286e8eb68f, 7 mesures après échauffement. Derniers contrôles sur master, 18 mesures pour trie (81661f486a), 9 pour poker (4f456b4373) et mandel (92c067fe35), et 20 pour btree (92d078f892). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

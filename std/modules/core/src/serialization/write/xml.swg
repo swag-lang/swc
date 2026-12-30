@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Serialization
 #global namespace Write
 #global public
@@ -132,6 +133,7 @@ private impl XmlTag
     }
 
     mtd const toSlice()->[..] const u8
+        where result from me
     {
         return .length <= .inlineBytes.count ? .inlineBytes[until .length] : .extraBytes.toSlice()
     }
@@ -150,6 +152,7 @@ struct Xml
 {
     internal
     {
+        #[Swag.View]
         output:               maybe *ConcatBuffer
         sequenceCounts:       Array!{u64}
         sequenceStructDepths: Array!{u64}
@@ -163,7 +166,8 @@ struct Xml
 
 impl Xml
 {
-    internal mtd getOutput()->*ConcatBuffer => unwrap .output
+    internal mtd getOutput()->*ConcatBuffer
+        where result from .output => unwrap .output
 
     // Returns true, because XML is a textual format.
     mtd isTextual()->bool => true

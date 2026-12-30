@@ -1249,3 +1249,59 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectOutput(Format.toString("%\n#main { pos = 60\n data[61] = 32\n data[62] = 1\n data[63] = 42\n Swag.print(run(1)) }", Scan), "43")
     expectTrap(Format.toString("%\n#main { pos = 62\n data[63] = 9\n Swag.print(run(1)) }", Scan), .Bounds, 5, 16)
 }
+
+// A constant product can use low bits without moving its read across an assignment.
+#test
+{
+    for shared in [false, true]
+    {
+        var source: IrModule
+        var b      = IrWriter.start(ref source, "low", .I64, [.I64, .I64, .I64, .I64])
+        let factor = b.value(.I64)
+        let amount = b.integer(.I64, 0x61C8_8646_80B5_83EB)
+        b.copy(factor, 0)
+        let product = b.op(.Mul, .I64, factor, amount)
+        b.copy(factor, 1)
+        let low    = b.op(.Truncate, .I32, product)
+        let result = b.op(.Xor, .I64, b.op(.ExtendU, .I64, low), shared ? product : factor)
+        b.ret(result)
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        var products: ProductNarrower
+        Swag.require(products.run(function, ref graph) != shared)
+        Swag.require(verifyModule(ref module).isValid())
+        requireSame(241, ref source, ref module)
+    }
+}
+
+// Clearing one bit each turn bounds how many times a count can increase.
+#test
+{
+    const Walk = """
+        func run(input: %)->s32
+        {
+        var n = input
+        var count = Swag.S32.Max - %
+        while n != 0
+        {
+            n &= n - 1
+            count += 1
+        }
+        return count
+        }
+        """
+    for width in [32, 64]
+    {
+        let type = width == 32 ? "u32" : "u64"
+        let bits = width == 32 ? "Swag.U32.Max" : "Swag.U64.Max"
+        let safe = Format.toString(Walk, type, width)
+        requireStops(safe, 0)
+        expectOutput(Format.toString("%\n#main { Swag.print(run(%)) }", safe, bits), "2147483647")
+
+        let overflow = Format.toString(Walk, type, width - 1)
+        requireStops(overflow, 1)
+        expectTrap(Format.toString("%\n#main { Swag.print(run(%)) }", overflow, bits), .Overflow, 8, 11)
+    }
+}

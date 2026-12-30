@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 7: Handy Haversacks ---
 You land at the regional airport in time for your next flight. In fact, it looks like you'll even have time to grab some food: all flights are currently delayed due to issues in luggage processing.
@@ -40,45 +42,21 @@ func day7A()
 
 func day7A0()
 {
-    var lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
-
+    let lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
     var id: HashTable!{string, Array!{string}}
-
-    for ref l in lines
+    for line in lines
     {
-        for r in ["bags", "bag", "."]
-        {
-            l.replace(r, "")
-        }
-
-        l.replace(" , ", ",")
-        l.replace("  ", " ")
-        l.trim()
-
-        let split = Tokenize.split(deref l, " contain ")
-        if split[1] == "no other"
+        let rule = Tokenize.split(deref line, " bags contain ")
+        if rule[1] == "no other bags."
         {
             continue
         }
 
-        let split1 = Tokenize.split(split[1], ','_u8)
-        for v in split1
+        for child in Tokenize.split(rule[1], ", ")
         {
-            let splitVal = Tokenize.split(v, ' '_u8, 1)
-            for can in splitVal[1 to]
-            {
-                let it = id.tryFind(split[0])
-                if it
-                {
-                    it.value.add(can)
-                }
-                else
-                {
-                    var tmp: Array!{string}
-                    tmp.add(can)
-                    id.add(split[0], tmp)
-                }
-            }
+            let colorAndSuffix = Tokenize.split(child, ' '_u8, 1)[1]
+            let suffix = Utf8.lastIndexOf(cast([..] const u8, colorAndSuffix), " ")
+            id.findOrAdd(rule[0]).value.add(colorAndSuffix[until suffix])
         }
     }
 

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 As you finish identifying the misplaced items, the Elves come to you with another issue.

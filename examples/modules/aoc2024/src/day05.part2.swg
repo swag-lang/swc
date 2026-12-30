@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 While the Elves get to work printing the correctly-ordered updates, you have a little time to fix the rest of them.

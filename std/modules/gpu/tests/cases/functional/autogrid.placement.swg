@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -9,12 +10,19 @@ using Core
         return
     }
 
-    var opens: u32
-    let acquire = func|ref opens|()->ParallelAutoLease fail
+    var opens:  u32
+    var device: maybe *CpuDevice
+    defer if let owned = device
+    {
+        CpuDevice.close(owned)
+    }
+
+    let acquire = func|ref opens, ref device|()->ParallelAutoLease fail
     {
         opens += 1
-        let device = try CpuDevice.open({checkShaders: true})
-        return {device, func|device|() { CpuDevice.close(device) }}
+        let opened = try CpuDevice.open({checkShaders: true})
+        device = opened
+        return {device: opened}
     }
 
     let run = func||(_: *ParallelAutoScope) fail

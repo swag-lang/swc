@@ -187,6 +187,10 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     Swag.require(workspace.activeDocument().currentFile == second)
     host.keyPress(.Up, .Alt)
     Swag.require(workspace.activeDocument() == original)
+
+    // The key empties the view, then closes it.
+    host.keyPress(.W, .Control)
+    Swag.require(workspace.documentCount() == 2 and workspace.isEmptyView(original))
     host.keyPress(.W, .Control)
     Swag.require(workspace.documentCount() == 1 and workspace.activeDocument().currentFile == second)
 }

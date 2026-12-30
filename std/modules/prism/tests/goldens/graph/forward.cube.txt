@@ -56,7 +56,7 @@ device
     1x Device 1152 bytes Vertex | Storage
     1x Device 144 bytes Index | Storage
     1x Device 176 bytes Storage
-    1x Device 2368 bytes Storage
+    1x Device 2400 bytes Storage
     1x Upload 2048 bytes Storage
     2x Upload 4096 bytes Storage
     2x Upload 41856 bytes Storage | CopySource

@@ -165,7 +165,7 @@ impl Explorer
         .searchButton.show(listing)
 
         .moreButton.toolTip  = texts.scene_PaneMenu
-        .closeButton.toolTip = texts.scene_CloseView
+        .closeButton.toolTip = texts.ui_CloseFolder
         .moreButton.show(.window.workspace != null or space >= 420)
         .closeButton.show((.window.workspace?.isTiled() orelse false) or (.window.workspace?.documentCount() orelse 0) > 1)
 

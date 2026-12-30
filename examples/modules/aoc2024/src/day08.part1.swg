@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 8: Resonant Collinearity ---
 You find yourselves on the roof of a top-secret Easter Bunny installation.

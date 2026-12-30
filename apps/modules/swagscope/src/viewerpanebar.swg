@@ -33,13 +33,14 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 // Keep a path together. Each chevron still owns a separate 16 px menu target.
 func configurePanePath(path: *BreadcrumbCtrl, home: *IconButton)
 {
-    path.maxVisibleItems = 3
-    path.overflowCommand = ViewerCommands.ChooseFolder
+    path.maxVisibleItems     = 3
+    path.overflowCommand     = ViewerCommands.ChooseFolder
     path.sigFillOverflowMenu += func(_, menu)
     {
         menu.addItem(ViewerCommands.Places)
         menu.addSeparator()
     }
+
     path.bindOverflowButton(home)
     path.setLayoutMetrics(2, 5, 2)
 }
@@ -65,7 +66,7 @@ impl PaneSelector
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneSelector
     {
         let selector = Wnd.create!{PaneSelector}(parent, "scope.pane.selector")
-        selector.window          = window
+        selector.window = window
         selector.backgroundStyle = .Transparent
         selector.resize(Width, Explorer.ControlSize)
         with selector.home = IconButton.createQuiet(selector, "scope.pane.homeMenu", menu: false)
@@ -184,9 +185,9 @@ impl PaneBar
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
-            .focusPolicy     = .Click
+            .focusPolicy = .Click
             configurePanePath(.breadcrumb, bar.form.home)
-            .breadcrumb.ancestorReserve = 36
+            .breadcrumb.ancestorReserve     = 36
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
                 menu.addItem(ViewerCommands.Locate)
@@ -225,7 +226,7 @@ impl PaneBar
             let window = bar.window
             if window.workspace
             {
-                window.workspace.closeDocument(window, removePane: true)
+                window.workspace.closeDocument(window)
             }
             else
             {
@@ -261,13 +262,14 @@ impl PaneBar
 
         // Over a film, a picture that takes the whole window, and in full screen, the bar floats
         // and comes and goes with the viewer's commands. Elsewhere it holds its place.
-        let tiled = window.workspace?.isTiled() orelse false
+        let tiled   = window.workspace?.isTiled() orelse false
         let overlay = not tiled and (window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel)
         let below   = visibleViewerCommands(window.currentCommands) != null
         let resting = overlay and (not below or window.concealsViewerBar() and not window.viewerBarShown)
+
         // In a shallow grid Find temporarily occupies the caption row.
-        let shown   = not window.isExploring() and path.count != 0 and not resting and not window.shortSearch()
-        let dock    = overlay ? DockStyle.None : DockStyle.Top
+        let shown = not window.isExploring() and path.count != 0 and not resting and not window.shortSearch()
+        let dock  = overlay ? DockStyle.None : DockStyle.Top
         if shown != .isVisible() or dock != .dockStyle
         {
             .dockStyle       = dock
@@ -288,15 +290,16 @@ impl PaneBar
             .bringToFront()
         }
 
-        let width = .clientRect().width
+        let width     = .clientRect().width
         let workspace = window.workspace
 
         let chip = width >= PaneChipMinWidth and
-                     not card and
-                     window.activeChoiceIndex < window.choices.count
+                   not card and
+                   window.activeChoiceIndex < window.choices.count
         .choices.show(chip)
-        .more.toolTip    = appStrings().scene_PaneMenu
-        .close.toolTip   = workspace ? appStrings().scene_CloseView : appStrings().ui_CloseFile
+        .more.toolTip  = appStrings().scene_PaneMenu
+        .close.toolTip = (workspace?.scene()?.compared orelse false) ? appStrings().scene_CloseView :
+                         card ? appStrings().ui_CloseFolder : appStrings().ui_CloseFile
         .more.show()
         .close.show()
         .form.refresh()
@@ -328,7 +331,8 @@ impl PaneBar
             icon       = window.fileNameIcon(name, size)
             icon.color = .theme().fileGlyph(path, false, size).color
         }
-        let key   = Format.toString("%\n%\n%\n%", path, label, icon.color.argb, .choices.isLocallyVisible())
+
+        let key = Format.toString("%\n%\n%\n%", path, label, icon.color.argb, .choices.isLocallyVisible())
         if .shown != key
         {
             .shown = key
@@ -479,12 +483,11 @@ impl ViewerWindow
     {
         let appearance = .appearanceButton
         let texts      = Gui.strings()
-        const themes   = [AppearanceTheme.Dark, .Light, .System, .Document]
-        let labels     = [texts.appearance_Dark, texts.appearance_Light, texts.appearance_System, appStrings().scene_DocumentThemeShort]
-        let selected   = Slice.findLinear(themes, appearance.appearanceTheme)
+        const themes = [AppearanceTheme.Dark, .Light, .System, .Document]
+        let labels   = [texts.appearance_Dark, texts.appearance_Light, texts.appearance_System, appStrings().scene_DocumentThemeShort]
+        let selected = Slice.findLinear(themes, appearance.appearanceTheme)
         page.addHeading(texts.appearance_Theme)
-        page.addSegments(texts.appearance_Theme, labels, cast(u32, selected),
-                         func|appearance|(index) { appearance.setAppearanceTheme(themes[index], notify: true) })
+        page.addSegments(texts.appearance_Theme, labels, cast(u32, selected), func|appearance|(index) { appearance.setAppearanceTheme(themes[index], notify: true) })
 
         var choices: Array!{string}
         choices.add(texts.appearance_System)
@@ -499,12 +502,11 @@ impl ViewerWindow
         }
 
         page.addHeading(texts.appearance_Language)
-        page.addSegments(texts.appearance_Language, choices.toSlice(), language,
-                         func|appearance|(index)
-                         {
-                             let tag = index ? Gui.languages()[index - 1].tag.toString() : ""
-                             discard catch appearance.setAppearanceLanguage(tag, notify: true)
-                         })
+        page.addSegments(texts.appearance_Language, choices.toSlice(), language, func|appearance|(index)
+        {
+            let tag = index ? Gui.languages()[index - 1].tag.toString() : ""
+            discard catch appearance.setAppearanceLanguage(tag, notify: true)
+        })
 
         let hasViewer = .recentViewerKey().count != 0
         if hasViewer

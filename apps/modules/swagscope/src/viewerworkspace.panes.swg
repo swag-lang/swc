@@ -62,6 +62,8 @@ struct PaneOpenOptions
     path: String
     #[CommandLine.ArgParams(help: "Here, Left, Right, Below or Tab.")]
     placement: PanePlacement
+    #[CommandLine.ArgParams(help: "Number of the pane to link the new one with, from 1 and left to right; 0 links nothing.")]
+    source: u64
 }
 
 impl ViewerWindow
@@ -365,8 +367,41 @@ impl ViewerWorkspace
         return true
     }
 
-    // Opens a file or a folder where `placement` says, without a link to anything.
-    mtd openPane(path: string, placement: PanePlacement)->bool
+    // Links the pane at `index` with the pane its content came from: a browsing pane drives what
+    // was opened from it, and a new listing drives the reader it came from. A link that is already
+    // there wins, since a pane shows its choices in one listing and one reader.
+    mtd linkOpenedPane(scene: *ViewerScene, source: *ViewerWindow, index: u64)
+    {
+        let from = scene.viewIndex(source)
+        if from == Swag.U64.Max or from == index or scene.compared
+        {
+            return
+        }
+
+        let listing = scene.views[index].isBrowsing()
+        var linked  = false
+        if source.isExploring()
+        {
+            if not .drivesPane(scene, from, listing)
+            {
+                linked = scene.follow(index, from)
+            }
+        }
+        else if listing and scene.sourceOf(from) == Swag.U64.Max
+        {
+            linked = scene.follow(from, index)
+        }
+
+        if linked
+        {
+            scene.linked         = true
+            scene.links.explorer = true
+        }
+    }
+
+    // Opens a file or a folder where `placement` says. `source` numbers the pane to link a new pane
+    // with, from 1; 0 links nothing.
+    mtd openPane(path: string, placement: PanePlacement, source: u64 = 0)->bool
     {
         if path.count == 0
         {
@@ -398,6 +433,10 @@ impl ViewerWorkspace
             return false
         }
 
+        // The cells are packed when the pane goes in, so hold the source by its window.
+        let from   = source ? scene.viewInCell(source - 1) : Swag.U64.Max
+        let origin = from == Swag.U64.Max ? null : scene.views[from].document
+
         .dismissVacancy()
         var view: SceneView
         if folder
@@ -413,6 +452,11 @@ impl ViewerWorkspace
         if placement == .Below and scene.views.count == 2
         {
             scene.layout = .Stacked
+        }
+
+        if origin
+        {
+            .linkOpenedPane(scene, origin, index)
         }
 
         .showScene()

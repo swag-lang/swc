@@ -4872,8 +4872,36 @@ private impl GuardProver
         return zero.isKnown and zero.bits == 0 ? .beforeCopy(test.a) : NoValue
     }
 
-    // A loop taking digits can return to its header only while the
-    // quotient is nonzero. Even the largest initial word eventually runs out.
+    // Returns the previous number when `step` clears one of its set bits.
+    mtd clearsOne(step: *const IrInst)->u32
+    {
+        if step.op != .And
+        {
+            return NoValue
+        }
+
+        for operand in [step.a, step.b]
+        {
+            let other = operand == step.a ? step.b : step.a
+            let minus = .definitionOf(other)
+            if minus and
+               (minus.op == .Add or minus.op == .Sub) and
+               minus.a == operand and
+               minus.type == step.type
+            {
+                let one = .constantOf(minus.b)
+                if one.isKnown and (minus.op == .Add and one.bits == maskOf(step.type) or minus.op == .Sub and one.bits == 1)
+                {
+                    return operand
+                }
+            }
+        }
+
+        return NoValue
+    }
+
+    // Division, right shift, and clearing a set bit eventually reach zero.
+    // Once the test sees zero, the loop cannot take another back edge.
     mtd dividedTurns(header, latch, back, at: u32)->u64
     {
         // A rotated loop may test the quotient at the latch itself.
@@ -4881,7 +4909,15 @@ private impl GuardProver
         let block = .function!.blocks[latch]
         let jump  = .code[block.first + block.count - 1]
         var next  = NoValue
-        if jump.op == .Branch and jump.a != jump.b and (jump.a == header or jump.b == header)
+        let live  = .nonzeroInput(latch, header)
+        if let step = .definitionOf(live) where .clearsOne(step) != NoValue
+        {
+            next = live
+        }
+        if next == NoValue and
+           jump.op == .Branch and
+           jump.a != jump.b and
+           (jump.a == header or jump.b == header)
         {
             let test = .definitionOf(jump.dst)
             if test and (test.op == .LtU or test.op == .LeU)
@@ -4908,17 +4944,34 @@ private impl GuardProver
         }
 
         let step = .definitionOf(next)
-        if not step or step.op != .DivU and step.op != .ShrU
+        if not step
         {
             return Swag.U64.Max
         }
 
-        let value = .names[step.a]
-        let bits  = .constantOf(step.b)
+        let clear = .clearsOne(step)
+        if clear == NoValue and step.op != .DivU and step.op != .ShrU
+        {
+            return Swag.U64.Max
+        }
+
+        let input = clear == NoValue ? step.a : clear
+        let value = .names[input]
         if value.block != header or
            value.input == NoValue or
-           .beforeCopy(.inputs[value.input + back]) != next or
-           not bits.isKnown or
+           .beforeCopy(.inputs[value.input + back]) != next
+        {
+            return Swag.U64.Max
+        }
+
+        if clear != NoValue
+        {
+            // Zero cannot make another turn. Each preceding turn consumes one set bit.
+            return sizeOf(step.type) * 8 - (not testedAtLatch and at == latch ? 2 : 1)
+        }
+
+        let bits = .constantOf(step.b)
+        if not bits.isKnown or
            (step.op == .DivU ? bits.bits < 2 : bits.bits == 0 or bits.bits >= sizeOf(step.type) * 8)
         {
             return Swag.U64.Max
@@ -4929,7 +4982,7 @@ private impl GuardProver
         var left  = maskOf(step.type)
         while left >= radix
         {
-            left /= radix
+            left  /= radix
             count += 1
         }
 

@@ -959,6 +959,7 @@ impl Wnd
         var released:     bool
         var releaseChild, releasePosition: u32
         var releaseMask:  u16
+        var buttons:      DragButtons
         var deadline:     u64
         defer if source.target and not dropped
         {
@@ -1075,7 +1076,14 @@ impl Wnd
                 deadline     = now + 1000
             }
 
-            if (mask & (Linux.XCB_BUTTON_MASK_1 | Linux.XCB_BUTTON_MASK_3)) == 0 and not released
+            let step = released ? DragStep.Continue :
+                       buttons.update((mask & Linux.XCB_BUTTON_MASK_1) != 0, (mask & Linux.XCB_BUTTON_MASK_3) != 0)
+            if step == .Cancel
+            {
+                return .None
+            }
+
+            if step == .Drop
             {
                 released        = true
                 releaseChild    = child

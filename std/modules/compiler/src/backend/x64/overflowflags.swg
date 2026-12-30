@@ -42,7 +42,7 @@ impl OverflowFlags
         where .target keeps body
     {
         .target = body
-        for block in body.blocks
+        for block, index in body.blocks
         {
             if block.end == block.first
             {
@@ -64,6 +64,11 @@ impl OverflowFlags
                compare.type != .I32 and
                compare.type != .I64 or
                last.c < block.first
+            {
+                continue
+            }
+
+            if .testNegation(cast(u32, index), last, compare)
             {
                 continue
             }
@@ -97,6 +102,93 @@ private impl OverflowFlags
 {
     #[Swag.Inline]
     mtd const body()->*Body => unwrap .target
+
+    // Negating the minimum signed integer sets overflow. The next block already
+    // negates that same value, so do it once and branch on the flags.
+    mtd testNegation(index: u32, branch, compare: *Inst)->bool
+    {
+        let body = .body()
+        let from = body.blocks[index]
+        if compare.op != .Eq or compare.dst == NoValue or branch.flags != .Fused or branch.c != from.end - 2 or branch.b != index + 1
+        {
+            return false
+        }
+
+        let into = body.blocks[branch.b]
+        let stop = body.blocks[branch.a]
+        if into.first != from.end or into.end <= into.first + 1 or into.predecessors != 1 or into.depth != from.depth or
+           stop.end != stop.first + 1 or body.insts[stop.first].op != .Trap or body.insts[stop.first].imm != cast(u8, IrTrap.Overflow)
+        {
+            return false
+        }
+
+        var neg = body.insts[into.first]
+        if neg.op != .Neg or neg.type != compare.type or neg.form != .None or neg.flags != .Zero
+        {
+            return false
+        }
+
+        let a = compare.a
+        let b = compare.flags & .ImmB ? NoValue : compare.b
+        if a != neg.a
+        {
+            return false
+        }
+
+        let minimum = (maskOf(neg.type) >> 1) + 1
+        var bits     = compare.imm
+        if (b != NoValue and not body.constantOf(b, ref bits)) or zeroExtend(neg.type, bits) != minimum
+        {
+            return false
+        }
+
+        // The layout still has a single route into the negation.
+        for ref other, i in body.blocks where i != index and other.end != other.first
+        {
+            let end = ref body.insts[other.end - 1]
+            if end.op == .Jump and end.form == .Table
+            {
+                return false
+            }
+
+            if end.op == .Jump and end.a == branch.b or end.op == .Branch and (end.a == branch.b or end.b == branch.b)
+            {
+                return false
+            }
+        }
+
+        let at     = branch.c
+        let result = neg.dst
+        var test   = deref compare
+        var jump   = deref branch
+        neg.form   = .Checked
+        test.op    = .Ne
+        test.form  = .Overflow
+        test.flags = .Fused
+        test.a     = result
+        test.b     = NoValue
+        test.imm   = 0
+        jump.c     = at + 1
+        body.values[result].uses += 1
+        if body.values[result].lastDef == into.first + 1
+        {
+            body.values[result].lastDef = at + 1
+        }
+
+        body.values[test.dst].lastDef = at + 2
+        body.release(a)
+        if b != NoValue
+        {
+            body.release(b)
+        }
+
+        body.insts[at]              = neg
+        body.insts[at + 1]          = test
+        body.insts[at + 2]          = jump
+        body.blocks[index].end    += 1
+        body.blocks[index + 1].first += 1
+        return true
+    }
 
     // Finds a sum compared with one of its terms, or the terms of a difference of unsigned numbers.
     mtd testSum(compare: *Inst, at, jump: u32)->bool

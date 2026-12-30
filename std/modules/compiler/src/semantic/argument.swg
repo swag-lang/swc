@@ -262,14 +262,12 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
 // Returns the value of an argument whose code is written later, after the one of an argument before it.
 private func lookAtArgument(body: *Body, node: NodeId)->Operand
 {
-    let mark       = body.builder.mark()
-    let ends       = body.defers.count
+    let mark       = body.mark()
     let wasLooking = body.isLooking
     body.isLooking = true
     let value = evaluateGivenItem(body, node)
     body.isLooking = wasLooking
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     return value
 }
 

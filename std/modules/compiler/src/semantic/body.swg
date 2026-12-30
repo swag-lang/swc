@@ -129,6 +129,13 @@ struct Absence
     defers: u64     // Entries of `defers` that this path has built
 }
 
+// Remembers a position in the code of a body, to forget what an expression that is only looked at adds.
+struct BodyMark
+{
+    builder: BuilderMark     // Position in the code
+    defers:  u64             // Number of `defer` statements
+}
+
 // Remembers where the runtime keeps the texts of the messages made from a position on.
 struct MessageMark
 {
@@ -596,6 +603,17 @@ impl Body
         {
             .program.reportToken(item.unit, item.id, item.token, {"sym", .program.names.get(item.name)})
         }
+    }
+
+    // Remembers the current position.
+    mtd const mark()->BodyMark => {.builder.mark(), .defers.count}
+
+    // Forgets the code and the `defer` statements added since `mark`.
+    mtd rewind(mark: BodyMark)
+        where ends .defers
+    {
+        .builder.rewind(mark.builder)
+        .defers.resize(mark.defers)
     }
 
     // Returns the place an initial value can be built in, and forgets it: only the outermost

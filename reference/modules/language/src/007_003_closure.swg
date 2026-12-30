@@ -172,7 +172,7 @@ closure. The source is untouched, whether it was declared 'let' or 'var'.
 */
 #test
 {
-    func getInc()->func||()->s32
+    func getInc()->(func||()->s32)
     {
         let x = 10
 

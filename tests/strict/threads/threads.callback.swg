@@ -95,7 +95,7 @@ public
         keeper.action = action     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_stored_capture}}
     }
 
-    func givesBack(action: func||())->func||()
+    func givesBack(action: func||())->(func||())
     {
         return action
     }
@@ -138,7 +138,7 @@ func isKeptAsSaid(keeper: *Keeper)
     says(keeper, func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
-func isGivenBack()->func||()
+func isGivenBack()->(func||())
     where on g_Ui
 {
     return givesBack(func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}

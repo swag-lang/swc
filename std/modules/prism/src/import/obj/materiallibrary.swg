@@ -452,14 +452,17 @@ impl MaterialLibrary
         }
 
         // A renamed model often keeps the library name it had.
-        let document = Path.fileNameWithoutExtension(.options.documentPath)
-        if not found and document
+        // A scene decoded from memory has no document path.
+        if not found and .options.documentPath.count != 0
         {
-            var sibling = String.from(document)
-            sibling += Extension
-            if try .loadFile(sibling)
+            if let document = Path.fileNameWithoutExtension(.options.documentPath)
             {
-                return
+                var sibling = String.from(document)
+                sibling += Extension
+                if try .loadFile(sibling)
+                {
+                    return
+                }
             }
         }
 

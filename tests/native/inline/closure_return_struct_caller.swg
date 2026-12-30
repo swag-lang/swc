@@ -12,7 +12,7 @@ struct Quote
 }
 
 #[Swag.Inline]
-func makeDiscountRule(seats: s32)->func||(s32)->s32
+func makeDiscountRule(seats: s32)->(func||(s32)->s32)
 {
     var perSeatCents = 0_s32
     if seats >= 10

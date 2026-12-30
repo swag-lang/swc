@@ -662,15 +662,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: require an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
-### language.design.098 — `fail` after a function type binds to the inner type
-
-- Tags: #design #language
-- Evidence: in `func f()->func() fail => ref g`, `fail` belongs to the returned function, and a call of `f`
-  needs no `try`. Making `f` fallible takes `(func()) fail`.
-- Proposed contract: a function type written as a return type takes parentheses.
-- Next: count such return types in the workspaces.
-- Done when: the unparenthesized form is refused.
-
 ### language.design.099 — Decide each construct without scanning ahead
 
 - Tags: #refactor #design #language #compiler

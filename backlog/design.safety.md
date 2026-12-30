@@ -849,7 +849,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files | Unmarked `module.swg` |
   | --- | ---: | ---: | ---: |
-  | `runtime` | 32 of 49 | | |
+  | `runtime` | 30 of 49 | | |
   | `linux` | 0 of 57 | 0 of 3 | |
   | `win32` | 0 of 26 | 0 of 9 | |
   | `core` | 62 of 396 | 75 of 326 | 1 |
@@ -876,7 +876,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: `Slice.loadAt`, `Slice.storeAt`, `Slice.asBytes` and `Slice.asMutableBytes` hold the trusted blocks of the loops that read numbers
   or vectors in a slice, so that the loops need none.
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
-  suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
+  suites and the workspaces, which also judge its macros and generic instances. The remaining
+  `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
+- Runtime test seams need their real `Test` command context on both targets. The allocator failure
+  injector needs thread isolation and explicit protection for process-wide test state. The command-line
+  seam needs bounded Windows argument storage, error transport needs an ownership mark for its drop
+  counters, and the print seam needs to state the size it requires of its caller's buffer.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants

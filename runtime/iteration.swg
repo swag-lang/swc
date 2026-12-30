@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Reverse iteration is represented by ordinary borrowed views. The compiler only knows
 // `opVisit`; these types keep traversal policy in user-visible, composable values.
@@ -155,22 +156,20 @@ impl ReversedSlice
     #[Swag.Macro]
     mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
-        var scan = .values.buffer + .values.count
         for offset in .values.count
         {
-            scan -= 1
             let index = .values.count - offset - 1
             #static if ptr
             {
-                #inject(stmt, item = cast(*T, scan), index = index)
+                #inject(stmt, item = ref .values[index], index = index)
             }
             else if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(*const T, scan), index = index)
+                #inject(stmt, item = cast(*const T, ref .values[index]), index = index)
             }
             else
             {
-                #inject(stmt, item = scan[0], index = index)
+                #inject(stmt, item = .values[index], index = index)
             }
         }
     }
@@ -188,18 +187,16 @@ impl ConstReversedSlice
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         when not ptr
     {
-        var scan = .values.buffer + .values.count
         for offset in .values.count
         {
-            scan -= 1
             let index = .values.count - offset - 1
             #static if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(*const T, scan), index = index)
+                #inject(stmt, item = cast(*const T, ref .values[index]), index = index)
             }
             else
             {
-                #inject(stmt, item = scan[0], index = index)
+                #inject(stmt, item = .values[index], index = index)
             }
         }
     }
@@ -242,19 +239,18 @@ impl Pairs
             return
         }
 
-        let data = .values.buffer
         for index in count - 1
         {
             #static if #typeof(#type T).kind == .Struct
             {
                 #inject(stmt,
-                        left = cast(*const T, (data + index)),
-                        right = cast(*const T, (data + index + 1)),
+                        left = ref .values[index],
+                        right = ref .values[index + 1],
                         index = index)
             }
             else
             {
-                #inject(stmt, left = data[index], right = data[index + 1], index = index)
+                #inject(stmt, left = .values[index], right = .values[index + 1], index = index)
             }
         }
     }

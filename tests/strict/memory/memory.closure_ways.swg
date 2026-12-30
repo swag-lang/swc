@@ -49,7 +49,7 @@ func ofValues(menu: *Menu, number: s32, index: u32)
     menu.on = all[index]
 }
 
-func givesOne(number: s32)->func||()
+func givesOne(number: s32)->(func||())
 {
     return func|number|() { discard number }
 }

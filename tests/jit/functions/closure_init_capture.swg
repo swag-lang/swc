@@ -18,7 +18,7 @@ struct InitCaptureOwner
 
 impl InitCaptureOwner
 {
-    mtd makeCallback()->func||()->s32
+    mtd makeCallback()->(func||()->s32)
     {
         return func|self = me, saved = me.value|()->s32
         {

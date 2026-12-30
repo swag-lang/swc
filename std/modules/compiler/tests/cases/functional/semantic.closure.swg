@@ -13,7 +13,7 @@
                 return f() * 10 + f()
             }
 
-            func counter(n: s32)->func||()->s32
+            func counter(n: s32)->(func||()->s32)
             {
                 var k = n
                 return func|var k|()->s32 { k += 1
@@ -99,10 +99,10 @@
             func dbl(x: s32)->s32 => x * 2
             func once(f: func||()->s32)->s32 => f()
             func twice(f: func||()->s32)->s32 => once(f) + f()
-            func hold!{T}(v: T)->func||()->T => func|v|() => v
+            func hold!{T}(v: T)->(func||()->T) => func|v|() => v
             func map!{T, R}(v: T, f: func||(T)->R)->R => f(v)
             func same!{T}(v: T, f: func||(T)->T)->T => f(v)
-            func find()->maybe func||()->s32 { return null }
+            func find()->maybe (func||()->s32) { return null }
 
             #main
             {
@@ -166,12 +166,12 @@
 
             impl R
             {
-                mtd adder(offset: s32)->func||(*R, s32)->s32
+                mtd adder(offset: s32)->(func||(*R, s32)->s32)
                 {
                     return mtd|offset|(value: s32)->s32 { return .base + offset + value }
                 }
 
-                mtd reader()->func||()->s32 => func|me|() => me.base
+                mtd reader()->(func||()->s32) => func|me|() => me.base
                 mtd next()->s32 { base += 1
                     return base }
             }

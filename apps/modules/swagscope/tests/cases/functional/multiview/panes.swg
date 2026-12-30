@@ -528,3 +528,51 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
     openViews(ref host, workspace)
     Swag.require(again.views.count == 3 and Path.equals(paneAt(again, 0).currentFile, files[1]))
 }
+
+// The cross of an emptied view stands where the cross of its file stood. Two quick clicks there
+// empty the view, then close it, although the second press arrives as a double click.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")], .SideBySide)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let pane  = paneAt(scene, 1)
+    var at    = pane.paneBar.close.surfaceRect().center()
+    host.surface.surfaceToScreen(ref at)
+    host.click(at)
+    Swag.require(scene.views.count == 2 and workspace.isEmptyView(pane))
+    host.doubleClick(at)
+    host.mouseUp(at)
+    host.pump()
+    Swag.require(scene.views.count == 1)
+}
+
+// The cross of an empty view keeps its press while frames go by, as a real click
+// lasts several of them.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")], .SideBySide)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let pane  = paneAt(scene, 1)
+    workspace.closeDocument(pane)
+    discard host.renderSettled(ref host.surfaceWnd)
+    let cross = pane.home.closePane
+    var at    = cross.surfaceRect().center()
+    host.surface.surfaceToScreen(ref at)
+    host.moveMouse(at)
+    pane.home.applyLayout()
+    discard host.renderSettled(ref host.surfaceWnd)
+    host.mouseDown(at)
+    pane.home.applyLayout()
+    discard host.renderSettled(ref host.surfaceWnd)
+    host.mouseUp(at)
+    host.pump()
+    Swag.require(scene.views.count == 1)
+}

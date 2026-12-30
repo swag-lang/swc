@@ -519,3 +519,11 @@
 
     requireFormat(Source, Expected, "space-around-binary-operators = true")
 }
+
+// Parenthesize each returned function type, preserving the original owner of `fail`.
+#test
+{
+    const Source = "func f()->func()->func() fail => g\n"
+    const Expected = "func f()->(func()->(func() fail)) => g\n"
+    requireFormat(Source, Expected, "space-around-arrow = false")
+}

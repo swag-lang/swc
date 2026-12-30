@@ -1084,7 +1084,7 @@ impl MemoryTypes
         return .found.back()
     }
 
-    private mtd const readWord(type: TypeId, offset: u64)->AddressWord
+    private mtd const readWord(type: TypeId, offset: u64, initialUse = AddressUse.View)->AddressWord
     {
         if .isOpaque(type)
         {
@@ -1094,7 +1094,7 @@ impl MemoryTypes
         let types = ref .program!.types
         var item  = types.plainOf(type)
         var rest  = offset
-        var use   = AddressUse.View
+        var use   = initialUse
         var isList, isItem: bool
         for
         {
@@ -1122,7 +1122,7 @@ impl MemoryTypes
                     if found != NoValue
                     {
                         // The fields of a union are at the same place.
-                        return {offset, 8, Native.Invalid, Native.Invalid, .Unknown}
+                        return .readUnionWord(item, offset, rest)
                     }
 
                     found = i
@@ -1160,6 +1160,50 @@ impl MemoryTypes
         }
 
         return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use, isList and use == .Owned, isItem}
+    }
+
+    // Returns the address that the cases of a union have at `rest` in it. There is none when no case has one, as for the two ways to read a
+    // number. With a tag, it is a view when each case has a view or no address there: a number owns nothing, and the end of what holds
+    // the union ends nothing that such a place shows. Any other mix is unknown.
+    private mtd const readUnionWord(item: TypeId, offset, rest: u64)->AddressWord
+    {
+        let types  = ref .program!.types
+        let layout = types.structOf(item)
+        let unsure = AddressWord{offset, 8, Native.Invalid, Native.Invalid, .Unknown}
+        var result = AddressWord{offset, 8, Native.Invalid, Native.Invalid, .None}
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref types.fields[i]
+            if rest < field.offset or rest >= field.offset + types.sizeOf(field.type)
+            {
+                continue
+            }
+
+            let word = .readWord(field.type, rest - field.offset, .facts!.useOf(i))
+            if word.use == .None
+            {
+                continue
+            }
+
+            if word.use != .View or layout.tag == Native.Invalid
+            {
+                return unsure
+            }
+
+            if result.use == .View
+            {
+                result.target = result.target == word.target ? word.target : Native.Invalid
+                result.type   = result.type == word.type ? word.type : Native.Invalid
+                result.size   = Math.max(result.size, word.size)
+            }
+            else
+            {
+                result        = word
+                result.offset = offset
+            }
+        }
+
+        return result
     }
 
     // Returns whether the elements of an array are not told apart. An index can then only lead from one of them to another. In a short array of

@@ -282,7 +282,7 @@ func acceptsReceiver(body: *Body, value: Operand, type: TypeId, isOperator: bool
 // Returns whether an operator of the language calls a function.
 func isOperator(program: *const Program, function: u32)->bool
 {
-    return isReserved(program.names.get(program.symbols[program.functions[function].symbol].name))
+    return isReserved(program.simpleName(program.functions[function].symbol))
 }
 
 // Returns whether a value is a whole `let` variable that has a place of its own.
@@ -672,7 +672,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             break
         }
 
-        let name = program.names.get(program.symbols[info.symbol].name)
+        let name = program.simpleName(info.symbol)
         if name != "compare" and not given.isEmpty()
         {
             let fill   = name == "clear" ? Operand.constant(Native.U8, 0) : name == "set" ? values[1] : Operand.nothing()
@@ -1132,7 +1132,7 @@ func returnTypeOf(body: *Body, index: u32, node: NodeId)->TypeId
 
     if info.bodyState == .Running
     {
-        let name = program.names.get(program.symbols[info.symbol].name)
+        let name = program.simpleName(info.symbol)
         if not reportNeeds(program, info.symbol)
         {
             body.report(.SemaErrCyclicDependency, node, {"sym", name})
@@ -1166,7 +1166,7 @@ func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *cons
 {
     let program = body.program
     let info    = deref program.function(index)
-    let name    = program.names.get(program.symbols[info.symbol].name)
+    let name    = program.simpleName(info.symbol)
     let params  = program.paramsOf(index)
     let hidden  = site.hasReceiver ? 1_u64 : 0_u64
     let given   = Format.toString("%", site.arguments.count - hidden)

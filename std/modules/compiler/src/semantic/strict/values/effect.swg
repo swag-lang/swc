@@ -371,7 +371,7 @@ private impl EffectReader
     mtd reportCondition(function: *const StrictFunction, mark: *const ConditionMark, findings: *Array!{StrictFinding})
     {
         let program = function.program
-        let name    = mark.function == NoValue ? "" : program.names.get(program.symbols[program.functions[mark.function].symbol].name)
+        let name    = mark.function == NoValue ? "" : program.simpleName(program.functions[mark.function].symbol)
         let writer  = .writerBefore(function.info.target, mark.at)
         var finding = findingAt(function, mark.at, .StrictErrUnprovenCondition)
         finding.args = [{"value", String.from(textOnLine(program, mark.unit, mark.node))},
@@ -761,7 +761,7 @@ private impl EffectReader
                 return "call to a function without a name"
             }
 
-            return Format.toString(owner == inst.a ? "recursive call to '%'" : "call to '%'", program.names.get(program.symbols[symbol].name))
+            return Format.toString(owner == inst.a ? "recursive call to '%'" : "call to '%'", program.simpleName(symbol))
 
         default:
             return "atomic operation"
@@ -810,7 +810,7 @@ private func statedNever(function: *const StrictFunction, findings: *Array!{Stri
                    function,
                    .StrictErrMissingClause,
                    positionOf(program, info.unit, info.node),
-                   {"sym", String.from(program.names.get(program.symbols[info.symbol].name))},
+                   {"sym", String.from(program.simpleName(info.symbol))},
                    {"what", String.from("never panics")})
     }
 
@@ -833,7 +833,7 @@ private func isEquality(function: *const StrictFunction)->bool
     if not info.isMethod or
        info.symbol == 0 or
        info.paramCount != 2 or
-       program.names.get(program.symbols[info.symbol].name) != "opEquals"
+       program.simpleName(info.symbol) != "opEquals"
     {
         return false
     }

@@ -38,7 +38,7 @@ func noteChoice(program: *Program, symbol: SymbolId, text: string)
 func rejectOuterCall(body: *Body, node: NodeId, local, outer: SymbolId)->Operand
 {
     let program = body.program
-    let text    = program.names.get(program.symbols[local].name)
+    let text    = program.simpleName(local)
     body.report(.SemaErrAmbiguousOuterCall, node, {"sym", text})
     for symbol in [local, outer]
     {

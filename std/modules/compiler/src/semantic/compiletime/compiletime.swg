@@ -1456,7 +1456,7 @@ private func guardUnset(program: *Program, image: *Image, module: u32)
             }
 
             // The name of the host is that of the variable, for the message.
-            let name = program.names.get(program.symbols[program.variables.find(start).value].name)
+            let name = program.simpleName(program.variables.find(start).value)
             var host = image.unset
             while host < hosts.count and hosts[host].name != name
             {
@@ -1910,7 +1910,7 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     {
         if not reportNeeds(program, info.symbol)
         {
-            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+            body.report(.SemaErrCyclicDependency, node, {"sym", program.simpleName(info.symbol)})
         }
 
         return NoValue

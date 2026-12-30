@@ -385,7 +385,7 @@ private func rejectGeneric(body: *Body, item: *const FailedCandidate)->Operand
 {
     let program = body.program
     let error   = ref item.messages[0]
-    let name    = program.names.get(program.symbols[program.function(item.function).symbol].name)
+    let name    = program.simpleName(program.function(item.function).symbol)
     program.reportAt(error.unit, .SemaErrGenericFunctionInstantiationFailed, error.start, error.length, {"sym", name}, {"what", genericReason(item)})
     for i in 1 until item.messages.count
     {
@@ -401,7 +401,7 @@ private func noteFailed(body: *Body, site: *const CallSite, node: NodeId, item: 
     let program = body.program
     let error   = ref item.messages[0]
     let info    = deref program.function(item.function)
-    let name    = program.names.get(program.symbols[info.symbol].name)
+    let name    = program.simpleName(info.symbol)
     let shape   = signatureOf(program, item.function)
     switch item.obstacle
     {

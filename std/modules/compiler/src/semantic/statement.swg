@@ -1008,7 +1008,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     }
 
     let info = deref program.function(body.function)
-    let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
+    let name = info.symbol != 0 ? program.simpleName(info.symbol) : ""
     if info.attributes.flags & .NoReturn and node != valueNode
     {
         body.report(.SemaErrNoreturnReturn, node, {"sym", name})
@@ -1400,7 +1400,7 @@ private func lowerWith(body: *Body, node: NodeId)
         subject = evaluate(body, what)
         if subject.kind == .Scope
         {
-            let name = body.program.names.get(body.program.symbols[subject.first].name)
+            let name = body.program.simpleName(subject.first)
             subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", name})
         }
         else if subject.kind == .Type

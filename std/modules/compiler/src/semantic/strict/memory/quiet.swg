@@ -151,7 +151,7 @@ func isReleaseOfClosure(program: *const Program, function: u32)->bool
         return false
     }
 
-    let name = program.names.get(program.symbols[info.symbol].name)
+    let name = program.simpleName(info.symbol)
     return name == "opDrop" or name == "opPostMove"
 }
 

@@ -12,7 +12,7 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
     return not program.hasRuntime and
            site.arguments.count == 1 and
            program.units[program.symbols[function].unit].isOwn and
-           program.names.get(program.symbols[function].name) == "__copyErrRecord" and
+           program.simpleName(function) == "__copyErrRecord" and
            program.symbols[runtimeSymbol(program, "__recordOfError")].unit != body.unit
 }
 
@@ -50,7 +50,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     if not program.hasRuntime and
        site.arguments.count == 1 and
        program.units[program.symbols[first].unit].isOwn and
-       program.names.get(program.symbols[first].name) == "__setOwnedErrRecord"
+       program.simpleName(first) == "__setOwnedErrRecord"
     {
         return failWithRecord(body, site.arguments[0].node, site.node)
     }
@@ -63,7 +63,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
     {
         // The methods of an interface have no name for the object they are called on.
-        let name = program.names.get(program.symbols[first].name)
+        let name = program.simpleName(first)
         if body.tree().kindOf(site.calleeNode) == .Identifier
         {
             return body.reject(.SemaErrUnknownSymbol, site.calleeNode, {"sym", name})
@@ -214,7 +214,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
        fitting.count == 0 and
        not hasReceiverParam(body, candidates.toSlice(), site)
     {
-        return body.reject(.SemaErrNoReceiver, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
+        return body.reject(.SemaErrNoReceiver, site.calleeNode, {"sym", program.simpleName(first)})
     }
 
     // One function that has the right parameters is the one, unless its name is known to have others.
@@ -248,7 +248,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
         site.fillsLanes = true
         return takesArguments(body, site, fitting[0])
                ? callFunction(body, fitting[0], site)
-               : rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
+               : rejectOverloads(body, site, program.simpleName(first), site.calleeNode, candidates.toSlice())
     }
 
     if fitting.count == 0
@@ -258,7 +258,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
             discard evaluateQuietly(body, argument.node)
         }
 
-        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
+        return rejectOverloads(body, site, program.simpleName(first), site.calleeNode, candidates.toSlice())
     }
 
     // The arguments that have a type of their own choose the function.
@@ -362,7 +362,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
 
     if best == NoValue
     {
-        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
+        return rejectOverloads(body, site, program.simpleName(first), site.calleeNode, candidates.toSlice())
     }
 
     if isNear and (unbeaten != 1 or copiesUnique(body, site, best) or not takesAsGiven(body, site, best))
@@ -385,7 +385,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     if copiesUnique(body, site, best)
     {
         // The form that copies does not exist for this type.
-        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
+        return rejectOverloads(body, site, program.simpleName(first), site.calleeNode, candidates.toSlice())
     }
 
     return callFunction(body, best, site)

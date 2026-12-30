@@ -1370,7 +1370,7 @@ private func isGroupType(program: *const Program, type: TypeId)->bool
         return false
     }
 
-    let name = program.names.get(program.symbols[layout.symbol].name)
+    let name = program.simpleName(layout.symbol)
     return name == "TaskGroup" or name == "Task" or name == "Work"
 }
 

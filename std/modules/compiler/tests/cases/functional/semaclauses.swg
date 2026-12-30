@@ -7,7 +7,7 @@ private func writePlace(out: *String, program: *const Semantic.Program, info: Se
     switch place.root
     {
     case .Param:   deref out += program.params[info.firstParam + place.index].isMe ? "me" : program.names.get(program.params[info.firstParam + place.index].name)
-    case .Global:  deref out += program.names.get(program.symbols[place.index].name)
+    case .Global:  deref out += program.simpleName(place.index)
     case .Class:   deref out += program.typeName(place.type)
     case .Thread:  deref out += "tls"
     case .Nothing: deref out += "nothing"
@@ -24,7 +24,7 @@ private func writePlace(out: *String, program: *const Semantic.Program, info: Se
 private func clausesOf(program: *const Semantic.Program, name: string)->String
 {
     var result: String
-    for ref info in program.functions where info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == name
+    for ref info in program.functions where info.symbol != 0 and program.simpleName(info.symbol) == name
     {
         for i in info.firstClause until info.firstClause + info.clauseCount
         {
@@ -114,7 +114,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
     }
 
     Swag.require(given == 1)
-    for ref info in program.functions where info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "pure"
+    for ref info in program.functions where info.symbol != 0 and program.simpleName(info.symbol) == "pure"
     {
         Swag.require(info.never == .Panics | .Disk)
     }
@@ -134,7 +134,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
     var signatures: Semantic.StrictSignatures
     signatures.read(program)
     var function = NoValue
-    for ref info, i in program.functions where info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "same"
+    for ref info, i in program.functions where info.symbol != 0 and program.simpleName(info.symbol) == "same"
     {
         function = cast(u32, i)
     }

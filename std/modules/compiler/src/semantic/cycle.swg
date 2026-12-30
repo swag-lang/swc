@@ -71,7 +71,7 @@ func reportNeeds(program: *Program, reached: SymbolId)->bool
     for link, i in links
     {
         text.append(i != 0 ? " -> " : "")
-        text.append(program.names.get(program.symbols[link].name))
+        text.append(program.simpleName(link))
     }
 
     program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", text})

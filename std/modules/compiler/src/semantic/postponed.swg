@@ -297,7 +297,7 @@ private func collectImpl(program: *Program, item: Postponed)
         let isShape = goal.kind == .Type and program.types.kindOf(goal.type) == .Interface
         if last == 0 or isShape
         {
-            program.report(item.unit, .SemaErrImplNotStruct, name, {"sym", program.names.get(program.symbols[found.first].name)}, {"a-sym-fam", "a namespace"})
+            program.report(item.unit, .SemaErrImplNotStruct, name, {"sym", program.simpleName(found.first)}, {"a-sym-fam", "a namespace"})
             return
         }
     }

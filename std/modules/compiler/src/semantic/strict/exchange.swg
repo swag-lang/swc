@@ -246,7 +246,7 @@ private func adjustsItself(program: *const Program, signatures: *const StrictSig
                 let known = ref program.functions[callee]
                 if signatures.of(callee).isRuntime
                 {
-                    if not Utf8.startsWith(program.names.get(program.symbols[known.symbol].name), "__guard")
+                    if not Utf8.startsWith(program.simpleName(known.symbol), "__guard")
                     {
                         return false
                     }
@@ -522,7 +522,7 @@ impl ExchangeWalk
 
         let info = ref .program.functions[callee]
         // The hook that the compiler makes has the flag, and the one of a source has the name.
-        if info.hook & .PostMove or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opPostMove"
+        if info.hook & .PostMove or info.symbol != 0 and .program.simpleName(info.symbol) == "opPostMove"
         {
             // The value that moved gives its own address to the parts that show it.
             var returns: bool
@@ -533,7 +533,7 @@ impl ExchangeWalk
 
         if .signatures.of(callee).isRuntime
         {
-            return Utf8.startsWith(.program.names.get(.program.symbols[info.symbol].name), "__guard")
+            return Utf8.startsWith(.program.simpleName(info.symbol), "__guard")
         }
 
         if inst.imm != 2 or not exchanges(.program, .signatures, callee, states)

@@ -136,8 +136,8 @@ private impl ObjectWriter
 
         .zeros(FileHeaderSize + (count + lists + (isShown ? 2_u64 : 0) + (notes.isEmpty() ? 0_u64 : 1)) * SectionEntrySize)
 
-        .add(".text", .Code | .Execute | .Read | .Align64, code.text.storage(), code.text.count)
-        .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
+        .add(".text", .Code | .Execute | .Read | .Align64, code.text.toSlice())
+        .add(".rdata", .Data | .Read | .Align16, Slice.asBytes(code.constants.toSlice()))
 
         // Powers of two are numbered from one, in these four bits.
         let alignment  = cast(ObjectFlags, (Swag.trailingZeros(module.dataAlign) + 1) << 20)
@@ -148,12 +148,12 @@ private impl ObjectWriter
         }
         else
         {
-            .add(isConstant ? ".rdata" : ".data", isConstant ? .Data | .Read | alignment : .Data | .Read | .Write | alignment, module.data.storage(), module.data.count)
+            .add(isConstant ? ".rdata" : ".data", isConstant ? .Data | .Read | alignment : .Data | .Read | .Write | alignment, module.data.toSlice())
         }
 
         if count == 5
         {
-            .add(".xdata", .Data | .Read | .Align4, table.bytes.storage(), table.bytes.count)
+            .add(".xdata", .Data | .Read | .Align4, table.bytes.toSlice())
             var entries: Array!{u8}
             for ref it in table.entries
             {
@@ -162,7 +162,7 @@ private impl ObjectWriter
                 entries.addLittleEndian(it.info)
             }
 
-            .add(".pdata", .Data | .Read | .Align4, entries.storage(), entries.count)
+            .add(".pdata", .Data | .Read | .Align4, entries.toSlice())
             let fields = ref .sections[.sections.count - 1].fields
             for i in cast(u32, table.entries.count)
             {
@@ -190,7 +190,7 @@ private impl ObjectWriter
 
         if not notes.isEmpty()
         {
-            .add(ImportNotes, .Note | .Removed | .Align1, notes.storage(), notes.count)
+            .add(ImportNotes, .Note | .Removed | .Align1, notes.toSlice())
         }
 
         .names.addLittleEndian(0_u32)
@@ -202,7 +202,7 @@ private impl ObjectWriter
     // Adds a list that holds one function. The linker joins those of all the objects, in the order of their names.
     mtd addCalled(name: string, function: u64)
     {
-        .add(name, .Data | .Read | .Align8, ref function, 8)
+        .add(name, .Data | .Read | .Align8, Slice.asBytes(Slice.ofValue(ref function)))
         .sections[.sections.count - 1].fields.add(Field{0, Text, .Address64})
     }
 
@@ -246,20 +246,20 @@ private impl ObjectWriter
         closePart(ref bytes, text)
 
         .symbolAt = cast(u32, .sections.count)
-        .add(".debug$S", DebugFlags, bytes.storage(), bytes.count)
+        .add(".debug$S", DebugFlags, bytes.toSlice())
 
         view.settleTypes()
         bytes.clear()
         bytes.addLittleEndian(Signature)
         bytes.add(view.types.toSlice())
-        .add(".debug$T", DebugFlags, bytes.storage(), bytes.count)
+        .add(".debug$T", DebugFlags, bytes.toSlice())
     }
 
-    mtd add(name: string, flags: ObjectFlags, source: *const void, count: u64)
+    mtd add(name: string, flags: ObjectFlags, source: [..] const u8)
     {
         .align(16)
-        .sections.add(ObjectSection{name: name, flags: flags, offset: count ? .bytes.count : 0, size: count})
-        .copy(source, count)
+        .sections.add(ObjectSection{name: name, flags: flags, offset: source.count ? .bytes.count : 0, size: source.count})
+        .append(source)
     }
 
     // Adds a symbol. Section zero is that of another file, and the others count from one.
@@ -427,8 +427,8 @@ private impl ObjectWriter
         Memory.copy(.bytes.storage(), start.storage(), start.count)
         Memory.copy(.bytes.storage() + FileHeaderSize, headers.storage(), headers.count)
 
-        .copy(.symbols.storage(), .symbols.count)
+        .append(.symbols.toSlice())
         Math.writeLittleEndian(.names.storage(), cast(u32, .names.count))
-        .copy(.names.storage(), .names.count)
+        .append(.names.toSlice())
     }
 }

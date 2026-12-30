@@ -29,12 +29,12 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
 
     out.align(Native.LinkedAlign)
     var start = out.size()
-    out.copy(code.text.storage(), code.text.count)
+    out.append(code.text.toSlice())
     discard out.endSection(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: Native.LinkedAlign}, start)
 
     out.align(16)
     start = out.size()
-    out.copy(code.constants.storage(), code.constants.count * 8)
+    out.append(Slice.asBytes(code.constants.toSlice()))
     discard out.endSection(Section{name: ".rodata", type: .Program, flags: .Allocated, align: 16}, start)
 
     out.align(module.dataAlign)
@@ -50,7 +50,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
         // Constants with addresses are written by the loader of a library, then protected.
         let isWritable = not isConstant or hasAddresses
         let name       = not isConstant ? ".data" : hasAddresses ? ".data.rel.ro" : ".rodata.data"
-        out.copy(data.storage(), data.count)
+        out.append(data.toSlice())
         discard out.endSection(Section{name: name, type: .Program, flags: isWritable ? .Allocated | .Writable : .Allocated, align: module.dataAlign}, start)
     }
 
@@ -62,7 +62,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
         table = Dwarf.buildFrames(code)
         out.align(8)
         start = out.size()
-        out.copy(table.bytes.storage(), table.bytes.count)
+        out.append(table.bytes.toSlice())
         discard out.endSection(Section{name: ".eh_frame", type: .Program, flags: .Allocated, align: 8}, start)
     }
 

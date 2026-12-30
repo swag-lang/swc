@@ -28,7 +28,7 @@ func noText()->[12] string => ["", "", "", "", "", "", "", "", "", "", "", ""]
 
 func one()->u64 => 1
 
-func noCall()->[12] func||()->u64 => [ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one]
+func noCall()->[12] (func||()->u64) => [ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one, ref one]
 
 func byIndex(index, other: u64)
 {

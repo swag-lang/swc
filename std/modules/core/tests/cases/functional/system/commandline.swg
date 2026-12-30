@@ -238,6 +238,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     {
         rest = expect StrConv.parseValue(ref value, f32, "-0.5")
     }
+
     Swag.require(rest.count == 0)
     Swag.require(value == -0.5)
 }
@@ -472,4 +473,25 @@ struct NestedSettings
     Swag.require(CommandLine.valueHelp(options[1].type) == "Low|High")
     let help = CommandLine.optionHelp(#typeof(NestedSettings))
     Swag.require(Utf8.startsWith(help, "--grid true|false\n--render.quality Low|High\n--render.fog.enabled true|false"))
+}
+
+private struct FlagAndNumbers
+{
+    verbose: bool
+    x:       bool
+    numbers: Array!{s32}
+}
+
+// A value that an option carries belongs to it, even when it looks like another option.
+#test
+{
+    var options: FlagAndNumbers
+    requireError(try CommandLine.parse(ref options, ["--verbose=-x"]), Errors.SyntaxError)
+}
+
+// An array fails on a value that ends its text, rather than dropping the values after it.
+#test
+{
+    var options: FlagAndNumbers
+    requireError(try CommandLine.parse(ref options, ["--numbers", "1", "#", "2"]), Errors.SyntaxError)
 }

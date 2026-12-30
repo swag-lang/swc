@@ -474,10 +474,10 @@ impl Encoder
     // Writes the `count` elements at `items`. `sequenceType` and `data` are what the backend sees: the
     // array itself when it is dynamic, or the element type and the first element when it is static.
     private mtd writeItems(sequenceType: typeinfo,
-                           data: [*] const void,
-                           items: maybe [*] const u8,
+                           data:        [*] const void,
+                           items:       maybe [*] const u8,
                            elementType: typeinfo,
-                           count: u64) fail
+                           count:       u64) fail
     {
         #static if T == Write.TagBin
         {

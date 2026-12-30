@@ -198,6 +198,7 @@ private func isValidIpv6Literal(host: string)->bool
     return left != Swag.U64.Max and right != Swag.U64.Max and left + right < 8
 }
 
+// Returns the number of 16-bit groups that `part` spells, or `Swag.U64.Max` when it is malformed.
 private func countIpv6Groups(part: string, allowIpv4Tail: bool)->u64
 {
     if part.count == 0
@@ -212,26 +213,19 @@ private func countIpv6Groups(part: string, allowIpv4Tail: bool)->u64
             return Swag.U64.Max
         }
 
-        var tailStart = 0_u64
-        var index     = 0_u64
-        while index < part.count
+        let separator = Utf8.lastIndexOf(part, ':')
+        if separator == Swag.U64.Max
         {
-            if part[index] == ':'
-            {
-                tailStart = index + 1
-            }
-
-            index += 1
+            return isValidIpv4Tail(part) ? 2 : Swag.U64.Max
         }
 
-        let tail = part[tailStart to]
-        if Utf8.indexOf(tail, '.') == Swag.U64.Max or not isValidIpv4Tail(tail)
+        // A colon that starts the part has no group before it.
+        if separator == 0 or not isValidIpv4Tail(part[separator + 1 to])
         {
             return Swag.U64.Max
         }
 
-        let prefix       = tailStart == 0 ? "" : part[0 until tailStart - 1]
-        let prefixGroups = countIpv6Groups(prefix, false)
+        let prefixGroups = countIpv6Groups(part[until separator], false)
         if prefixGroups == Swag.U64.Max
         {
             return Swag.U64.Max

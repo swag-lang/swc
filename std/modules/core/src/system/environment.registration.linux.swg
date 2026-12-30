@@ -306,6 +306,7 @@ public func registerApplication(appName, appFriendly: string)
     {
         return
     }
+
     discard catch native.saveDesktop(appName, appFriendly, executablePath())
 }
 

@@ -18,14 +18,14 @@ public struct ComputeProfile
 // Expected work and transfers. Device-resident input or output contributes zero transfer bytes.
 public struct ComputeWork
 {
-    nativeUnits:     u64
-    gpuUnits:        u64
-    uploadBytes:     u64
-    downloadBytes:   u64
-    deviceBytes:     u64
-    pipelineMisses:  u32
-    deviceOpen:      bool
-    gpuLegal:        bool
+    nativeUnits:    u64
+    gpuUnits:       u64
+    uploadBytes:    u64
+    downloadBytes:  u64
+    deviceBytes:    u64
+    pipelineMisses: u32
+    deviceOpen:     bool
+    gpuLegal:       bool
 }
 
 // The first condition that decided placement.
@@ -54,22 +54,40 @@ public struct ComputeDecision
 
 // Selects an implementation without running the workload or opening a device.
 // A GPU estimate must have twenty percent headroom before Auto selects it.
-public func chooseCompute(requested: ComputePlacement, work: ComputeWork,
-                          profile: maybe *const ComputeProfile = null)->ComputeDecision
+public func chooseCompute(requested: ComputePlacement, work: ComputeWork, profile: maybe *const ComputeProfile = null)->ComputeDecision
 {
-    if requested == .Cpu { return {.Cpu, .RequestedCpu} }
-    if requested == .Gpu { return {.Gpu, .RequestedGpu} }
-    if not profile       { return {.Cpu, .NoProfile} }
-    if not work.gpuLegal { return {.Cpu, .Unsupported} }
+    if requested == .Cpu
+    {
+        return {.Cpu, .RequestedCpu}
+    }
+
+    if requested == .Gpu
+    {
+        return {.Gpu, .RequestedGpu}
+    }
+
+    if not profile
+    {
+        return {.Cpu, .NoProfile}
+    }
+
+    if not work.gpuLegal
+    {
+        return {.Cpu, .Unsupported}
+    }
+
     if (work.uploadBytes != 0 or work.downloadBytes != 0) and work.nativeUnits <= profile.smallHostUnits
     {
         return {.Cpu, .SmallHostWork}
     }
+
     if profile.deviceBudgetBytes != 0 and work.deviceBytes > profile.deviceBudgetBytes
     {
         return {.Cpu, .MemoryBudget}
     }
-    if profile.nativeUnitsPerMs == 0 or profile.gpuUnitsPerMs == 0 or
+
+    if profile.nativeUnitsPerMs == 0 or
+       profile.gpuUnitsPerMs == 0 or
        (work.uploadBytes != 0 and profile.uploadBytesPerMs == 0) or
        (work.downloadBytes != 0 and profile.downloadBytesPerMs == 0)
     {
@@ -79,13 +97,14 @@ public func chooseCompute(requested: ComputePlacement, work: ComputeWork,
     let nativeUs = costMicroseconds(work.nativeUnits, profile.nativeUnitsPerMs)
     let startup  = work.deviceOpen ? 0.0 : cast(f64, profile.startupUs)
     let gpuUs    = startup + cast(f64, profile.submitWaitUs) + cast(f64, work.pipelineMisses) * cast(f64, profile.pipelineUs) +
-                    costMicroseconds(work.gpuUnits, profile.gpuUnitsPerMs) +
-                    costMicroseconds(work.uploadBytes, profile.uploadBytesPerMs) +
-                    costMicroseconds(work.downloadBytes, profile.downloadBytesPerMs)
+                   costMicroseconds(work.gpuUnits, profile.gpuUnitsPerMs) +
+                   costMicroseconds(work.uploadBytes, profile.uploadBytesPerMs) +
+                   costMicroseconds(work.downloadBytes, profile.downloadBytesPerMs)
     if gpuUs < nativeUs * 0.8
     {
         return {.Gpu, .GpuCost, nativeUs, gpuUs}
     }
+
     return {.Cpu, .NativeCost, nativeUs, gpuUs}
 }
 

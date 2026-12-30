@@ -27,13 +27,13 @@ func expectDecoded(coding: string, body: [..] const u8)
 
 #test
 {
-    let plain = cast([..] const u8, "swag swag swag swag")
-    var gzip: Compress.Gzip
-    var zlib: Compress.ZLib
-    let packed  = expect gzip.compress(plain)
-    let wrapped = expect zlib.compress(plain)
-    let brotli: [?] u8 = [0x1b, 0x12, 0x00, 0xf8, 0x8d, 0x54, 0xb5, 0xbf, 0x3c, 0x9b,
-                          0xbb, 0x2b, 0x90, 0xb0, 0x50, 0x27, 0x0a, 0xa0, 0x03]
+    let plain          = cast([..] const u8, "swag swag swag swag")
+    var gzip:   Compress.Gzip
+    var zlib:   Compress.ZLib
+    let packed         = expect gzip.compress(plain)
+    let wrapped        = expect zlib.compress(plain)
+    let brotli: [?] u8 = [0x1B, 0x12, 0x00, 0xF8, 0x8D, 0x54, 0xB5, 0xBF, 0x3C, 0x9B,
+                          0xBB, 0x2B, 0x90, 0xB0, 0x50, 0x27, 0x0A, 0xA0, 0x03]
     let zstd = Compress.Zstd.compress("swag swag swag swag")
     expectDecoded("gzip", packed.toSlice())
     expectDecoded("x-gzip", packed.toSlice())

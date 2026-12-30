@@ -69,12 +69,13 @@
     Swag.require(not Directory.isRemote(Path.combine(root, "not-created-yet/volume.svlt")))
     Swag.require(not Directory.isRemote(""))
     Swag.require(not Directory.isRemote("/tmp\0not-a-path"))
-    let link   = CoreTests.makeFilesystemTestPath("remote_query")
+    let link = CoreTests.makeFilesystemTestPath("remote_query")
     var linked: s32
     #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
     {
         linked = Linux.symlinkat(root.storage(), Linux.AT_FDCWD, link.storage())
     }
+
     Swag.require(linked == 0)
     defer
     {
@@ -83,6 +84,7 @@
             discard Linux.unlinkat(Linux.AT_FDCWD, link.storage(), 0)
         }
     }
+
     Swag.require(not Directory.isRemote(link))
     Swag.require(not Directory.isRemote(Path.combine(link, "not-created-yet")))
 }

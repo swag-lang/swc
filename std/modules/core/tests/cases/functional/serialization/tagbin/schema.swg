@@ -998,7 +998,8 @@ struct TagBinSchemaMissingTypeId
 }
 
 #[Serialization.TagBinTypeId("61728394-a5b6-c7d8-e9fa-0b1c2d3e4f50"),
-  Serialization.Version(3)]
+    Serialization.Version(3)]
+
 struct TagBinTypedNested
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1016,7 +1017,8 @@ enum TagBinTypedMode: u8
 }
 
 #[Serialization.TagBinTypeId("728394a5-b6c7-d8e9-fa0b-1c2d3e4f5061"),
-  Serialization.Version(2)]
+    Serialization.Version(2)]
+
 struct TagBinTypedRoot
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1039,7 +1041,8 @@ struct TagBinTypedRoot
 }
 
 #[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinTypedOldShape
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1050,7 +1053,8 @@ struct TagBinTypedOldShape
 }
 
 #[Serialization.TagBinTypeId("8394a5b6-c7d8-e9fa-0b1c-2d3e4f506172"),
-  Serialization.Version(2)]
+    Serialization.Version(2)]
+
 struct TagBinTypedNewShape
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1064,7 +1068,8 @@ struct TagBinTypedNewShape
 }
 
 #[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283"),
-  Serialization.Version(2)]
+    Serialization.Version(2)]
+
 struct TagBinTypedFutureRecord
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1075,7 +1080,8 @@ struct TagBinTypedFutureRecord
 }
 
 #[Serialization.TagBinTypeId("94a5b6c7-d8e9-fa0b-1c2d-3e4f50617283"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinTypedOldReader
 {
     #[Serialization.TagBinFieldId(1)]
@@ -1086,7 +1092,8 @@ struct TagBinTypedOldReader
 }
 
 #[Serialization.TagBinTypeId("a6b7c8d9-eafb-1c2d-3e4f-5061728394a5"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinTypedPlannedSidecar
 {
     #[Serialization.TagBinFieldId(3)]
@@ -1152,7 +1159,7 @@ struct TagBinTypedCompressedChild
 struct TagBinTypedCompressedRoot
 {
     #[Serialization.TagBinFieldId(1),
-      Serialization.Compress]
+        Serialization.Compress]
     child: TagBinTypedCompressedChild
 }
 
@@ -1167,7 +1174,8 @@ struct TagBinTypedNullableString
 }
 
 #[Serialization.Compress,
-  Serialization.TagBinTypeId("3e4f5061-7283-94a5-b6c7-d8e9fa0b1c2d")]
+    Serialization.TagBinTypeId("3e4f5061-7283-94a5-b6c7-d8e9fa0b1c2d")]
+
 struct TagBinTypedCompressedRootType
 {
     #[Serialization.TagBinFieldId(1)]

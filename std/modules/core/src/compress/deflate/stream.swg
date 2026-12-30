@@ -15,8 +15,10 @@ private const OutputCapacity = 2 * cast(u64, Inflate.MaxDistance) + 32
 
 internal struct InflatePump
 {
-    #[Swag.View] read:  InflateRead
-    #[Swag.View] write: InflateWrite
+    #[Swag.View]
+    read: InflateRead
+    #[Swag.View]
+    write:     InflateWrite
     input:     Array!{u8}
     inputBase: u64
     inputSize: u64

@@ -267,6 +267,11 @@ struct NamedArguments
     Swag.require(example == #raw """{"track":3,"ratio":-0.25,"reveal":true,"text":"12"}""")
     Swag.require(Commands.argumentsToJson(["track: 007"], #typeof(NamedArguments)) == #raw """{"track":"007"}""")
 
+    // A control character is escaped, so that the object reads back as the same token.
+    let control = Commands.argumentsToJson(["text: a\x01\"\n"])
+    let back    = expect Commands.argumentsFromJson(control)
+    Swag.require(back.count == 1 and back[0] == "text: a\x01\"\n")
+
     let infos = Commands.describeArguments(#typeof(NamedArguments))
     Swag.require(infos[0].name == "track" and infos[0].type == "integer" and infos[3].type == "boolean")
     Swag.require(infos[4].type == "string" and

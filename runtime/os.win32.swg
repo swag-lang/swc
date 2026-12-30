@@ -160,9 +160,9 @@ func __hostTlsFree(id: u64)
     discard __Win32RT.TlsFree(cast(u32, id))
 }
 
-#[Swag.Inline]
 // Generated code looks its context up wherever it needs one, so between a system call and the reading of
 // its error too. 'TlsGetValue' clears that error, which therefore goes around it.
+#[Swag.Inline]
 func __hostTlsGet(id: u64)->maybe *void
 {
     let code  = __Win32RT.GetLastError()

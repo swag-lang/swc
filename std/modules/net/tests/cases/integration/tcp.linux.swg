@@ -222,6 +222,7 @@ private func isSigPipePending()->bool
         {
             Swag.require(Linux.dup2(replacementHandle, retiredHandle) == retiredHandle)
         }
+
         duplicateInstalled = true
     }
 

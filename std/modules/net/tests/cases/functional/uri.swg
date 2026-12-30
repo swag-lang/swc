@@ -37,6 +37,12 @@ using Core
     Swag.require(parts.scheme == "HTTP" and parts.authority == "u@h:1" and parts.path == "/p")
     Swag.require(parts.query == "q" and parts.fragment == "f")
     requireError(try Url.resolve("relative", "g"), Errors.InvalidFormatError)
+
+    // A path that starts with two slashes must not read back as an authority.
+    let rooted = expect Url.resolve("file:/a/b", "/..//host/c")
+    Swag.require(rooted == "file:/.//host/c")
+    Swag.require(not (expect Url.parseReference(rooted)).hasAuthority)
+
     for invalid in ["a b", "a#b#c", "%zz", "1:b", "/a[1]"]
     {
         requireError(try Url.parseReference(invalid), Errors.InvalidFormatError)

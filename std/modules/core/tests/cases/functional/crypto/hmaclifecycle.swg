@@ -62,6 +62,7 @@ func verifySha2HmacLifecycle!{Hmac}()
     {
         storage = Swag.makeSlice(cast([*] const u8, ref hmac), #sizeof(Hmac))
     }
+
     for byte in storage
     {
         Swag.require(byte == 0)

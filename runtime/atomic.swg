@@ -51,7 +51,9 @@ impl AtomicValue
     // Replaces the value.
     mtd store(value: T)
         where never locks
-    { discard Swag.atomicExchange(ref .storage, value) }
+    {
+        discard Swag.atomicExchange(ref .storage, value)
+    }
 
     // Replaces the value and publishes earlier writes.
     //
@@ -61,12 +63,16 @@ impl AtomicValue
     // provides that ordering.
     mtd storeRelease(value: T)
         where never locks
-    { Swag.atomicStore(ref .storage, value) }
+    {
+        Swag.atomicStore(ref .storage, value)
+    }
 
     // Replaces the value, ordered against nothing else.
     mtd storeRelaxed(value: T)
         where never locks
-    { Swag.atomicStore(ref .storage, value) }
+    {
+        Swag.atomicStore(ref .storage, value)
+    }
 
     // Replaces the value and returns what it was.
     mtd exchange(value: T)->T

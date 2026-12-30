@@ -17,7 +17,7 @@ struct ByteSink
 {
     internal
     {
-        stream: File.FileStream     // Open file, when the sink writes to a file.
+        stream: File.FileStream      // Open file, when the sink writes to a file.
         #[Swag.View]
         buffer:       maybe *ConcatBuffer     // Borrowed destination, when the sink writes to memory.
         origin:       u64            // Count of bytes that the borrowed buffer held when the sink took it.

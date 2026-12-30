@@ -857,3 +857,20 @@ impl Swag.IAllocator for SelectedAllocator
     value += blanks
     Swag.require(isExactString(value, before.toString()))
 }
+
+// A replacement that changes the length keeps the text between the matches, and before and after them.
+#test
+{
+    var text: String = "\none\ntwo\n"
+    text.replace("\n", "\r\n")
+    Swag.require(text == "\r\none\r\ntwo\r\n")
+    Swag.require(text.storage()[text.length] == 0)
+
+    text = "straße STRASSE Kelvin K"
+    text.replace("k", "kilo", .UnicodeNoCase)
+    Swag.require(text == "straße STRASSE kiloelvin kilo")
+    text.replace("absent", "a longer text", .UnicodeNoCase)
+    Swag.require(text == "straße STRASSE kiloelvin kilo")
+    text.replace("kilo", null, .UnicodeNoCase)
+    Swag.require(text == "straße STRASSE elvin ")
+}

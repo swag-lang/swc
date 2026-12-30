@@ -71,7 +71,7 @@ func parseGitHubRelease(json: string, tagPrefix: string = "")->Release fail
     where ends any Array!{Serialization.UnknownField}
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let found  = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))
+    let found = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))
     defer Memory.delete(found)
 
     let tag = found.tag_name.toString()

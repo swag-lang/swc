@@ -595,7 +595,7 @@ public impl Xml
         #static if NT == f32
         {
             var overflow: bool
-            let result = try StrConv.Atod.roundF32WithOverflow(value, .stream.bytes()[start until end], cast(u32, end - start), ref overflow)
+            let result = try StrConv.Atod.roundF32WithOverflow(value, .stream.bytes()[start until end], cast(u32, end - start), {}, ref overflow)
             if overflow
             {
                 fail .getError("XML number is outside the range of its type")

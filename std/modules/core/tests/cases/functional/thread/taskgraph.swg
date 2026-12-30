@@ -119,7 +119,7 @@ struct JobFailure
     let callerId = Env.Process.currentThreadId()
     var graph: Threading.TaskGraph
     var started, skipped, cleaned: bool
-    let frame = graph.add(func|ref started, ref skipped|(job)
+    let frame    = graph.add(func|ref started, ref skipped|(job)
     {
         let upload = job.spawn(func|ref started|(_) fail
         {
@@ -463,7 +463,7 @@ struct JobFailure
     graph.reset()
     let current = graph.add(func(_) {})
 
-    var other: Threading.TaskGraph
+    var other:    Threading.TaskGraph
     let foreign = other.add(func(_) {})
     var executor: Swag.Executor
     const Expected = "a task graph operation needs a job in its current build"

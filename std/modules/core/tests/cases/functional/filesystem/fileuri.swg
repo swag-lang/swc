@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 #test
 {
     let encoded = Percent.encode(cast([..] const u8, "a b/é%"), "/")

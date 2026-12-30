@@ -27,6 +27,7 @@ func timerTestCallback(_: *Time.Timer)
     {
         deref cast(*f64, ref infiniteDelay) = Swag.F64.Inf
     }
+
     requireError(try Time.Timer.create(infiniteDelay, ref timerTestCallback), Errors.BadParameterError, "timer delay must be positive and finite")
 
     let tooLong = Time.Duration.fromSeconds(cast(f64, Swag.U32.Max) / 1000.0)

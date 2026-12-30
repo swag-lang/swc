@@ -107,7 +107,7 @@ impl CookieJar
         }
 
         .makeRoom(cookie.domain)
-        .cookies.add(cookie)
+        .cookies.add(#move cookie)
         return true
     }
 
@@ -173,12 +173,14 @@ impl CookieJar
 
     private mtd const isSuffix(domain: string)->bool
     {
-        if Utf8.indexOf(domain, '.') == Swag.U64.Max
+        // The final dot of an absolute name does not add a label.
+        let name = Utf8.endsWith(domain, ".") ? domain[until domain.count - 1] : domain
+        if not Utf8.contains(name, '.'_u8)
         {
             return true
         }
 
-        return .isPublicSuffix and .isPublicSuffix(domain)
+        return .isPublicSuffix and .isPublicSuffix(name)
     }
 
     private mtd removeExpired(now: Time.Timestamp)
@@ -319,18 +321,17 @@ private func parseSetCookie(cookie: *Cookie, origin: Url.HttpTarget, text: strin
         return false
     }
 
-    if Utf8.startsWith(name, "__Secure-") and not cookie.secure
+    // Without a name, the value is sent alone, and would read as a prefixed name.
+    let sentName = name.count != 0 ? name : value
+    let isHost   = Utf8.startsWith(sentName, "__Host-", .Latin1NoCase)
+    if not isHost and not Utf8.startsWith(sentName, "__Secure-", .Latin1NoCase)
     {
-        return false
+        return true
     }
 
-    if Utf8.startsWith(name, "__Host-") and
-       (not cookie.secure or not cookie.hostOnly or cookie.path != "/")
-    {
-        return false
-    }
-
-    return true
+    return name.count != 0 and
+           cookie.secure and
+           (not isHost or (cookie.hostOnly and cookie.path == "/"))
 }
 
 // Returns the folder of the request path, which a cookie without `Path` belongs to.
@@ -415,9 +416,9 @@ private func parseCookieDate(result: *Time.Timestamp, text: string)->bool
 {
     const Months: [?] string = ["jan", "feb", "mar", "apr", "may", "jun",
                                 "jul", "aug", "sep", "oct", "nov", "dec"]
-    var day, month, year:     u32
-    var hour, minute, second: u32
-    var hasTime: bool
+    var time: [3] u32
+    var day, month, year:         u32
+    var hasTime, hasDay, hasYear: bool
 
     var index = 0_u64
     while index < text.count
@@ -439,28 +440,25 @@ private func parseCookieDate(result: *Time.Timestamp, text: string)->bool
             break
         }
 
-        var at = 0_u64
-        if not hasTime and Utf8.contains(token, ':'_u8)
+        if not hasTime and readTime(time, token)
         {
-            hour    = readDigits(token, ref at, 2)
-            at      += 1
-            minute  = readDigits(token, ref at, 2)
-            at      += 1
-            second  = readDigits(token, ref at, 2)
             hasTime = true
             continue
         }
 
-        let number = readDigits(token, ref at, 4)
-        if at != 0
+        var number: u32
+        var at:     u64
+        if readNumber(ref number, token, ref at, 4)
         {
-            if day == 0 and at <= 2
+            if not hasDay and at <= 2
             {
-                day = number
+                day    = number
+                hasDay = true
             }
-            else if year == 0 and at >= 2
+            else if not hasYear and at >= 2
             {
-                year = number
+                year    = number
+                hasYear = true
             }
 
             continue
@@ -485,12 +483,13 @@ private func parseCookieDate(result: *Time.Timestamp, text: string)->bool
     }
 
     if not hasTime or
+       not hasDay or
+       not hasYear or
        month == 0 or
        year < 1601 or
-       year > 9999 or
-       hour > 23 or
-       minute > 59 or
-       second > 59
+       time[0] > 23 or
+       time[1] > 59 or
+       time[2] > 59
     {
         return false
     }
@@ -499,9 +498,9 @@ private func parseCookieDate(result: *Time.Timestamp, text: string)->bool
     date.year   = cast(u16, year)
     date.month  = cast(u16, month)
     date.day    = cast(u16, day)
-    date.hour   = cast(u16, hour)
-    date.minute = cast(u16, minute)
-    date.second = cast(u16, second)
+    date.hour   = cast(u16, time[0])
+    date.minute = cast(u16, time[1])
+    date.second = cast(u16, time[2])
     if not date.isValid()
     {
         return false
@@ -513,16 +512,47 @@ private func parseCookieDate(result: *Time.Timestamp, text: string)->bool
 
 private func isDateDelimiter(byte: u8)->bool => not Latin1.isAsciiLetterOrDigit(byte) and byte != ':'
 
-private func readDigits(token: string, at: *u64, max: u64)->u32
+// Reads the hours, minutes and seconds that start `token`, separated by colons.
+private func readTime(time: [..] u32, token: string)->bool
 {
-    var result: u32
-    var count:  u64
-    while deref at < token.count and count < max and Latin1.isDigit(token[deref at])
+    var at: u64
+    for index in time.count
     {
-        result   = result * 10 + (token[deref at] - '0')
-        deref at += 1
-        count    += 1
+        if index != 0
+        {
+            if at == token.count or token[at] != ':'
+            {
+                return false
+            }
+
+            at += 1
+        }
+
+        if not readNumber(ref time[index], token, ref at, 2)
+        {
+            return false
+        }
     }
 
-    return result
+    return true
+}
+
+// Reads the digits at `at` and steps over them, or returns false when there are none or more than `maxDigits`.
+private func readNumber(result: *u32, token: string, at: *u64, maxDigits: u64)->bool
+{
+    let start = deref at
+    var value: u32
+    while deref at < token.count and Latin1.isDigit(token[deref at])
+    {
+        if deref at - start == maxDigits
+        {
+            return false
+        }
+
+        value    = value * 10 + (token[deref at] - '0')
+        deref at += 1
+    }
+
+    deref result = value
+    return deref at != start
 }

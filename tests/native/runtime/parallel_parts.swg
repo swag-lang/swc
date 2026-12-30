@@ -56,12 +56,18 @@
     var isTwice = false
     catch { discard try Swag.Partition.from([4, 1, 4]) } as e { isTwice = e is Swag.PartsMeet }
     Swag.require(isTwice)
-    let isEmpty = Swag.catchPanic(func() { var values: [2] u32
-        discard Swag.partsOf(values, 0) })
+    let isEmpty = Swag.catchPanic(func()
+    {
+        var values: [2] u32
+        discard Swag.partsOf(values, 0)
+    })
     Swag.require(isEmpty.raised)
-    let isOutside = Swag.catchPanic(func() { var values: [2] u32
+    let isOutside = Swag.catchPanic(func()
+    {
+        var values: [2] u32
         let parts = Swag.partsOf(values, 1)
-        discard parts[2] })
+        discard parts[2]
+    })
     Swag.require(isOutside.raised)
 }
 
@@ -97,19 +103,31 @@
 
 #test
 {
-    let isEmpty = Swag.catchPanic(func() { var values: [4] u32
-        discard Swag.tilesOf(values, 2, 0, 1) })
+    let isEmpty = Swag.catchPanic(func()
+    {
+        var values: [4] u32
+        discard Swag.tilesOf(values, 2, 0, 1)
+    })
     Swag.require(isEmpty.raised)
-    let isPartial = Swag.catchPanic(func() { var values: [5] u32
-        discard Swag.tilesOf(values, 2, 1, 1) })
+    let isPartial = Swag.catchPanic(func()
+    {
+        var values: [5] u32
+        discard Swag.tilesOf(values, 2, 1, 1)
+    })
     Swag.require(isPartial.raised)
-    let isOutside = Swag.catchPanic(func() { var values: [4] u32
+    let isOutside = Swag.catchPanic(func()
+    {
+        var values: [4] u32
         let tiles = Swag.tilesOf(values, 2, 1, 1)
-        discard tiles[4] })
+        discard tiles[4]
+    })
     Swag.require(isOutside.raised)
-    let isBelow = Swag.catchPanic(func() { var values: [4] u32
+    let isBelow = Swag.catchPanic(func()
+    {
+        var values: [4] u32
         let tiles = Swag.tilesOf(values, 2, 1, 1)
-        discard tiles[0][1] })
+        discard tiles[0][1]
+    })
     Swag.require(isBelow.raised)
 }
 
@@ -180,20 +198,32 @@
 
 #test
 {
-    let isLarge = Swag.catchPanic(func() { var values: [9] u32
-        discard Swag.partsOf(values, 3, 4) })
+    let isLarge = Swag.catchPanic(func()
+    {
+        var values: [9] u32
+        discard Swag.partsOf(values, 3, 4)
+    })
     Swag.require(isLarge.message() == "the first part cannot have more elements than the others")
-    let isOutside = Swag.catchPanic(func() { var values: [9] u32
+    let isOutside = Swag.catchPanic(func()
+    {
+        var values: [9] u32
         let parts = Swag.partsOf(values, 4, 1)
-        discard parts[3] })
+        discard parts[3]
+    })
     Swag.require(isOutside.raised)
-    let isBefore = Swag.catchPanic(func() { var values: [9] u32
+    let isBefore = Swag.catchPanic(func()
+    {
+        var values: [9] u32
         let parts = Swag.partsOf(values, 4, 1)
-        discard parts.fromEnd(3) })
+        discard parts.fromEnd(3)
+    })
     Swag.require(isBefore.raised)
-    let isNone = Swag.catchPanic(func() { var values: [9] u32
+    let isNone = Swag.catchPanic(func()
+    {
+        var values: [9] u32
         let parts = Swag.partsOf(values[0 until 0], 4, 1)
-        discard parts[0] })
+        discard parts[0]
+    })
     Swag.require(isNone.raised)
 }
 
@@ -258,15 +288,24 @@
 
 #test
 {
-    let isEmpty = Swag.catchPanic(func() { var values: [2] u32
-        discard Swag.lanesOf(values, 0, 1) })
+    let isEmpty = Swag.catchPanic(func()
+    {
+        var values: [2] u32
+        discard Swag.lanesOf(values, 0, 1)
+    })
     Swag.require(isEmpty.raised)
-    let hasNone = Swag.catchPanic(func() { var values: [2] u32
-        discard Swag.lanesOf(values, 1, 0) })
+    let hasNone = Swag.catchPanic(func()
+    {
+        var values: [2] u32
+        discard Swag.lanesOf(values, 1, 0)
+    })
     Swag.require(hasNone.raised)
-    let isOutside = Swag.catchPanic(func() { var values: [2] u32
+    let isOutside = Swag.catchPanic(func()
+    {
+        var values: [2] u32
         let lanes = Swag.lanesOf(values, 1, 2)
-        discard lanes[2] })
+        discard lanes[2]
+    })
     Swag.require(isOutside.raised)
     let isTaken = Swag.catchPanic(func()
     {
@@ -372,28 +411,43 @@
 
     // All the rows are in the first tiles.
     Swag.require(Swag.tilesOf(values, 7, 7, 9, 8).count() == 1 and Swag.tilesOf(values, 7, 7, 9, 8)[0].count() == 5)
-    let isLarger = Swag.catchPanic(func() { var values: [4] u32
-        discard Swag.tilesOf(values, 2, 1, 1, 2) })
+    let isLarger = Swag.catchPanic(func()
+    {
+        var values: [4] u32
+        discard Swag.tilesOf(values, 2, 1, 1, 2)
+    })
     Swag.require(isLarger.raised)
 }
 
 #test
 {
-    let isEmpty = Swag.catchPanic(func() { var values: [4] u32
-        discard Swag.tilesOf(values, 2, 1, 1).runs(0) })
+    let isEmpty = Swag.catchPanic(func()
+    {
+        var values: [4] u32
+        discard Swag.tilesOf(values, 2, 1, 1).runs(0)
+    })
     Swag.require(isEmpty.raised)
-    let isOutside = Swag.catchPanic(func() { var values: [4] u32
+    let isOutside = Swag.catchPanic(func()
+    {
+        var values: [4] u32
         let runs = Swag.tilesOf(values, 2, 1, 1).runs(2)
-        discard runs[2] })
+        discard runs[2]
+    })
     Swag.require(isOutside.raised)
-    let isBeyond = Swag.catchPanic(func() { var values: [4] u32
+    let isBeyond = Swag.catchPanic(func()
+    {
+        var values: [4] u32
         let run = Swag.tilesOf(values, 2, 1, 1).runs(2)[0]
-        discard run[2] })
+        discard run[2]
+    })
     Swag.require(isBeyond.raised)
-    let isTaken = Swag.catchPanic(func() { var values: [4] u32
+    let isTaken = Swag.catchPanic(func()
+    {
+        var values: [4] u32
         var runs = Swag.tilesOf(values, 2, 1, 1).runs(1)
         discard runs.take()
-        discard runs.take() })
+        discard runs.take()
+    })
     Swag.require(isTaken.raised)
 }
 
@@ -412,7 +466,10 @@
 
     Swag.require(values == [1, 2, 3, 2, 4, 6])
     Swag.require(Swag.splitAt(values, 0).before.count == 0 and Swag.splitAt(values, 6).after.count == 0)
-    let isBeyond = Swag.catchPanic(func() { var values: [4] u32
-        discard Swag.splitAt(values, 5) })
+    let isBeyond = Swag.catchPanic(func()
+    {
+        var values: [4] u32
+        discard Swag.splitAt(values, 5)
+    })
     Swag.require(isBeyond.raised)
 }

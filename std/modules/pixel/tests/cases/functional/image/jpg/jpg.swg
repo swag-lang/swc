@@ -668,6 +668,27 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     requireError(try Image.decode("quant-table.jpg", bytes.toSlice()), InvalidFormatError)
 }
 
+// The length of a scan header covers at least its own size and the number of components.
+#test
+{
+    var bytes     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    var sosOffset = Swag.U64.Max
+    for i in bytes.count - 11
+    {
+        if bytes[i] == 0xFF and bytes[i + 1] == 0xDA
+        {
+            sosOffset = i
+        }
+    }
+
+    Swag.require(sosOffset != Swag.U64.Max and bytes[sosOffset + 2] == 0)
+    for length in 3_u8
+    {
+        bytes[sosOffset + 3] = length
+        requireError(try Image.decode("short-scan-header.jpg", bytes.toSlice()), InvalidFormatError)
+    }
+}
+
 // The final MCU must be followed by an actual EOI marker, not synthetic EOF padding.
 #test
 {

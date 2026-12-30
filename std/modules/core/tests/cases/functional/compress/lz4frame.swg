@@ -133,6 +133,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     {
         allocator = ref scratch
     }
+
     Memory.withAllocator(allocator)
     {
         let serial = expect Lz4Frame.compress(data.toSlice())

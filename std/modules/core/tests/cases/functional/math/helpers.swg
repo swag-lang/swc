@@ -80,26 +80,32 @@ using Swag
     {
         Swag.require(Math.readBigEndian!{u16}(source) == 0x0102)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the value that the call reads starts at the second one")]
     {
         Swag.require(Math.readBigEndian!{u32}(source) == 0x0102_0304)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the value that the call reads starts at the second one")]
     {
         Swag.require(Math.readBigEndian!{u64}(source) == 0x0102_0304_0506_0708)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the value that the call reads starts at the second one")]
     {
         Swag.require(Math.readLittleEndian!{u16}(source) == 0x0201)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the value that the call reads starts at the second one")]
     {
         Swag.require(Math.readLittleEndian!{u32}(source) == 0x0403_0201)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the value that the call reads starts at the second one")]
     {
         Swag.require(Math.readLittleEndian!{u64}(source) == 0x0807_0605_0403_0201)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the call reads its first two")]
     {
         Swag.require(Math.readBigEndian!{s16}(stored.buffer) == -255)
@@ -115,10 +121,12 @@ using Swag
     {
         Math.writeBigEndian!{u32}(target.buffer + 1, 0x0102_0304)
     }
+
     #[Swag.Trusted("The array has nine bytes, and the four that the call writes are in it")]
     {
         Math.writeLittleEndian!{u32}(target.buffer + 5, 0x0807_0605)
     }
+
     Swag.require(target[0] == 0)
     for index in 1 to 8
     {

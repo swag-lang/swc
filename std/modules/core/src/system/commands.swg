@@ -327,9 +327,10 @@ func addSettings!{T}(catalog: *Catalog, target, label, prefix: string, record: *
         try owner.adoptSettings(changed)
     }
 
-    let bindings: [2] Binding = [{spec: {name: readName, title: readTitle, description: "Answers with every setting and its value."}, invoke: read}, {spec: {name: changeName, title: changeTitle, description: "Changes the named settings and keeps the others.",
-                                                                                                                                                             argumentHelp: help, argumentRequired: true, argumentType: #typeof(T)}, invoke: change}]
-
+    let readSpec   = Spec{name: readName, title: readTitle, description: "Answers with every setting and its value."}
+    let changeSpec = Spec{name: changeName, title: changeTitle, description: "Changes the named settings and keeps the others.",
+                          argumentHelp: help, argumentRequired: true, argumentType: #typeof(T)}
+    let bindings: [2] Binding = [{spec: readSpec, invoke: read}, {spec: changeSpec, invoke: change}]
     try catalog.join(target, label, bindings)
 }
 

@@ -440,3 +440,24 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
     Swag.require(places.contains(ref numbers[2]))
     Swag.require(not places.contains(ref numbers[1]))
 }
+
+// Churn with one retained key reclaims deleted slots without growing the set.
+#test
+{
+    var values: HashSet!{u32}
+    values.add(0)
+    let capacity = values.capacity
+    for key in 1_u32 to 1000
+    {
+        values.add(key)
+        Swag.require(values.capacity == capacity and values.count == 2 and values.contains(0))
+        values.remove(key)
+    }
+
+    for key in 1_u32 to 1000
+    {
+        Swag.require(values.toggle(key))
+        Swag.require(values.capacity == capacity and values.count == 2 and values.contains(0))
+        Swag.require(not values.toggle(key))
+    }
+}

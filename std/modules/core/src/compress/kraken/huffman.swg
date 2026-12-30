@@ -26,7 +26,7 @@ private impl Alphabet
         }
 
         .codes[.count] = {cast(u8, value), cast(u8, width)}
-        .count += 1
+        .count         += 1
     }
 
     mtd sparse(bits: *Bits) fail
@@ -58,7 +58,7 @@ private impl Alphabet
     {
         let width = try bits.read(2)
         let count = (try bits.read(8)) + 1
-        let gaps = count == 256 ? 0_u64 : try bits.bounded(2 * Math.min(count, 257 - count))
+        let gaps  = count == 256 ? 0_u64 : try bits.bounded(2 * Math.min(count, 257 - count))
         var lengths: [512] u64
         for i in count + gaps
         {
@@ -69,7 +69,7 @@ private impl Alphabet
         for i in count
         {
             let folded = cast(s64, (lengths[i] << width) | (try bits.read(width)))
-            let delta = folded & 1 ? -(folded / 2) - 1 : folded / 2
+            let delta  = folded & 1 ? -(folded / 2) - 1 : folded / 2
             let length = 1 + (average >> 2) + delta
             if length < 1 or length > 11
             {
@@ -77,7 +77,7 @@ private impl Alphabet
             }
 
             lengths[i] = cast(u64, length)
-            average += delta
+            average    += delta
         }
 
         var value = 0_u64
@@ -122,7 +122,7 @@ private impl Alphabet
         for i in 11
         {
             let width = i + 1
-            let span = 2048_u64 >> width
+            let span  = 2048_u64 >> width
             for symbol in .codes[until .count] where symbol.width == width
             {
                 if next + span > 2048
@@ -135,7 +135,7 @@ private impl Alphabet
                 for _ in span
                 {
                     table[slot] = symbol
-                    slot += 1_u64 << width
+                    slot        += 1_u64 << width
                 }
 
                 next += span
@@ -155,8 +155,8 @@ func decodeHuffman(output: [..] u8, data: [..] const u8, split: bool) fail
     var alphabet: Alphabet
     switch try bits.read(2)
     {
-    case 0: try alphabet.sparse(ref bits)
-    case 2: try alphabet.rice(ref bits)
+    case 0:  try alphabet.sparse(ref bits)
+    case 2:  try alphabet.rice(ref bits)
     default: fail UnsupportedFormatError{"unsupported Kraken Huffman alphabet"}
     }
 
@@ -215,21 +215,21 @@ private func decodeLanes(table: [..] const Code, output: [..] u8, bytes: [..] co
     var positions: [3] u64
     for ref value, index in output
     {
-        let lane = index % 3
-        let data = spans[lane]
-        let bit = positions[lane]
-        let start = bit >> 3
+        let lane   = index % 3
+        let data   = spans[lane]
+        let bit    = positions[lane]
+        let start  = bit >> 3
         var window = 0_u64
         for i in 3_u32 where start + i < data.count
         {
             let offset = start + i
-            let byte = data[lane == 1 ? data.count - 1 - offset : offset]
+            let byte   = data[lane == 1 ? data.count - 1 - offset : offset]
             window |= cast(u64, byte) << (8 * i)
         }
 
         let code = table[(window >> (bit & 7)) & 2047]
         positions[lane] += code.width
-        deref value = code.value
+        deref value     = code.value
     }
 
     if (positions[0] + 7) / 8 != middle - 2 or

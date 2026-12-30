@@ -886,7 +886,8 @@ indent-style = spaces</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values.count == <span class="SNum">3</span>)
     <span class="SKwd">let</span> data = values.buffer
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(data[<span class="SNum">1</span>] == <span class="SNum">20</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(data == <span class="SKwd">ref</span> values[<span class="SNum">0</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">1</span>] == <span class="SNum">20</span>)
 
     <span class="SCmt">// The same intrinsic can be evaluated by the compiler in a constant context.</span>
     <span class="SKwd">const</span> <span class="SCst">Minimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">7_</span><span class="STpe">s32</span>, <span class="SNum">3_</span><span class="STpe">s32</span>)
@@ -7028,7 +7029,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cpt == <span class="SNum">4</span>)
 }</span></div>
 <h3 id="_006_008_custom_iteration_swg">Custom Iteration</h3>
-<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SKwd">private</span>
+<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">StrictSafety]</span>
+<span class="SCmp">#global</span> <span class="SKwd">private</span>
 
 <span class="SKwd">struct</span> <span class="SCst">MyStruct</span>
 {
@@ -7087,6 +7089,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Opaque]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedMyStruct</span>
 {
+    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
     source: *<span class="SKwd">const</span> <span class="SCst">MyStruct</span>
 }
 

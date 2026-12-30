@@ -78,7 +78,7 @@ struct RequestOptions
         requestContext:    maybe *void                  // Borrowed state passed to `bodyReader` for this call.
         decompress:        bool                         // Asks for a compressed body and delivers its content; excludes `bodyHandler`.
         #[Swag.View]
-        cancellation: maybe *Cancellation     // Borrowed request to stop, checked during this call.
+        cancellation: maybe *Cancellation               // Borrowed request to stop, checked during this call.
     }
 }
 

@@ -26,6 +26,7 @@ using Swag, Math
     {
         v = Simd.loadWide(source.buffer + 1)
     }
+
     Swag.require(v[0] == 1 and v[31] == 32)
 
     var copy: [32] u8
@@ -33,6 +34,7 @@ using Swag, Math
     {
         Simd.store(copy.buffer, v)
     }
+
     Swag.require(copy[0] == 1 and copy[31] == 32)
 
     let low  = Simd.lowHalf(v)
@@ -121,16 +123,26 @@ using Swag, Math
         table[i] = cast(s32, i * i)
     }
 
-    let indices: Simd.U32x8 = [19, 0, 4, 4, 9, 1, 2, 3]
+    let indices:  Simd.U32x8 = [19, 0, 4, 4, 9, 1, 2, 3]
     var gathered: Simd.S32x8
     #[Swag.Trusted("The table has twenty numbers, and no index is above nineteen")]
     {
         gathered = Simd.gather(table.buffer, indices)
     }
+
     Swag.require(gathered[0] == 361 and gathered[4] == 81 and gathered[7] == 9)
 
     let ones  = Simd.splatWide(1_u8)
     let fours = Simd.splatWide(4_u8)
     Swag.require(Simd.sumAbsoluteDifferences(ones, fours) == 96)
     Swag.require(Simd.sumWide(fours) == 128)
+}
+
+// Rounding never gives the upper end, which the interval excludes.
+#test
+{
+    let single = Math.wrap(Simd.splatWide(-1e-9_f32), Simd.splatWide(0_f32), Simd.splatWide(1_f32))
+    let double = Math.wrap(Simd.splatWide(-1e-20_f64), Simd.splatWide(0_f64), Simd.splatWide(1_f64))
+    Swag.require(single[0] == 0 and single[7] == 0)
+    Swag.require(double[0] == 0 and double[3] == 0)
 }

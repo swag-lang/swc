@@ -93,8 +93,8 @@ private func storeArray(destination: *void, type: typeinfo, values: [..] const S
         count += 1
     }
 
-    discard catch StrConv.parseValue(destination, type, text.toString()) { return 0 }
-    return count
+    let remaining = catch StrConv.parseValue(destination, type, text.toString()) { return 0 }
+    return remaining.count ? 0 : count
 }
 
 // Parses `args` into the fields of `st` and returns which fields were set.
@@ -172,7 +172,8 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
         let values      = tokens.toSlice()[argumentIndex + 1 to]
 
         // A bool option without a value of its own is true.
-        if Reflection.isBool(typeField) and (not values.count or isOption(values[0].value, options))
+        if Reflection.isBool(typeField) and
+           (not values.count or (not values[0].attachedValue and isOption(values[0].value, options)))
         {
             deref cast(*bool, destination) = true
         }

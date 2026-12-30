@@ -43,10 +43,10 @@ private impl Runs
     mtd unpack(source: *Reader, commands, size: u64) fail
     {
         let marker = try source.peek()
-        var scale = 0_u64
+        var scale  = 0_u64
         if marker >= 128
         {
-            scale = marker - 127
+            scale     = marker - 127
             source.at += 1
         }
 
@@ -61,11 +61,11 @@ private impl Runs
             }
         }
 
-        let sizes = try source.entropy(size / 4)
-        let tail = source.bytes[source.at to]
+        let sizes   = try source.entropy(size / 4)
+        let tail    = source.bytes[source.at to]
         var streams = [Bits{bytes: tail}, Bits{bytes: tail, reverse: true}]
-        let width = try streams[1].zeros(9)
-        let count = (try streams[1].leadingOne(width)) - 1
+        let width   = try streams[1].zeros(9)
+        let count   = (try streams[1].leadingOne(width)) - 1
         if count > 512
         {
             fail InvalidFormatError{"too many Kraken run extensions"}
@@ -88,7 +88,7 @@ private impl Runs
                 let stream = ref streams[extra & 1]
                 let prefix = try stream.zeros(12)
                 length += (try stream.leadingOne(prefix + 6)) - 64
-                extra += 1
+                extra  += 1
             }
 
             .lengths.add(length)
@@ -125,7 +125,7 @@ impl Reader
 {
     mtd expand(output: [..] u8, start: u64, delta: bool) fail
     {
-        var at = start
+        var at   = start
         let size = output.count - start
         if not start
         {
@@ -143,16 +143,16 @@ impl Reader
             fail UnsupportedFormatError{"unsupported Kraken extension layout"}
         }
 
-        let data = try .entropy(size)
-        var plain = Reader{bytes: data.toSlice()}
+        let data     = try .entropy(size)
+        var plain    = Reader{bytes: data.toSlice()}
         let commands = try .entropy(size)
         var runs: Runs
         try runs.unpack(me, commands.count, size)
         var history = [8_u64, 8, 8, 0]
-        var offset = 0_u64
+        var offset  = 0_u64
         for command in commands
         {
-            let code = cast(u64, command)
+            let code   = cast(u64, command)
             let prefix = (code & 3) == 3 ? try runs.length() : code & 3
             if prefix > output.count - at
             {
@@ -172,7 +172,7 @@ impl Reader
                 }
 
                 history[3] = runs.offsets[offset]
-                offset += 1
+                offset     += 1
             }
 
             let distance = history[slot]
@@ -184,7 +184,7 @@ impl Reader
 
             history[0] = distance
             let field = (code >> 2) & 15
-            let n = field == 15 ? (try runs.length()) + 14 : field + 2
+            let n     = field == 15 ? (try runs.length()) + 14 : field + 2
             if not distance or distance > at or n > output.count - at
             {
                 fail InvalidFormatError{"invalid Kraken match range"}
@@ -194,7 +194,9 @@ impl Reader
             at += n
         }
 
-        if offset != runs.offsets.count or runs.next != runs.lengths.count or data.count - plain.at != output.count - at
+        if offset != runs.offsets.count or
+           runs.next != runs.lengths.count or
+           data.count - plain.at != output.count - at
         {
             fail InvalidFormatError{"unused Kraken runs"}
         }

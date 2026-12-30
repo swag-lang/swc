@@ -3258,10 +3258,10 @@ func releaseAllocatorThreadCache()
 // allocation and free pair costs a reservation, a commit, a decommit and two host queries, about
 // eight microseconds against four before freed payloads were made inaccessible.
 func installAllocator(electricMode: bool = false,
-                      detectLeaks: bool = #hastag("Swag.AllocatorDiagnostics"),
-                      captureStack: bool = false,
+                      detectLeaks:      bool = #hastag("Swag.AllocatorDiagnostics"),
+                      captureStack:     bool = false,
                       trackAllocations: bool = false,
-                      fillMemory: bool = false,
+                      fillMemory:       bool = false,
                       installInContext: bool = true)->*Allocator
 {
     let cxt = Swag.getContext()

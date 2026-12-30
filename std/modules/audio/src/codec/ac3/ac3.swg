@@ -425,14 +425,14 @@ private impl Ac3Codec
                     block.phaseFlagsInUse = reader.readBit() != 0
                 }
 
-                block.couplingBegin    = reader.read(4)
-                block.couplingEnd      = reader.read(4)
-                block.couplingSubbands = 3 + block.couplingEnd - block.couplingBegin
-                if block.couplingSubbands > 18
+                block.couplingBegin = reader.read(4)
+                block.couplingEnd   = reader.read(4)
+                if block.couplingBegin > block.couplingEnd + 2
                 {
                     fail InvalidFormatError{"AC-3 coupling range is invalid"}
                 }
 
+                block.couplingSubbands    = 3 + block.couplingEnd - block.couplingBegin
                 block.couplingBands       = block.couplingSubbands
                 block.couplingBandJoin[0] = false
                 var band = 1_u32

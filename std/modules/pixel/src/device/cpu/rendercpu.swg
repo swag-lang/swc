@@ -1069,6 +1069,13 @@ private impl RasterState
     #[Swag.Inline]
     func bilinearWeight(fraction: f32)->u32 => cast(u32, (Math.saturate(fraction) * 65536.0))
 
+    // Returns the low half of a bilinear weight, as `lerpChannels8` multiplies by it.
+    //
+    // A coordinate just below a whole one rounds to the weight 65536, whose low half is zero: the upper source
+    // then gives the whole value.
+    #[Swag.Inline]
+    func laneWeight(weight: u32)->s16 => cast #wrap(s16, weight)
+
     #[Swag.Inline]
     func loadBgra8(row: [*] const u8, x: s32)->u32
     {
@@ -3983,9 +3990,9 @@ private impl RasterState
         #[Swag.Inline]
         func pairWeights(a, b: u32)->Math.Simd.S16x8
         {
-            let first  = cast(u16, a)
-            let second = cast(u16, b)
-            return cast #bit(Math.Simd.S16x8, cast(Math.Simd.U16x8, [first, first, first, first, second, second, second, second]))
+            let first  = laneWeight(a)
+            let second = laneWeight(b)
+            return cast(Math.Simd.S16x8, [first, first, first, first, second, second, second, second])
         }
 
         #[Swag.Inline]
@@ -4443,12 +4450,12 @@ private impl RasterState
                         let firstColumn = cast(u64, x0 - triangle.bounds.minX)
                         let savedA      = cast([*] const u8, filteredTop.colors.storage() + firstColumn)
                         let savedB      = twoRows ? cast([*] const u8, filteredBottom.colors.storage() + firstColumn) : savedA
-                        let weight      = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                        let weight      = Math.Simd.splat(laneWeight(sampleY.weight))
                         let upper       = sampleY.weight >= 32768
                         var x           = x0
                         if x1 - x >= 7
                         {
-                            let weightWide = Math.Simd.splatWide(cast #bit(s16, cast(u16, sampleY.weight)))
+                            let weightWide = Math.Simd.splatWide(laneWeight(sampleY.weight))
                             while x1 - x >= 7
                             {
                                 let offset = (x - x0) * 4
@@ -4581,7 +4588,7 @@ private impl RasterState
                                         ink = gatherLinearSamples!{Format}(top, group)
                                         if twoRows
                                         {
-                                            let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                                            let weight = Math.Simd.splat(laneWeight(sampleY.weight))
                                             ink = lerpBgra8x4(ink, gatherLinearSamples!{Format}(bottom, group), weight, sampleY.weight >= 32768)
                                         }
 

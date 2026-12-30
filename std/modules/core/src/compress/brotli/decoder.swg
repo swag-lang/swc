@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Role: Decodes Brotli streams (RFC 7932).
 #global namespace Compress.Brotli
 #global private

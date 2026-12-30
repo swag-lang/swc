@@ -18,155 +18,134 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     return Swag.makeInterface(scratch, #typeof(deref scratch), IAllocator)
 }
 
-#static if #os == Swag.TargetOs.Windows
+struct AllocatorRemoteFreePayload
 {
-    namespace AllocatorThreadTest
+    allocator: IAllocator
+    address:   *void
+    done:      *s32
+}
+
+// Threads exchanging blocks through a shared table, so most frees are remote. Each block
+// stores its size in its first word and a pattern derived from its address at its end and
+// middle; a block handed out twice, or overwritten by the allocator, breaks the pattern.
+const ExchangeSlots = 256_u64
+
+struct AllocatorExchange
+{
+    allocator: IAllocator
+    slots:     [ExchangeSlots] u64
+    errors:    u64
+}
+
+struct AllocatorExchangeWorker
+{
+    exchange: maybe *AllocatorExchange
+    seed:     u64
+}
+
+#[Swag.Safety(.Overflow, false)]
+func exchangeNext(state: *u64)->u64
+{
+    deref state ^= deref state << 13
+    deref state ^= deref state >> 7
+    deref state ^= deref state << 17
+    return deref state
+}
+
+#[Swag.Safety(.Overflow, false)]
+func exchangeStamp(address: u64, size: u64)->u8 => cast(u8, ((address >> 4) ^ size ^ 0x5A))
+
+func exchangeSize(state: *u64)->u64
+{
+    let r = exchangeNext(state)
+    switch r % 100
     {
-        alias HANDLE = *void
-        alias DWORD  = u32
-        alias SIZE_T = u64
-        #[Swag.CallingConvention(.C)]
-        alias LPTHREAD_START_ROUTINE = func(*void)->DWORD
+    case 0 until 80:  return 9 + (r >> 8) % 256
+    case 80 until 97: return 256 + (r >> 8) % 20000
+    }
 
-        const INFINITE = 0xFFFF_FFFF_u32
+    return 65536 + (r >> 8) % 200000
+}
 
-        #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
+#[Swag.CallingConvention(.C)]
+func allocatorExchangeThread(param: maybe *void)->u32
+{
+    let worker   = cast(*AllocatorExchangeWorker, unwrap param)
+    let exchange = unwrap worker.exchange
+    var state    = worker.seed
+    for _ in 20000
+    {
+        let slot = exchangeNext(ref state) % ExchangeSlots
+        let old  = Swag.atomicExchange(ref exchange.slots[slot], 0)
+        if old
         {
-            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
-            func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
-            func CloseHandle(handle: HANDLE)
-        }
-    }
-
-    struct AllocatorRemoteFreePayload
-    {
-        allocator: IAllocator
-        address:   *void
-        done:      *s32
-    }
-
-    // Threads exchanging blocks through a shared table, so most frees are remote. Each block
-    // stores its size in its first word and a pattern derived from its address at its end and
-    // middle; a block handed out twice, or overwritten by the allocator, breaks the pattern.
-    const ExchangeSlots = 256_u64
-
-    struct AllocatorExchange
-    {
-        allocator: IAllocator
-        slots:     [ExchangeSlots] u64
-        errors:    u64
-    }
-
-    struct AllocatorExchangeWorker
-    {
-        exchange: maybe *AllocatorExchange
-        seed:     u64
-    }
-
-    #[Swag.Safety(.Overflow, false)]
-    func exchangeNext(state: *u64)->u64
-    {
-        deref state ^= deref state << 13
-        deref state ^= deref state >> 7
-        deref state ^= deref state << 17
-        return deref state
-    }
-
-    #[Swag.Safety(.Overflow, false)]
-    func exchangeStamp(address: u64, size: u64)->u8 => cast(u8, ((address >> 4) ^ size ^ 0x5A))
-
-    func exchangeSize(state: *u64)->u64
-    {
-        let r = exchangeNext(state)
-        switch r % 100
-        {
-        case 0 until 80:  return 9 + (r >> 8) % 256
-        case 80 until 97: return 256 + (r >> 8) % 20000
-        }
-
-        return 65536 + (r >> 8) % 200000
-    }
-
-    #[Swag.CallingConvention(.C)]
-    func allocatorExchangeThread(param: *void)->AllocatorThreadTest.DWORD
-    {
-        let worker   = cast(*AllocatorExchangeWorker, param)
-        let exchange = unwrap worker.exchange
-        var state    = worker.seed
-        for _ in 20000
-        {
-            let slot = exchangeNext(ref state) % ExchangeSlots
-            let old  = Swag.atomicExchange(ref exchange.slots[slot], 0)
-            if old
-            {
-                let bytes = cast([*] u8, old)
-                let size  = deref cast(*const u64, old)
-                if bytes[size - 1] != exchangeStamp(old, size) or (size > 16 and bytes[size / 2] != exchangeStamp(old, size))
-                {
-                    discard Swag.atomicAdd(ref exchange.errors, 1)
-                }
-
-                var req: AllocatorRequest
-                req.address = cast(*void, old)
-                req.size    = size
-                if exchangeNext(ref state) % 8 == 0
-                {
-                    req.oldSize = size
-                    req.size    = exchangeSize(ref state)
-                    exchange.allocator.realloc(ref req)
-                    if deref cast(*const u64, unwrap req.address) != size
-                    {
-                        discard Swag.atomicAdd(ref exchange.errors, 1)
-                    }
-                }
-
-                exchange.allocator.free(ref req)
-            }
-
-            var req: AllocatorRequest
-            req.size      = exchangeSize(ref state)
-            req.alignment = exchangeNext(ref state) % 16 == 0 ? 64_u32 : 0_u32
-            exchange.allocator.alloc(ref req)
-            let address = cast(u64, req.address)
-            if req.alignment and (address & 63) != 0
+            let bytes = cast([*] u8, old)
+            let size  = deref cast(*const u64, old)
+            if bytes[size - 1] != exchangeStamp(old, size) or (size > 16 and bytes[size / 2] != exchangeStamp(old, size))
             {
                 discard Swag.atomicAdd(ref exchange.errors, 1)
             }
 
-            deref cast(*u64, address) = req.size
-            let bytes = cast([*] u8, address)
-            bytes[req.size - 1] = exchangeStamp(address, req.size)
-            if req.size > 16
+            var req: AllocatorRequest
+            req.address = cast(*void, old)
+            req.size    = size
+            if exchangeNext(ref state) % 8 == 0
             {
-                bytes[req.size / 2] = exchangeStamp(address, req.size)
+                req.oldSize = size
+                req.size    = exchangeSize(ref state)
+                exchange.allocator.realloc(ref req)
+                if deref cast(*const u64, unwrap req.address) != size
+                {
+                    discard Swag.atomicAdd(ref exchange.errors, 1)
+                }
             }
 
-            let previous = Swag.atomicExchange(ref exchange.slots[slot], address)
-            if previous
-            {
-                var free: AllocatorRequest
-                free.address = cast(*void, previous)
-                exchange.allocator.free(ref free)
-            }
+            exchange.allocator.free(ref req)
         }
 
-        releaseAllocatorThreadCache()
-        return 0
-    }
-
-    #[Swag.CallingConvention(.C)]
-    func allocatorRemoteFreeThread(param: *void)->AllocatorThreadTest.DWORD
-    {
-        let payload = cast(*AllocatorRemoteFreePayload, param)
-
         var req: AllocatorRequest
-        req.address = payload.address
-        req.size    = 64
-        payload.allocator.free(ref req)
+        req.size      = exchangeSize(ref state)
+        req.alignment = exchangeNext(ref state) % 16 == 0 ? 64_u32 : 0_u32
+        exchange.allocator.alloc(ref req)
+        let address = cast(u64, req.address)
+        if req.alignment and (address & 63) != 0
+        {
+            discard Swag.atomicAdd(ref exchange.errors, 1)
+        }
 
-        Swag.atomicAdd(payload.done, 1)
-        return 0
+        deref cast(*u64, address) = req.size
+        let bytes = cast([*] u8, address)
+        bytes[req.size - 1] = exchangeStamp(address, req.size)
+        if req.size > 16
+        {
+            bytes[req.size / 2] = exchangeStamp(address, req.size)
+        }
+
+        let previous = Swag.atomicExchange(ref exchange.slots[slot], address)
+        if previous
+        {
+            var free: AllocatorRequest
+            free.address = cast(*void, previous)
+            exchange.allocator.free(ref free)
+        }
     }
+
+    releaseAllocatorThreadCache()
+    return 0
+}
+
+#[Swag.CallingConvention(.C)]
+func allocatorRemoteFreeThread(param: maybe *void)->u32
+{
+    let payload = cast(*AllocatorRemoteFreePayload, unwrap param)
+
+    var req: AllocatorRequest
+    req.address = payload.address
+    req.size    = 64
+    payload.allocator.free(ref req)
+
+    Swag.atomicAdd(payload.done, 1)
+    return 0
 }
 
 #test
@@ -996,15 +975,53 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 }
 
-#static if #os == Swag.TargetOs.Windows
+#test
+{
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc)
+
+    var req: AllocatorRequest
+    req.size = 64
+    itf.alloc(ref req)
+    let first = req.address
+    Swag.require(first != null)
+
+    var done:    s32 = 0
+    var payload: AllocatorRemoteFreePayload
+    payload.allocator = itf
+    payload.address   = first
+    payload.done      = ref done
+
+    Swag.testRunThread(ref allocatorRemoteFreeThread, ref payload)
+    Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
+
+    // A remote free parks the block on the page's atomic list; the owner picks it up the next
+    // time the page runs dry, or when the caller asks for idle memory back.
+    Swag.require(alloc.stats().countAlloc == 0)
+    let page = unwrap allocatorPageOf(cast(u64, first))
+    Swag.require(page.remoteCount() == 1)
+
+    alloc.trim()
+    Swag.require(page.remoteCount() == 0)
+
+    var req2: AllocatorRequest
+    req2.size = 64
+    itf.alloc(ref req2)
+    Swag.require(req2.address == first)
+
+    itf.free(ref req2)
+    alloc.releaseAll()
+}
+
+#static if #hastag("Swag.AllocatorDiagnostics")
 {
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(ref alloc)
+        let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
 
         var req: AllocatorRequest
-        req.size = 64
+        req.size = 72
         itf.alloc(ref req)
         let first = req.address
         Swag.require(first != null)
@@ -1015,160 +1032,105 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         payload.address   = first
         payload.done      = ref done
 
-        var threadId: AllocatorThreadTest.DWORD
-        let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
-        Swag.require(handle != null)
-        discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
-        AllocatorThreadTest.CloseHandle(handle)
+        Swag.testRunThread(ref allocatorRemoteFreeThread, ref payload)
         Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
-
-        // A remote free parks the block on the page's atomic list; the owner picks it up the next
-        // time the page runs dry, or when the caller asks for idle memory back.
         Swag.require(alloc.stats().countAlloc == 0)
-        let page = unwrap allocatorPageOf(cast(u64, first))
-        Swag.require(page.remoteCount() == 1)
-
-        alloc.trim()
-        Swag.require(page.remoteCount() == 0)
-
-        var req2: AllocatorRequest
-        req2.size = 64
-        itf.alloc(ref req2)
-        Swag.require(req2.address == first)
-
-        itf.free(ref req2)
-        alloc.releaseAll()
-    }
-
-    #static if #hastag("Swag.AllocatorDiagnostics")
-    {
-        #test
-        {
-            var alloc: Allocator
-            let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
-
-            var req: AllocatorRequest
-            req.size = 72
-            itf.alloc(ref req)
-            let first = req.address
-            Swag.require(first != null)
-
-            var done:    s32 = 0
-            var payload: AllocatorRemoteFreePayload
-            payload.allocator = itf
-            payload.address   = first
-            payload.done      = ref done
-
-            var threadId: AllocatorThreadTest.DWORD
-            let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
-            Swag.require(handle != null)
-            discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
-            AllocatorThreadTest.CloseHandle(handle)
-            Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
-            Swag.require(alloc.stats().countAlloc == 0)
-            Swag.require(alloc.stats().countFree == 1)
-
-            var freeAll: AllocatorRequest
-            itf.freeAll(ref freeAll)
-            Swag.require(alloc.stats().countFree == 0)
-        }
-    }
-
-    // A page the slow path parked as full is no longer scanned, but a block another thread frees
-    // into it queues the page, and the owner's next slow path takes it back and reuses the block.
-    #test
-    {
-        var alloc: Allocator
-        let itf = makeAllocator(ref alloc, fillMemory: false)
-
-        const Count = 4096
-        var addresses: [Count] u64
-        for i in Count
-        {
-            var req: AllocatorRequest
-            req.size = 64
-            itf.alloc(ref req)
-            addresses[i] = cast(u64, req.address)
-        }
-
-        let first = unwrap allocatorPageOf(addresses[0])
-        Swag.require(first.inFull == 1)
-
-        var done:    s32 = 0
-        var payload: AllocatorRemoteFreePayload
-        payload.allocator = itf
-        payload.address   = cast(*void, addresses[0])
-        payload.done      = ref done
-
-        var threadId: AllocatorThreadTest.DWORD
-        let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
-        Swag.require(handle != null)
-        discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
-        AllocatorThreadTest.CloseHandle(handle)
-        Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
-        Swag.require(first.revisitQueued == 1)
-
-        var reused = false
-        for _ in Count
-        {
-            var req: AllocatorRequest
-            req.size = 64
-            itf.alloc(ref req)
-            if cast(u64, req.address) == addresses[0]
-            {
-                reused = true
-                break
-            }
-        }
-
-        Swag.require(reused)
-        Swag.require(first.inFull == 0)
-        Swag.require(first.revisitQueued == 0)
+        Swag.require(alloc.stats().countFree == 1)
 
         var freeAll: AllocatorRequest
         itf.freeAll(ref freeAll)
+        Swag.require(alloc.stats().countFree == 0)
     }
+}
 
-    // Waves of threads trading blocks of every path (small, medium, large, aligned, reallocated)
-    // and exiting with blocks still live elsewhere: remote frees into full pages, abandoned pages,
-    // the large-block cache and the double-free and write-after-free checks all run together.
-    #test
+// A page the slow path parked as full is no longer scanned, but a block another thread frees
+// into it queues the page, and the owner's next slow path takes it back and reuses the block.
+#test
+{
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc, fillMemory: false)
+
+    const Count = 4096
+    var addresses: [Count] u64
+    for i in Count
     {
-        var alloc: Allocator
-        var exchange = AllocatorExchange{allocator: makeAllocator(ref alloc, fillMemory: false)}
-
-        for wave in 3
-        {
-            var workers: [4] AllocatorExchangeWorker
-            var handles: [4] maybe *void
-            for i in 4
-            {
-                workers[i].exchange = ref exchange
-                workers[i].seed     = 0x9E37_79B9_u64 * (wave * 4 + i + 1)
-                var threadId: AllocatorThreadTest.DWORD
-                handles[i] = AllocatorThreadTest.CreateThread(null, 0, ref allocatorExchangeThread, ref workers[i], 0, ref threadId)
-            }
-
-            for i in 4
-            {
-                discard AllocatorThreadTest.WaitForSingleObject(unwrap handles[i], AllocatorThreadTest.INFINITE)
-                AllocatorThreadTest.CloseHandle(unwrap handles[i])
-            }
-        }
-
-        Swag.require(exchange.errors == 0)
-        for slot in ExchangeSlots
-        {
-            if exchange.slots[slot]
-            {
-                var req: AllocatorRequest
-                req.address = cast(*void, exchange.slots[slot])
-                exchange.allocator.free(ref req)
-            }
-        }
-
-        Swag.require(alloc.stats().countAlloc == 0)
-        var freeAll: AllocatorRequest
-        exchange.allocator.freeAll(ref freeAll)
+        var req: AllocatorRequest
+        req.size = 64
+        itf.alloc(ref req)
+        addresses[i] = cast(u64, req.address)
     }
+
+    let first = unwrap allocatorPageOf(addresses[0])
+    Swag.require(first.inFull == 1)
+
+    var done:    s32 = 0
+    var payload: AllocatorRemoteFreePayload
+    payload.allocator = itf
+    payload.address   = cast(*void, addresses[0])
+    payload.done      = ref done
+
+    Swag.testRunThread(ref allocatorRemoteFreeThread, ref payload)
+    Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
+    Swag.require(first.revisitQueued == 1)
+
+    var reused = false
+    for _ in Count
+    {
+        var req: AllocatorRequest
+        req.size = 64
+        itf.alloc(ref req)
+        if cast(u64, req.address) == addresses[0]
+        {
+            reused = true
+            break
+        }
+    }
+
+    Swag.require(reused)
+    Swag.require(first.inFull == 0)
+    Swag.require(first.revisitQueued == 0)
+
+    var freeAll: AllocatorRequest
+    itf.freeAll(ref freeAll)
+}
+
+// Waves of threads trading blocks of every path (small, medium, large, aligned, reallocated)
+// and exiting with blocks still live elsewhere: remote frees into full pages, abandoned pages,
+// the large-block cache and the double-free and write-after-free checks all run together.
+#test
+{
+    var alloc: Allocator
+    var exchange = AllocatorExchange{allocator: makeAllocator(ref alloc, fillMemory: false)}
+
+    for wave in 3_u64
+    {
+        var workers: [4] AllocatorExchangeWorker
+        var handles: [4] maybe *void
+        for i in 4_u64
+        {
+            workers[i].exchange = ref exchange
+            workers[i].seed     = 0x9E37_79B9_u64 * (wave * 4 + i + 1)
+            handles[i]          = Swag.testStartThread(ref allocatorExchangeThread, ref workers[i])
+        }
+
+        for i in 4
+        {
+            Swag.testJoinThread(unwrap handles[i])
+        }
+    }
+
+    Swag.require(exchange.errors == 0)
+    for slot in ExchangeSlots
+    {
+        if exchange.slots[slot]
+        {
+            var req: AllocatorRequest
+            req.address = cast(*void, exchange.slots[slot])
+            exchange.allocator.free(ref req)
+        }
+    }
+
+    Swag.require(alloc.stats().countAlloc == 0)
+    var freeAll: AllocatorRequest
+    exchange.allocator.freeAll(ref freeAll)
 }

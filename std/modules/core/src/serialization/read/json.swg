@@ -1487,7 +1487,7 @@ public impl Json
         #static if NT == f32
         {
             var overflow: bool
-            let result = try StrConv.Atod.roundF32WithOverflow(value, .bytes()[start until end], cast(u32, end - start), ref overflow)
+            let result = try StrConv.Atod.roundF32WithOverflow(value, .bytes()[start until end], cast(u32, end - start), {}, ref overflow)
             if overflow
             {
                 .stream.setPosition(end)

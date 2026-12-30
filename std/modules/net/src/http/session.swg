@@ -58,7 +58,8 @@ impl Client
     // 302 that answer a `POST`; the request body and its headers are then dropped. Otherwise the
     // method is kept, and a redirect that would need a streamed body again is returned instead.
     // HTTPS is never redirected to HTTP. Once a redirect leaves the origin of `url`, the
-    // `Authorization` and `Cookie` headers of the caller are no longer sent.
+    // `Host`, `Authorization`, `Proxy-Authorization` and `Cookie` headers of the caller are no
+    // longer sent.
     //
     // The jar gives the `Cookie` header of each request, unless the caller wrote one, and keeps
     // what every response sets. `GET` and `HEAD` take no body.
@@ -174,16 +175,7 @@ impl Client
         var ownCookie = false
         for header in options.headers
         {
-            if leftOrigin and
-               (isSameName(header.name, "authorization") or isSameName(header.name, "cookie"))
-            {
-                continue
-            }
-
-            if verb != method and
-               (isSameName(header.name, "content-type") or
-                isSameName(header.name, "content-length") or
-                isSameName(header.name, "transfer-encoding"))
+            if (leftOrigin and isOriginBound(header.name)) or (verb != method and isBodyField(header.name))
             {
                 continue
             }

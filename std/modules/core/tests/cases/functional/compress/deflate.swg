@@ -60,6 +60,7 @@ func fillText(buffer: [..] u8)
     {
         expect deflater.compress(ref bytes, bytes.toSlice()[7 until end - 3])
     }
+
     Swag.require(Slice.equals(bytes.toSlice()[until end], original.toSlice()))
 
     var inflater: Compress.Inflate
@@ -95,6 +96,7 @@ func fillText(buffer: [..] u8)
             Memory.copy(source, original.storage(), size)
             expect deflater.compress(ref output, Swag.makeSlice(source, size))
         }
+
         Swag.require(output.capacity > capacity)
         if start
         {

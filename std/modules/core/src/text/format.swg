@@ -203,18 +203,19 @@ func byteSize(bytes: u64)->String
     {
         value /= 1024.0
         unit  = name
-        if value < 1024
+        if value < 1023.5
         {
             break
         }
     }
 
-    if value >= 100
+    // Each limit is where rounding to the precision below it would write one more digit.
+    if value >= 99.95
     {
         return toString("%{f0} %", value, unit)
     }
 
-    if value >= 10
+    if value >= 9.995
     {
         return toString("%{f1} %", value, unit)
     }

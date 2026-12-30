@@ -24,21 +24,21 @@ const RestoreStep = 0x8000_0000_u32
 // per program counter per byte would cost more than the step it is part of.
 struct Frame
 {
-    insts:     [..] const Inst    // The program.
-    byteSets:  [..] const ByteBitmap    // The sets its 'ByteSet' instructions name.
-    hay:       [..] const u8      // The subject, whole, because the assertions read around a position.
-    limit:     u64                // Offset the run may not read past.
-    slotCount: u64                // Capture slots per branch.
+    insts:     [..] const Inst           // The program.
+    byteSets:  [..] const ByteBitmap     // The sets its 'ByteSet' instructions name.
+    hay:       [..] const u8             // The subject, whole, because the assertions read around a position.
+    limit:     u64                       // Offset the run may not read past.
+    slotCount: u64                       // Capture slots per branch.
 
-    pcs:      [2] [..] u32        // Program counters alive now and next, in priority order.
-    slots:    [2] [..] u64        // Their capture slots.
-    counts:   [2] u64             // How many branches each list holds.
-    gens:     [2] u32             // Generation of each list.
-    work:     [..] u64            // Capture slots of the branch being explored.
-    visited:  [..] u32            // Generation at which each program counter last joined a list.
-    stack:    [..] ClosureStep    // The closure walk.
-    stackTop: u64                 // How deep that walk is.
-    lastGen:  u32                 // Last generation handed out.
+    pcs:      [2] [..] u32         // Program counters alive now and next, in priority order.
+    slots:    [2] [..] u64         // Their capture slots.
+    counts:   [2] u64              // How many branches each list holds.
+    gens:     [2] u32              // Generation of each list.
+    work:     [..] u64             // Capture slots of the branch being explored.
+    visited:  [..] u32             // Generation at which each program counter last joined a list.
+    stack:    [..] ClosureStep     // The closure walk.
+    stackTop: u64                  // How deep that walk is.
+    lastGen:  u32                  // Last generation handed out.
 }
 
 // The Thompson simulation: every branch of the pattern advances together, one byte at a time.

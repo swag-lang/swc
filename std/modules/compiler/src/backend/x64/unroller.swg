@@ -407,6 +407,15 @@ private impl Unroller
             .sequences.add(first)
             .sequences.add(last)
         }
+        else if fits32(cast #bit(s64, last.factor)) and fits32(cast #bit(s64, last.term))
+        {
+            // The higher powers need a register. Keep the state moving
+            // from copy to copy but start both products of a copy together.
+            last.change     = NoCopy
+            last.stepFactor = 1
+            last.stepTerm   = 0
+            .sequences.add(last)
+        }
     }
 
     // Returns the only instruction of the loop that writes `value`, or `NoCopy`.

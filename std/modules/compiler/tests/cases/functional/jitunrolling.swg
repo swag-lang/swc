@@ -485,6 +485,39 @@ func holds(program: *const JitProgram, mark: u32)->bool
     }
 }
 
+// Two small multipliers still fit together when four no longer do.
+#test
+{
+    const Factor = 517_u64
+    for term in [23_u64, 9000000]
+    {
+        var b: IrBuilder
+        discard b.begin("successive", .I64, [.I64, .I64, .I64, .I64])
+        let index = b.value(.I64)
+        let state = b.value(.I64)
+        let total = b.value(.I64)
+        b.copy(index, b.constant(.I64, 0))
+        b.copy(state, 0)
+        b.copy(total, 1)
+        let loop = b.newBlock()
+        let done = b.newBlock()
+        b.jump(loop)
+        b.enter(loop)
+        let a     = b.binary(.Mul, .I64, state, b.constant(.I64, Factor))
+        let first = b.binary(.Add, .I64, a, b.constant(.I64, term))
+        let c     = b.binary(.Mul, .I64, first, b.constant(.I64, Factor))
+        b.copy(state, b.binary(.Add, .I64, c, b.constant(.I64, term)))
+        b.copy(total, b.binary(.Add, .I64, total, b.binary(.Xor, .I64, state, first)))
+        b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+        b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 80)), loop, done)
+        b.enter(done)
+        b.ret(.I64, b.binary(.Xor, .I64, total, state))
+        Swag.require(checkModule(ref b.module))
+        let program = expect JitProgram.compile(ref b.module)
+        Swag.require(holds(ref program, cast(u32, Factor * Factor)) == (term == 23))
+    }
+}
+
 // A copied store advances by the step times the element size. A product also used as data must still advance.
 #test
 {

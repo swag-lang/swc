@@ -360,7 +360,7 @@ impl GuardProver
             }
 
             if range.count >= 6 and function.blocks[first.b].count == 2 and
-               .checkedDifference(function, end - 5) and .testDifference(function, graph, end - 5, block)
+               .checkedAddOrSub(function, end - 5) and .foldSignTest(function, graph, end - 5, block)
             {
                 return true
             }
@@ -493,18 +493,19 @@ impl GuardProver
         }
     }
 
-    // Recognizes a checked signed subtraction whose overflow calculation has no other use.
-    mtd checkedDifference(f: *IrFunction, start: u32)->bool
+    // Recognizes a checked signed addition or subtraction whose overflow calculation has no other use.
+    mtd checkedAddOrSub(f: *IrFunction, start: u32)->bool
     {
-        let sub   = f.code[start]
+        let calc  = f.code[start]
         let left  = f.code[start + 1]
         let right = f.code[start + 2]
         let both  = f.code[start + 3]
         let test  = f.code[start + 4]
         let last  = f.code[start + 5]
-        if sub.op != .Sub or sub.type != .I32 or
-           left.op != .Xor or left.a != sub.a or left.b != sub.b or
-           right.op != .Xor or right.a != sub.a or right.b != sub.dst or
+        let isSum = calc.op == .Add
+        if not isSum and calc.op != .Sub or calc.type != .I32 or
+           left.op != .Xor or left.a != calc.a or left.b != (isSum ? calc.dst : calc.b) or
+           right.op != .Xor or right.a != (isSum ? calc.b : calc.a) or right.b != calc.dst or
            both.op != .And or both.a != left.dst or both.b != right.dst or
            test.op != .LtS or test.type != .I32 or test.a != both.dst or
            last.op != .Branch or last.dst != test.dst or
@@ -525,7 +526,7 @@ impl GuardProver
             return false
         }
 
-        return not .definitions!.isVariable[sub.dst] and not .definitions.isVariable[test.dst]
+        return not .definitions!.isVariable[calc.dst] and not .definitions.isVariable[test.dst]
     }
 
     // For w - (x - k), use (w + k) - x when w is nonnegative and w + k fits.
@@ -538,9 +539,9 @@ impl GuardProver
         let sub   = f.code[start]
         let last  = f.code[start + 5]
         if graph.predecessorsOf(first.b).count != 1 or
-           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or sub.b != dec.dst or
+           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or sub.op != .Sub or sub.b != dec.dst or
            f.blocks[first.a].count != 1 or not isStop(f, first.a) or
-           not .checkedDifference(f, start)
+           not .checkedAddOrSub(f, start)
         {
             return false
         }
@@ -578,16 +579,17 @@ impl GuardProver
         f.code.add(IrInst{op: .LtS, type: .I32, dst: check.dst, a: dec.a, b: low, position: check.position})
         f.code.add(IrInst{op: .Branch, dst: check.dst, a: first.a, b: last.a, position: first.position})
 
-        discard .testDifference(f, graph, start)
+        discard .foldSignTest(f, graph, start)
         return true
     }
 
-    // With a nonnegative left operand only a negative right operand can
-    // cause overflow. The wrapped result then has the sign bit set. If
-    // the next branch tests that bit, check for overflow only on that edge.
-    mtd testDifference(f: *IrFunction, graph: *FlowGraph, start: u32, block = NoValue)->bool
+    // A nonnegative left operand can only overflow upwards: a sum
+    // with another nonnegative operand, or a difference with a negative
+    // one. The wrapped result in both cases has the sign bit set. Test
+    // the right operand only when the result is negative.
+    mtd foldSignTest(f: *IrFunction, graph: *FlowGraph, start: u32, block = NoValue)->bool
     {
-        let sub    = f.code[start]
+        let calc   = f.code[start]
         let test   = f.code[start + 4]
         let last   = f.code[start + 5]
         let follow = f.blocks[last.b]
@@ -599,7 +601,7 @@ impl GuardProver
 
         let sign = f.code[follow.first]
         let exit = f.code[follow.first + 1]
-        if sign.op != .LtS or sign.type != .I32 or sign.a != sub.dst or sign.b != test.b or
+        if sign.op != .LtS or sign.type != .I32 or sign.a != calc.dst or sign.b != test.b or
            exit.op != .Branch or exit.dst != sign.dst or
            .definitions!.isVariable[sign.dst] or .indexReads[sign.dst] != 1
         {
@@ -617,19 +619,20 @@ impl GuardProver
             }
         }
 
+        let isSum    = calc.op == .Add
         let negative = f.addBlock()
         for at in start + 1 until start + 4
         {
             f.code[at] = {op: .Nop, dst: NoValue}
         }
 
-        f.code[start + 4].a      = sub.dst
+        f.code[start + 4].a      = calc.dst
         f.code[start + 5].a      = negative
         f.code[follow.first]     = {op: .Nop, dst: NoValue}
         f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
         f.blocks[negative]       = {cast(u32, f.code.count), 2}
-        f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: sub.b, b: test.b, position: sign.position})
-        f.code.add(IrInst{op: .Branch, dst: sign.dst, a: last.a, b: exit.a, position: exit.position})
+        f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: calc.b, b: test.b, position: sign.position})
+        f.code.add(IrInst{op: .Branch, dst: sign.dst, a: isSum ? exit.a : last.a, b: isSum ? last.a : exit.a, position: exit.position})
         return true
     }
 

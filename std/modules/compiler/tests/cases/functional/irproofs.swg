@@ -1125,12 +1125,21 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     {
         checkGap(width, false)
         checkGap(width, true)
-        checkGap(width, true, hasOffset: false)
-        checkGap(width, true, hasOffset: false, usesSign: true)
+        checkGap(width, true, .Difference)
+        checkGap(width, true, .Difference, usesSign: true)
+        checkGap(width, true, .Sum)
+        checkGap(width, true, .Sum, usesSign: true)
     }
 }
 
-private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = false)
+private enum GapKind
+{
+    WithOffset
+    Difference
+    Sum
+}
+
+private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, usesSign = false)
 {
     var source: IrModule
     var b      = IrWriter.start(ref source, "difference", .I64, [.I64, .I64, .I64, .I64])
@@ -1138,7 +1147,7 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
     let zero   = b.integer(.I32, 0)
     let input  = b.op(.Truncate, .I32, 0)
     var offset = input
-    if hasOffset
+    if kind == .WithOffset
     {
         let first = b.addBlock()
         let next  = b.addBlock()
@@ -1151,10 +1160,11 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
 
     let second = b.addBlock()
     let done   = b.addBlock()
-    let gap   = b.op(.Sub, .I32, limit, offset)
-    let left  = b.op(.Xor, .I32, limit, offset)
-    let right = b.op(.Xor, .I32, limit, gap)
-    let both  = b.op(.And, .I32, left, right)
+    let isSum  = kind == .Sum
+    let gap    = b.op(isSum ? .Add : .Sub, .I32, limit, offset)
+    let left   = b.op(.Xor, .I32, limit, isSum ? gap : offset)
+    let right  = b.op(.Xor, .I32, isSum ? offset : limit, gap)
+    let both   = b.op(.And, .I32, left, right)
     b.branch(b.op(.LtS, .I32, both, zero), second, done)
     b.begin(second)
     b.trap(.Bounds)
@@ -1178,8 +1188,8 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
     optimizer.graph.build(function)
     discard optimizer.guards.run(function, ref optimizer.graph)
     Swag.require(verifyModule(ref module).isValid())
-    let merged = hasOffset and width >= 0 and width <= 0x7FFF_FFFC
-    let folded = testSign and not usesSign and width >= 0
+    let merged = kind == .WithOffset and width >= 0 and width <= 0x7FFF_FFFC
+    let folded = testSign and not usesSign and width >= 0 and not (isSum and width == 0)
     Swag.require(function.blocks.count == source.functions[0].blocks.count + (merged ? 1 : 0) + (folded ? 1 : 0))
     for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0]
     {

@@ -5,13 +5,13 @@ using Core, Core.Errors
 
 // Text of a file of shaders, compressed in the program that holds it.
 //
-// Make it at compile time with [[Gpu.PackedShaderFile.pack]]: a text takes about a third of its size, and a file that many
+// Make it at compile time with [[Gpu.PackedShaderFile.pack]]: a text takes less than half of its size, and a file that many
 // stages share is once in the executable.
 public struct PackedShaderFile
 {
     public
     {
-        bytes: [..] const u8     // A zlib stream.
+        bytes: [..] const u8     // An LZ4 block.
         size:  u64     // Length of the text, in bytes.
     }
 }
@@ -36,8 +36,7 @@ impl PackedShaderFile
     // Call it through `#run`, as [[Gpu.shaderText]]: the storage then belongs to the compiler.
     public func pack(text: string)->PackedShaderFile
     {
-        var zlib: Compress.ZLib
-        let packed = expect zlib.compress(cast([..] const u8, text), .BestCompression)
+        let packed = expect Compress.Lz4.compress(cast([..] const u8, text))
         #[Swag.Trusted("The storage just allocated holds that many bytes, and is never freed")]
         {
             let bytes = cast([*] u8, Memory.alloc(packed.count))
@@ -61,8 +60,7 @@ impl PackedShaderFile
 
         // Two threads that read the same file together both decompress it, and one text stays.
         Memory.useProcessAllocator()
-        var zlib: Compress.ZLib
-        let bytes = expect zlib.decompress(.bytes, .size)
+        let bytes = expect Compress.Lz4.decompress(.bytes, .size)
         #[Swag.Trusted("The storage just allocated holds that many bytes, and is never freed")]
         {
             let storage = cast([*] u8, Memory.alloc(bytes.count))

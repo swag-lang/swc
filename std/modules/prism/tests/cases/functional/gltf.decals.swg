@@ -174,11 +174,11 @@ using Core, Core.Math
     defer renderer.imageStreaming = null
     var world: RenderWorld
     streaming.resetDemand()
-    renderer.measureImageDemand(ref world, [], Matrix4x4.createIdentity(), {0, 0, 2}, 32, 1024, 1)
+    renderer.measureImageDemand(ref world, [], [], Matrix4x4.createIdentity(), {0, 0, 2}, 32, 1024, 1)
     Swag.require(streaming.images[0].coverage > 0)
     streaming.projections[0].boxToWorld = Matrix4x4.createTranslation({10, 0, 0})
     streaming.resetDemand()
-    renderer.measureImageDemand(ref world, [], Matrix4x4.createIdentity(), {0, 0, 2}, 32, 1024, 1)
+    renderer.measureImageDemand(ref world, [], [], Matrix4x4.createIdentity(), {0, 0, 2}, 32, 1024, 1)
     Swag.require(streaming.images[0].coverage == 0)
 }
 

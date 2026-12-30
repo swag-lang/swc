@@ -86,6 +86,27 @@ enum ClassicPolicyEdit
     Swag.require(streaming.slice(750) == 7_500)
 }
 
+// A level that fills whole frames leaves a part of each to the cluster pages, and a slow frame
+// writes more bytes within a bound.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var streaming: MeshStreaming
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.setMeshUploadBudget(1_000_000)
+    renderer.meshStreaming = ref streaming
+    defer renderer.meshStreaming = null
+
+    Swag.require(renderer.meshUploadRoom(1_000_000) == 0)
+    Swag.require(renderer.meshUploadRoom(renderer.meshPageSpent(1_000_000)) == 250_000)
+    Swag.require(renderer.meshPageSpent(10) == 10)
+    streaming.pace = 2
+    Swag.require(renderer.meshUploadRoom(1) == 1_999_999)
+    streaming.pace = 30
+    Swag.require(renderer.meshUploadRoom(1) == 3_999_999)
+}
+
 // Before the root of a hierarchy is resident, every instance of its primitive asks for the root
 // and nothing else, unless the coarsest classic level is already within the error.
 #test

@@ -243,6 +243,7 @@ struct Renderer
     streamReserveNext:                   u64            // Next visible base for an expired window after a stalled attempt.
     streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
+    streamMeasures:                      Array!{DrawMeasure}  // What the camera shows of each of its draws, for the demand of a frame.
     streamDepth:                         PipelineHandle
     meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.
     imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.

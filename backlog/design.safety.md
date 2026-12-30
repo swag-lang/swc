@@ -929,7 +929,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 65 of 170 | 27 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 496 of 567 | 356 of 412 |
+  | `compiler` | 496 of 567 | 355 of 412 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -950,6 +950,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Release and Release Safe with four runtime workers. The LZW case launched from a pool remains
   in `image.tiff.worker.swg`: it needs an effect for the worker waiting in the decoder and a
   proof that the caller may wait on the completion event before joining the group.
+- Evidence: the 22 compiler view-analysis fixtures are strict. The repeated-source test picks
+  its failure message inside the failing branch and keeps both diagnostics paths. All cases
+  pass natively on Linux in Release and Release Safe and check on Windows.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

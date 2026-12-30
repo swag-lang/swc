@@ -183,6 +183,41 @@
     expectOutput(source, "0")
 }
 
+// Exercise a shared non-power divisor with negative factors and the unsigned extra bit.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s16, b: #simd [8] s32, c: #simd [8] u16, d: #simd [8] u32)
+            {
+            let qa = a / -7
+            let ra = a % 7
+            let qb = b / 3
+            let rb = b % -7
+            let qc = c / 7
+            let rc = c % 5
+            let qd = d / 7
+            let rd = d % 3
+            var bad = 0
+            for i in 8
+            {
+                if qa[i] != a[i] / -7 or ra[i] != a[i] % 7 { bad += 1 }
+                if qb[i] != b[i] / 3 or rb[i] != b[i] % -7 { bad += 1 }
+                if qc[i] != c[i] / 7 or rc[i] != c[i] % 5 { bad += 1 }
+                if qd[i] != d[i] / 7 or rd[i] != d[i] % 3 { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            check([-32768, -17, -7, -1, 0, 7, 8, 32767], [-2147483648, -7, -4, -1, 0, 3, 4, 2147483647],
+                  [0, 3, 6, 7, 8, 32768, 65534, 65535], [0, 3, 6, 7, 8, 2147483648, 4294967294, 4294967295])
+            }
+            """
+    expectOutput(source, "0")
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

@@ -891,7 +891,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 55 | |
+  | `runtime` | 26 of 56 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 401 | 75 of 332 |
@@ -1001,6 +1001,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
+- Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
+  value. The host still opens the native mapping during borrow-registry bootstrap. The
+  guarded Windows executable calls no borrow guard while forming the name, including
+  through its hidden result pointer. The original host guard setting remains required.
 - Evidence: the embedded runtime string equality entry is strict. It compares the counted inputs
   before entering the existing byte kernels. The native fixture takes its address and calls it
   through that function value, covering the embedded declaration alongside intrinsic calls.

@@ -13,11 +13,11 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/tests/t.swg", "#test { Swag.require(one() == 1) }\n")
     work.add("m/tests/fixtures/bad.swg", "for\n")
     let ran = work.run("run -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, ran), "sema ok: 1 file, "), ran.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, ran), "main\nrun ok: jit\ncommand ok: run m, devmode\nexit 0\n"), ran.toString())
+    requirePart(ran, "sema ok: 1 file, ")
+    requirePart(ran, "main\nrun ok: jit\ncommand ok: run m, devmode\nexit 0\n")
     let tested = work.run("test -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, tested), "sema ok: 2 files, "), tested.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, tested), "test ok: 1 passed\ncommand ok: test m, devmode\nexit 0\n"), tested.toString())
+    requirePart(tested, "sema ok: 2 files, ")
+    requirePart(tested, "test ok: 1 passed\ncommand ok: test m, devmode\nexit 0\n")
 }
 
 // A mistake of the setup is reported where it stands.
@@ -27,11 +27,11 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/src/a.swg", "#main {}\n")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendMath = .None\n}\n")
     let wrong = work.run("sema -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, wrong), "m/module.swg:4:9-20: error[sema_err_unknown_symbol]"), wrong.toString())
+    requirePart(wrong, "m/module.swg:4:9-20: error[sema_err_unknown_symbol]")
     work.add("m/module.swg", "#run\n{\n    var cfg = Swag.compiler().getBuildCfg()\n    cfg = null\n    Swag.panic(\"no setup\")\n}\n")
     let stopped = work.run("sema -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, stopped), "m/module.swg:5:"), stopped.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, stopped), "no setup"), stopped.toString())
+    requirePart(stopped, "m/module.swg:5:")
+    requirePart(stopped, "no setup")
 }
 
 // The setup is a program: it can compute what it chooses, print, and depend on the tags of the command.
@@ -59,13 +59,13 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/module.swg", Source)
     work.add("m/src/a.swg", "func who()->string => \"\"\n#main { Swag.print(#fullnameof(who), \" \", #gettag(\"name\", string, \"none\"), \"\\n\") }\n")
     let first = work.run("run -mf m --tag count=3 --tag name:string=swag")
-    Swag.require(Utf8.contains(cast([..] const u8, first), "version 1\n"), first.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, first), "First.who swag\n"), first.toString())
+    requirePart(first, "version 1\n")
+    requirePart(first, "First.who swag\n")
     let second = work.run("run -mf m --tag quiet --tag count=0x04")
-    Swag.require(not Utf8.contains(cast([..] const u8, second), "version"), second.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, second), "Second.who none\n"), second.toString())
+    requireNoPart(second, "version")
+    requirePart(second, "Second.who none\n")
     let wrong = work.run("sema -mf m --tag wrong")
-    Swag.require(Utf8.contains(cast([..] const u8, wrong), "this tag is wrong"), wrong.toString())
+    requirePart(wrong, "this tag is wrong")
 }
 
 // A tag that has no meaning is refused.
@@ -93,12 +93,12 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
                  ("Swag.AllocatorSafety=1", "cmd_err_tag_capability_value")]
     {
         let text = work.run(Format.toString("sema -f a.swg --tag %", item.item0))
-        Swag.require(Utf8.contains(cast([..] const u8, text), Format.toString("error[%]", item.item1).toString()), text.toString())
+        requirePart(text, Format.toString("error[%]", item.item1).toString())
     }
 
     work.add("b.swg", "#main { Swag.print(#gettag(\"a\", s8, 0), \" \", #gettag(\"b\", f32, 0), \" \", #gettag(\"c\", u64, 0), \" \", #hastag(\"d\"), \"\\n\") }\n")
     let read = work.run("run -f b.swg --tag a:s8=-128 --tag b:f32=1.5 --tag c:u64=0xFFFF_FFFF_FFFF_FFFF")
-    Swag.require(Utf8.contains(cast([..] const u8, read), "-128 1.50000000 18446744073709551615 false\n"), read.toString())
+    requirePart(read, "-128 1.50000000 18446744073709551615 false\n")
 }
 
 // The imports of a setup depend on the system that the module is made for.
@@ -112,9 +112,8 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     for system in ["windows", "linux"]
     {
         let actual = work.run(Format.toString("sema -mf m --os %", system))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "error[cmd_err_module_import_missing]"), actual.toString())
-        Swag.require(Utf8.contains(bytes, system == "windows" ? "'win'" : "'lin'"), actual.toString())
+        requirePart(actual, "error[cmd_err_module_import_missing]")
+        requirePart(actual, system == "windows" ? "'win'" : "'lin'")
     }
 }
 
@@ -139,12 +138,12 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = #command == Swag.CompilerCommand.Test ? .Executable : .SharedLibrary\n    cfg.backendSubKind = .Default\n    cfg.safetyGuards |= .Assert\n}\n")
     work.add("m/src/a.swg", "public func check(x: s32) { Swag.assert(x == 1) }\n#main { check(2) }\n")
     let built = work.run("build -mf m -bc release")
-    Swag.require(Utf8.contains(cast([..] const u8, built), #os == Swag.TargetOs.Windows ? ", m.dll\n" : ", m.so\n"), built.toString())
+    requirePart(built, #os == Swag.TargetOs.Windows ? ", m.dll\n" : ", m.so\n")
     let ran = work.run("run -mf m -bc release")
-    Swag.require(Utf8.contains(cast([..] const u8, ran), "assertion does not hold"), ran.toString())
+    requirePart(ran, "assertion does not hold")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")
     let unguarded = work.run("run -mf m -bc devmode")
-    Swag.require(Utf8.contains(cast([..] const u8, unguarded), "run ok: jit\n"), unguarded.toString())
+    requirePart(unguarded, "run ok: jit\n")
 }
 
 // Each source of a module writes the `using` whose names it takes.
@@ -159,11 +158,11 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/one/src/c.txt", "abc")
     work.add("w/modules/one/src/d.swg", "#main { var s = S{1}\n    const C = #include(\"c.txt\")\n    Swag.print(s.all(), C.count, C[2], \"\\n\") }\n")
     let actual = work.run("run -w w -m one")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "54399\nrun ok: jit\n"), actual.toString())
+    requirePart(actual, "54399\nrun ok: jit\n")
 
     work.add("w/modules/one/src/d.swg", "#main { var s = S{1}\n    Swag.print(s.one()) }\n")
     let refused = work.run("run -w w -m one")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[sema_err_method_private]: method 'one' is private to 'S'"), refused.toString())
+    requirePart(refused, "error[sema_err_method_private]: method 'one' is private to 'S'")
 }
 
 // A source whose `#global if` is false lends nothing, whatever its `using` names.
@@ -174,7 +173,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/one/src/a.swg", "#global if false\nusing Missing\nfunc a() { nothing() }\n")
     work.add("w/modules/one/src/b.swg", "#main { Swag.print(\"right\\n\") }\n")
     let actual = work.run("run -w w -m one")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
+    requirePart(actual, "right\nrun ok: jit\n")
 }
 
 // The functions that a source gives to a type of another namespace see the names of the namespace of that source.
@@ -189,7 +188,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/src/other.swg", "#global namespace Other\nusing Paint\nfunc size()->s32 => 5\n")
     work.add("m/src/main.swg", "using Shapes\nfunc total()->s32 => size()\n#main { let shape = Shape{4}\n Swag.print(shape.paint(), total(), \"\\n\") }\n")
     let ran = work.run("run -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, ran), "61\nrun ok: jit"), ran.toString())
+    requirePart(ran, "61\nrun ok: jit")
 }
 
 // A module does not show its namespaces that have nothing for the others, so that they hide no name there.
@@ -201,10 +200,10 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/top/module.swg", "#import(\"base\")\n")
     work.add("w/modules/top/src/a.swg", "using Base\nfunc one()->s32 => Shown.one()\n")
     let shown = work.run("sema -w w -m top")
-    Swag.require(Utf8.contains(cast([..] const u8, shown), "exit 0\n"), shown.toString())
+    requirePart(shown, "exit 0\n")
     work.add("w/modules/top/src/a.swg", "using Base\nfunc two()->s32 => Hidden.two()\n")
     let hidden = work.run("sema -w w -m top")
-    Swag.require(Utf8.contains(cast([..] const u8, hidden), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), hidden.toString())
+    requirePart(hidden, "error[sema_err_unknown_symbol]: unknown name 'Hidden'")
 }
 
 // `test` takes the tests that the paths and the tags name, and those of a device only when they are named.
@@ -252,7 +251,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     {
         let expected = work.run(Format.toString("% -j 1", command))
         let isTest   = command[0] == 't'
-        Swag.require(Utf8.contains(cast([..] const u8, expected), isTest ? "module error: f" : "module ok: h"), expected.toString())
+        requirePart(expected, isTest ? "module error: f" : "module ok: h")
         Swag.require(not isTest or not Utf8.contains(cast([..] const u8, expected), "module ok: g"), expected.toString())
         for _ in 8
         {
@@ -263,7 +262,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     // An error in a shared source is reported once, by the first module that sees it.
     work.add("w/modules/a/src/a.swg", "func (\n")
     let expected = work.run("sema -w w -j 1")
-    Swag.require(Utf8.contains(cast([..] const u8, expected), "module error: a"), expected.toString())
+    requirePart(expected, "module error: a")
     work.require("sema -w w -j 4", expected)
 }
 
@@ -277,9 +276,9 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         let setup = Format.toString("#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backend.math.fma = %\n}\n", fused)
         work.add("m/module.swg", setup)
         let built = work.run("build -mf m -bc devmode")
-        Swag.require(Utf8.contains(cast([..] const u8, built), "functions, m"), built.toString())
+        requirePart(built, "functions, m")
         let read = work.run("run -mf m -bc devmode")
-        Swag.require(Utf8.contains(cast([..] const u8, read), Format.toString("%\nrun ok", fused).toString()), read.toString())
+        requirePart(read, Format.toString("%\nrun ok", fused).toString())
     }
 }
 
@@ -291,17 +290,17 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/a.ico", "nothing")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"a.ico\"\n}\n")
     let refused = work.run("build -mf m -bc devmode --os windows")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[cmd_err_link_resource_invalid]: cannot use resource"), refused.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "file is not a Windows icon"), refused.toString())
+    requirePart(refused, "error[cmd_err_link_resource_invalid]: cannot use resource")
+    requirePart(refused, "file is not a Windows icon")
 
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"b.ico\"\n}\n")
     let missing = work.run("build -mf m -bc devmode --os windows")
-    Swag.require(Utf8.contains(cast([..] const u8, missing), "error[cmd_err_link_resource_read_failed]: cannot read resource"), missing.toString())
+    requirePart(missing, "error[cmd_err_link_resource_read_failed]: cannot read resource")
 
     // Without a console, the system is asked for a window.
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendSubKind = .Default\n    cfg.resAppName = \"Name\"\n}\n")
     let built = work.run("build -mf m -bc devmode --os windows -od o")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "m.exe"), built.toString())
+    requirePart(built, "m.exe")
     let bytes = expect File.readAllBytes(Path.combine(work.directory, "o/m.exe"))
     let file  = PeReader.openImage(bytes.toSlice())
     Swag.require(file.read!{u16}(file.optional() + 68) == 2 and file.directory(2).size > 0)
@@ -318,7 +317,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 
     work.add("m/src/a.swg", "#[Swag.Foreign(\"kernel32\", callconv: Swag.CallConv.C)]\nfunc GetTickCount()->u32\nconst Ticks: u32 = #run GetTickCount()\n#main { Swag.print(Ticks) }\n")
     let refused = work.run("build -d m/src -bc devmode --os windows -od o")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "'GetTickCount'"), refused.toString())
+    requirePart(refused, "'GetTickCount'")
 }
 
 // A shared library for Windows comes with the archive that other linkers read.
@@ -350,14 +349,14 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 
                  """)
     let found = work.run("test -d t -bc devmode")
-    Swag.require(Utf8.contains(cast([..] const u8, found), "jit ok: 2 passed"), found.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, found), "\nT[swag.test]"), found.toString())
+    requirePart(found, "jit ok: 2 passed")
+    requirePart(found, "\nT[swag.test]")
     let named = work.run("test -d t -bc devmode --module-namespace Other")
-    Swag.require(Utf8.contains(cast([..] const u8, named), "\nOther[swag.test]"), named.toString())
+    requirePart(named, "\nOther[swag.test]")
 
     work.add("u/a.swg", "#test {}     // swc-expected-error {{safety_err_runtime}}\n")
     let missing = work.run("test -d u -bc devmode")
-    Swag.require(Utf8.contains(cast([..] const u8, missing), "unittest_err_not_raised"), missing.toString())
+    requirePart(missing, "unittest_err_not_raised")
 }
 
 // What a source hides is unknown to the others. The message tells who hides it only inside a namespace.
@@ -368,12 +367,12 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/src/a.swg", "private const Hidden = 1\nfunc one()->s32 => Hidden\n")
     work.add("m/src/b.swg", "#main { discard one()\n    discard Hidden }\n")
     let outside = work.run("sema -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, outside), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), outside.toString())
+    requirePart(outside, "error[sema_err_unknown_symbol]: unknown name 'Hidden'")
 
     work.add("m/src/a.swg", "namespace N { private const Hidden = 1\n    func one()->s32 => Hidden }\n")
     work.add("m/src/b.swg", "#main { discard N.one()\n    discard N.Hidden }\n")
     let inside = work.run("sema -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, inside), "error[sema_err_symbol_private]: 'Hidden' is private to file 'a.swg'"), inside.toString())
+    requirePart(inside, "error[sema_err_symbol_private]: 'Hidden' is private to file 'a.swg'")
 }
 
 // A foreign function that is refused does not make the tests of the other sources look for its library.
@@ -385,5 +384,5 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
              "#[Swag.Foreign(\"missing\", callconv: cast(Swag.CallConv, 255))]     // swc-expected-error {{sema_err_foreign_invalid_callconv}}\nfunc wrong()\n")
     work.add("m/src/b.swg", "#test { Swag.require(true) }\n")
     let tested = work.run("test -mf m")
-    Swag.require(Utf8.contains(cast([..] const u8, tested), "test ok: 1 passed\n"), tested.toString())
+    requirePart(tested, "test ok: 1 passed\n")
 }

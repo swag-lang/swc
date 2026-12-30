@@ -65,8 +65,7 @@ private const Source = """
     for configuration in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("run -f s.swg -od out --engine jit -bc %", configuration))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "sum 150 1000\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "the program uses too much stack"), actual.toString())
+        requirePart(actual, "sum 150 1000\n")
+        requirePart(actual, "the program uses too much stack")
     }
 }

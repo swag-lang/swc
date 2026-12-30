@@ -59,7 +59,7 @@ using Core
     var work: DriverWorkspace
     work.add("a.swg", "#main { let x: s32 = return }\n")
     let output = work.run("syntax -f a.swg")
-    Swag.require(not Utf8.contains(cast([..] const u8, output), ": edit: "), output.toString())
+    requireNoPart(output, ": edit: ")
 
     work.add("b.swg", "func a()\n{\n    let first = 1\n    let other = 2\n}\n")
     let digest = Driver.digestOf(cast([..] const u8, work.text("b.swg")))

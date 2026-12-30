@@ -227,6 +227,7 @@ enum DiagnosticId: u16
     SemaErrAmbiguousOuterCall
     SemaErrAmbiguousSymbol
     SemaErrEmptyEnum
+    SemaErrExtensibleEnumNeedsClosedValues
     SemaErrFailedNameof
     SemaErrBadTypeQualifier
     SemaErrNotType
@@ -303,6 +304,7 @@ enum DiagnosticId: u16
     SemaErrSwitchDynamicCase
     SemaErrSwitchMultipleDefault
     SemaErrSwitchCompleteEnumNotExhaustive
+    SemaErrSwitchExtensibleNeedsDefault
     SemaErrSwitchCompleteHasDefault
     SemaErrFallthroughOutsideSwitchCase
     SemaErrFallthroughNotLastStmt
@@ -944,6 +946,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAmbiguousOuterCall,                   "sema_err_ambiguous_outer_call",                     .Error,   "ambiguous call of '{sym}': this block declares '{sym}', and the arguments choose a function around it; [help] rename one of the two, or write the full name of the outer one"},
     {.SemaErrAmbiguousSymbol,                      "sema_err_ambiguous_symbol",                         .Error,   "ambiguous {what} '{sym}'"},
     {.SemaErrEmptyEnum,                            "sema_err_empty_enum",                               .Error,   "enum needs at least one value; [help] add an enum value, or remove the declaration"},
+    {.SemaErrExtensibleEnumNeedsClosedValues,       "sema_err_extensible_enum_needs_closed_values",      .Error,   "'Swag.Extensible' requires an enum with a closed set of values; [help] remove 'Swag.Extensible', or remove 'Swag.Incomplete' or 'Swag.EnumFlags'"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' cannot extract a name from this expression; [help] pass a named symbol or a type expression"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' needs a named symbol or type expression; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBadTypeQualifier,                     "sema_err_bad_type_qualifier",                       .Error,   "type qualifier '{tok}' cannot be applied to type '{type}'; [help] write 'const' after a '*', '[..]' or '[N]' to make the pointee or elements read-only"},
@@ -1042,6 +1045,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSwitchCaseDuplicate,                  "sema_err_switch_case_duplicate",                    .Error,   "duplicate constant case value '{value}'; [help] remove the duplicate case, or make one case conditional with 'where'"},
     {.SemaErrSwitchMultipleDefault,                "sema_err_switch_multiple_default",                  .Error,   "multiple default cases in the same switch; [help] keep only one unconditional 'default' case"},
     {.SemaErrSwitchCompleteEnumNotExhaustive,      "sema_err_switch_complete_enum_not_exhaustive",      .Error,   "switch on enum '{type}' is not exhaustive; [help] add the missing enum cases and give each its intended behavior"},
+    {.SemaErrSwitchExtensibleNeedsDefault,         "sema_err_switch_extensible_needs_default",          .Error,   "switch on extensible enum '{type}' needs a 'default' outside the enum's module; [help] add a 'default' case for other values and remove '#complete' if present"},
     {.SemaErrSwitchCompleteHasDefault,             "sema_err_switch_complete_has_default",              .Error,   "'#complete' switch cannot have a default case; [help] remove 'default', or remove '#complete'"},
     {.SemaErrFallthroughOutsideSwitchCase,         "sema_err_fallthrough_outside_switch_case",          .Error,   "'fallthrough' is used outside a switch case; [help] use 'fallthrough' only as the last statement of a switch case"},
     {.SemaErrFallthroughNotLastStmt,               "sema_err_fallthrough_not_last_stmt",                .Error,   "'fallthrough' is not the last statement of a switch case; [help] move 'fallthrough' to the end of the case"},

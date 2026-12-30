@@ -578,6 +578,7 @@
 <li><a href="#Swag_exp2">Swag.exp2</a></li>
 <li><a href="#Swag_expm1">Swag.expm1</a></li>
 <li><a href="#Swag_ExportType">Swag.ExportType</a></li>
+<li><a href="#Swag_Extensible">Swag.Extensible</a></li>
 <li><a href="#Swag_floor">Swag.floor</a></li>
 <li><a href="#Swag_Foreign">Swag.Foreign</a></li>
 <li><a href="#Swag_FullInit">Swag.FullInit</a></li>
@@ -1684,6 +1685,8 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_ExportType">Swag.ExportType</a></td><td><p>Adds runtime reflection data to the type information of the struct.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_Extensible">Swag.Extensible</a></td><td><p>Gives switches outside the declaring module a fallback for cases that may be added later.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Swag_floor">Swag.floor</a></td><td><p>Rounds toward minus infinity.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Foreign">Swag.Foreign</a></td><td><p>Declares a function implemented outside the current module.</p>
@@ -2428,6 +2431,8 @@
 <tr><td class="code-type"><a href="#Swag_expm1">Swag.expm1</a></td><td><p>Returns Euler's number raised to the power <span class="code-inline">x</span>, minus one, exact also for a small <span class="code-inline">x</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_ExportType">Swag.ExportType</a></td><td><p>Adds runtime reflection data to the type information of the struct.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_Extensible">Swag.Extensible</a></td><td><p>Gives switches outside the declaring module a fallback for cases that may be added later.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Foreign">Swag.Foreign</a></td><td><p>Declares a function implemented outside the current module.</p>
 </td></tr>
@@ -7584,6 +7589,13 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">ExportType</span>(what: <span class="SCst"><a href="#Swag_ExportWhat">ExportWhat</a></span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-attr"><span id="Swag_Extensible" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Extensible</span> <a class="api-item-permalink" href="#Swag_Extensible" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/attributes.swg#L434">src</a></div>
+<p>Gives switches outside the declaring module a fallback for cases that may be added later.</p>
+<p>The enum still has exactly its declared values. In its own module, an exhaustive switch can handle every case by name without a default.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Enum">Enum</a>)]</span>
+<span class="SKwd">attr</span> <span class="SFct">Extensible</span>()</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_floor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.floor</span> <a class="api-item-permalink" href="#Swag_floor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/intrinsics.swg#L264">src</a></div>
 <p>Rounds toward minus infinity.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">floor</span>(value: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
@@ -10314,6 +10326,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "t|Swag.DynCast|Swag_DynCast|Enables dynamic type tests and checked downcasts through pointers to this struct.",
 "t|Swag.EnumFlags|Swag_EnumFlags|Makes the enum a set of flags, combined with bitwise operators.",
 "t|Swag.ExportType|Swag_ExportType|Adds runtime reflection data to the type information of the struct.",
+"t|Swag.Extensible|Swag_Extensible|Gives switches outside the declaring module a fallback for cases that may be added later.",
 "t|Swag.Foreign|Swag_Foreign|Declares a function implemented outside the current module.",
 "t|Swag.FullInit|Swag_FullInit|Asserts that an opaque 'opSet' body fully initializes its destination.",
 "t|Swag.GuardedBy|Swag_GuardedBy|Names the lock that a variable is used with.",

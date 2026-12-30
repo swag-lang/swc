@@ -292,16 +292,16 @@ private impl LoopUnroller
             latch = block
         }
 
-        // A two-block loop can prepare the next turn after the test. Only the header may enter that block.
+        // A loop can prepare the next turn after the test. Only the block that tests the counter may enter it.
         if function.terminatorOf(latch).op == .Jump
         {
             let from = graph.predecessorsOf(latch)
-            if from.count != 1 or from[0] != header or latch == header or graph.loopOf[latch] != loop
+            if from.count != 1 or latch == header or graph.loopOf[latch] != loop
             {
                 return Counter{}
             }
 
-            latch = header
+            latch = from[0]
         }
 
         let last = function.terminatorOf(latch)

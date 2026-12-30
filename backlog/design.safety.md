@@ -936,7 +936,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 109 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 490 | 98 of 487 |
+  | `pixel` | 43 of 492 | 98 of 487 |
   | `gpu` | 64 of 171 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
@@ -954,6 +954,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: symbol lookup and string extraction are strict after the table is validated. The
   returned name and path borrow the mapped bytes. The native lookup fixture checks the exclusive
   end address and truncated entries. Mapping and the raw native adapter stay in `symbols.swg`.
+- Evidence: SVG filter planning and evaluation and SVG mask coverage are strict. All 226 SVG
+  tests pass natively in each Release configuration. The full Pixel test tree checks on Linux and
+  Windows with the counted-pointer gate. Paint orchestration still needs renderer image aliases
+  and wait effects.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
   The full transform selection passes 50 tests natively in Release and Release Safe.

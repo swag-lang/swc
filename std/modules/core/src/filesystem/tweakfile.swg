@@ -64,19 +64,6 @@ private struct PendingReference
 
 impl TweakFile
 {
-    // Reads a value name, which walks into a nested struct at each '.'.
-    private func parseName(str: string)->string fail
-    {
-        var count = (try StrConv.parseIdentifier(str)).count
-        while count + 1 < str.count and str[count] == '.'_u8
-        {
-            let part = try StrConv.parseIdentifier(str[count + 1 to])
-            count += 1 + part.count
-        }
-
-        return str[until count]
-    }
-
     // Finds a field of a folder, from the one after the last found.
     private mtd findField(type: typeinfo, name: string)->maybe *const TypeField
     {
@@ -189,20 +176,7 @@ impl TweakFile
     // nothing is assigned when it is malformed.
     private mtd parseText(destination: [*] u8, type: typeinfo, text: string) fail
     {
-        var value: String
-        if text[0] == '"'
-        {
-            let eat  = try StrConv.parseString(ref value, text)
-            let rest = Tokenize.eatSpaces(Tokenize.eatCount(text, cast(u64, eat)))
-            if rest.count and rest[0] != '#'
-            {
-                fail SyntaxError{"invalid characters after value"}
-            }
-        }
-        else
-        {
-            value = text
-        }
+        let value = try TweakFileText.decodeText(text)
 
         if type == String
         {
@@ -280,7 +254,7 @@ impl TweakFile
     private mtd parseFolder(text: string, line: u64)->*Folder fail
         where result from .folders
     {
-        let name = catch parseName(text) { fail SyntaxError{"invalid folder name", line: line} }
+        let name = catch TweakFileText.parseName(text) { fail SyntaxError{"invalid folder name", line: line} }
         let rest = Tokenize.eatSpaces(text[name.count to])
         if rest.count and rest[0] != '#'
         {
@@ -315,7 +289,7 @@ impl TweakFile
         where ends references
         where references keeps folder
     {
-        let name = catch parseName(text) { fail SyntaxError{"invalid value name", line: line} }
+        let name = catch TweakFileText.parseName(text) { fail SyntaxError{"invalid value name", line: line} }
         let path = .resolveName(folder.type, name)
         if not path.type
         {
@@ -333,7 +307,7 @@ impl TweakFile
         var remaining: string
         if value[0] == '$'
         {
-            let sourceName = catch parseName(value[1 to]) { fail SyntaxError{"invalid reference name", line: line} }
+            let sourceName = catch TweakFileText.parseName(value[1 to]) { fail SyntaxError{"invalid reference name", line: line} }
             let source     = .resolveName(folder.type, sourceName)
             if not source.type
             {

@@ -869,6 +869,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
+- Evidence: Release Safe borrow-guard cleanup can leave a no-op between an aggregate result call
+  and its jump. The duplicate-escape check follows the jump across those no-ops to the verified
+  copy of the same result bytes. The ternary fixture reports the escaping view once, and its
+  companion still reports both independent local views. Release and Release Safe preserve those
+  verdicts on Linux and in Windows target checks.
 - Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
   focused cases. Move each fixture into the normal suite once its documented verdict holds, including
   view fields written as slices and strings. Rerun the extended watcher on stored closures with real `core`
@@ -894,16 +899,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 401 | 75 of 332 |
+  | `core` | 61 of 402 | 76 of 333 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 167 | 28 of 170 |
-  | `video` | 101 of 318 | 138 of 205 |
+  | `gpu` | 72 of 167 | 29 of 171 |
+  | `video` | 100 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 515 of 559 | 356 of 402 |
+  | `compiler` | 517 of 561 | 358 of 404 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -959,6 +964,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
   first view only after successful initialization, and later calls keep the same loader.
+- Evidence: the `TweakFile` name and text lexer is strict. A dotted name borrows its original
+  token, and a decoded text value owns its string. Reflective field assignment retains its
+  existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
+  Windows semantic checks, with the same diagnostics for malformed string values.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -1010,7 +1019,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the worker target and environment limit parser are strict and take no locks. The
   embedded manifest includes this startup policy on both targets and in packed builds. Native
   Release Safe fixtures exercise cold startup with one, two and three workers and the background
-  scheduler with four. The worker startup and parking machinery still need checking.
+  scheduler with four. The native Windows Release run at `68d6b2937e` passed all 4,730 tests,
+  including the process-storage name, scheduler policy and background work. The worker startup
+  and parking machinery still need checking.
 - Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
   value. The host still opens the native mapping during borrow-registry bootstrap. The
   guarded Windows executable calls no borrow guard while forming the name, including
@@ -1106,6 +1117,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sources are strict. The still writer reads bounded blocks and selects one of its existing
   partition models by index. Seven files keep the same bitstreams, including compact RGB
   with interior and edge partitions.
+- Evidence: the HEIF encoder writes its JPEG header before appending the payload buckets and
+  copies uncompressed rows through bounded slices. Raw output is still written in place and
+  16-bit byte swapping uses vectors. Compressed paths use initialized temporary slices.
+  Nine HEIF files and seven AVIF files retain their bytes. The sample set includes a JPEG payload
+  spanning several buckets, 16-bit samples and 4:4:4, 4:2:2 and 4:2:0 YUV. Native Release and
+  Release Safe tests pass, and the Video semantic and public clause checks pass on both targets.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.
@@ -1421,8 +1438,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 577. All three module
-  setup files are strict. Of 765 application test files, 740 remain unmarked. Scope's strict
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 570 of 579. All three module
+  setup files are strict. Of 770 application test files, 745 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
@@ -1440,7 +1457,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.036 — Finish strict migration of Prism
 
 - Tags: #refactor #test #safety #gpu
-- Evidence: 440 of 667 production files and all 576 test files still lack the strict annotation.
+- Evidence: 442 of 668 production files and all 579 test files still lack the strict annotation.
   The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
 - Next: track the ownership and wait contracts of the device, frame and streaming paths as their
   dependencies become strict. Convert the tests that instantiate each migrated path.

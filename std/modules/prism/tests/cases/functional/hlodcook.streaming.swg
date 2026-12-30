@@ -92,7 +92,8 @@ using Core, Core.Math
     var placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
     var stats:      Cook.CacheStats
     discard expect scene.buildHlod(placements, cook: {directory: first, shared: shared}, cookStats: ref stats)
-    Swag.require(stats.published == 1)
+    let outcome = Format.toString("% writes refused, % for lack of space, % misses", stats.localWriteFailures, stats.localCacheFull, stats.misses)
+    Swag.require(stats.published == 1, outcome.toString())
     let options = CookOptions{directory: second, shared: shared, sharedAccess: .Read, onDemand: false}
     discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
     Swag.require(stats.sharedHits == 1 and not stats.localHits)

@@ -429,7 +429,7 @@ private impl Circular
         }
 
         // Check value2 first if range mode (like in horizontal slider)
-        if .flags.has(.Range)
+        if .flags.has(.Range) and not .isUpperBlocked()
         {
             let rect = .secondThumbRect()
             if rect.contains(pos)
@@ -478,10 +478,10 @@ impl Circular
     mtd const value()->f32 => .lowerValue()
 
     // Returns the lower value in configured value-space units.
-    mtd const lowerValue()->f32 => .valueAt(.lowerRatio)
+    mtd const lowerValue()->f32 => .readAt(.lowerRatio, .flags.has(.Integer))
 
     // Returns the upper value in configured value-space units.
-    mtd const upperValue()->f32 => .valueAt(.upperRatio)
+    mtd const upperValue()->f32 => .readAt(.upperRatio, .flags.has(.Integer))
 
     // Returns the inclusive minimum accepted by the control.
     mtd const minimum()->f32 => .min

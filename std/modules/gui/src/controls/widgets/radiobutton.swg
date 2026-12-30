@@ -66,7 +66,7 @@ impl IWnd for RadioButton
                                 growth: 0.3}
 
         // A disabled button shows its state as it is; an enabled one at the share its dot has reached.
-        let presence = bc.isDisabled ? (.checked ? 1_f32 : 0) : .markPresence
+        let presence = shownMarkPresence(me, .checked, bc.isDisabled)
         .paintMarkerButton(bc, shape, ink, presence, .flags.has(.RightAligned))
     }
 

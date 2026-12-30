@@ -495,3 +495,14 @@ func pushButtonHeadlessResetCounters()
     host.mouseUp(at)
     Swag.require(count == 2)
 }
+
+// A button that is as wide as its caption keeps it whole when the keyboard turns it bold.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1200, 80)
+    let button = PushButton.create(ref host.root, "Remove every downloaded file of this folder and of the folders that it holds, and forget where each of them came from")
+    button.fitWidthToLabel()
+    let room = button.position.width - 2 * button.themeMetrics().btnPush_Padding
+    Swag.require(button.captionWidth(bold: true) <= room and button.captionWidth() < room)
+}

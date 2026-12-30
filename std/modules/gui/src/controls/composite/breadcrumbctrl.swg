@@ -104,14 +104,7 @@ impl BreadcrumbCtrl
     mtd clear()
         where ends .items
     {
-        .items.clear()
-        .hotItem    = Swag.U64.Max
-        .hotArrow   = false
-        .pressItem  = Swag.U64.Max
-        .pressArrow = false
-        .pressEmpty = false
-        .hotOverflow, .pressOverflow = false
-        .invalidate()
+        .removeItemsFrom(0)
     }
 
     // Appends a level and returns its index.
@@ -331,8 +324,9 @@ impl BreadcrumbCtrl
         defer menu.destroy()
         .sigFillMenu.call(me, index, menu)
 
-        // Nothing to show: drop the empty popup rather than flashing an empty box.
-        if menu.items.isEmpty()
+        // Nothing to show: drop the empty popup rather than flashing an empty box. The one who
+        // fills the menu can also change the path.
+        if menu.items.isEmpty() or index >= .items.count
         {
             return
         }

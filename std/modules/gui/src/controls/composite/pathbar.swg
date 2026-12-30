@@ -70,7 +70,8 @@ impl PathBar
                 }
                 else
                 {
-                    result.sigNavigate.call(result, path.items[index].tag.toString())
+                    let target = String.from(path.items[index].tag)
+                    result.sigNavigate.call(result, target)
                 }
             }
 
@@ -124,8 +125,10 @@ impl PathBar
         where ends .breadcrumb.items
     {
         .setText(path)
-        .breadcrumb.clear()
+
+        // The path can be the tag of a level that goes now.
         var normalized = String.from(path)
+        .breadcrumb.clear()
         Path.normalize(ref normalized)
         var ancestors: Array!{String}
         var current = normalized.toString()

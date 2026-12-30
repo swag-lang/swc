@@ -503,3 +503,22 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
         }
     }
 }
+
+// Files that leave a place and come back to it while its wash fades find it whole.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(300, 200)
+    host.setReducedMotion(false)
+    let wash   = FileDropHighlight.create(ref host.root, "Drop here")
+    let left   = Math.Rectangle{0, 0, 150, 200}
+    let right  = Math.Rectangle{150, 0, 150, 200}
+    wash.aim(left, left)
+    host.finishAnimations()
+    wash.aim(right, right)
+    Swag.require(wash.shownAlpha < 1)
+    wash.leave()
+    wash.aim(right, right)
+    host.finishAnimations()
+    Swag.require(wash.shownAlpha == 1 and wash.shown == right and wash.ghostAlpha == 0)
+}

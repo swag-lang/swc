@@ -188,7 +188,7 @@ impl Description
             {
                 appendStep(ref text, ref steps, Format.toString("Would write % in %, unless the setup chooses another name or kind", name, .outputOf(workspace, setup.name)))
             }
-            else if options.command != .Sema and options.stage != .Sema
+            else if options.command != .Sema and options.stage == .All
             {
                 appendStep(ref text, ref steps, Format.toString("Would run %", kind))
                 if options.command == .Test and options.testsAsFile and options.hasOutput
@@ -238,6 +238,7 @@ private func stageText(stage: Stage)->string
     case .Lex:    return "lexer"
     case .Syntax: return "syntax"
     case .Sema:   return "sema"
+    case .Check:  return "check"
     case .All:    return "all"
     }
 }

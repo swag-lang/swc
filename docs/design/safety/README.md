@@ -161,6 +161,10 @@ A variable has the same origins for its whole life: the ones of all that is assi
 to each other share theirs, and so do a variable and a pointer to it. Reading an element of a collection of views
 gives the origins of the collection. Two unrelated uses need two variables.
 
+The context of a thread stays as long as the function that runs, and no longer for sure, since `System.pushContext` installs one that
+ends. So `Swag.getContext()` shows a variable of the function: its address, or the one of a field, is not returned, stored outside
+or kept by a callee, while a value read in it is an ordinary one. After `Swag.setContext(x)` it shows `x`, until the next one.
+
 These are the events:
 
 | Event | Example |

@@ -869,6 +869,7 @@ impl MemoryChecker
         return first == 0 and
                item.flags == .Local and
                .graph.isOne(region) and
+               item.root < .code!.slots.count and
                .code!.slots[item.root].size <= size
     }
 

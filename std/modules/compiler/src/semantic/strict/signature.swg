@@ -61,6 +61,29 @@ struct StrictGlobal
     symbol: SymbolId
 }
 
+// Names what a function of the runtime does with the context of the thread.
+enum ContextRole: u8
+{
+    Zero
+    Gives        // Returns the context of the thread
+    Installs     // Makes its last argument the context of the thread
+}
+
+private func contextRoleOf(name: string)->ContextRole
+{
+    switch name
+    {
+    case "__contextOf", "__getContext":
+        return .Gives
+
+    case "__useContext", "__setContext":
+        return .Installs
+
+    default:
+        return .Zero
+    }
+}
+
 // Holds what the callers of a function can expect.
 struct StrictSignature
 {
@@ -70,6 +93,7 @@ struct StrictSignature
     hidden:      TypeId = Native.Invalid     // Type of an argument that it keeps, whose end writes when the one of its result does not tell
     isKnown:     bool                        // Something can call it, and this is what it says
     isRuntime:   bool                        // The compiler writes its calls, which use nothing of the program
+    context:     ContextRole                 // What it does with the context of the thread
     needsResult: bool                        // It has several views, and does not say which ones its result shows
     hasResult:   bool                        // A clause says what its result shows
     makesResult: bool                        // A clause says that this can be a new object
@@ -309,6 +333,11 @@ impl StrictSignatures
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
                              Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
+            if item.isRuntime
+            {
+                item.context = contextRoleOf(program.names.get(program.symbols[info.symbol].name))
+            }
+
             if info.container == runtime and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "ownerOf"
             {
                 .ownerOf = cast(u32, i)

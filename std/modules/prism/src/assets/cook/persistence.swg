@@ -179,6 +179,7 @@ impl PackWrites
         if context
         {
             cookMemory = context.cookMemory
+            context.packBytes += bytes.capacity
         }
         .jobs.pushBack(PackWrite{name: name, bytes: #move bytes, publication: publication, cookMemory: cookMemory})
         if not .executor.isStarted()

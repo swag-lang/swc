@@ -841,9 +841,9 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
-    if cook.enabled
+    if cook.enabled and not try reserveTextureCook(context, cache, ref cook)
     {
-        try reserveTextureCook(context, cache, ref cook)
+        return {cook.format, false}
     }
 
     var image = try cook.decodePixels(context.input)
@@ -967,7 +967,11 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
         return
     }
 
-    try reserveTextureCook(context, cache, ref cook)
+    if not try reserveTextureCook(context, cache, ref cook)
+    {
+        return
+    }
+
     let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
@@ -1009,11 +1013,12 @@ internal func textureSourceExtent(input: [..] const u8)->(s32, s32) fail
 }
 
 // A header read precedes the full pixel decode. The bound covers conversion,
-// mip filtering and copies held by publication. This worker never blocks on a cook.
-private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook) fail
+// mip filtering and copies held by publication. This worker never blocks on a cook: when others
+// hold the memory, it returns false and the request waits for one of them to end.
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook)->bool fail
 {
-    let limit = cache.cookMemoryLimit()
-    if not limit or context.input.count > limit / 2
+    let budget = cache.options.cookMemoryBudget
+    if not budget or context.input.count > budget / 2
     {
         cache.noteLimitedTextureCook(cacheSpace: false)
         fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
@@ -1024,18 +1029,28 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2
     let workspacePerPixel = cook.splitColor ? 48_u64 : 32_u64
-    if pixels > (limit - input) / workspacePerPixel
+    if pixels > (budget - input) / workspacePerPixel
     {
         cache.noteLimitedTextureCook(cacheSpace: false)
         fail Errors.BadParameterError{"decoded texture exceeds the CPU cook memory budget"}
     }
 
+    let revision = Cook.processCookMemoryVersion()
     context.cookMemory = cache.reserveCookMemory(input + pixels * workspacePerPixel)
-    if not context.cookMemory.hasValue()
+    if context.cookMemory.hasValue()
     {
-        cache.noteLimitedTextureCook(cacheSpace: false)
-        fail Errors.BadParameterError{"CPU memory is busy with other cooks. The texture will be retried on the next load."}
+        return true
     }
+
+    // The memory of a device prerequisite is not counted in the process: nothing would wake it.
+    if not cache.options.devicePrerequisite and Cook.holdsProcessCookMemory()
+    {
+        context.retryAfterCookMemory(revision)
+        return false
+    }
+
+    cache.noteLimitedTextureCook(cacheSpace: false)
+    fail Errors.BadParameterError{"the host has too little free memory to cook the texture"}
 }
 
 // Reserve the entire chain before adding level zero. Even a tiny second

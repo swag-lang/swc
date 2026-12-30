@@ -33,13 +33,17 @@ private var processMemory: ProcessCookMemory
 
 // Sample only at admission, at most a few times a second. Leave part of the
 // host's free memory to the renderer, the import and unrelated processes.
+//
+// The free memory already lacks what the active cooks have allocated, so their charges join it,
+// or they would count twice and stop every other cook. Only half of them do: a cook may have
+// been admitted without having allocated its whole estimate yet.
 private func updateCookHeadroom()
 {
     let now = monotonicMilliseconds()
     if now >= processMemory.nextSample
     {
         let sample = Swag.availablePhysicalMemory()
-        processMemory.available = sample.valid ? sample.bytes - sample.bytes / 4 : Swag.U64.Max
+        processMemory.available = sample.valid ? sample.bytes - sample.bytes / 4 + processMemory.used / 2 : Swag.U64.Max
         processMemory.nextSample = now + 250
     }
 }
@@ -78,6 +82,13 @@ func reserveProcessCookMemory(bytes, limit: u64)->Shared!{MemoryCharge}
         return {}
     }
     return Shared!{MemoryCharge}.create({bytes: bytes, processLimit: limit})
+}
+
+// Whether a cook of the process holds memory, whose release changes the version below.
+func holdsProcessCookMemory()->bool
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    return processMemory.used != 0
 }
 
 func processCookMemoryVersion()->u64 => processMemory.revision.load()
@@ -144,3 +155,4 @@ impl MemoryCharge
         }
     }
 }
+

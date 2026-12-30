@@ -66,7 +66,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     assertSurfaceGolden(ref host, window, false, "home")
 }
 
-// The Encre home while a file is dragged over it, with the Voltage target around the content.
+// The Encre home while a file is dragged over it, with the light wash over the content.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -80,7 +80,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     window.surface!.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, ["/vaults/private"]) == DropEffect.Copy)
     Swag.require(window.dropHighlight.isLocallyVisible())
-    Swag.require(not window.dropHighlight.prompt.isLocallyVisible())
+    Swag.require(window.dropHighlight.label.isEmpty())
     assertSurfaceGolden(ref host, window, true, "drop")
     host.cancelDrag()
 }

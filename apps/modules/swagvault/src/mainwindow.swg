@@ -1217,7 +1217,7 @@ impl IWnd for MainWindow
     {
         if evt.kind == .Leave
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             evt.accepted = true
             return
         }
@@ -1226,7 +1226,7 @@ impl IWnd for MainWindow
         let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if not path or effect == .None
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             evt.accepted = false
             return
         }
@@ -1234,7 +1234,7 @@ impl IWnd for MainWindow
         evt.effect = effect
         if evt.kind == .Drop
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             .queueAutomaticMount(path)
         }
         else
@@ -1365,7 +1365,6 @@ impl IWnd for MainWindow
             .optionsButton.button.setIcon(.theme().icon(.Settings, .themeMetrics().wnd_CaptionButtonGlyph))
             .optionsPage.refreshCloseIcon()
             .refreshVaults()
-            .dropHighlight.refreshTheme()
 
         default:
             break

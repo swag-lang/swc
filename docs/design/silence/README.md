@@ -311,11 +311,20 @@ be noticed: if a viewer remembers an animation, it was too much.
 | Mini-bar, menu arriving | 180 ms | ease out | 4 px away from the anchor |
 | Any floating surface leaving | 120 ms | linear fade | none |
 | Page change | 180 ms | ease out | 16 px |
+| Drop place moving inside a pane | 180 ms | ease out | from the edge or the place it leaves |
 | Panel or notice changing the layout | 220 ms | ease in-out | its own size |
 | Notice dismissed | 120 ms fade, then 220 ms close | linear, then ease in-out | its own size |
 | Scroll bar hover entering or leaving | 120 ms | ease out | none |
 
 ## Shared components
+
+### Drop target
+
+`FileDropHighlight` shows every drop, in every application. A 14% Arc wash with a hairline covers the
+place that takes the file, and one chip names the result when the content does not already invite the
+drop. The content stays readable. The wash fades in and out, glides inside one area and fades between
+two. An application that needs more, such as the edges of the Scope panes, embeds the control and adds
+only its own marks.
 
 ### Lens
 
@@ -801,7 +810,8 @@ the screen to its work.
   panes, each header stays in place, with its menu and cross visible even at rest. The focused
   pane carries a 3 × 16 px Arc mark in the leading margin of its header. A single pane draws no mark. One quiet glyph starts the bottom line of a pane that follows another, or
   could, and cuts or restores that link; the edge two panes share carries no mark. A
-  drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
+  drag over a pane washes the place releasing fills with 14% Arc and names the result in one chip,
+  without hiding the content. An edge offers a new pane only once the pointer rests on it. The bottom line keeps the state and
   the viewer's own actions. A pane narrower
   than 440 folds the selector into one button, at rest too, and drops readings before it cuts the
   name. In a single pane over a film or in full screen, the bar floats and comes and goes with the viewer's commands. The

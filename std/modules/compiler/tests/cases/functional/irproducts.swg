@@ -116,9 +116,7 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
 
     b.branch(b.op(.LtU, .I64, k, b.integer(.I64, 12)), inner, next)
     b.begin(next)
-    b.copy(row, b.op(.Add, .I64, row, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, row, limit), outer, done)
-    b.begin(done)
+    b.nextTurn(row, limit, outer, done)
     b.ret(b.op(.Add, .I64, b.op(.ExtendU, .I64, sum), b.op(.Mul, .I64, k, factor)))
 }
 
@@ -193,9 +191,7 @@ private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
     let place = b.op(.Mul, .I64, i, b.integer(.I64, factor))
     let value = isNumber ? b.op(.Truncate, .I32, place) : b.op(.Load, .I32, b.op(.Add, .I64, 0, place))
     b.copy(sum, b.op(.Add, .I32, sum, b.op(.Mul, .I32, b.op(.Mul, .I32, 2, value), 3)))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 1), loop, done)
-    b.begin(done)
+    b.nextTurn(i, 1, loop, done)
     b.ret(sum)
     optimizeModule(module, .Full)
 }
@@ -218,9 +214,7 @@ private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
         let wide  = b.op(.Mul, .I32, b.op(.Truncate, .I32, i), b.integer(.I32, 408))
         let place = b.op(.ExtendU, .I64, b.op(.ShrU, .I32, wide, b.integer(.I32, 8)))
         b.copy(sum, b.op(.Xor, .I64, b.op(.Add, .I64, sum, sum), isPlace ? b.op(.Load, .I64, b.op(.Add, .I64, 0, place)) : place))
-        b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, i, 1), loop, done)
-        b.begin(done)
+        b.nextTurn(i, 1, loop, done)
         b.ret(sum)
         optimizeModule(ref module, .Full)
         Swag.require(countLoopProducts(ref module, .I32) == (isPlace ? 0 : 1))
@@ -267,9 +261,7 @@ private func addStride(module: *IrModule, shift: u64, isSteady: bool, others: u3
     }
 
     b.copy(step, b.op(.And, .I64, sum, b.integer(.I64, 7)))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(i, 3, loop, done)
     b.ret(sum)
     optimizeModule(module, .Full)
 }

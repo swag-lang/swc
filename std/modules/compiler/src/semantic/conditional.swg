@@ -302,7 +302,7 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let isMoved  = (left.flags | right.flags) & .Moved != .Zero
     let isTaken  = isMoved or left.type != type or right.type != type
-    let result   = types.kindOf(type) == .Invalid ? Operand.error() : body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
+    let result   = types.kindOf(type) == .Invalid ? Operand.error() : newResult(body, type)
     let slot     = cast(u32, builder.target.slots.count)
     let isGiven  = giveArm(body, result, convert(body, right, type, elseNode, joinRole(body, type)), elseNode, isTaken)
     var onRight  = takeTemporaries(body, mark)

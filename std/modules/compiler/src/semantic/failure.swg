@@ -569,16 +569,14 @@ private func errorType(program: *Program)->TypeId => libraryType(program, progra
 func knownErrorType(program: *Program)->TypeId
     where ends program.names
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]
+    let known = ref program.symbols[librarySymbol(program, program.hasRuntime ? "__Failure" : "Error")]
     return known.state == .Done ? known.type : Native.Invalid
 }
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let id    = program.find(space, program.names.intern(name))
+    let id = librarySymbol(program, name)
     resolveSymbol(program, id)
     completeType(program, program.symbols[id].type)
     return program.symbols[id].type
@@ -588,8 +586,7 @@ func libraryType(program: *Program, name: string)->TypeId
 func callLibrary(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let index   = program.symbols[program.find(space, program.names.intern(name))].index
+    let index   = program.symbols[librarySymbol(program, name)].index
     resolveSignature(program, index)
     return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }

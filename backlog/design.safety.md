@@ -891,19 +891,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 54 | |
+  | `runtime` | 26 of 55 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 401 | 75 of 332 |
   | `net` | 3 of 28 | 4 of 20 |
-  | `truetype` | 0 of 39 | 1 of 31 |
+  | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 163 | 28 of 170 |
+  | `pixel` | 43 of 487 | 113 of 485 |
+  | `gpu` | 72 of 165 | 28 of 170 |
   | `video` | 102 of 318 | 138 of 205 |
-  | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 514 of 557 | 354 of 400 |
+  | `gui` | 210 of 283 | 337 of 364 |
+  | `compiler` | 516 of 559 | 356 of 402 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -937,10 +937,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   usable views. The fixtures cover a typed deletion, an independent reader and a holder
   refreshed and returned after its earlier views expire. The Vulkan probe now accepts
   ending the device's own `.caps.identity` view when closing the device.
-- Waiting in GPU: the Vulkan `open` family still needs checked ownership and retained-view
-  contracts. The close-contract probe states ownership for headless results and passes
-  the Windows slot check. Linux still ends a concrete device view across `IDevice.createHeap`,
-  whose signature ends the receiver.
+- Evidence: the headless Vulkan `open`, `openObserved` and `close` entry points are strict.
+  Their contracts describe retained stores, the loader and observer, waits and storage ended
+  by replacing a startup report or closing the device. The concrete heap lookup borrows from
+  its own table. The original slot cases still exercise `IDevice.createHeap` on both targets.
+- Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
+  window entry points still need checked native request and callback contracts. The clause
+  audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
+  first view only after successful initialization, and later calls keep the same loader.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -989,6 +993,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
+- Evidence: the runtime string equality entry is strict. It compares the counted inputs before
+  entering the existing byte kernels. The erased slice comparison and the raw byte kernels
+  still need checked bounds at their runtime boundary.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
@@ -1358,11 +1365,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
-- Evidence: the Linux-hosted compiler on `3611b0a1a6` accepted 396 `gpu` tests for the Windows
-  target through both entry points. The Windows-hosted check on `b8ff9d06eb` still reported
-  failures in `cases/integration/vulkan/slots.swg`. Rerun those cases on a matching revision.
-  The Vulkan override still needs a checked view contract for the allocation stored in the
-  heap slot. Native Vulkan tests require the Khronos validation layer on the test host.
+- Evidence: the original Vulkan slot and startup report cases pass check-only for Linux and
+  Windows with the concrete heap and headless lifecycle contracts. The Linux native startup
+  mock checks the release on failure. Running the hardware Vulkan cases requires the Khronos
+  validation layer. A Windows-hosted check of the slot cases on the same revision is still due.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

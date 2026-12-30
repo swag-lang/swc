@@ -55,7 +55,7 @@ struct VulkanValidationReport
         layerImplementation: u32    // Implementation version declared by the Khronos layer.
         received:            u64    // Warnings and errors received since opening the device.
         waived:              u64    // Of `received`, reports with a verified waiver.
-        messages:            Array!{VulkanValidationMessage}
+        messages:            Array!{VulkanValidationMessage}  // Owned copies of the recent diagnostics.
     }
 }
 

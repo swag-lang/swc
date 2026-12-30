@@ -881,6 +881,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   address and reports that the result could escape the caller's copy. Both targeted checks
   pass in Release and Release Safe. The Linux corpus passes 475 sources and eight test bodies
   in both configurations.
+- Evidence: rebuilding the Release compiler after the optimizer and runtime integrations
+  gave two identical compiler binaries. With that compiler the 475-source normal corpus and
+  its eight test bodies pass in both Release configurations. All 13 standard modules pass
+  semantic analysis for Linux and Windows.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
   expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.
@@ -948,7 +952,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 63 of 175 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 486 of 570 | 356 of 418 |
+  | `compiler` | 489 of 576 | 360 of 422 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -987,6 +991,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   extraction declares that its output lines keep views of the original source text. The 49
   documentation and driver cases pass natively in each Release configuration and check for
   Windows.
+- Evidence: the compiler recognizes the bisection, row-minimum and reduction-suffix loop
+  patterns in strict code. Matching declares which scratch arrays can grow. The four optimizer
+  tests compare the transformed paths in each native Release configuration and check for
+  Windows. The separate emitters still need disjoint output and input views.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.

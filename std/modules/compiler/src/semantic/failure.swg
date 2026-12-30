@@ -722,12 +722,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     let mark = openScope(body)
-    let held = keepCaught(body, target, true)
-    bindError(body, guard.name, held, held == state)
-    if guard.name != NoToken and guard.capture == 0
-    {
-        nameState(body, held, guard.name)
-    }
+    let held = holdCaught(body, ref guard, target, state)
 
     if isFallback
     {
@@ -932,12 +927,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     }
 
     let mark = openScope(body)
-    let held = keepCaught(body, target, true)
-    bindError(body, guard.name, held, held == state)
-    if guard.name != NoToken and guard.capture == 0
-    {
-        nameState(body, held, guard.name)
-    }
+    let held = holdCaught(body, ref guard, target, state)
 
     lowerHandler(body, guard.handler, held)
     closeScope(body, mark)
@@ -1007,6 +997,19 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
         defers: body.defers.count,
         isAssumed: guard.word == .KwdAssume and not body.has(.Assume)})
     return state
+}
+
+// Keeps the caught error for its handler, under the name that the guard gives it, and returns it.
+private func holdCaught(body: *Body, guard: *const Guard, target: ErrorTarget, state: IrValue)->IrValue
+{
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
+    return held
 }
 
 // Gives the variable that `into` names the error of a guard that just ended, or none without a failure.

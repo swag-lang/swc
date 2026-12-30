@@ -448,14 +448,8 @@ private impl ThreadChecker
         .tried.clear()
         .states.clear()
         .states.resize(code.blocks.count)
-        .order.clear()
         .field = 0
-        for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0
-        {
-            .order.add(i)
-        }
-
-        .order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
+        listBlocks(code, ref .order)
         .holdStated()
         for block, i in .order
         {

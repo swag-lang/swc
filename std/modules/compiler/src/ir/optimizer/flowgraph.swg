@@ -113,6 +113,27 @@ impl FlowGraph
         return false
     }
 
+    // Writes the place of each block in [[order]], or `NoValue`, and returns whether a jump goes back in this order.
+    internal mtd const rankBlocks(function: *const IrFunction, rank: *Array!{u32})->bool
+    {
+        reset(rank, function.blocks.count, NoValue)
+        for block, i in .order
+        {
+            rank[block] = cast(u32, i)
+        }
+
+        for block in .order
+        {
+            let next = successorsOf(function.terminatorOf(block))
+            if next.count > 0 and rank[next.first] <= rank[block] or next.count > 1 and rank[next.second] <= rank[block]
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Finds only the predecessors and the order of the blocks, for a graph that never calls `build`.
     mtd buildOrder(function: *IrFunction)
     {

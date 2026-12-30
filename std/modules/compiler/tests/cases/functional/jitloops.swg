@@ -320,6 +320,55 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A qword one above a midpoint can first round down to the midpoint.
+// Converting the double then gives a different result from rounding once.
+#test
+{
+    var input: [260] u64
+    var dice = IrDice{516}
+    for ref x in input
+    {
+        deref x = dice.next()
+    }
+
+    input[0] = 0
+    input[1] = 1
+    input[2] = Swag.U64.Max
+    for bit in 53_u32 to 63
+    {
+        let base = 1_u64 << bit
+        let half = 1_u64 << (bit - 24)
+        let at   = 3 + (bit - 53) * 6
+        for i in 3_u32
+        {
+            input[at + i]     = base + half + i - 1
+            input[at + i + 3] = base + 3 * half + i - 1
+        }
+    }
+
+    var module: IrModule
+    buildLoop(ref module, 4, func(b, offset)
+    {
+        let from = b.op(.Add, .I64, offset, offset)
+        let x    = b.op(.Load, .I64, b.op(.Add, .I64, 1, from))
+        b.store(.F32, b.op(.Add, .I64, 0, offset), b.op(.IntToFloatU, .F32, x))
+    })
+
+    Swag.require(isVectorized(ref module))
+    let program = expect JitProgram.compile(ref module)
+    for count in [1_u64, 3, 4, 7, 8, 15, 16, 33, 259]
+    {
+        var out: [260] f32
+        cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+        for i in count
+        {
+            Swag.require(out[i] == cast(f32, cast(f64, input[i])))
+        }
+
+        Swag.require(out[count] == 0)
+    }
+}
+
 // The final addition rounds once, even at a midpoint whose low word is not zero.
 #test
 {

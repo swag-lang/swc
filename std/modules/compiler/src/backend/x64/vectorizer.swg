@@ -2076,13 +2076,26 @@ private impl Vectorizer
         let from = .body().values[inst.a].type
         if from == .I64
         {
-            if inst.type != .F64
+            // The unsigned scalar conversion rounds to a double first.
+            // Signed inputs round once, directly to a single.
+            if inst.type == .F32 and (inst.op == .IntToFloatS or .hasOneSize())
             {
                 return false
             }
 
             let value = .operand(inst.a, from, at)
-            return value != NoValue and .setVector(inst.dst, .integerToDouble(value, inst.op == .IntToFloatS))
+            if value == NoValue
+            {
+                return false
+            }
+
+            let wide = .integerToDouble(value, inst.op == .IntToFloatS)
+            if inst.type == .F64
+            {
+                return .setVector(inst.dst, wide)
+            }
+
+            return .setVector(inst.dst, .addOp(VectorOp{shape: .FromDouble, from: .F64, type: .F32, a: wide}))
         }
 
         if inst.op == .IntToFloatS and from == .I32 and inst.type == .F64

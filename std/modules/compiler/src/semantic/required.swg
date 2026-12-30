@@ -30,13 +30,16 @@ func noteRequired(body: *Body, type: TypeId)
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if isRequired(body, field)
         {
             noteField(program, layout, field)
             return
         }
     }
 }
+
+// Returns whether a value of a struct must give a field, which has no default value.
+func isRequired(body: *Body, field: Field)->bool => field.init == 0 and not field.isLate and needsValue(body, field.type)
 
 // Adds to an error the declaration of a field that needs a value.
 func noteField(program: *Program, layout: StructLayout, field: Field)

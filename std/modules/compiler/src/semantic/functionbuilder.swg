@@ -774,8 +774,8 @@ impl FunctionBuilder
         .emit({op: .And, type: .I64, dst: item.address, a: last, b: .constant(.I64, ~cast(u64, item.align - 1))})
     }
 
-    // Computes again the address of the variable `slot`, the last one reserved for `address`, on another path.
-    mtd repeatSlot(slot: u32, address: IrValue)
+    // Computes again an address of [[addSlot]] that is not the start of its variable. Returns false for any other one.
+    private mtd repeatWide(address: IrValue)->bool
         where ends .guards
         where ends .marks.ranges
         where ends .target.code
@@ -784,6 +784,21 @@ impl FunctionBuilder
         for ref item in .wide where item.address == address
         {
             .emitWide(item)
+            return true
+        }
+
+        return false
+    }
+
+    // Computes again the address of the variable `slot`, the last one reserved for `address`, on another path.
+    mtd repeatSlot(slot: u32, address: IrValue)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
+    {
+        if .repeatWide(address)
+        {
             return
         }
 
@@ -798,9 +813,8 @@ impl FunctionBuilder
         where ends .target.code
         where ends .target.values
     {
-        for ref item in .wide where item.address == address
+        if .repeatWide(address)
         {
-            .emitWide(item)
             return
         }
 

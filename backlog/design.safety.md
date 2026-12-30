@@ -860,7 +860,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
   | `gpu` | 76 of 160 | 29 of 167 | |
-  | `video` | 118 of 315 | 156 of 202 | 1 |
+  | `video` | 117 of 315 | 156 of 202 | 1 |
   | `gui` | 214 of 281 | 333 of 358 | 1 |
   | `compiler` | 533 of 534 | 386 of 387 | 1 |
 
@@ -939,8 +939,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `gpu`: the shader buffer accessors of `canvas/resources.swg` need a bound at their
   public boundary. The generic `Elements.opIndexPtr` and `ConstElements.opIndex` are instantiated by
   Pixel parallel dispatch when consumers such as Video compile. The portable GPU tests alone miss
-  these instantiations. Windows also needs the Vulkan slot tests to reborrow the device after
-  `createHeap` ends a view, before the full GPU test check can pass.
+  these instantiations.
+- Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
+  as already ended. A local temporary and explicit provenance from the sink buffer did not remove
+  the refusal. Preserve the in-place write and check both memory and file output when fixing it.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1049,8 +1051,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   design.safety.034, design.safety.036, design.safety.039, std.audio.041, std.compiler.141, std.gui.081,
   std.pixel.065, std.screen.006, std.truetype.029
 - On the Windows target, the Vulkan slot tests in `gpu/tests/cases/integration/vulkan/slots.swg`
-  still report ended views after `createHeap`. Check the device and heap lifetime contracts before
-  using the Windows cross-build as a whole-module gate for `gpu`.
+  still report ended views after `IDevice.createHeap`. Reborrowing the original device and rebuilding
+  its interface did not remove the two refusals. Check whether the heap mutation can have a narrower
+  contract than `where ends me` before using the Windows target check as a whole-module gate for `gpu`.
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills. Test helpers and tests also wait on: a function with a clause given as a provider or a builder (`ray`, `parallelfill.gpu`), a `func||` release closure that captures a `*CpuDevice` (placement tests), a waiting closure given to `submitTransferWork`, and counters that driver callbacks write (`streampools`, `descriptorreservation`, `rayqueries`).
 
 ### design.safety.013 — `never recurses` is not checked through an interface
@@ -1266,9 +1269,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 155 of the 315 tracked example sources or scripts still lack the file attribute. The existing
-  reference describes safety guards and borrow checks separately. The strict guarantee and its tested
-  conditions still need their reference page.
+- Evidence: 156 of the 316 tracked example sources or scripts and 23 of the 31 example module
+  files still lack the file attribute. The reference has 108 unmarked sources and two unmarked
+  module files. It describes safety guards and borrow checks separately. The strict guarantee and
+  its tested conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

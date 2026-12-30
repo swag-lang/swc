@@ -132,6 +132,38 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     }
 }
 
+// After the loop writes its final position once, both exits give the
+// checked index of the first nonblank byte. The read can reuse that fact.
+#test
+{
+    const Scan = """
+        var data: [64] u8
+        var pos: s64
+        #[Swag.Inline]
+        func skip()
+        {
+            while data[pos] == 32 or data[pos] == 9 or data[pos] == 10 or data[pos] == 13
+            {
+                pos += 1
+            }
+        }
+        func take()->u8
+        {
+            pos += 1
+            return data[pos - 1]
+        }
+        func run()->u8
+        {
+            skip()
+            return take()
+        }
+        """
+    requireStops(Scan, 2)
+    expectOutput(Format.toString("%\n#main { pos = 62\n data[62] = 32\n data[63] = 42\n Swag.print(run(), pos) }", Scan), "4264")
+    expectTrap(Format.toString("%\n#main { pos = 63\n data[63] = 9\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+    expectTrap(Format.toString("%\n#main { pos = -1\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+}
+
 // The test of a loop is the one of its index.
 #test
 {

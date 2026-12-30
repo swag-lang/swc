@@ -959,6 +959,13 @@ internal impl Optimizer
             discard .cfg.run(function)
             .numberValues(module, function)
             discard .cfg.run(function)
+
+            // The final store can expose the checked index to a read after the loop.
+            if GuardProver.hasStop(function)
+            {
+                .removeGuards(module, function)
+            }
+
             .graph.build(function)
             .graph.findLoops()
         }

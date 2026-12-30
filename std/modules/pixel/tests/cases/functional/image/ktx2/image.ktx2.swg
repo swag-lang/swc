@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -74,12 +75,12 @@ func ktx2Roundtrip(source: Image)->Image
         var source = Image.create(5, 3, format)
         for i in source.byteCount
         {
-            source.pixels.storage()[i] = cast(u8, ((i * 37 + 11) & 0xFF))
+            source.pixels[i] = cast(u8, ((i * 37 + 11) & 0xFF))
         }
 
         let decoded = ktx2Roundtrip(source)
         assertImage(decoded, source.width, source.height, format)
-        Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.byteCount) == 0)
+        Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
     }
 }
 
@@ -235,7 +236,7 @@ func ktx2Roundtrip(source: Image)->Image
         }
 
         plain[44] = scheme
-        deref cast(*u64, plain.buffer + 88) = compressed.count
+        Slice.storeAt(plain, 88, cast(u64, compressed.count))
         var encoded: ConcatBuffer
         encoded.addBytes(plain[until 136])
         encoded.addBytes(compressed.toSlice())
@@ -270,7 +271,7 @@ func ktx2Roundtrip(source: Image)->Image
         invalidFixture.makeLinear()
         var invalidHeader = unwrap invalidFixture.toSlice()
         invalidHeader[44] = scheme
-        deref cast(*u64, invalidHeader.buffer + 88) = invalidCompressed.count
+        Slice.storeAt(invalidHeader, 88, cast(u64, invalidCompressed.count))
         var invalidBytes: ConcatBuffer
         invalidBytes.addBytes(invalidHeader[until 136])
         invalidBytes.addBytes(invalidCompressed.toSlice())
@@ -291,17 +292,17 @@ func ktx2Roundtrip(source: Image)->Image
     var plainFixture = ktx2BcFixture(137, Blocks)
     plainFixture.makeLinear()
     var plainBytes = unwrap plainFixture.toSlice()
-    deref cast(*u32, plainBytes.buffer + 32) = 2
+    Slice.storeAt(plainBytes, 32, cast(u32, 2))
     var plainReader = expect ImageReader.decode("array.ktx2", nnBytes(plainBytes))
     let expected    = expect plainReader.readCompressedTexture(1)
 
     var fixture = ktx2BcFixture(137, Blocks)
     fixture.makeLinear()
     var header = unwrap fixture.toSlice()
-    deref cast(*u32, header.buffer + 32) = 2
+    Slice.storeAt(header, 32, cast(u32, 2))
     let compressed = Compress.Zstd.compress(Blocks)
     header[44] = 2
-    deref cast(*u64, header.buffer + 88) = compressed.count
+    Slice.storeAt(header, 88, cast(u64, compressed.count))
     var encoded: ConcatBuffer
     encoded.addBytes(header[until 136])
     encoded.addBytes(compressed.toSlice())
@@ -332,7 +333,7 @@ func ktx2Roundtrip(source: Image)->Image
     var header     = unwrap fixture.toSlice()
     let compressed = Compress.Zstd.compress(Bc3)
     header[44] = 2
-    deref cast(*u64, header.buffer + 88) = compressed.count
+    Slice.storeAt(header, 88, cast(u64, compressed.count))
     var encoded: ConcatBuffer
     encoded.addBytes(header[until 136])
     encoded.addBytes(compressed.toSlice())
@@ -350,10 +351,10 @@ func ktx2Roundtrip(source: Image)->Image
     var fixture = ktx2BcFixture(137, Bc3)
     fixture.makeLinear()
     var header = unwrap fixture.toSlice()
-    deref cast(*u32, header.buffer + 12) = 37     // Uncompressed RGBA8.
+    Slice.storeAt(header, 12, cast(u32, 37))     // Uncompressed RGBA8.
     header[44] = 2
-    deref cast(*u64, header.buffer + 88) = 1
-    deref cast(*u64, header.buffer + 96) = 64
+    Slice.storeAt(header, 88, cast(u64, 1))
+    Slice.storeAt(header, 96, cast(u64, 64))
     var encoded: ConcatBuffer
     encoded.addBytes(header[until 136])
     encoded.addNative(0_u8)     // Not a valid Zstandard frame.
@@ -371,8 +372,8 @@ func ktx2Roundtrip(source: Image)->Image
     var encoded = expect source.encode("plain.ktx2")
     encoded.makeLinear()
     var plain      = unwrap encoded.toSlice()
-    let dataOffset = deref cast(*const u64, (plain.buffer + 80))
-    let rawLength  = deref cast(*const u64, (plain.buffer + 96))
+    let dataOffset = Slice.loadAt!{u64}(plain, 80)
+    let rawLength  = Slice.loadAt!{u64}(plain, 96)
     let level      = plain[dataOffset until dataOffset + rawLength]
     var oversized: Array!{u8}
     oversized.add(level)
@@ -387,7 +388,7 @@ func ktx2Roundtrip(source: Image)->Image
             let compressed = scheme == 2 ? Compress.Zstd.compress(input) : expect zlib.compress(input)
 
             plain[44] = scheme
-            deref cast(*u64, (plain.buffer + 88)) = compressed.count
+            Slice.storeAt(plain, 88, cast(u64, compressed.count))
             var rebuilt: ConcatBuffer
             rebuilt.addBytes(plain[until dataOffset])
             rebuilt.addBytes(compressed.toSlice())
@@ -400,7 +401,7 @@ func ktx2Roundtrip(source: Image)->Image
             {
                 let decoded = expect Image.decode("compressed.ktx2", nnBytes(rebuilt.toSlice()))
                 assertImage(decoded, 32, 32, .RGBA8)
-                Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.byteCount) == 0)
+                Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
             }
         }
     }
@@ -421,7 +422,7 @@ func ktx2Roundtrip(source: Image)->Image
 
     encoded.makeLinear()
     var bytes = unwrap encoded.toSlice()
-    deref cast(*u32, bytes.buffer + 20) = 400_000_000
+    Slice.storeAt(bytes, 20, cast(u32, 400_000_000))
 
     var image:        Image
     var errorOutcome: Swag.Error
@@ -448,8 +449,8 @@ func ktx2Roundtrip(source: Image)->Image
     encoded.makeLinear()
     var bytes     = unwrap encoded.toSlice()
     let kvdOffset = cast(u32, bytes.count)
-    deref cast(*u32, bytes.buffer + 56) = kvdOffset
-    deref cast(*u32, bytes.buffer + 60) = 20
+    Slice.storeAt(bytes, 56, cast(u32, kvdOffset))
+    Slice.storeAt(bytes, 60, cast(u32, 20))
 
     var fixture: ConcatBuffer
     fixture.addBytes(bytes)
@@ -484,14 +485,14 @@ func ktx2Roundtrip(source: Image)->Image
 {
     const Name = "ktx2-rgba-packed-srgb.ktx2"
     var fixture  = expect File.readAllBytes(getTestFixturePath(Name))
-    let metadata = deref cast(*const u32, fixture.storage() + 56)
-    let entry    = cast(*u32, fixture.storage() + metadata)
-    let suffix   = metadata + 4 + deref entry - 1
+    let metadata = Slice.loadAt!{u32}(fixture.toSlice(), 56)
+    let length   = Slice.loadAt!{u32}(fixture.toSlice(), metadata)
+    let suffix   = metadata + 4 + length - 1
     fixture[suffix] = 'x'
     requireError(try Image.decode(Name, fixture.toSlice()))
 
     // The original padding still keeps the next metadata entry aligned.
-    deref entry -= 1
+    Slice.storeAt(fixture.toSlice(), metadata, length - 1)
     let image = expect Image.decode(Name, fixture.toSlice())
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 6821568150130671602_u64)
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 // Test-only mirrors of the private ICO on-disk structures.
@@ -73,6 +74,7 @@ func buildIco(width, height: s32, bitCount: u16, clrUsed: u32, dibBody: [..] con
 }
 
 func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
+    where waits
 {
     var dec: Ico.Decoder
     let itf: IImageDecoder = ref dec
@@ -124,12 +126,12 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 40_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[7] == 80_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 40_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[7] == 80_u8)
 }
 
 // Legacy 32-bit icons leave alpha at zero and use the AND mask instead.
@@ -155,8 +157,8 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let buf = buildIco(2, 1, 32, 0, nnBytes(body.toSlice()))
     let img = expect decodeIco(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
-    Swag.require(img.pixels.buffer[7] == 0_u8)
+    Swag.require(img.pixels[3] == 255_u8)
+    Swag.require(img.pixels[7] == 0_u8)
 }
 
 // A non-zero 32-bit alpha channel takes precedence over the legacy AND mask.
@@ -182,8 +184,8 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let buf = buildIco(2, 1, 32, 0, nnBytes(body.toSlice()))
     let img = expect decodeIco(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[3] == 128_u8)
-    Swag.require(img.pixels.buffer[7] == 0_u8)
+    Swag.require(img.pixels[3] == 128_u8)
+    Swag.require(img.pixels[7] == 0_u8)
 }
 
 // Decode a 2x2 24-bit icon, applying the AND mask as alpha.
@@ -223,14 +225,14 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let img = expect decodeIco(nnBytes(buf.toSlice()))
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)     // opaque
-    Swag.require(img.pixels.buffer[4] == 40_u8)
-    Swag.require(img.pixels.buffer[5] == 50_u8)
-    Swag.require(img.pixels.buffer[6] == 60_u8)
-    Swag.require(img.pixels.buffer[7] == 0_u8)     // transparent via AND mask
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 255_u8)     // opaque
+    Swag.require(img.pixels[4] == 40_u8)
+    Swag.require(img.pixels[5] == 50_u8)
+    Swag.require(img.pixels[6] == 60_u8)
+    Swag.require(img.pixels[7] == 0_u8)     // transparent via AND mask
 }
 
 // Odd-width indexed, BGR and legacy BGRA rows apply the AND mask across vector blocks and pixel tails.
@@ -292,7 +294,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         body.makeLinear()
         let file   = buildIco(Width, Height, bitCount, paletteCount, nnBytes(body.toSlice()))
         let image  = expect decodeIco(nnBytes(file.toSlice()))
-        let pixels = image.pixels.storage()
+        let pixels = image.pixels.toSlice()
         for y in Height
         {
             for x in Width
@@ -373,12 +375,12 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let img = expect decodeIco(nnBytes(buf.toSlice()))
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
-    Swag.require(img.pixels.buffer[4] == 40_u8)
-    Swag.require(img.pixels.buffer[6] == 60_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 255_u8)
+    Swag.require(img.pixels[4] == 40_u8)
+    Swag.require(img.pixels[6] == 60_u8)
 }
 
 // Decode a 2x1 1-bit indexed icon.
@@ -410,11 +412,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let buf = buildIco(2, 1, 1, 2, nnBytes(body.toSlice()))
     let img = expect decodeIco(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 7_u8)
-    Swag.require(img.pixels.buffer[1] == 8_u8)
-    Swag.require(img.pixels.buffer[2] == 9_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
-    Swag.require(img.pixels.buffer[4] == 0_u8)     // idx 0 color
+    Swag.require(img.pixels[0] == 7_u8)
+    Swag.require(img.pixels[1] == 8_u8)
+    Swag.require(img.pixels[2] == 9_u8)
+    Swag.require(img.pixels[3] == 255_u8)
+    Swag.require(img.pixels[4] == 0_u8)     // idx 0 color
 }
 
 // With multiple entries, the decoder picks the largest image.
@@ -493,8 +495,8 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     Swag.require(img.width == 2)
     Swag.require(img.height == 2)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 200_u8)
-    Swag.require(img.pixels.buffer[3] == 203_u8)
+    Swag.require(img.pixels[0] == 200_u8)
+    Swag.require(img.pixels[3] == 203_u8)
 }
 
 // A PNG-compressed icon entry is delegated to the PNG decoder.
@@ -502,7 +504,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     var src = Image.create(3, 2, .RGBA8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 11_u8
     srcBuf[1] = 22_u8
     srcBuf[2] = 33_u8
@@ -534,8 +536,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     Swag.require(img.height == 2)
 
     var mismatched = cb.toArray()
-    let entry      = cast(*IcoEntry, mismatched.storage() + #sizeof(IcoDir))
-    entry.width = 4
+    mismatched[#sizeof(IcoDir)] = 4     // The width of the first directory entry.
     requireError(try decodeIco(nnBytes(mismatched.toSlice())))
 
     requireError(try Image.decode("png-dimension-mismatch.ico", nnBytes(mismatched.toSlice())), Errors.InvalidFormatError)
@@ -572,8 +573,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         body.addNative(0_u8)
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
-    let entry = cast(*IcoEntry, bytes.storage() + #sizeof(IcoDir))
-    entry.width = 2
+    bytes[#sizeof(IcoDir)] = 2     // The width of the first directory entry.
 
     requireError(try decodeIco(nnBytes(bytes.toSlice())))
 
@@ -589,8 +589,8 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         body.addNative(0_u8)
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
-    let dib   = cast(*IcoDib, bytes.storage() + #sizeof(IcoDir) + #sizeof(IcoEntry))
-    dib.planes = 2
+    // The planes of the DIB header follow its size, width and height.
+    Slice.storeAt(bytes.toSlice(), #sizeof(IcoDir) + #sizeof(IcoEntry) + 12, 2_u16)
 
     requireError(try decodeIco(nnBytes(bytes.toSlice())))
 }
@@ -624,7 +624,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     var src = Image.create(2, 2, .BGRA8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0]  = 10_u8
     srcBuf[1]  = 20_u8
     srcBuf[2]  = 30_u8
@@ -637,18 +637,18 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 128_u8)
-    Swag.require(img.pixels.buffer[12] == 200_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 128_u8)
+    Swag.require(img.pixels[12] == 200_u8)
 }
 
 // Encode a BGR8 image: alpha is filled opaque.
 #test
 {
     var src    = Image.create(1, 1, .BGR8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 10_u8
     srcBuf[1] = 20_u8
     srcBuf[2] = 30_u8
@@ -657,17 +657,17 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let img = expect decodeIco(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 255_u8)
 }
 
 // Encode an RGBA8 image: channels are swapped to BGRA on disk.
 #test
 {
     var src    = Image.create(1, 1, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 30_u8     // R
     srcBuf[1] = 20_u8     // G
     srcBuf[2] = 10_u8     // B
@@ -677,10 +677,10 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let img = expect decodeIco(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)     // B
-    Swag.require(img.pixels.buffer[1] == 20_u8)     // G
-    Swag.require(img.pixels.buffer[2] == 30_u8)     // R
-    Swag.require(img.pixels.buffer[3] == 99_u8)     // A
+    Swag.require(img.pixels[0] == 10_u8)     // B
+    Swag.require(img.pixels[1] == 20_u8)     // G
+    Swag.require(img.pixels[2] == 30_u8)     // R
+    Swag.require(img.pixels[3] == 99_u8)     // A
 }
 
 // Mixed layouts and odd rows keep their exact DIB bytes in a multi-image icon.
@@ -717,20 +717,19 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         let xorSize   = count * 4
         let andSize   = ((cast(u64, image.width) + 31) / 32) * 4 * cast(u64, image.height)
         let entrySize = HeaderSize + xorSize + andSize
-        let entry     = bytes.storage() + DirectorySize + i * EntrySize
-        let directory = cast([*] const u32, entry + 8)
+        let entry = bytes.toSlice()[DirectorySize + i * EntrySize until bytes.count]
         Swag.require(entry[0] == image.width and entry[1] == image.height)
-        Swag.require(directory[0] == entrySize and directory[1] == offset)
+        Swag.require(Slice.loadAt!{u32}(entry, 8) == entrySize and Slice.loadAt!{u32}(entry, 12) == offset)
         Swag.require(offset + entrySize <= bytes.count)
 
         let bgr  = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
         let red  = bgr ? 2 : 0
         let blue = 2 - red
-        let xor  = bytes.storage() + offset + HeaderSize
+        let xor = bytes.toSlice()[offset + HeaderSize until bytes.count]
         for pixel in count
         {
-            let src = image.pixels.storage() + pixel * image.bytesPerPixel
-            let dst = xor + pixel * 4
+            let src = image.pixels.toSlice()[pixel * image.bytesPerPixel until image.pixels.count]
+            let dst = xor[pixel * 4 until xor.count]
             Swag.require(dst[0] == src[blue] and dst[1] == src[1] and dst[2] == src[red])
             Swag.require(dst[3] == (image.bytesPerPixel == 4 ? src[3] : 255))
         }
@@ -762,7 +761,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     defer discard catch File.delete(path.toString())
     var src = Image.create(4, 4, .BGRA8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 77_u8
     srcBuf[1] = 88_u8
     srcBuf[2] = 99_u8
@@ -774,9 +773,9 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     Swag.require(img.height == 4)
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 77_u8)
-    Swag.require(img.pixels.buffer[1] == 88_u8)
-    Swag.require(img.pixels.buffer[2] == 99_u8)
+    Swag.require(img.pixels[0] == 77_u8)
+    Swag.require(img.pixels[1] == 88_u8)
+    Swag.require(img.pixels[2] == 99_u8)
 }
 
 // An icon can carry several sizes; the decoder picks the largest of them back.
@@ -784,11 +783,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     var small = Image.create(4, 4, .BGRA8)
     small.clear()
-    small.pixels.storage()[0] = 11_u8
+    small.pixels[0] = 11_u8
 
     var large = Image.create(8, 8, .BGRA8)
     large.clear()
-    large.pixels.storage()[0] = 22_u8
+    large.pixels[0] = 22_u8
 
     let entries: [2] Image = [small, large]
 
@@ -797,7 +796,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let img = expect decodeIco(nnBytes(cb.toSlice()))
     Swag.require(img.width == 8)
     Swag.require(img.height == 8)
-    Swag.require(img.pixels.storage()[0] == 22_u8)
+    Swag.require(img.pixels[0] == 22_u8)
 }
 
 // Every entry keeps its own offset, so a later one is still readable on its own.
@@ -848,10 +847,10 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 #test
 {
     var source = Image.create(1, 1, .RGBA8, alphaMode: .Premultiplied)
-    source.pixels.storage()[0] = 64_u8
-    source.pixels.storage()[1] = 0_u8
-    source.pixels.storage()[2] = 0_u8
-    source.pixels.storage()[3] = 128_u8
+    source.pixels[0] = 64_u8
+    source.pixels[1] = 0_u8
+    source.pixels[2] = 0_u8
+    source.pixels[3] = 128_u8
     let entries: [1] Image = [source]
 
     let encoded = expect Ico.encodeAll(entries)
@@ -865,12 +864,12 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     for format in [PixelFormat.RGBA8, .BGRA8]
     {
-        let source = Image.create(256, 256, format, alphaMode: .Premultiplied)
+        var source = Image.create(256, 256, format, alphaMode: .Premultiplied)
         for alpha in 256
         {
             for sample in 256
             {
-                let p = source.pixels.storage() + (alpha * 256 + sample) * 4
+                let p = source.pixels.toSlice()[(alpha * 256 + sample) * 4 until source.pixels.count]
                 p[0] = cast(u8, sample)
                 p[1] = cast(u8, 255 - sample)
                 p[2] = cast #wrap(u8, sample * 73)
@@ -883,13 +882,13 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         var encoded  = expect Ico.encodeAll(entries)
         let bytes    = encoded.moveToArray()
         Swag.require(bytes.count == 270398)
-        let output = bytes.storage() + 62
+        let output = bytes.toSlice()[62 until bytes.count]
         let first  = format == .BGRA8 ? 0 : 2
         let last   = 2 - first
         for index in 256 * 256
         {
-            let actual        = output + index * 4
-            let expectedPixel = expected.pixels.storage() + index * 4
+            let actual = output[index * 4 until output.count]
+            let expectedPixel = expected.pixels.toSlice()[index * 4 until expected.pixels.count]
             Swag.require(actual[0] == expectedPixel[first] and
                          actual[1] == expectedPixel[1] and
                          actual[2] == expectedPixel[last] and
@@ -907,11 +906,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     small.clear()
     var large = Image.create(16, 16, .BGRA8)
     large.clear()
-    large.pixels.storage()[2] = 77_u8
+    large.pixels[2] = 77_u8
 
     let entries: [2] Image = [small, large]
     expect Ico.save(path.toString(), entries)
     let img = expect Image.load(path.toString())
     Swag.require(img.width == 16)
-    Swag.require(img.pixels.storage()[2] == 77_u8)
+    Swag.require(img.pixels[2] == 77_u8)
 }

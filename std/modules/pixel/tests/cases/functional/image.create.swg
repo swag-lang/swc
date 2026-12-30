@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -39,15 +40,13 @@ using Swag, Core
 {
     let tooShort: [3] u8 = [1, 2, 3]
     let tooLong:  [5] u8 = [1, 2, 3, 4, 5]
-    let shortPointer     = ref tooShort
-    let longPointer      = ref tooLong
-    let rejectedShort    = Swag.catchPanic(func|shortPointer|()
+    let rejectedShort    = Swag.catchPanic(func|tooShort|()
     {
-        discard Image.create(1, 1, .RGBA8, Swag.makeSlice((deref shortPointer).buffer, 3))
+        discard Image.create(1, 1, .RGBA8, tooShort)
     })
-    let rejectedLong = Swag.catchPanic(func|longPointer|()
+    let rejectedLong = Swag.catchPanic(func|tooLong|()
     {
-        discard Image.create(1, 1, .RGBA8, Swag.makeSlice((deref longPointer).buffer, 5))
+        discard Image.create(1, 1, .RGBA8, tooLong)
     })
     Swag.require(rejectedShort.raised and rejectedLong.raised)
 }

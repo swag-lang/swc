@@ -1,15 +1,16 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
 
-func setRlaWord(data: [*] u8, value: u16)
+func setRlaWord(data: [..] u8, value: u16)
 {
-    cast([*] u16, data)[0] = Math.nativeToBigEndian(value)
+    Slice.storeAt(data, 0, cast(u16, Math.nativeToBigEndian(value)))
 }
 
-func setRlaOffset(data: [*] u8, value: u32)
+func setRlaOffset(data: [..] u8, value: u32)
 {
-    cast([*] u32, data)[0] = Math.nativeToBigEndian(value)
+    Slice.storeAt(data, 0, cast(u32, Math.nativeToBigEndian(value)))
 }
 
 func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, matteDepth: u16)->Array!{u8}
@@ -17,22 +18,22 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
     const HeaderSize = 740
     var buffer: Array!{u8}
     buffer.resize(HeaderSize + cast(u64, height) * 4)
-    let header = buffer.storage()
-    setRlaWord(header + 2, width - 1)
-    setRlaWord(header + 6, height - 1)
+    let header = buffer.toSlice()
+    setRlaWord(header[2 until header.count], width - 1)
+    setRlaWord(header[6 until header.count], height - 1)
 
     // The active window can be offset or extend outside the full window.
-    setRlaWord(header + 8, 0xFFFE)
-    setRlaWord(header + 10, width - 1 - 2)
-    setRlaWord(header + 14, height - 1)
-    setRlaWord(header + 18, depth == 32 ? 4 : 0)
-    setRlaWord(header + 20, colors)
-    setRlaWord(header + 22, matte)
-    setRlaWord(header + 26, 0xFFFE)
-    setRlaWord(header + 658, depth)
-    setRlaWord(header + 660, matteDepth == 32 ? 4 : 0)
-    setRlaWord(header + 662, matteDepth)
-    setRlaOffset(header + HeaderSize, cast(u32, buffer.count))
+    setRlaWord(header[8 until header.count], 0xFFFE)
+    setRlaWord(header[10 until header.count], width - 1 - 2)
+    setRlaWord(header[14 until header.count], height - 1)
+    setRlaWord(header[18 until header.count], depth == 32 ? 4 : 0)
+    setRlaWord(header[20 until header.count], colors)
+    setRlaWord(header[22 until header.count], matte)
+    setRlaWord(header[26 until header.count], 0xFFFE)
+    setRlaWord(header[658 until header.count], depth)
+    setRlaWord(header[660 until header.count], matteDepth == 32 ? 4 : 0)
+    setRlaWord(header[662 until header.count], matteDepth)
+    setRlaOffset(header[HeaderSize until header.count], cast(u32, buffer.count))
     buffer.add(raster)
     return #move buffer
 }
@@ -46,8 +47,8 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
 
     // The active window has its own row addresses, independent of physical order.
     let top = cast(u32, 740 + 8 + 20)
-    setRlaOffset(data.storage() + 740, top)
-    setRlaOffset(data.storage() + 744, 740 + 8)
+    setRlaOffset(data.toSlice()[740 until data.count], top)
+    setRlaOffset(data.toSlice()[744 until data.count], 740 + 8)
 
     requireError(try Image.decode("window.RLA", data.toSlice()), InvalidFormatError)
 
@@ -75,7 +76,7 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
     let image = expect Image.decode("mixed.rla", data.toSlice())
     Swag.require(image.width == 3 and image.height == 1 and image.pixelFormat == .GrayAlpha16)
     const Expected: [6] u16 = [577, 0, 32800, 32896, 65535, 65535]
-    let samples = cast([*] const u16, image.pixels.storage())
+    let samples = pixelValues!{u16}(image.pixels.toSlice())
     for i in Expected.count
     {
         Swag.require(samples[i] == Expected[i])
@@ -92,7 +93,7 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
     let data  = makeRla(Raster, 3, 1, 3, 0, 32, 0)
     let image = expect Image.decode("float.rla", data.toSlice())
     Swag.require(image.pixelFormat == .RGBF32)
-    let samples = cast([*] const f32, image.pixels.storage())
+    let samples = pixelValues!{f32}(image.pixels.toSlice())
     const Expected: [9] f32 = [1, 0.5, 2, -2, 1, 0, 4, -1, 1.5]
     for i in Expected.count
     {
@@ -108,9 +109,9 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
     data[746] = 3
     requireError(try Image.decode("long-run.rla", data.toSlice()), InvalidFormatError)
 
-    setRlaOffset(data.storage() + 740, 743)
+    setRlaOffset(data.toSlice()[740 until data.count], 743)
     requireError(try Image.decode("offset.rla", data.toSlice()), InvalidFormatError)
 
-    setRlaWord(data.storage() + 612, 1)
+    setRlaWord(data.toSlice()[612 until data.count], 1)
     requireError(try Image.decode("field.rla", data.toSlice()), UnsupportedFormatError)
 }

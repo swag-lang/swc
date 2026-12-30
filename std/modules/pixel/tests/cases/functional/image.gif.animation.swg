@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -14,7 +15,7 @@ func animationFrame(squareX: s32, square: Color)->Image
             let inside = x >= squareX and x < squareX + 8 and y >= 10 and y < 18
             let color  = inside ? square : Color.fromArgb(255, 20, 90, 160)
             let at     = cast(u64, (29 - y) * result.rowStride + x * 4)
-            let pixels = result.pixels.storage()
+            let pixels = result.pixels.toSlice()
             pixels[at]     = color.b
             pixels[at + 1] = color.g
             pixels[at + 2] = color.r
@@ -106,7 +107,7 @@ func gifQualityFrame(textShift: s32)->Image
 
             // Blend a light foreground over the gradient using the measured coverage.
             let at     = cast(u64, (Height - 1 - y) * result.rowStride + x * 3)
-            let pixels = result.pixels.storage()
+            let pixels = result.pixels.toSlice()
             pixels[at]     = cast(u8, (red * cast(s32, 16 - covered) + 255 * cast(s32, covered) + 8) / 16)
             pixels[at + 1] = cast(u8, (green * cast(s32, 16 - covered) + 250 * cast(s32, covered) + 8) / 16)
             pixels[at + 2] = cast(u8, (blue * cast(s32, 16 - covered) + 245 * cast(s32, covered) + 8) / 16)
@@ -263,7 +264,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     expect writer.end()
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count > 13)
-    Swag.require(Memory.compare(bytes.storage(), "GIF89a".buffer, 6) == 0)
+    Swag.require(Slice.equals(bytes.toSlice()[0 until 6], Slice.asBytes("GIF89a")[0 until 6]))
     Swag.require(bytes[bytes.count - 1] == 0x3B)
 }
 
@@ -326,7 +327,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     requireError(try writer.addFrame(frame, 100_000))
 
     var truncated = Image.create(1, 1, .RGB8)
-    truncated.pixels.count = 0
+    truncated.pixels.clear()
     requireError(try writer.addFrame(truncated, 100_000))
 
     let valid = Image.create(1, 1, .RGB8)
@@ -350,7 +351,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 #test
 {
     var frame  = Image.create(32, 16, .RGB8)
-    let pixels = frame.pixels.storage()
+    let pixels = frame.pixels.toSlice()
     for y in frame.height
     {
         for x in frame.width
@@ -380,7 +381,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     let plainBytes  = expect File.readAllBytes(plainPath)
     let ditherBytes = expect File.readAllBytes(ditherPath)
     Swag.require(plainBytes.count != ditherBytes.count or
-                 Memory.compare(plainBytes.storage(), ditherBytes.storage(), plainBytes.count) != 0)
+                 not Slice.equals(plainBytes.toSlice()[0 until plainBytes.count], ditherBytes.toSlice()[0 until plainBytes.count]))
     let decoded = expect Image.decode("dithered.gif", ditherBytes.toSlice())
     Swag.require(Hash.Crc32.compute(decoded.pixels.toSlice()) == 148715985_u32)
 }
@@ -437,11 +438,11 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     bgra.fill(baseColor)
     rgba.fill(baseColor)
     bgr.fill(baseColor)
-    let rgbaTail = rgba.pixels.storage() + 16 * 4
+    let rgbaTail = rgba.pixels.toSlice()[16 * 4 until rgba.pixels.count]
     rgbaTail[0] = changeColor.r
     rgbaTail[1] = changeColor.g
     rgbaTail[2] = changeColor.b
-    let bgrFirst = bgr.pixels.storage() + 2 * bgr.rowStride
+    let bgrFirst = bgr.pixels.toSlice()[2 * bgr.rowStride until bgr.pixels.count]
     bgrFirst[0] = changeColor.b
     bgrFirst[1] = changeColor.g
     bgrFirst[2] = changeColor.r
@@ -473,7 +474,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     for frame in 2
     {
         frames[frame] = Image.create(Width, Height, .RGB8)
-        var pixels = frames[frame].pixels.storage()
+        var pixels = frames[frame].pixels.toSlice()
         for y in Height
         {
             for x in Width
@@ -482,7 +483,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
                 pixels[0] = color == 38 ? 0 : cast #wrap(u8, color * 101)
                 pixels[1] = color == 38 ? 0 : cast #wrap(u8, color * 181 + 11)
                 pixels[2] = color == 38 ? 0 : cast #wrap(u8, color * 251 + 17)
-                pixels    += 3
+                pixels = pixels[3 until pixels.count]
             }
         }
     }
@@ -518,7 +519,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     var writer  = expect Gif.AnimationWriter.create(path, source.width, source.height)
     expect writer.addFrame(source, 100_000)
 
-    let changed = source.pixels.storage() + 8 * source.rowStride + 11 * 4
+    let changed = source.pixels.toSlice()[8 * source.rowStride + 11 * 4 until source.pixels.count]
     changed[0] = 213
     let updated = source
     expect writer.addFrame(source, 100_000)

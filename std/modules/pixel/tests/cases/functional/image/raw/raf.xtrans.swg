@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -17,9 +18,9 @@ func xtransSample(x, y: u32)->u16
 // Declares the storage of the samples that end `file`.
 func describeXTransSamples(file: *Array!{u8}, bits: u32)
 {
-    let fields = file.storage() + XTransTiffOffset + 28 + 8
-    cast([*] u32, fields + 2 * 12)[0] = bits
-    cast([*] u32, fields + 4 * 12)[0] = cast(u32, file.count - XTransSensorOffset)
+    let fields = file.toSlice()[XTransTiffOffset + 28 + 8 until file.count]
+    Slice.storeAt(fields, 2 * 12, cast(u32, bits))
+    Slice.storeAt(fields, 4 * 12, cast(u32, cast(u32, file.count - XTransSensorOffset)))
 
     // The header stores the length of the whole sensor section in big-endian order.
     let length = cast(u32, file.count - XTransTiffOffset)
@@ -131,7 +132,7 @@ func requireXTransSamples(sensor: *const Raw.FujifilmSensor, mask: u16)
     gray.add(packed.toSlice())
     describeXTransSamples(ref gray, 14)
     let image = expect Image.decode("gray.raf", gray.toSlice())
-    let start = image.pixels.storage() + cast(u64, image.rowStride)
+    let start = image.pixels.toSlice()[cast(u64, image.rowStride) until image.pixels.count]
     var last: u8
     for x in cast(u64, image.width)
     {

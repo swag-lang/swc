@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // The last iterations of a loop that only stores, done by a step that works again on some elements.
 
 #test

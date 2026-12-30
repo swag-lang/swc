@@ -120,8 +120,8 @@ impl SourceProgram
             if options.command == .Audit and not .writer.errorCount
             {
                 var audit: SafetyAudit
-                audit.read(ref .set, .writer)
-                audit.write(.writer, .watch.elapsedMicroseconds())
+                audit.read(ref .set, .writer, .home)
+                audit.write(.writer, .watch.elapsedMicroseconds(), not .home.isEmpty())
             }
 
             return

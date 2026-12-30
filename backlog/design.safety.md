@@ -862,9 +862,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
-  | `video` | 113 of 316 | 154 of 202 |
+  | `video` | 113 of 316 | 152 of 202 |
   | `gui` | 210 of 281 | 335 of 360 |
-  | `compiler` | 539 of 540 | 387 of 389 |
+  | `compiler` | 539 of 540 | 365 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1243,11 +1243,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #feature #test #safety #compiler #tooling
 - Evidence: `swc audit --os` inventories active sources for the selected target and checks for strict
   safety in each file's global attributes. The default uses Build mode. The `--include-tests` audit
-  includes module tests and reads their conditional code in Test mode. The call count for `NeedsTrust`
+  includes module tests and reads their conditional code in Test mode. Module audits report the
+  strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
   matches names within the audited source set. Resolved calls across module boundaries and the
   application's full import graph are still outside the inventory.
-- Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
-  application's actual imports, include legacy allocator implementations and other trust boundaries, and
+- Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.
 - Done when: the inventory accounts for the complete trust boundary of each shipped application and

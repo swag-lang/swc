@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Mistakes that the values of a function prove, and programs near them that are right.

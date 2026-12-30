@@ -662,14 +662,28 @@ public impl Json
         }
 
         .zapBlanks()
-        switch .peekByte()
+        let opening = .peekByte()
+        if opening == '{' or opening == '['
         {
-        case '"':      try .readString(null)
-        case '{', '[': try .skipContainer(.peekByte(), depth + 1)
-        case 't':      try .readLiteral("true")
-        case 'f':      try .readLiteral("false")
-        case 'n':      try .readLiteral("null")
-        default:       try .skipNumber()
+            try .skipContainer(opening, depth + 1)
+        }
+        else
+        {
+            try .skipScalar(opening)
+        }
+    }
+
+    // Skips a scalar value from its opening byte.
+    internal mtd skipScalar(opening: u8) fail
+        where ends .stringRanges
+    {
+        switch opening
+        {
+        case '"': try .readString(null)
+        case 't': try .readLiteral("true")
+        case 'f': try .readLiteral("false")
+        case 'n': try .readLiteral("null")
+        default:  try .skipNumber()
         }
     }
 

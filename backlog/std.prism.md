@@ -1423,7 +1423,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 
 - Tags: #optim #memory #rendering #3d
 - Evidence: one minute after opening, a level of about two million instance slots and 0.85 million traced instances
-  takes about 7 GB of private memory in Swag Scope on an integrated GPU, which shares the memory of the machine.
+  takes about 7 GB of private memory in Swag Scope, on a laptop with 14 GB and a GeForce RTX 4050 of 6 GB.
 - Next: the largest blocks left, each named by the stack of its allocation:
   - The draw records on the GPU, 279 MB: 144 bytes for each instance slot. Derive the normal matrix in the shader, or
     page the table so that empty and distant slots cost nothing.
@@ -1434,11 +1434,31 @@ window samples the scene texture directly. Headless callers can request CPU read
   - The indirect draws of the virtual shadow slots, 130 MB, and their table, about 45 MB in each frame slot: they hold
     room for every caster of a group in every slot of that group.
   - The scratch memory of the top level acceleration structure, 65 MB, kept between two builds. Release it once the
-    instances stay still.
+    instances stay still. A change that does so passes its tests, but waits for std.prism.209: one of its three trials
+    lost the device.
   - `RenderWorld.localBoxes`, 45 MB, which equals the box of the mesh for every instance without a deformation.
   - The staging memory of the first upload, about 280 MB for a short time: write directly to device memory that the
-    host can map, as integrated GPUs offer.
+    host can map. This can only help a GPU that shares all its memory with the host, and none was measured.
 - Done when: each block above is reduced, or its size is justified by a measure of the frame time.
+
+### std.prism.209 — Explain the device losses and the giant buffer on a very large Unreal level
+
+- Tags: #bug #investigate #flaky #gpu #3d
+- Evidence: on 2026-12-30, on Windows with a GeForce RTX 4050 Laptop GPU and driver 32.0.15.5599, Swag Scope lost the
+  Vulkan device three times while it showed a level of about two million instance slots, each time with an error 153 of
+  `nvlddmkm` in the system log.
+- Evidence: the last loss came 53 s after the start, at frame request 192. `vkQueueSubmit2` returned the error on a
+  list of one command, and every earlier submission was reported complete. Each frame of the report submits a group of
+  about 85,000 commands, from the G-buffer to the readback of the virtual shadows.
+- Evidence: the first two losses precede the changes of that afternoon to the memory of Prism. The third had an
+  unpublished change that releases idle build scratch memory, which is not excluded as its cause.
+- Evidence: in another trial, 29 s after the start, one storage buffer of 1125 MB was created in device memory, then
+  the application released its scene and stayed at 1 GB. No device loss was reported. The two next trials did not do it.
+  1125 MB is 750 MB grown by half, as `GpuCullBuffer.grownWords` does, or 1000 MB grown by an eighth, as
+  `reservedTableRecords` does.
+- Next: name the buffer with a check on its size where it is created, and time the group of 85,000 commands on the GPU
+  against the limit after which Windows resets a driver.
+- Done when: the cause of each is known, and repeated openings of such a level keep the device and bounded buffers.
 
 ## Previous entry identifiers
 

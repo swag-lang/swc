@@ -687,7 +687,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        Swag.require(renderer.rayScene.instances.count == 6)
+        Swag.require(renderer.rayScene.placedCount() == 6)
         Swag.require(renderer.rayScene.frame.hasTop() == hardwareBvh,
                      "probe GI follows the selected BVH traversal path")
         var tracedProbes, readTop: bool

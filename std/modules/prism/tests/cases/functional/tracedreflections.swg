@@ -283,6 +283,42 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     }
 }
 
+// A top level larger than one batch of records receives every record at its own place, in leaf order.
+#test
+{
+    const Count = 8192 + 40
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    let rays = ref renderer.rayScene
+    var world: RenderWorld
+    let scene = screenCube()
+    world.extract(ref scene)
+    for index in cast(u32, world.slotCount()) until Count
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, index % 97) * 3, cast(f32, index / 97) * 3, 0}))
+    }
+
+    rays.place(ref world)
+    var structures: RayTracingScene
+    defer structures.release(gpu)
+    expect structures.build(gpu, rays)
+    expect structures.prepareFrame(gpu, rays)
+    Swag.require(structures.placed == Count and rays.placedCount() == Count)
+    let bytes   = device.contents[structures.instanceBuffer.id - 1].toSlice()
+    let records = cast([*] const AccelerationInstance, bytes.buffer)
+    for index in Count
+    {
+        let row = rays.ordered[index].toWorld[1]
+        Swag.require((records[index].customIndexMask & 0xFFFFFF) == index)
+        Swag.require(records[index].transform[3] == rays.ordered[index].toWorld[0].w and records[index].transform[7] == row.w)
+    }
+}
+
 // Probe and reflection updates share the persistent radiance cache with graph-ordered writes.
 #test
 {

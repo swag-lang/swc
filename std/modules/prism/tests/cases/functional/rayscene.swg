@@ -302,7 +302,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {})
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 3 and renderer.rayScene.frame.counts[0] == 36)
+    Swag.require(renderer.rayScene.placedCount() == 3 and renderer.rayScene.frame.counts[0] == 36)
     let revision = renderer.rayScene.instanceRevision
     let placementHash = renderer.rayScene.probePlacementHash()
     let begin    = device.bufferWrites.count
@@ -353,13 +353,13 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     world.remove(first)
     other.remove(second)
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 2 and renderer.rayScene.frame.counts[0] == 24)
-    Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 5)
+    Swag.require(renderer.rayScene.placedCount() == 2 and renderer.rayScene.frame.counts[0] == 24)
+    Swag.require(renderer.rayScene.placedInstance(1).toWorld[0].w == 5)
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 2 and renderer.rayScene.instances[1].toWorld[0].w == 2)
+    Swag.require(renderer.rayScene.placedCount() == 2 and renderer.rayScene.placedInstance(1).toWorld[0].w == 2)
     other.setTransform(first, Matrix4x4.createTranslation({9, 0, 0}))
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
+    Swag.require(renderer.rayScene.placedInstance(1).toWorld[0].w == 9)
     let rays = ref renderer.rayScene
     let moved = rays.probePlacementHash()
     Swag.require(moved != placementHash)
@@ -704,14 +704,18 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
         rays.place(world)
         fresh.preparedPlacement = 0
         fresh.place(world)
-        Swag.require(rays.instances.count == fresh.instances.count and rays.instanceBoxes.count == fresh.instanceBoxes.count)
+        Swag.require(rays.placedCount() == fresh.placedCount() and rays.ordered.count == fresh.ordered.count)
         Swag.require(rays.probePlacementHash() == fresh.probePlacementHash())
-        let count = rays.instances.count
-        Swag.require(Memory.compare(rays.instances.toSlice().buffer, fresh.instances.toSlice().buffer, count * #sizeof(TracedInstance)) == 0)
+        let count = rays.placedCount()
+        for index in count
+        {
+            Swag.require(Memory.bytesEqual(rays.placedInstance(index), fresh.placedInstance(index)))
+        }
+
         Swag.require(Memory.compare(rays.instanceBoxes.toSlice().buffer, fresh.instanceBoxes.toSlice().buffer, count * #sizeof(Bounds)) == 0)
         for instance, index in rays.instanceOrder
         {
-            Swag.require(Memory.bytesEqual(ref rays.ordered[index], ref rays.instances[instance]))
+            Swag.require(rays.orderedLocations[instance] == index)
         }
 
         requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)

@@ -873,6 +873,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   analysis for Linux and Windows. Pixel now supplies bounded SIMD views at the stroke calls.
   The Windows printer backend reads the spooler strings at its native boundary before classifying
   the port names in strict code.
+- Evidence: the foreign-call fixture checks each ABI's result diagnostic. System V passes
+  the two-word pair in registers and detects an undeclared source. Windows passes the pair by
+  address and reports that the result could escape the caller's copy. Both targeted checks
+  pass in Release and Release Safe. The Linux corpus passes 475 sources and eight test bodies
+  in both configurations.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
   expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.

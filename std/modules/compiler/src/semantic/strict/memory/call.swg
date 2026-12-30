@@ -6,7 +6,7 @@ using Core
 // What a call does to the places of its caller, as its signature says.
 
 // Tells where a callee keeps something, from the place that is said.
-enum KeptAt: u8
+private enum KeptAt: u8
 {
     Any        // Nothing says it
     Place      // In the place and what it owns
@@ -40,7 +40,7 @@ struct ShownPart
 }
 
 // Holds where an object starts in its region, and the type to read it by.
-struct ObjectStart
+private struct ObjectStart
 {
     first: u64
     type:  TypeId
@@ -381,7 +381,13 @@ impl MemoryChecker
                                  not isMade and
                                  named == shown.count and
                                  .areNumbers(shown.toSlice())
-                .showIn(.regionOf[args[0]], .shiftOf[args[0]], info.returnType, shown.toSlice(), 0)
+                let region = .regionOf[args[0]]
+                let first  = .shiftOf[args[0]]
+                let writesResult = .result != NoValue and first == 0 and
+                                   .graph.find(region) == .graph.find(.result) and
+                                   program.types.plainOf(info.returnType) == program.types.plainOf(.info!.returnType) and
+                                   .types.hasUnion(info.returnType, isTagged: false)
+                .showIn(region, first, info.returnType, shown.toSlice(), 0, writesResult ? at : NoValue)
                 .isOnlyNumbers = false
                 if isMade
                 {
@@ -1779,7 +1785,7 @@ impl MemoryChecker
     }
 
     // Tells what the addresses of a new value show.
-    private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
+    private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32, returnAt = NoValue)
     {
         if depth == 0
         {
@@ -1794,14 +1800,32 @@ impl MemoryChecker
             if word.use != .Owned
             {
                 // Numbers lead to no object: there is none, or a new one that has no view.
-                let shown = .graph.words[index].target
+                let checksStore = returnAt != NoValue and .graph.words[index].use == .View
+                let shown       = checksStore ? .graph.add(.Zero, 0, word.target) : .graph.words[index].target
+                if checksStore
+                {
+                    .graph.regions[shown].isEmpty = true
+                }
+
                 if not .isOnlyNumbers or not .isObject(word.target)
                 {
                     discard .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, true)
                 }
 
-                .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
-                .showBehind(.graph.words[index].target, 0, word.target, sources, 0)
+                let shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
+                if not checksStore
+                {
+                    .graph.words[index].shift = shift
+                }
+
+                .showBehind(shown, 0, word.target, sources, 0)
+                if checksStore
+                {
+                    // Each call can write a different view into the same result.
+                    let target = MemoryPlace{region: region, first: shifted(first, word.offset), size: word.size}
+                    .stores.add(MemoryStore{at: returnAt, target: target, source: shown, first: shift, size: WholeSize, type: word.target, wordRegion: region, wordFirst: .graph.words[index].offset, isCallResult: true})
+                    .joinWord(index, region, shown, shift)
+                }
             }
             else if word.target != Native.Invalid and
                     .types.hasView(word.target) and

@@ -23,9 +23,7 @@ impl TrustedCode
     mtd read(program: *const Program)
         where ends .ranges
     {
-        for ref use in program.attributeUses where use.known != 0 and
-                                                   program.units[use.unit].isStrict and
-                                                   program.names.get(use.known) == "Trusted"
+        for ref use in program.attributeUses where isStrictUse(program, use, "Trusted")
         {
             .ranges.add(rangeOf(program, use))
         }
@@ -61,17 +59,12 @@ func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
 {
     // Read once: a search of all the attributes for each use would cost their square.
     var trusted: HashTable!{u64, bool}
-    for ref use in program.attributeUses where use.known != 0 and
-                                               program.units[use.unit].isStrict and
-                                               program.names.get(use.known) == "Trusted"
+    for ref use in program.attributeUses where isStrictUse(program, use, "Trusted")
     {
         trusted.add(groupKey(use), true)
     }
 
-    for ref use in program.attributeUses where use.known != 0 and
-                                               use.call != 0 and
-                                               program.units[use.unit].isStrict and
-                                               program.names.get(use.known) == "Safety"
+    for ref use in program.attributeUses where use.call != 0 and isStrictUse(program, use, "Safety")
     {
         let tree = program.treeOf(use.unit)
         let list = tree.childList(use.call, Slot.CallExpr.Arguments)
@@ -99,6 +92,12 @@ func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
         let text  = program.units[use.unit].source.slice(what.start, what.length)
         findings.add(StrictFinding{unit: use.unit, start: place.start, length: place.length, id: .StrictErrUntrustedOperation, args: [{"test", String.from(text)}, {}, {}]})
     }
+}
+
+// Returns whether an attribute is the one of the runtime called `name`, in a strict source.
+private func isStrictUse(program: *const Program, use: *const AttributeUse, name: string)->bool
+{
+    return use.known != 0 and program.units[use.unit].isStrict and program.names.get(use.known) == name
 }
 
 // Names the declaration or the block that an attribute marks.

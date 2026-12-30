@@ -405,10 +405,7 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
         var writer: TreeWriter
         writer.write(seed)
         let source = ref writer.b.module
-        Swag.require(verifyModule(source).isValid())
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        discard optimizedLike(source, seed)
         turns    += countForm(source, .Rotate)
         swaps    += countForm(source, .SwapBytes)
         inverted += countForm(source, .AndNot)

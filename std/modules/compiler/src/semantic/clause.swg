@@ -383,6 +383,18 @@ func readGroup(body: *Body, index: u32)
     }
 }
 
+// Returns the rank of the parameter of a function with a name, or `NoValue`.
+private func parameterNamed(program: *const Program, info: *const FunctionInfo, name: NameId)->u32
+{
+    var result = NoValue
+    for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+    {
+        result = i
+    }
+
+    return result
+}
+
 // Finds the group that `ends` names, or leaves zero for a place. Returns false after an error.
 private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)->bool
 {
@@ -401,7 +413,7 @@ private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)-
 
     let info = program.function(index)
     let name = body.nameOf(at)
-    for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+    if parameterNamed(program, info, name) != NoValue
     {
         return true
     }
@@ -597,11 +609,12 @@ private func readPlace(body: *Body, index: u32, node: NodeId, word: string, plac
         type = program.params[info.firstParam].type
 
     case .Identifier:
-        let name = body.nameOf(at)
-        for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+        let name  = body.nameOf(at)
+        let param = parameterNamed(program, info, name)
+        if param != NoValue
         {
-            place.index = i
-            type        = program.params[info.firstParam + i].type
+            place.index = param
+            type        = program.params[info.firstParam + param].type
         }
 
         if type == Native.Invalid

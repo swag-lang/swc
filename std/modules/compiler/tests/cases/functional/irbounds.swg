@@ -239,7 +239,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.ret(entry)
             b.begin(stop)
             b.trap(.Bounds)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             var graph: FlowGraph
             var cfg:   CfgSimplifier
             let code = ref module.functions[0]
@@ -341,7 +341,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.ret(entry)
             b.begin(stop)
             b.trap(.Bounds)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             var graph: FlowGraph
             var cfg:   CfgSimplifier
             let code = ref module.functions[0]
@@ -435,7 +435,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.ret(entry)
             b.begin(stop)
             b.trap(.Bounds)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             var graph: FlowGraph
             var cfg:   CfgSimplifier
             let code = ref module.functions[0]
@@ -1154,7 +1154,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         b.ret(entry)
         b.begin(stop)
         b.trap(.Bounds)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         var graph: FlowGraph
         var cfg:   CfgSimplifier
         let code = ref module.functions[0]

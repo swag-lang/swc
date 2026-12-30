@@ -147,17 +147,10 @@ private impl StoreUpdater
     // Tells whether nothing after the instruction at `from` writes memory before `store`, or changes its address.
     mtd isQuiet(from: u32, store: *const Inst)->bool
     {
-        for i in from + 1 until .at
-        {
-            let inst = ref .body().insts[i]
-            if traits(inst.op) & .Writes or inst.flags & .Vector
-            {
-                return false
-            }
-        }
-
         let address = ref .body().addresses[store.c]
-        return .isSame(address.index, from) and (address.kind != .Value or .isSame(address.base, from))
+        return not .body().hasWrite(from + 1, .at) and
+               .isSame(address.index, from) and
+               (address.kind != .Value or .isSame(address.base, from))
     }
 
     // Tells whether `value` is the same at the store as where the instruction at `since` reads it.

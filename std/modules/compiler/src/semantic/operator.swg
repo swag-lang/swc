@@ -673,6 +673,14 @@ private func vectorBeside(body: *Body, node: NodeId, expected: TypeId)->TypeId
     return other.isValue() and isVector(body.program, other.type) ? other.type : isVector(body.program, expected) ? expected : 0
 }
 
+// Refuses a modifier that only integers accept. It follows the operator of `node`.
+private func rejectModifier(body: *Body, what: string, type: TypeId, node: NodeId)->Operand
+{
+    let program = body.program
+    program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(type)})
+    return Operand.error()
+}
+
 // Returns whether the expected type of an expression decides that of literals between which a condition chooses.
 private func reachesChoice(body: *const Body, node: NodeId)->bool
 {
@@ -781,8 +789,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         {
             let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : "#prom"
             let type = isVector(program, left.type) ? left.type : right.type
-            program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(type)})
-            return Operand.error()
+            return rejectModifier(body, what, type, node)
         }
 
         return applyVector(body, operator, left, right, node, leftNode, rightNode)
@@ -874,10 +881,8 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
                      rightKind == .FloatLiteral
     if modifiers != 0 and isFloating
     {
-        // The modifier follows the operator.
         let what = modifiers & NodeModifier.Wrap != 0 and program.tokenKind(body.unit, body.tree().node(node).token + 1) != .ModifierPromote ? "#wrap" : "#prom"
-        program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(left.type)})
-        return Operand.error()
+        return rejectModifier(body, what, left.type, node)
     }
 
     if isShift
@@ -2003,9 +2008,7 @@ func lowerEquality(program: *Program, index: u32)
     let right = body.builder.newValue(.I64)
     body.builder.target.paramCount = 2
     body.builder.leave(equalValues(ref body, Operand.place(info.receiver, left), Operand.place(info.receiver, right)))
-    body.builder.finish()
-    deref ref program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // Compares two constants kept in the module data, or gives an error when one holds an address.

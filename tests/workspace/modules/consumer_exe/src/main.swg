@@ -160,7 +160,8 @@ func verifyExportAndStaticModules()
     Swag.assert(depSupportCompute(20) == 123)
     var supportReader: DepSupportReader
     supportReader.value = 41
-    Swag.assert(supportReader.read!{s32}() == 42)
+    let supportValue = supportReader.read!{s32}()
+    Swag.assert(supportValue == 42)
     Swag.assert(DepOverloadWnd.create!{DepOverloadWnd}() == null)
     Swag.assert(DepTools.DEP_NAMESPACE_A == 31)
     Swag.assert(DepTools.DEP_NAMESPACE_B == 37)

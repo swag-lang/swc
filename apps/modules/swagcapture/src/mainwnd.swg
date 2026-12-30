@@ -1889,15 +1889,17 @@ impl MainWnd
         }
 
         let metrics = main.themeMetrics()
-        with let delayChoices = StackLayoutCtrl.create(menu, .HorizontalCenter)
-        {
-            .backgroundStyle = .Transparent
-            .spacing         = metrics.menuPopup_SpaceLines
-        }
-
+        var row: *Wnd = menu
         if includeCursor
         {
-            with let cursor = IconButton.create(delayChoices,
+            with let choices = StackLayoutCtrl.create(menu, .Left)
+            {
+                .backgroundStyle = .Transparent
+                .spacing         = metrics.menuPopup_SpaceLines
+            }
+
+            row = choices
+            with let cursor = IconButton.create(row,
                                                 main.icon(.Select, metrics.menuPopup_IconSize),
                                                 {0, 0, 0, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines * 0.75},
                                                 flags: .Toggle)
@@ -1915,40 +1917,23 @@ impl MainWnd
             }
         }
 
-        for choice in CaptureDelays
+        with let delays = ComboBox.create(row, flags: .Segmented)
         {
-            with let delayButton = IconButton.create(delayChoices,
-                                                     main.icon(choice.icon, metrics.menuPopup_IconSize),
-                                                     {0, 0, 0, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines * 0.75},
-                                                     flags: .Radio)
+            .focusPolicy    = .None
+            .segmentContent = .GlyphsAndWords
+            for choice, index in CaptureDelays
             {
-                .preferredSize.x = 0
-                .padding         = metrics.btnIcon_Padding * 0.5
-                .setIconSize(metrics.menuPopup_IconSize, metrics.menuPopup_IconSize)
-                .setText(Format.toString("% s", choice.seconds))
-                .setTextPosition(.Right)
-                .setForm(.RoundedRectangle)
-                .setCheckIndicator(.Frame)
-                .setChecked(choice.seconds == currentDelay)
-                .toolTip = captureDelayName(choice.seconds)
-            }
-
-            delayButton.sigCheckedChanged += func|main, toolbar = delayChoices, id = choice.id|(wnd)
-            {
-                let selected = assume cast(*IconButton, wnd)
-                for child in toolbar.children
+                discard .addItem(Format.toString("% s", choice.seconds), icon: main.icon(choice.icon, metrics.menuPopup_IconSize))
+                if choice.seconds == currentDelay
                 {
-                    if child is IconButton as other where other.flags.has(.Radio)
-                    {
-                        other.setChecked(other == selected)
-                    }
+                    .setSelectedIndex(cast(u32, index), notify: false)
                 }
-
-                main.postCommandEvent(id)
             }
+
+            .sigChanged += func|main|(_, index) { main.postCommandEvent(CaptureDelays[index].id) }
         }
 
-        menu.addWidget(delayChoices, fullWidth: true)
+        menu.addWidget(includeCursor ? row : delays, fullWidth: true)
     }
 
     // Explains which desktop capture keys were unavailable at startup, beside Capture itself.

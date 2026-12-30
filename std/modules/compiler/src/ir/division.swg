@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Tells how to divide by a constant: multiply by `factor`, keep the high half and shift it right.

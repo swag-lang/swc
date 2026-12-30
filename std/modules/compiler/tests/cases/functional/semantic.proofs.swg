@@ -73,7 +73,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     expectStopped("let t = s.k == 1 ? s.take() : 0\ndiscard t")
     expectKept("discard s.k == 2 and s.take() == 1")
     expectStopped("let o = S{null, s.take()}\ndiscard o")
-    expectStopped("Swag.assert(s.take() == 1)")
+    expectStopped("Swag.require(s.take() == 1)")
     expectStopped("s.free()")
 }
 

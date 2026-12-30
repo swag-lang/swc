@@ -9,12 +9,7 @@ using Core
     for seed in 0_u64 until Count
     {
         let source = IrIndexRandomizer.build(seed)
-        let check  = verifyModule(ref source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
+        requireValid(ref source)
 
         var module = source
         optimizeModule(ref module, .Full)
@@ -384,7 +379,7 @@ private func buildSplitLoop(first, step: s64, test: IrOp)->IrModule
             {
                 let source = buildSplitLoop(first, step, test)
                 var module = source
-                Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+                requireValid(ref source)
                 optimizeModule(ref module, .Full)
                 Swag.require(checkModule(ref module, ref source))
                 if first == 0 and test != .LtS
@@ -544,8 +539,7 @@ private func buildMultiples(seed: u64, distance: s64, isMultiple: *bool)->IrModu
         let distance = 1 + cast(s64, seed % 9)
         let source   = buildMultiples(seed, distance, ref isMultiple)
         let place    = Format.toString("seed %", seed)
-        let check    = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         var graph: FlowGraph
         graph.build(ref module.functions[0])

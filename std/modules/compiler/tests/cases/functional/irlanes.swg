@@ -301,8 +301,7 @@ private func buildPairs(seed: u64)->IrModule
     {
         let source = seed % 2 ? buildPairs(seed / 2) : buildLanes(seed / 2)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         if packLanes(ref module)
         {
@@ -386,8 +385,7 @@ private func buildSign(dice: *IrDice, isChanged: *bool)->IrModule
         var isChanged: bool
         let source = buildSign(ref dice, ref isChanged)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         var graph: FlowGraph
         graph.build(ref module.functions[0])
@@ -465,8 +463,7 @@ private func buildSigns(place: u32)->IrModule
     for place in [0_u32, 5, 31]
     {
         let source = buildSigns(place)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
         var body: X64.Body
@@ -539,10 +536,10 @@ private func buildBoxes()->IrModule
 #test
 {
     let source = buildBoxes()
-    Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+    requireValid(ref source)
     var module = source
     Swag.require(packLanes(ref module))
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     var choices = 0_u32
     for ref inst in module.functions[0].code where inst.op == .Packed
     {

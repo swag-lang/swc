@@ -691,7 +691,7 @@ func runtimeEntry(program: *Program, name: string)->u32
 }
 
 // Applies what the sources read from the postponed place `first` left for later.
-private func finishLibrary(program: *Program, first: u64)
+func finishLibrary(program: *Program, first: u64)
 {
     if program.isFlushing
     {

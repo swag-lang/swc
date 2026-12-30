@@ -276,9 +276,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
     let lane = floating ? TokenKind.TypeF32 : TokenKind.TypeU32
     for node in bindings
     {
-        if tree.kindOf(node) != .SingleVarDecl or
-           tree.node(node).flags != NodeFlag.VarLet or
-           tree.node(node).modifiers != 0
+        if not isPlainLet(tree, node)
         {
             return false
         }
@@ -825,23 +823,33 @@ private func named(body: *Body, node: NodeId, name: NameId)->bool
     return tree.kindOf(node) == .Identifier and body.program.nameOf(body.unit, tree.node(node).token) == name
 }
 
-private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
+// Replaces a literal that has a suffix by the one before the suffix. Returns false when the suffix is not `type`.
+private func dropSuffix(body: *Body, literal: *NodeId, type: TokenKind)->bool
 {
-    let tree    = body.tree()
-    var literal = node
-    if tree.kindOf(node) == .SuffixLiteral
+    let tree = body.tree()
+    let node = deref literal
+    if tree.kindOf(node) != .SuffixLiteral
     {
-        let type = tree.child(node, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32
-        {
-            return false
-        }
-
-        literal = tree.child(node, Slot.SuffixLiteral.Literal)
+        return true
     }
 
+    let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
+    if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != type
+    {
+        return false
+    }
+
+    deref literal = tree.child(node, Slot.SuffixLiteral.Literal)
+    return true
+}
+
+private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
+{
+    var literal = node
     var number: WideInteger
-    if not kernelInteger(body, literal, ref number) or not number.fits(.U32)
+    if not dropSuffix(body, ref literal, .TypeU32) or
+       not kernelInteger(body, literal, ref number) or
+       not number.fits(.U32)
     {
         return false
     }
@@ -865,19 +873,8 @@ private func signedLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
     let tree = body.tree()
     let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus and tree.node(node).modifiers == 0
     var literal = negative ? insideParens(tree, tree.child(node, Slot.UnaryExpr.Value)) : node
-    if tree.kindOf(literal) == .SuffixLiteral
-    {
-        let type = tree.child(literal, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeS32
-        {
-            return false
-        }
-
-        literal = tree.child(literal, Slot.SuffixLiteral.Literal)
-    }
-
     var number: WideInteger
-    if not kernelInteger(body, literal, ref number)
+    if not dropSuffix(body, ref literal, .TypeS32) or not kernelInteger(body, literal, ref number)
     {
         return false
     }
@@ -1160,14 +1157,20 @@ private struct KernelValue
     literal: bool
 }
 
+// Returns whether a statement is one `let`, without anything else said of it.
+private func isPlainLet(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    return tree.kindOf(node) == .SingleVarDecl and
+           tree.node(node).flags == NodeFlag.VarLet and
+           tree.node(node).modifiers == 0
+}
+
 // Lower each initializer once, in source order, preserving its proven range alongside
 // its SSA value. A local may only reference earlier bindings from the same straight-line body.
 private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, target: NameId)->bool
 {
     let tree = body.tree()
-    if tree.kindOf(node) != .SingleVarDecl or
-       tree.node(node).flags != NodeFlag.VarLet or
-       tree.node(node).modifiers != 0
+    if not isPlainLet(tree, node)
     {
         discard refuseKernel(body, node, inputs.level != 0 ? "only simple 'let' bindings before the helper return"
                              : "only simple 'let' bindings before the final assignment")
@@ -1232,13 +1235,17 @@ private enum GridBorder: u8
     Mirror
 }
 
+private func isNegated(body: *Body, node: NodeId)->bool => body.tree().kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
+
+// Returns a literal without its sign.
+private func magnitudeOf(body: *Body, node: NodeId)->NodeId => isNegated(body, node) ? body.tree().child(node, Slot.UnaryExpr.Value) : node
+
 private func neighborDelta(body: *Body, node: NodeId, delta: *s32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
+    let negative = isNegated(body, node)
+    let amount   = magnitudeOf(body, node)
     var value: Operand
-    if tree.kindOf(amount) != .IntegerLiteral or
+    if body.tree().kindOf(amount) != .IntegerLiteral or
        not coefficient(body, amount, ref value) or
        value.bits > 1
     {
@@ -1294,19 +1301,9 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 {
     let tree = body.tree()
     var number = node
-    if tree.kindOf(node) == .SuffixLiteral
-    {
-        let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != .TypeF32
-        {
-            return false
-        }
-
-        number = tree.child(node, Slot.SuffixLiteral.Literal)
-    }
-
     var value: f64
-    if tree.kindOf(number) != .FloatLiteral or
+    if not dropSuffix(body, ref number, .TypeF32) or
+       tree.kindOf(number) != .FloatLiteral or
        not parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
     {
         return false
@@ -1318,16 +1315,17 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 
 private func borderLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
-    if not floatLiteralBits(body, amount, bits)
+    if not floatLiteralBits(body, magnitudeOf(body, node), bits)
     {
         return false
     }
 
     // Preserve a negative zero without subtracting from zero.
-    if negative { deref bits ^= 0x8000_0000_u32 }
+    if isNegated(body, node)
+    {
+        deref bits ^= 0x8000_0000_u32
+    }
+
     return true
 }
 

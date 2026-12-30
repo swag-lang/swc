@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Day 2: I Was Told There Would Be No Math ---
 The elves are running low on wrapping paper, and so they need to submit an order for more. They have a list of the dimensions (length l, width w, and height h) of each present, and only want to order exactly as much as they need.
@@ -20,9 +21,6 @@ internal struct Day2Present
     z: u32
 }
 
-internal var day2PresentsLoaded = false
-internal var day2Presents: Array!{Day2Present}
-
 internal func day2ParseNumber(line: string, cursorPtr: *u64)->u32
 {
     var cursor = deref cursorPtr
@@ -44,17 +42,13 @@ internal func day2ParseNumber(line: string, cursorPtr: *u64)->u32
     return result
 }
 
-internal func day2EnsurePresents()
+internal func day2ReadPresents()->Array!{Day2Present}
 {
-    if day2PresentsLoaded
-    {
-        return
-    }
-
     let dataPath = Path.combine(Path.directoryName(#file), "2.txt")
     let lines    = expect File.readAllLines(dataPath)
 
-    day2Presents.reserve(lines.count)
+    var presents: Array!{Day2Present}
+    presents.reserve(lines.count)
     for line in lines
     {
         var cursor = 0_u64
@@ -64,18 +58,16 @@ internal func day2EnsurePresents()
         orderMinMax(ref x, ref y)
         orderMinMax(ref y, ref z)
         orderMinMax(ref x, ref y)
-        day2Presents.add(Day2Present{x, y, z})
+        presents.add(Day2Present{x, y, z})
     }
 
-    day2PresentsLoaded = true
+    return presents
 }
 
-func day2A()
+func day2A(presents: [..] const Day2Present)
 {
-    day2EnsurePresents()
-
     var total: u64
-    for gift in day2Presents
+    for gift in presents
     {
         total += 3 * gift.x * gift.y + 2 * gift.y * gift.z + 2 * gift.z * gift.x
     }

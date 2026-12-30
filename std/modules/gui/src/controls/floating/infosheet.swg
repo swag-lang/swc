@@ -104,8 +104,7 @@ internal struct InfoSheetBlock
     number:    String          // Number of a track.
     mono:      bool            // Whether the value is a measure, set in the fixed-width face.
     wrapped:   bool            // Whether the value of a reading runs on several lines, from the latest layout.
-    id:        maybe WndId     // Command a link posts.
-    commandId: String          // Owns a dynamically supplied link command for as long as the block exists.
+    commandId: String          // Command a link posts, or nothing. A block moves when the sheet grows: read a view of it when it is needed.
     copyValue: String          // Optional exact text to place on the clipboard.
     picture:   Texture         // Borrowed content image.
     left:      f32             // Indent of the block in the body, from the latest layout.
@@ -439,7 +438,7 @@ impl IWnd for InfoSheet
             let link = .linkAt(pos)
             if link != Swag.U64.Max
             {
-                .postCommandEvent(.blocks[link].id)
+                .postCommandEvent(.blocks[link].commandId.toString())
                 break
             }
 
@@ -871,9 +870,7 @@ impl InfoSheet
     mtd addLink(text: string, id: WndId)
         where ends .blocks
     {
-        .blocks.add(InfoSheetBlock{kind: .Link, label: text, page: .writingPage})
-        .blocks[.blocks.count - 1].commandId = id
-        .blocks[.blocks.count - 1].id        = .blocks[.blocks.count - 1].commandId.toString()
+        .blocks.add(InfoSheetBlock{kind: .Link, label: text, commandId: id, page: .writingPage})
         .relayout()
     }
 
@@ -883,13 +880,7 @@ impl InfoSheet
     mtd addFootnote(text: string, link: string = "", id: maybe WndId = null)
         where ends .blocks
     {
-        .blocks.add(InfoSheetBlock{kind: .Footnote, label: text, value: link, page: .writingPage})
-        if id
-        {
-            .blocks[.blocks.count - 1].commandId = id
-            .blocks[.blocks.count - 1].id        = .blocks[.blocks.count - 1].commandId.toString()
-        }
-
+        .blocks.add(InfoSheetBlock{kind: .Footnote, label: text, value: link, commandId: id orelse "", page: .writingPage})
         .relayout()
     }
 
@@ -1420,9 +1411,14 @@ impl InfoSheet
             cut = index
         }
 
+        // A line holds one character at least, whole.
         if cut == 0
         {
             cut = 1
+            while cut < title.count and (title[cut] & 0xC0) == 0x80
+            {
+                cut += 1
+            }
         }
 
         let half = cut / 2
@@ -1517,7 +1513,7 @@ impl InfoSheet
                 rect = Math.Rectangle{body.x, body.y + block.top - .scrollOffset, body.width, block.height}
 
             case .Footnote:
-                if block.value.isEmpty() or not block.id
+                if block.value.isEmpty() or block.commandId.isEmpty()
                 {
                     continue
                 }

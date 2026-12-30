@@ -152,11 +152,18 @@ private impl Tab
             {
                 result.ground      = ref rects.tabItem_RoundSelected
                 result.groundColor = colors.tabItem_RoundSelected
+                result.borderColor = colors.choice_Border
+                result.textColor   = colors.link
             }
             else if hot
             {
                 result.ground      = ref rects.tabItem_RoundHot
                 result.groundColor = colors.tabItem_RoundHot
+                result.textColor   = colors.text
+            }
+            else
+            {
+                result.textColor = colors.softText
             }
 
         case .Button:
@@ -164,11 +171,18 @@ private impl Tab
             {
                 result.ground      = ref rects.tabItem_ButtonSelected
                 result.groundColor = colors.tabItem_ButtonSelected
+                result.borderColor = colors.choice_Border
+                result.textColor   = colors.link
             }
             else if hot
             {
                 result.ground      = ref rects.tabItem_ButtonHot
                 result.groundColor = colors.tabItem_ButtonHot
+                result.textColor   = colors.text
+            }
+            else
+            {
+                result.textColor = colors.softText
             }
 
         case .PushButton:
@@ -208,17 +222,12 @@ private impl Tab
 
         let theme = .theme()
         let rect  = Math.Rectangle{item.pos, 0, item.width, Math.min(.barHeight, .clientRect().height)}
+        var body  = rect
         if .itemForm == .Round
         {
-            // A segment is a chip standing inside the raised frame of its group, not a slice of it.
-            var chip = rect
-            chip.inflate(-.themeMetrics().tabBar_SegmentInset)
-            if index == .selectedIndex
-            {
-                .paintSegmentLift(painter, chip)
-            }
-
-            theme.drawSubRect(painter, chip, look.ground, item.aniImg.cur())
+            // The chosen tab is a chip standing inside the bar, not a slice of it.
+            body.inflate(-.themeMetrics().tabBar_SegmentInset)
+            theme.drawSubRect(painter, body, look.ground, item.aniImg.cur())
         }
         else if .itemForm == .Flat
         {
@@ -232,6 +241,12 @@ private impl Tab
             theme.drawSubRect(painter, rect, look.ground, item.aniImg.cur())
         }
 
+        if (.itemForm == .Round or .itemForm == .Button) and index == .selectedIndex and look.ground
+        {
+            let radius = look.ground.radius
+            painter.drawRoundRect(body, radius, radius, item.aniBorder.cur(), .themeMetrics().choice_BorderSize)
+        }
+
         theme.drawSubRect(painter, rect, look.border, item.aniBorder.cur(), false)
         .paintItemLabel(painter, item, rect)
 
@@ -243,24 +258,6 @@ private impl Tab
         {
             theme.drawFocusRing(painter, rect, look.ground ? look.ground.radius : 0)
         }
-    }
-
-    // Lifts a chosen chip lighter than its frame off it by a soft shadow, a pixel deep.
-    mtd paintSegmentLift(painter: *Painter, chip: Math.Rectangle)
-    {
-        let color = .themeColors().tabItem_RoundLift
-        if not color.a
-        {
-            return
-        }
-
-        let radius = .themeRects().tabItem_RoundSelected.radius
-        var shade  = chip
-        shade.y += 1
-        shade.inflate(0.5)
-        painter.fillRoundRect(shade, radius + 0.5, radius + 0.5, color.withAlpha(color.a / 2))
-        shade.inflate(-0.5)
-        painter.fillRoundRect(shade, radius, radius, color)
     }
 
     // Draws the icon and the label of a tab. A count follows the label in the fixed-width face, the two

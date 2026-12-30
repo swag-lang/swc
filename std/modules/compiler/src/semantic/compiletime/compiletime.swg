@@ -878,7 +878,7 @@ private func startsOf(body: *Body, image: *Image)->Array!{u32}
         {
             if inst.op == .GlobalAddress and inst.imm < image.dataSize
             {
-                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let start = program.dataMap.startOf(inst.imm)
                 let known = program.variables.tryFind(start)
                 if known != null
                 {
@@ -1448,7 +1448,7 @@ private func guardUnset(program: *Program, image: *Image, module: u32)
                 continue
             }
 
-            let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+            let start = program.dataMap.startOf(inst.imm)
             if not program.unset.contains(start) or
                program.units[program.symbols[program.variables.find(start).value].unit].module == module
             {
@@ -1822,7 +1822,7 @@ private func usedVariable(program: *Program, image: *Image)->SymbolId
         {
             if inst.op == .GlobalAddress and inst.imm < image.dataSize
             {
-                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let start = program.dataMap.startOf(inst.imm)
                 let known = program.variables.tryFind(start)
                 if known != null and
                    not program.units[program.symbols[known.value].unit].isOwn and
@@ -2312,7 +2312,7 @@ impl ResultReader
     // Tells whether an evaluation changed a part of the data.
     mtd isChanged(offset, size: u64)->bool
     {
-        if .native != null and not .native.holds(.program.dataMap.starts[.program.dataMap.indexOf(offset)])
+        if .native != null and not .native.holds(.program.dataMap.startOf(offset))
         {
             return false
         }

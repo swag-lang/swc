@@ -140,8 +140,7 @@ private func bindSystem(interpreter: *Interpreter, module: *const IrModule, repo
 // Runs a function in the interpreter, then the trap function when it stops as native code does.
 func runModule(module: *const IrModule, trap, function: u32, arguments: [..] const u64 = [])->RuntimeReport
 {
-    let check = verifyModule(module)
-    Swag.require(check.isValid(), check.message.toString())
+    requireValid(module)
     var report:      RuntimeReport
     var interpreter: Interpreter
     Swag.require(interpreter.load(module).isValid())

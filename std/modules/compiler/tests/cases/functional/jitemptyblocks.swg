@@ -126,7 +126,7 @@ impl EmptyBlockWriter
         var writer = EmptyBlockWriter{dice: IrDice{seed}, builder: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), params: [0, 1, 2, 3]}
         writer.write()
         let source = module
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())

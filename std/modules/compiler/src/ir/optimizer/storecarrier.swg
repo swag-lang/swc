@@ -395,8 +395,7 @@ private impl StoreCarrier
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Loads the first number, at the address of the first turn, then goes to the loop at `header`.

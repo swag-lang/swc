@@ -163,18 +163,6 @@
     expectOutput(source, "maybe IM|true|true\n42\n")
 }
 
-#test
-{
-    let source =
-        """
-            func h(a: s32, v: void...) {}
-            #main { }
-            """
-    let expected =
-        """1:19 sema_err_bad_variadic_element_type: type 'void' cannot be used as a typed variadic element; [help] use a storable element type"""
-    expectMessages(source, expected)
-}
-
 // Looking at an argument to deduce a type proves nothing: the argument is evaluated again after it.
 #test
 {

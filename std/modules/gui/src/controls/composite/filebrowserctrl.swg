@@ -146,6 +146,7 @@ struct FileBrowserCtrl
     #[Swag.View]
     late typeRow:   *Wnd                  // Row holding the type filter when the browser keeps it.
     currentEntries: Array!{FileInfo}      // Filesystem entries backing visible rows.
+    chosenNames:    Array!{String}        // Names of the chosen rows, which may hold a semicolon.
     history:        NavigationHistory     // Folder-navigation history.
     dateScale:      f32                   // Device scale used to fit the date column.
     #[Swag.View]
@@ -376,6 +377,39 @@ private func hitStop(stops: [..] const FileBrowserStop, pos: Math.Point)->u64
 
 private impl FileBrowserCtrl
 {
+    // Returns the chosen names as the name field shows them.
+    mtd const chosenText()->String
+    {
+        var result: String
+        for ref name, idx in .chosenNames
+        {
+            if idx
+            {
+                result += ";"
+            }
+
+            result += name.toString()
+        }
+
+        return result
+    }
+
+    // Reports whether the name field shows the chosen rows, rather than a name typed over them.
+    mtd showsChosenNames()->bool => not .chosenNames.isEmpty() and .chosenText() == .editFile.text()
+
+    // Lets go of the chosen rows, and of what they put in the name field.
+    //
+    // A save keeps the name: it goes with the reader into another folder.
+    mtd forgetChosenNames()
+    {
+        if .options.mode == .SelectFolder or (.options.mode != .CreateFile and .showsChosenNames())
+        {
+            .editFile.setText(null, notify: false)
+        }
+
+        .chosenNames.clear()
+    }
+
     mtd fillPathMenu(index: u64, menu: *MenuCtrl)
     {
         let folder  = .pathBar.breadcrumb.items[index].tag
@@ -898,9 +932,8 @@ private impl FileBrowserCtrl
 
             .sigSelectionChanged += func|fileBrowser = me|(list)
             {
-                var sel = list.selectedLines()
-                var txt: String
-                for l in sel
+                fileBrowser.forgetChosenNames()
+                for l in list.selectedLines()
                 {
                     let fi = cast(*const FileInfo, unwrap l!.userData0)
                     if fi.isDirectory()
@@ -918,17 +951,12 @@ private impl FileBrowserCtrl
                         }
                     }
 
-                    if not txt.isEmpty()
-                    {
-                        txt += ";"
-                    }
-
-                    txt += Path.fileName(fi.fullName)
+                    fileBrowser.chosenNames.add(String.from(Path.fileName(fi.fullName) orelse ""))
                 }
 
-                if not txt.isEmpty() or fileBrowser.options.mode == .SelectFolder
+                if not fileBrowser.chosenNames.isEmpty()
                 {
-                    fileBrowser.editFile.setText(txt)
+                    fileBrowser.editFile.setText(fileBrowser.chosenText())
                 }
 
                 fileBrowser.syncChecks()
@@ -1383,10 +1411,7 @@ impl FileBrowserCtrl
     private mtd fillFileList()
     {
         .listCtrl.clear()
-        if .options.mode == .SelectFolder
-        {
-            .editFile.setText(null, notify: false)
-        }
+        .forgetChosenNames()
 
         with var options: EnumerationOptions
         {
@@ -1664,29 +1689,28 @@ impl FileBrowserCtrl
         }
 
         let filterExtensions = .activeFilterExtensions()
-        let tokens = Tokenize.split(.editFile.text(), ';'_rune)
-        for t in tokens
+        var names: Array!{String}
+        if .showsChosenNames()
         {
-            // Be sure this is a valid file/folder name
-            var t1 = String.from(t)
-            t1.trim()
-            if t1.isEmpty()
+            names = .chosenNames
+        }
+        else
+        {
+            for typed in Tokenize.split(.editFile.text(), ';'_rune)
             {
-                continue
+                var name = String.from(typed)
+                name.trim()
+                let isValid = .options.mode == .SelectFolder ? Path.isValidPathName(name) : Path.isValidFileName(name)
+                if isValid and not name.isEmpty()
+                {
+                    names.add(name)
+                }
             }
+        }
 
-            if .options.mode == .SelectFolder and not Path.isValidPathName(t1.toString())
-            {
-                continue
-            }
-
-            if .options.mode != .SelectFolder and not Path.isValidFileName(t1.toString())
-            {
-                continue
-            }
-
-            // Get the full name
-            var val = Path.combine(.currentFolder, t1.toString())
+        for ref name in names
+        {
+            var val = Path.combine(.currentFolder, name.toString())
 
             // A filter can offer several extensions. Keep any one of them when it is already
             // present; otherwise append the first, preferred extension.

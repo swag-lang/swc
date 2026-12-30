@@ -82,7 +82,7 @@ func countUseless(code: [..] const u8)->u32
     {
         var module: IrModule
         addNarrowUses(ref module, kept)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module), Format.toString("%", kept).toString())
 
         var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
@@ -110,7 +110,7 @@ func countUseless(code: [..] const u8)->u32
     b.ret(0)
     b.begin(large)
     b.ret(b.call(.Call, .I64, 0, [0, b.integer(.I64, 0)]))
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     Swag.require(checkModule(ref module))
 
     var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}

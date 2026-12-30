@@ -443,7 +443,7 @@ func variableAt(program: *const Program, offset: u64)->u64
         return Swag.U64.Max
     }
 
-    let start = program.dataMap.starts[program.dataMap.indexOf(offset)]
+    let start = program.dataMap.startOf(offset)
     let known = program.variables.tryFind(start)
     return known != null and not program.units[program.symbols[known.value].unit].isOwn ? start : Swag.U64.Max
 }

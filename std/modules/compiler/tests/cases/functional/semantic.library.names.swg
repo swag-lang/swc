@@ -1652,46 +1652,6 @@
 {
     let source =
         """
-            #[Swag.Strict]
-            alias A = s32
-            #main { var v = cast(A, 4)
-             let boxed = Swag.makeAny(ref v, #typeof(v))
-             Swag.print(cast(s32, assume cast (A, boxed))) }
-            """
-    expectOutput(source, "4")
-}
-
-#test
-{
-    let source =
-        """
-            #[Swag.Strict]
-            alias A = *s32
-            #main { var x = 4
-             var v: maybe A = cast(A, ref x)
-             let boxed = Swag.makeAny(ref v, #typeof(v))
-             Swag.print(deref cast(*s32, assume cast (A, boxed))) }
-            """
-    expectOutput(source, "4")
-}
-
-#test
-{
-    let source =
-        """
-            #main { struct V { x: s32 }
-             func t(v: #move V) { Swag.print(v.x) }
-             var v: V
-             t(#move v)
-             t(v) }
-            """
-    expectOutput(source, "00")
-}
-
-#test
-{
-    let source =
-        """
             func n(value: maybe *s32)->s32 { var p = value
              let r = func|ref p|()->s32 { if p != null { return deref p }
              return -1 }

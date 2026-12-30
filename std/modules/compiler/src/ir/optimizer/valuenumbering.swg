@@ -174,8 +174,7 @@ impl ValueNumbering
 
         if isSorted and following == .blocks.count
         {
-            swap(ref function.code, ref .code)
-            swap(ref function.blocks, ref .blocks)
+            function.exchangeBlocks(ref .code, ref .blocks)
             return
         }
 

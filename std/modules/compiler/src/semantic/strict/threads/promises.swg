@@ -1039,7 +1039,7 @@ private func isEnd(program: *const Program, info: *const FunctionInfo)->bool
 }
 
 // Returns the name of a struct of the runtime, or an empty text for any other type.
-private func nameInRuntime(program: *const Program, type: TypeId)->string
+func nameInRuntime(program: *const Program, type: TypeId)->string
 {
     let plain = program.types.plainOf(type)
     if program.types.kindOf(plain) != .Struct

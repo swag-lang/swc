@@ -376,7 +376,7 @@ struct MemoryTypes
         isSeen:    bool          // The search leaves out what `seenBy` cannot name, in place of what `viewer` cannot
         hasUnseen: bool          // It left out something
         viewing:   HashTable!{u32, bool}
-        unions:    HashTable!{u32, bool}     // Whether a value of a type has a tagged union
+        unions:    HashTable!{u64, bool}     // Whether a value has a union, by type and whether it has a tag
         longs:     Array!{u8}     // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
         shares:    MarkTable      // By type and offset: the place in `shared`
         shared:    Array!{SharedPlace}
@@ -617,15 +617,15 @@ impl MemoryTypes
         }
     }
 
-    // Returns whether a value of a type has a tagged union inside, by itself.
-    mtd hasUnion(type: TypeId)->bool
+    // Returns whether a value has a tagged or untagged union inside, by itself.
+    mtd hasUnion(type: TypeId, isTagged = true)->bool
     {
         let types  = ref .program!.types
         let first  = types.plainOf(type)
         let record = types.get(first)
         if record.kind == .Array
         {
-            return .hasUnion(record.element)
+            return .hasUnion(record.element, isTagged)
         }
 
         if record.kind != .Struct and record.kind != .Record
@@ -633,20 +633,21 @@ impl MemoryTypes
             return false
         }
 
-        let answer = .unions.tryFind(first)
+        let key    = cast(u64, first) << 1 | cast(u64, isTagged)
+        let answer = .unions.tryFind(key)
         if answer != null
         {
             return answer.value
         }
 
         let layout = types.structOf(first)
-        var result = record.flags & .Union and layout.tag != Native.Invalid
+        var result = record.flags & .Union and (layout.tag != Native.Invalid) == isTagged
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
-            result = result or .hasUnion(types.fields[i].type)
+            result = result or .hasUnion(types.fields[i].type, isTagged)
         }
 
-        .unions.add(first, result)
+        .unions.add(key, result)
         return result
     }
 
@@ -1161,9 +1162,9 @@ impl MemoryTypes
         return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use, isList and use == .Owned, isItem}
     }
 
-    // Returns the address that the cases of a union have at `rest` in it. There is none when no case has one, as for the two ways to read a
-    // number. With a tag, it is a view when each case has a view or no address there: a number owns nothing, and the end of what holds
-    // the union ends nothing that such a place shows. Any other mix is unknown.
+    // Returns the address that the cases of a union have at `rest` in it. When each case has a view or no address there, what holds
+    // the union owns nothing through that word. Without a tag the view has no known type, and selecting a field still requires its own check.
+    // Any other mix is unknown.
     private mtd const readUnionWord(item: TypeId, offset, rest: u64)->AddressWord
     {
         let types  = ref .program!.types
@@ -1184,7 +1185,7 @@ impl MemoryTypes
                 continue
             }
 
-            if word.use != .View or layout.tag == Native.Invalid
+            if word.use != .View
             {
                 return unsure
             }
@@ -1200,6 +1201,12 @@ impl MemoryTypes
                 result        = word
                 result.offset = offset
             }
+        }
+
+        if layout.tag == Native.Invalid
+        {
+            result.target = Native.Invalid
+            result.type   = Native.Invalid
         }
 
         return result

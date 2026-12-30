@@ -230,8 +230,7 @@ impl EarlyWriter
             writer.hasLoop = seed >= seeds
             writer.write(seed)
             let source = ref writer.b.module
-            let state  = verifyModule(source)
-            Swag.require(state.isValid(), state.message.toString())
+            requireValid(source)
 
             // The main function stays the last one.
             var module = deref source
@@ -245,8 +244,7 @@ impl EarlyWriter
             splitEntries(ref module, isWindows)
             cuts[seed / seeds] += cast(u32, module.functions.count - count)
             module.functions.add(#move main)
-            let after = verifyModule(ref module)
-            Swag.require(after.isValid(), after.message.toString())
+            requireValid(ref module)
             Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
         }
 
@@ -346,14 +344,14 @@ impl EarlyWriter
         discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
         let low = b.binary(.And, .I64, 2, b.constant(.I64, 7))
         b.ret(.I64, b.call(.Call, .I64, 0, [b.binary(.And, .I64, 0, b.constant(.I64, 3)), b.binary(.And, .I64, 1, b.constant(.I64, 3)), low]))
-        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        requireValid(ref b.module)
 
         var module = b.module
         let main   = module.functions.popBack()
         splitEntries(ref module, false)
         Swag.require(module.functions.count == (writes == 1 ? 2 : 1), Format.toString("%", writes).toString())
         module.functions.add(main)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref b.module))
     }
 }

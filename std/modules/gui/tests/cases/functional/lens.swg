@@ -38,6 +38,61 @@ var LensDynamicCommandStorage: String
     Swag.require(lens.body().height == bodyHeight)
 }
 
+// Answers that arrive while the reader is on the list leave the row under the pointer, or the one
+// the keys reached, in its place and chosen.
+#test
+{
+    let found = Memory.new!{u64}()
+    defer Memory.delete(found)
+    deref found = 20
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    let lens = Lens.View.create(ref host.root)
+    lens.addSource(.File, func|found|(results)
+    {
+        // Every new answer ranks before the ones already on screen.
+        let section = results.addSection("Files", cast(u32, deref found))
+        for index in deref found
+        {
+            section.addEntry(Format.toString("File %", deref found - index), Lens.Match{matched: true})
+        }
+    })
+
+    // Untouched, the best answer stays chosen.
+    lens.open("/file")
+    deref found = 21
+    lens.update()
+    Swag.require(lens.chosenEntry()!.title == "File 21")
+
+    // Under the pointer, the file and its place on screen both stay.
+    var point = lens.localToSurface(lens.body().center())
+    lens.surface!.surfaceToScreen(ref point)
+    host.moveMouse(point)
+    host.moveMouse({point.x + 2, point.y})
+    let title  = String.from(lens.chosenEntry()!.title)
+    let screen = lens.rows[lens.chosen].top - lens.scroll
+    Swag.require(title != "File 21")
+    for count in [24_u64, 30, 60]
+    {
+        deref found = count
+        lens.update()
+        Swag.require(lens.chosenEntry()!.title == title)
+        Swag.require(Math.abs(lens.rows[lens.chosen].top - lens.scroll - screen) < 0.5)
+    }
+
+    // The keys go on from there, and keep their file too.
+    host.keyPress(.Down)
+    let next = String.from(lens.chosenEntry()!.title)
+    deref found = 70
+    lens.update()
+    Swag.require(next != title and lens.chosenEntry()!.title == next)
+
+    // Another query starts from its best answer.
+    lens.setQuery("/files")
+    Swag.require(lens.chosenEntry()!.title == "File 70" and lens.scroll == 0)
+}
+
 // Paging controls stay available when a source's last page fits on screen.
 #test
 {
@@ -604,7 +659,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.open()
 
     let combo = lens.inlineChoices[0].combo
-    Swag.require(combo.glyphSegments and combo.items[1]!.name.text == "Folder, linked folder and file")
+    Swag.require(combo.segmentContent == .Glyphs and combo.items[1]!.name.text == "Folder, linked folder and file")
     Swag.require(combo.isVisible() and combo.position.width < lens.body().width * 0.5)
 
     var point = combo.localToSurface(Math.Point{combo.position.width * 0.75, combo.position.height * 0.5})

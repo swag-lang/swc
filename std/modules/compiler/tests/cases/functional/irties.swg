@@ -147,10 +147,10 @@ func callAt(program: *const JitProgram, isReal: bool, index: u64)->u64
             var module: IrModule
             let test = TieCase{shape, bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0, bits & 16 != 0}
             addChoice(ref module, test)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             let source = module
             optimizeModule(ref module)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             Swag.require(test.isVain or ordersIn(ref module.functions[0]) == 0, Format.toString("% %", shape, bits).toString())
             let expected = expect JitProgram.compile(ref source)
             let found    = expect JitProgram.compile(ref module)

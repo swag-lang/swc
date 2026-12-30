@@ -69,7 +69,7 @@ using Swag, Core, Gui, Pixel
     // The waits stand in the menu as one row of choices.
     Swag.require(panel.menu.children.count == 2)
     let delays = assume cast(*StackLayoutCtrl, panel.menu.children[1])
-    Swag.require(delays.children.count == CaptureDelays.count + 1)
+    Swag.require(delays.children.count == 2 and testDelayChoice(delays).items.count == CaptureDelays.count)
     for glyph, index in [CaptureIcons.Capture, .Delay3, .Delay5, .Delay10]
     {
         let state = main.sendComputeCommandStateEvent(CaptureDelays[index].id)
@@ -152,7 +152,8 @@ using Swag, Core, Gui, Pixel
         let surface = unwrap panel.surface
         surface.show()
         let choices = assume cast(*StackLayoutCtrl, panel.menu.children[1])
-        Swag.require(choices.children.count == CaptureDelays.count + 1)
+        let delays = testDelayChoice(choices)
+        Swag.require(choices.children.count == 2 and delays.items.count == CaptureDelays.count)
         Swag.require(testPanelOffers(panel, ActionCapture.Area))
         Testing.assertContentFits(panel)
 
@@ -167,20 +168,16 @@ using Swag, Core, Gui, Pixel
 
         for choice, index in CaptureDelays
         {
-            let button = assume cast(*IconButton, choices.children[index + 1])
-            let bounds = button.surfaceRect()
-            Swag.require(bounds.x >= 0 and bounds.right() <= surface.position.width / surface.dpiScale)
-            Swag.require(button.position.height == cursor.position.height)
-            Swag.require(Math.abs(button.position.vertCenter() - cursor.position.vertCenter()) <= 0.5)
-            host.clickWnd(button)
+            let segment = delays.segmentBounds(cast(u32, index))
+            let origin  = delays.localToSurface(segment.topLeft())
+            let bounds  = Math.Rectangle{origin.x, origin.y, segment.width, segment.height}
+            Swag.require(not bounds.isEmpty() and bounds.x >= 0 and bounds.right() <= surface.position.width / surface.dpiScale)
+            Swag.require(Math.abs(bounds.vertCenter() - cursor.surfaceRect().vertCenter()) <= 0.5)
+            testClickSegment(ref host, delays, cast(u32, index))
             host.pump()
             Swag.require(main.captureOptions.delay == choice.seconds)
             Swag.require(main.residentPanel == panel and not panel.menu.isModalEnded())
-            Swag.require(cursor.isChecked != previousCursor)
-            for child, other in choices.children where other > 0
-            {
-                Swag.require((assume cast(*IconButton, child)).isChecked == (other == index + 1))
-            }
+            Swag.require(cursor.isChecked != previousCursor and delays.selectedIndex == index)
         }
 
         panel.close()
@@ -203,13 +200,10 @@ using Swag, Core, Gui, Pixel
     let choices = unwrap panel.pictureChoices
     let surface = unwrap panel.surface
     surface.show()
-    let clipboard = assume cast(*IconButton, choices.children[0])
-    let annotate  = assume cast(*IconButton, choices.children[1])
-    let editor    = assume cast(*IconButton, choices.children[2])
-    Swag.require(annotate.isChecked and not clipboard.isChecked and not editor.isChecked)
-    host.clickWnd(clipboard)
+    Swag.require(choices.items.count == 3 and choices.selectedIndex == 1)
+    testClickSegment(ref host, choices, 0)
     host.pump()
-    Swag.require(clipboard.isChecked and not annotate.isChecked and not editor.isChecked)
+    Swag.require(choices.selectedIndex == 0)
     Swag.require(main.captureOptions.pictureDestination == .Clipboard)
     Swag.require(main.residentPanel == panel and not panel.menu.isModalEnded())
 
@@ -231,10 +225,10 @@ using Swag, Core, Gui, Pixel
         }
     }
 
-    var left = KeyEvent{kind: .Pressed, key: .Left}
-    panel.sendEvent(ref left)
-    Swag.require(left.accepted and editor.isChecked and not clipboard.isChecked and not annotate.isChecked)
-    Swag.require(main.captureOptions.pictureDestination == .Editor)
+    var right = KeyEvent{kind: .Pressed, key: .Right}
+    panel.sendEvent(ref right)
+    Swag.require(right.accepted and choices.selectedIndex == 1)
+    Swag.require(main.captureOptions.pictureDestination == .InPlace)
 
     for secondary in [false, true]
     {
@@ -258,7 +252,7 @@ using Swag, Core, Gui, Pixel
     var escape = KeyEvent{kind: .Pressed, key: .Escape}
     panel.sendEvent(ref escape)
     Swag.require(escape.accepted and testPanelOffers(panel, ActionCapture.Area))
-    Swag.require(main.captureOptions.pictureDestination == .Editor and main.residentPanel == panel)
+    Swag.require(main.captureOptions.pictureDestination == .InPlace and main.residentPanel == panel)
     panel.close()
 }
 

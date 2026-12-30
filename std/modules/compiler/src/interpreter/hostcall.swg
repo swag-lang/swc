@@ -35,7 +35,7 @@ func callNative(address: *const void, returnType: IrType, words: [2] const IrTyp
 // lets a caller pass more than the callee reads. One call with every register and some stack words
 // is therefore valid for every signature that fits in them. The variable part of the signature makes
 // the call state how many float registers it uses, for a function that has one too.
-func callSystemV(address: *const void, returnType: IrType, words: [2] const IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
+private func callSystemV(address: *const void, returnType: IrType, words: [2] const IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
 {
     var integers: [IntegerRegisters] u64
     var floats:   [FloatRegisters] f64

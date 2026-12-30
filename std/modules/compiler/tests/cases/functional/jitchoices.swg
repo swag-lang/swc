@@ -137,12 +137,7 @@ impl ChoiceWriter
         var writer: ChoiceWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
+        requireValid(source)
 
         vectors += countVectorLoops(source)
         if not checkModule(source)

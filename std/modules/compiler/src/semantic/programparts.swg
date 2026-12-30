@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Holds the parts of the compiler that a program for a processor needs and a shader does not.
 //
 // An application that compiles the texts of its shaders names none of them, so that its executable does not hold their

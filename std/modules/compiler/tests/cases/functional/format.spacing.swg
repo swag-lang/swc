@@ -543,3 +543,12 @@
         """
     requireFormat(Source, Expected, "normalize-horizontal-whitespace = true\nspace-around-binary-operators = true\nspace-after-comma = true\n")
 }
+
+
+// Exiting fallbacks keep the exit readable as a statement.
+#test
+{
+    const Source = "func f(p: maybe *s32)->s32 { let kept = p  orelse  return 7\n    return deref kept }\n"
+    const Expected = "func f(p: maybe *s32)->s32 { let kept = p orelse return 7\n    return deref kept }\n"
+    requireFormat(Source, Expected, "normalize-horizontal-whitespace = true")
+}

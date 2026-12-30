@@ -116,6 +116,8 @@ struct View
     noticeTextWidth:   f32
     glide:            RowGlide
     scroll:            f32
+    pointer:           Math.Point     // Last place of the pointer over the lens, in local coordinates.
+    pointerChose:      bool           // Whether the pointer chose the row and still stands on the list.
     #[Swag.View]
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
@@ -320,10 +322,14 @@ impl IWnd for View
 
             // A real child ComboBox owns pointer movement and selection for inline rows.
             let row = .rowAt(pos)
-            if row != Swag.U64.Max and
-               .rows[row].entry != InlineRow and
-               (evt.delta.x != 0 or evt.delta.y != 0)
+            .pointer = pos
+            if row == Swag.U64.Max
             {
+                .pointerChose = false
+            }
+            else if .rows[row].entry != InlineRow and (evt.delta.x != 0 or evt.delta.y != 0)
+            {
+                .pointerChose = true
                 if row != .chosen
                 {
                     .chosen = row
@@ -344,6 +350,9 @@ impl IWnd for View
 
                 .invalidate()
             }
+
+        case .Leave:
+            .pointerChose = false
 
         case .Pressed:
             if evt.button != .Left
@@ -944,12 +953,10 @@ impl View
     {
         let typed = .input.text()
         let split = splitPrefix(typed)
-        var noWidths: Array!{f32}
         for choice in .inlineChoices
         {
             choice.combo.hide()
             choice.combo.clear()
-            choice.combo.setSegmentWidths(noWidths)
         }
 
         .results.reset(split.rest, split.prefix)
@@ -1024,10 +1031,99 @@ impl View
         .buildRows()
         .buildInlineChoices()
         .app().animator.cancel(.glide.motion)
-        .scroll = 0
-        .chosen = Swag.U64.Max
+        .scroll       = 0
+        .pointerChose = false
+        .chosen       = Swag.U64.Max
         .moveChoice(1)
         .itf.onLayout()
+        .invalidate()
+    }
+
+    // Asks for the rows of the same query again because its answers changed, such as a search that
+    // found more files.
+    //
+    // Unlike [[refresh]], this keeps the reader's place. The row under the pointer, or else the one
+    // the keys reached, stays where it was on screen while others arrive around it, and stays
+    // chosen. A list nobody touched keeps its first row chosen.
+    mtd update()
+    {
+        let pointed = .pointerChose
+        let anchor  = pointed ? .rowAt(.pointer) : .chosen
+        let gliding = .app().animator.isActive(.glide.motion)
+        let scroll  = gliding ? .glide.target : .scroll
+        let touched = pointed or scroll > 0 or (.chosen != Swag.U64.Max and .chosen != .firstSelectable())
+        if not touched
+        {
+            .refresh()
+            return
+        }
+
+        // The rows go with the results they show, so the anchor is kept by what names it.
+        var title, detail: String
+        var top: f32
+        let named = anchor < .rows.count and .rows[anchor].entry < .rows[anchor].section.entries.count
+        if named
+        {
+            let entry = ref .rows[anchor].section.entries[.rows[anchor].entry]
+            title     = entry.title
+            detail    = entry.detail
+            top       = .rows[anchor].top - scroll
+        }
+
+        let chosen  = .chosen
+        let segment = .segment
+        .refresh()
+
+        .scroll = scroll
+        var kept = Swag.U64.Max
+        if named
+        {
+            for row, index in .rows where row.entry < row.section.entries.count and .isSelectable(index)
+            {
+                let entry = ref row.section.entries[row.entry]
+                if entry.title != title or entry.detail != detail
+                {
+                    continue
+                }
+
+                // Of two equal rows, the nearest to where the reader saw it.
+                if kept == Swag.U64.Max or Math.abs(row.top - top - scroll) < Math.abs(.rows[kept].top - top - scroll)
+                {
+                    kept = index
+                }
+            }
+
+            if kept != Swag.U64.Max
+            {
+                .scroll = .rows[kept].top - top
+            }
+        }
+
+        .scroll = Math.clamp(.scroll, 0, .maxScroll())
+        if pointed
+        {
+            // At an end of the list the anchor can move: the choice is what the pointer shows.
+            let under = .rowAt(.pointer)
+            if under != Swag.U64.Max and .rows[under].entry != InlineRow
+            {
+                kept = under
+            }
+        }
+        else if not named and chosen < .rows.count and .isSelectable(chosen)
+        {
+            kept     = chosen
+            .segment = segment
+        }
+
+        if kept != Swag.U64.Max
+        {
+            .chosen        = kept
+            .chosenPicture = 0
+        }
+
+        .pointerChose = pointed
+        .placePaging()
+        .syncInlineSelection()
         .invalidate()
     }
 
@@ -1446,6 +1542,7 @@ private impl View
     mtd moveResultChoice(delta: s64)
     {
         let before = .chosen
+        .pointerChose = false
         .moveChoice(delta)
         if .chosen == before
         {
@@ -1919,9 +2016,8 @@ private impl View
             choice.section = row.section
             choice.row     = rowIndex
             choice.combo.clear()
-            choice.combo.glyphSegments = row.section.inlineGlyphs
+            choice.combo.segmentContent = row.section.inlineGlyphs ? .Glyphs : .Words
 
-            var widths: Array!{f32}
             for entryIndex in row.section.order
             {
                 let entry = ref row.section.entries[entryIndex]
@@ -1930,19 +2026,9 @@ private impl View
                 item.disabled   = entry.disabled
                 item.paint      = entry.paint
                 item.paintWidth = entry.paintWidth
-
-                widths.add(Math.ceil(choice.combo.segmentContentWidth(item) + 2 * metrics.comboBox_Padding))
             }
 
-            choice.combo.setSegmentWidths(widths)
-
-            var width = 2 * metrics.comboBox_SegmentInset
-            for segmentWidth in widths
-            {
-                width += segmentWidth
-            }
-
-            choice.width = width
+            choice.width = Math.ceil(choice.combo.segmentsWidth())
 
             let resting = .restingSegment(row.section)
             for itemIndex, entryIndex in row.section.order where entryIndex == resting
@@ -1981,12 +2067,15 @@ private impl View
             let choice = ref .inlineChoices[choiceIndex]
             let combo  = choice.combo
             let height = combo.position.height
-            let x      = list.x + metrics.lens_TextInset
+
+            // The words of the first choice stand under the label of the section.
+            let inset  = metrics.lens_TextInset - metrics.choice_Padding
+            let x      = list.x + inset
             let y      = list.y + row.top - .scroll + (row.height - height) * 0.5
 
             // A row of more choices than the lens is wide stops at its edge, where the combo
             // gives up its segments for a list that opens rather than running past the lens.
-            let width   = Math.min(choice.width, list.width - 2 * metrics.lens_TextInset)
+            let width   = Math.min(choice.width, list.width - inset - metrics.lens_TextInset)
             let control = Math.Rectangle{x, y, width, height}
             combo.minSize.x = width
             if control.y >= list.y and control.bottom() <= list.bottom()
@@ -2071,6 +2160,17 @@ private impl View
         .nextPage.setPosition({list.right() - metrics.lens_TextInset - .nextPage.position.width, list.bottom(), .nextPage.position.width, metrics.quiet_Height})
         .previousPage.enable(.scroll > 0 or .hasSourcePage(forward: false))
         .nextPage.enable(.scroll < .maxScroll() or .hasSourcePage(forward: true))
+    }
+
+    // Returns the row a new list chooses, or `U64.Max` when none can be.
+    mtd firstSelectable()->u64
+    {
+        for index in .rows.count where .isSelectable(index)
+        {
+            return index
+        }
+
+        return Swag.U64.Max
     }
 
     mtd hasSourcePaging()->bool
@@ -2165,7 +2265,8 @@ private impl View
         }
 
         .scrollBy(target - .scroll)
-        .chosen = Swag.U64.Max
+        .pointerChose = false
+        .chosen       = Swag.U64.Max
         let list = .listRect()
         for row, index in .rows where .isSelectable(index) and
                                       row.top >= .scroll and
@@ -2937,7 +3038,7 @@ private impl View
         let mark = entry.disabled ? fadeColor(colors.highlight, 0.4) : colors.highlight
         if entry.paint
         {
-            entry.paint(painter, titleRect)
+            entry.paint(painter, titleRect, entry.disabled ? colors.disabled : colors.text)
         }
         else
         {

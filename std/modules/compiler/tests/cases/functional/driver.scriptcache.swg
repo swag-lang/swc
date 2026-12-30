@@ -8,9 +8,10 @@ const Script = """
     const Text = #include("text.txt")
     #main
     {
-    for text, i in Swag.args() where i != 0 { Swag.print(text, "|") }
+    let arguments = Swag.args()
+    for text, i in arguments where i != 0 { Swag.print(text, "|") }
     Swag.print(Lib.twice(21), " ", Text.count, "\\n")
-    Swag.assert(Swag.args().count < 3, "too many")
+    Swag.assert(arguments.count < 3, "too many")
     }
 
     """
@@ -61,7 +62,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
 
     // An error names its place in the source.
     let stopped = work.run("a.swgs one two")
-    Swag.require(Utf8.contains(cast([..] const u8, stopped), "a.swgs:8:6-12: error[") and
+    Swag.require(Utf8.contains(cast([..] const u8, stopped), "a.swgs:9:6-12: error[") and
                  Utf8.contains(cast([..] const u8, stopped), "exit 5\n"),
                  stopped.toString())
 

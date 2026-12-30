@@ -6,8 +6,7 @@ using Core
 private func sizeAfter(module: *IrModule, index = 0_u64)->u64
 {
     shareSlots(module, 1)
-    let state = verifyModule(module)
-    Swag.require(state.isValid(), state.message.toString())
+    requireValid(module)
     return countSlotBytes(module, index)
 }
 

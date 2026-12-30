@@ -907,8 +907,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
   formatter options need typed reflection for the fields now read and written by address.
   The wrap pass still needs precise effects on the formatting model.
-- Waiting in GPU: the Vulkan device retains a pipeline store. Its close path needs a
-  release contract for `IPipelineStore` and the ownership of the store on the device.
+- Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
+  contracts of the `open` family. Checking the close body reports the device identity
+  view after deletion, and strict callers cannot prove that the open result is owned.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

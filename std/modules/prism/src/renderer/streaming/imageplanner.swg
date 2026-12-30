@@ -339,7 +339,8 @@ impl ImageStreaming
         let first = deref resume % count
         let refusals = .requestAttempts - .requestsMade
         var visited = 0_u64
-        for offset in Math.min(count, cast(u64, ImageRequestAttemptsPerFrame))
+        let visits = .untimed ? Math.min(count, cast(u64, ImageRequestAttemptsPerFrame)) : count
+        for offset in visits
         {
             if not .canRequestImages()
             {

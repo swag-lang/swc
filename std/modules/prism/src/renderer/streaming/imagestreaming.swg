@@ -311,6 +311,7 @@ internal struct ImageStreaming
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           MappedUploadPool
     untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
+    sliceMicros:       u64     // Time per admission stage, set before handing the plan to a worker.
     updateMicros:      u64
     headerMicros:      u64
     requestMicros:     u64

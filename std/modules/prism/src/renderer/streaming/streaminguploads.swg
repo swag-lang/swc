@@ -132,6 +132,9 @@ internal impl Renderer
         let readyImages    = images and images.planAvailable() ? images : null
         if let ready = readyImages
         {
+            // The previous planner is finished. Split the target streaming interval
+            // across headers, requests and updates before starting the next one.
+            ready.sliceMicros = cast(u64, budget.gpuNs * budget.pace / 3000)
             var published = false
             if let planner = ready.planner
             {
@@ -155,7 +158,8 @@ internal impl Renderer
 
             if let planner = ready.planner
             {
-                .streamUploads.add(planner.uploads.toSlice()[0 until Math.min(planner.uploads.count, 64)])
+                let available = ready.untimed ? Math.min(planner.uploads.count, 64) : planner.uploads.count
+                .streamUploads.add(planner.uploads.toSlice()[0 until available])
                 imageBaseReady = planner.baseReady
             }
             else

@@ -211,7 +211,7 @@ internal impl ImageStreaming
         Slice.sort(.keys.toSlice())
         for key in .keys
         {
-            if .headersRead >= ImageHeadersPerFrame or .headerMicros >= ImageAdmissionMicros
+            if .untimed ? .headersRead >= ImageHeadersPerFrame : .headerMicros >= .stageMicros()
             {
                 break
             }

@@ -439,7 +439,6 @@ struct MemoryChecker
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable
     climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
-    judgedClimbs: MarkTable     // The same for the events, by place
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change
     named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline

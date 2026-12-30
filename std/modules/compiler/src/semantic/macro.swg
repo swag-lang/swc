@@ -308,9 +308,8 @@ private func isTurning(body: *const Body)->bool
 }
 
 // Writes the code given to the macro around, and returns its value when it has one.
-func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
+func evaluateInject(body: *Body, node: NodeId)->Operand
 {
-    discard expected
     let program = body.program
     let tree    = body.tree()
     let isShort = tree.kindOf(node) == .CompilerCallOne

@@ -212,7 +212,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         body.isPair(left.type))
     {
         // An empty collection can have no address: what receives it is not proven.
-        var result = bufferOf(body, left, node)
+        var result = bufferOf(body, left)
         result.flags |= .Unproven
         return result
     }

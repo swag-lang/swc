@@ -1419,6 +1419,27 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
+### std.prism.208 — Hold a very large Unreal level in less memory
+
+- Tags: #optim #memory #rendering #3d
+- Evidence: one minute after opening, a level of about two million instance slots and 0.85 million traced instances
+  takes about 7 GB of private memory in Swag Scope on an integrated GPU, which shares the memory of the machine.
+- Next: the largest blocks left, each named by the stack of its allocation:
+  - The draw records on the GPU, 279 MB: 144 bytes for each instance slot. Derive the normal matrix in the shader, or
+    page the table so that empty and distant slots cost nothing.
+  - The memory of the driver for command buffers, several hundred megabytes in blocks of 32 MB. Record fewer commands
+    for the shadow casters; `trimCommands` in `gpu/src/vulkan/resources.swg` only returns what an unusual frame left.
+  - `Renderer.listShadowCasters` adds a 56 byte `DrawPipelines` for each caster, of which it sets three fields, in
+    each copy of the frame: 56 to 112 MB a copy. Give the casters a small record of their own.
+  - The indirect draws of the virtual shadow slots, 130 MB, and their table, about 45 MB in each frame slot: they hold
+    room for every caster of a group in every slot of that group.
+  - The scratch memory of the top level acceleration structure, 65 MB, kept between two builds. Release it once the
+    instances stay still.
+  - `RenderWorld.localBoxes`, 45 MB, which equals the box of the mesh for every instance without a deformation.
+  - The staging memory of the first upload, about 280 MB for a short time: write directly to device memory that the
+    host can map, as integrated GPUs offer.
+- Done when: each block above is reduced, or its size is justified by a measure of the frame time.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

@@ -586,7 +586,7 @@ func callLibrary(body: *Body, name: string, values: [..] const Operand, node: No
     let program = body.program
     let index   = program.symbols[librarySymbol(program, name)].index
     resolveSignature(program, index)
-    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+    return callFunction(body, index, values, node)
 }
 
 // ------------------------------------------------------------------------------------------------

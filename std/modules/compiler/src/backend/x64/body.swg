@@ -1065,6 +1065,21 @@ private impl Body
         return count
     }
 
+    // Tells whether an instruction from `first` until `last` can write memory.
+    internal mtd const hasWrite(first, last: u32)->bool
+    {
+        for i in first until last
+        {
+            let inst = ref .insts[i]
+            if traits(inst.op) & .Writes or inst.flags & .Vector
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Tells whether blocks `first` to `last` call a function.
     internal mtd const hasCall(first, last: u32)->bool
     {

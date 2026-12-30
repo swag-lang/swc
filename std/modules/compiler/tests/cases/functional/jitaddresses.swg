@@ -1,8 +1,6 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
-using Core
-
 // Writes functions that change memory again and again, through addresses that are often the same, and
 // that several instructions compute into one value.
 struct UpdateWriter

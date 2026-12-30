@@ -98,6 +98,28 @@ func appendFoldDigit(value, digit: s32)->s32 => value * 10 + digit
     Swag.require(singleMax.value == 42 and singleMax.index == 0)
 }
 
+struct RankedName
+{
+    rank: s32
+    text: string
+}
+
+impl RankedName
+{
+    mtd const opCompare(other: RankedName)->s32 => .rank <=> other.rank
+}
+
+#test
+{
+    let source = String.from("czab")
+    let text   = source.toString()
+    let values: [2] RankedName = [{2, text[until 2]}, {1, text[2 to]}]
+    let lowest  = Slice.min(values)
+    let highest = Slice.max(values)
+    Swag.require(lowest.value.text == "ab" and lowest.index == 1)
+    Swag.require(highest.value.text == "cz" and highest.index == 0)
+}
+
 #test
 {
     let values: [4] s32 = [2, 4, 6, 8]

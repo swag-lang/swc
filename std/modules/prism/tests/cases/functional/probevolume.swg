@@ -47,8 +47,8 @@ using Core, Core.Math
 
     let bounds   = Bounds{min: {-100, -100, -40}, max: {100, 100, 7}}
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
-    scene.instances.add(instance)
     scene.ordered.add(instance)
+    scene.instanceBoxes.add(bounds)
     scene.tlasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 1})
     scene.blasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 3})
 
@@ -134,8 +134,8 @@ using Core, Core.Math
 
     let bounds   = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
-    scene.instances.add(instance)
     scene.ordered.add(instance)
+    scene.instanceBoxes.add(bounds)
     scene.tlasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 1})
     scene.blasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 2})
 

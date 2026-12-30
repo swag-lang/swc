@@ -78,6 +78,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   traversals one view target at depth one because their element types match. A result declared
   `from pages.buffer` can legally return a view stored in a page. Distinct array roots therefore
   need an additional proof about the stored views before their targets can stay apart.
+  The refusal persists through `toSlice()` and with constant indices. Two separate fixed arrays
+  pass the same call. The dynamic case reaches the shared-region comparison before visiting
+  any of the second argument's fields.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -899,16 +902,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 403 | 76 of 334 |
+  | `core` | 61 of 404 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 168 | 29 of 171 |
-  | `video` | 100 of 318 | 138 of 205 |
+  | `gpu` | 71 of 168 | 28 of 171 |
+  | `video` | 98 of 318 | 138 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 516 of 562 | 358 of 405 |
+  | `compiler` | 514 of 562 | 358 of 405 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -936,6 +939,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict code. The source fixture covers a CRLF split between vectors and a final lone CR.
   The interpreter's addition, multiplication and fused operation helpers are strict and take
   no locks. They retain the first-NaN rule for compile-time and interpreted operations.
+- Evidence: the strict compiler accessors borrow bounded array ranges and typed syntax-tree
+  lists from the storage that owns them. An empty array range still returns without reading its
+  starting index.
 - Waiting in the compiler formatter: the public entry needs a checked output borrow contract
   that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
@@ -968,6 +974,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
   and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Evidence: SoftGpu ray queries traverse bounded node storage in strict code. Eight former
+  blanket safety overrides now cover only numeric checks, preserving extreme-value behavior.
+  A query borrows its scene. Restarting a query with no scene still does not let the checker
+  prove that the old scene can be released before the query is used again.
+- Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
+  diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
+  helper in native Linux Release and Release Safe and check on the Windows target.
+- Waiting in GPU tests: the queue-family mocks need typed fake handles and bounded callback
+  arrays. Their driver callback writes shared wait state, and the submitted waiter still needs
+  a contract for its captured storage.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
@@ -976,13 +992,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   token, and a decoded text value owns its string. Reflective field assignment retains its
   existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
   Windows semantic checks, with the same diagnostics for malformed string values.
+- Evidence: slice extrema, reversal and permutation use strict code. The extrema initialize
+  the result index explicitly for elements that carry borrowed text. Mapping and reduction still
+  need result provenance for callbacks.
 - Evidence: the command argument parser builds list text and checks abbreviated numbers in
   strict code. The typed f32 conversion validates the same plain spellings as the reflected
   conversion. Native Release and Release Safe preserve the command fixtures and the sampled
   numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
 - Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
   The borrowed regular expression case still runs. It needs a contract that ends the working
-  state of the borrowed expression while preserving the address the matcher retains.
+  state of the borrowed expression while preserving the address the matcher retains. Returning
+  the selected expression merges the two origins. Calling each branch directly makes the
+  mutable receiver visible and refuses the existing calls on `let` values.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -1002,6 +1023,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
+- Evidence: the classic Motion JPEG MP4 writer is strict. It patches box sizes from
+  fixed-size byte arrays and keeps only frame dimensions and frame rate from the stream info.
+  The shared write helpers state the sink fields whose views can end. Three MP4-family files
+  match their baseline bytes in memory and on disk, including all three chroma modes and a
+  non-square sample aspect ratio. Nine HEIF and seven AVIF files also match through shared writes.
+- Evidence: fragmented MP4 packet copying is strict. The fragmented writer's effects are
+  tied to its file sink and private packet tables. An independent caller buffer keeps its view
+  through packet writes, presentation edits and finalization.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

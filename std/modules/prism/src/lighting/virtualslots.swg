@@ -2,6 +2,28 @@
 
 using Core, Core.Math
 
+// Records past which a table reserves an eighth more than it needs, and no longer twice as much.
+const DoubledTableRecords = 65536_u64
+const TableHeadroom       = 8_u64
+
+// Returns the records to reserve for a table of `needed` records that now holds `reserved`, at
+// least `minimum`. A small table doubles; a large one, of tens of megabytes, keeps a small margin.
+func reservedTableRecords(reserved, needed, minimum: u64)->u64
+{
+    if needed > DoubledTableRecords
+    {
+        return needed + needed / TableHeadroom
+    }
+
+    var size = Math.max(reserved, minimum)
+    while size < needed
+    {
+        size *= 2
+    }
+
+    return size
+}
+
 // Where the draws of one page slot of the virtual shadow maps sit in the output of the culling of
 // the slots ([[Renderer.planVirtualSlotDraws]]); empty when the slot does not draw through it.
 struct VirtualSlotGate
@@ -77,11 +99,7 @@ impl VirtualShadowMaps
             return
         }
 
-        var size = Math.max(.slotDrawWords, 4096)
-        while size < needed
-        {
-            size *= 2
-        }
+        let size = reservedTableRecords(.slotDrawWords, needed, 4096)
 
         device.destroyDescriptor(.slotDrawsEntry)
         device.destroyBuffer(.slotDraws)
@@ -288,6 +306,12 @@ impl Renderer
                     output += binWords
                 }
             }
+        }
+
+        let total = words.count + templates.count + counts.count + jobs.count
+        if words.capacity < total
+        {
+            words.reserve(total + total / TableHeadroom)
         }
 
         words[0] = virtual.slots

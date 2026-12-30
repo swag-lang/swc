@@ -60,7 +60,7 @@ impl ProbeDebug
             return
         }
 
-        if view == .InstanceBvh and (not scene.tlasNodeArray.buffer.isValid() or scene.instances.isEmpty())
+        if view == .InstanceBvh and (not scene.tlasNodeArray.buffer.isValid() or not scene.placedCount())
         {
             return
         }

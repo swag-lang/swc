@@ -21,7 +21,7 @@ impl ProbeFocus
     // near plane, which also handles an orthographic camera.
     func measure(scene: *const RayScene, projection: Matrix4x4)->ProbeFocus
     {
-        if scene.tlasNodes.isEmpty() or scene.instances.isEmpty()
+        if scene.tlasNodes.isEmpty() or not scene.placedCount()
         {
             return {}
         }

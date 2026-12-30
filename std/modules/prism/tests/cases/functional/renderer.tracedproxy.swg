@@ -505,7 +505,7 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
         Swag.require(renderer.rayScene.primitives[streamed.primitive].triangleCount == streamed.levels[proxy].indexCount / 3)
         Swag.require(renderer.rayScene.errors[streamed.primitive] == streamed.levels[proxy].error)
         anyFiner = anyFiner or proxy < coarsest
-        for instance in renderer.rayScene.instances where instance.primitive == streamed.primitive
+        for instance in renderer.rayScene.ordered where instance.primitive == streamed.primitive
         {
             Swag.require(Math.abs(instance.offset - streamed.levels[proxy].error * scales[index]) <= 1e-6 * scales[index])
         }

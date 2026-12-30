@@ -8,6 +8,8 @@ struct Overlap
 {
     load:  u32     // Accesses
     store: u32
+    start: s64
+    extra: u64
 }
 
 // Tells what is known of two accesses, one of which writes.
@@ -97,16 +99,19 @@ private impl Vectorizer
 
     // A load forbids stores from one byte ahead to just short of one vector step. When these intervals touch,
     // test their union once, starting at the first address in the direction of the loop.
-    mtd loadRange(i, k: u64, width: u32, rounds: Known)->struct {start: s64, extra: u64, skip: bool}
+    mtd loadRange(i, k: u64, width: u32, rounds: Known, isLast = false)->struct {start: s64, extra: u64, skip: bool}
     {
         let load  = ref .accesses[i]
         let store = ref .accesses[k]
         var low   = load.disp
         var high  = low
         var first = i
-        for ref other, j in .accesses[0 until k] where other.group == load.group and not other.isStore and j != i
+
+        // The last step repeats some loads. A store anywhere in the step can have changed them.
+        let end = isLast ? .accesses.count : k
+        for ref other, j in .accesses[0 until end] where other.group == load.group and not other.isStore and j != i
         {
-            if .isOrdered(other, store) and .relationOf(other, store, width, rounds) == .Unknown
+            if isLast or (.isOrdered(other, store) and .relationOf(other, store, width, rounds) == .Unknown)
             {
                 low   = Math.min(low, other.disp)
                 high  = Math.max(high, other.disp)
@@ -355,6 +360,7 @@ private impl Vectorizer
     mtd canRepeat(rest: u32)->bool
     {
         const MaxOverlaps = 2
+        const MaxGrouped  = 4
 
         if .fields != 1 or
            .needsScalar or
@@ -375,6 +381,7 @@ private impl Vectorizer
             }
         }
 
+        var grouped = false
         .overlaps.clear()
         for ref store, k in .accesses where store.isStore
         {
@@ -403,10 +410,15 @@ private impl Vectorizer
                     continue
                 }
 
-                .overlaps.add(Overlap{cast(u32, i), cast(u32, k)})
+                let range = .loadRange(i, k, rest, {}, isLast: true)
+                grouped = grouped or range.skip
+                if not range.skip
+                {
+                    .overlaps.add(Overlap{cast(u32, i), cast(u32, k), range.start, range.extra})
+                }
             }
         }
 
-        return .overlaps.count <= MaxOverlaps
+        return .overlaps.count <= (grouped ? MaxGrouped : MaxOverlaps)
     }
 }

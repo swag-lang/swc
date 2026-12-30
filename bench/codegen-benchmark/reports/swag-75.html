@@ -35,14 +35,14 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>4,0 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:66.66667%"></i></div>
-<div class="line score"><div class="ok">Release gagne 50 fois</div><div class="bad">Le concurrent gagne 25 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>4,1 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:68.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 51 fois</div><div class="bad">Le concurrent gagne 24 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:68.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 51 fois</div><div class="bad">Release-safe gagne 24 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,4 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:69.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 52 fois</div><div class="bad">Release-safe gagne 23 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>0,6 %</b> de temps en moins</span></div>
@@ -95,7 +95,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>matmul</td><td>62,242</td><td><b class="ok">60,065</b></td><td>GCC O3 v3</td><td>68,590</td></tr>
 <tr><td>matmulS</td><td><b class="ok">62,523</b></td><td>70,689</td><td>GCC O3 v3</td><td>63,004</td></tr>
 <tr><td>matmulT</td><td><b class="ok">257,150</b></td><td>273,051</td><td>GCC O3 v3</td><td>924,192</td></tr>
-<tr><td>median</td><td>19,700</td><td>19,647</td><td>GCC O3 v3</td><td><b class="ok">15,736</b></td></tr>
+<tr><td>median</td><td><b class="ok">17,086</b></td><td>20,358</td><td>GCC O3 v3</td><td>19,846</td></tr>
 <tr><td>merge</td><td>340,783</td><td><b class="ok">325,253</b></td><td>GCC O2</td><td>331,965</td></tr>
 <tr><td>nbody</td><td>430,559</td><td>482,503</td><td>Clang O3 v3</td><td><b class="ok">395,607</b></td></tr>
 <tr><td>noise</td><td><b class="ok">48,599</b></td><td>51,006</td><td>Clang O3 v3</td><td>60,990</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 6bebbed165, 5 mesures après échauffement. <code>wrap</code> sur 0562765165, <code>trie</code> sur 80911c2fac et <code>adpcm</code> sur 8e86b17980, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 6bebbed165, 5 mesures après échauffement. <code>wrap</code> sur 0562765165, <code>trie</code> sur 80911c2fac et <code>adpcm</code> sur 8e86b17980, 9 mesures chacun. <code>median</code> sur 5c7eb817f1, 21 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

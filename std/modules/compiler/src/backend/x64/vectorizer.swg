@@ -519,7 +519,7 @@ private impl Vectorizer
                 return false
 
             case .DivS, .DivU, .RemS, .RemU:
-                if inst.type != .I64 and (not (inst.flags & .ImmB) or (inst.type != .I16 and inst.type != .I32))
+                if inst.type != .I64 and not (inst.flags & .ImmB)
                 {
                     return false
                 }
@@ -1632,8 +1632,7 @@ private impl Vectorizer
             return .setVector(inst.dst, fact.index)
 
         case .Shl, .ShrS, .ShrU:
-            let size = cast(u16, sizeLog2(inst.type))
-            if not (inst.flags & .ImmB) or not size
+            if not (inst.flags & .ImmB)
             {
                 return false
             }
@@ -1802,7 +1801,7 @@ private impl Vectorizer
             }
         }
 
-        if type == .I64
+        if type == .I64 or type == .I8
         {
             return false
         }
@@ -1978,6 +1977,27 @@ private impl Vectorizer
         if amount == 0
         {
             return a
+        }
+
+        if type == .I8
+        {
+            if op == .ShrS and amount == 7
+            {
+                return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(.LtS, type), a: .constantOp(type, 0), b: a})
+            }
+
+            // Clear every bit that would cross the byte boundary during a word shift.
+            let isLeft = op == .Shl
+            let mask   = isLeft ? 0xFF_u64 >> amount : (0xFF_u64 << amount) & 0xFF
+            let source = .binaryOp(.And, type, a, .constantOp(type, mask))
+            let low    = .addOp(VectorOp{shape: .Shift, type: type, code: VectorCode{.P66, .Op0F, 0x71}, a: source, b: isLeft ? 6_u32 : 2, imm: amount})
+            if op != .ShrS
+            {
+                return low
+            }
+
+            let sign = .constantOp(type, 1_u64 << (7 - amount))
+            return .binaryOp(.Sub, type, .binaryOp(.Xor, type, low, sign), sign)
         }
 
         // AVX2 can shift qwords logically. Flip the surviving sign bit and subtract its

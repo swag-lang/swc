@@ -557,34 +557,35 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 {
     let tree  = program.treeOf(item.unit)
     let flags = tree.node(item.node).flags
+    let declaration = tree.functionDecl(item.node)
 
     // These run by themselves or give a meaning to an operator.
-    let name      = program.tokenText(item.unit, tree.slot(item.node, 0))
+    let name      = program.tokenText(item.unit, declaration.name)
     let place     = program.symbols[item.parent].kind
     let isSpecial = isSpecialName(name)
     if isSpecial and (place == .Namespace or place == .Block)
     {
-        program.reportToken(item.unit, .SemaErrSpecOpOutsideImpl, tree.slot(item.node, 0), {"tok", name})
+        program.reportToken(item.unit, .SemaErrSpecOpOutsideImpl, declaration.name, {"tok", name})
         return
     }
 
     if isSpecial and (place == .Interface or place == .Implementation or place == .Enum)
     {
         let id: DiagnosticId = place == .Implementation ? .SemaErrSpecOpInImplFor : .SemaErrSpecOpOutsideImpl
-        program.reportToken(item.unit, id, tree.slot(item.node, 0), {"tok", name})
+        program.reportToken(item.unit, id, declaration.name, {"tok", name})
         return
     }
 
     if flags & NodeFlag.FuncImpl != 0 and place != .Implementation
     {
-        program.reportToken(item.unit, .SemaErrMethodImplOutsideInterface, tree.slot(item.node, 0) - 1)
+        program.reportToken(item.unit, .SemaErrMethodImplOutsideInterface, declaration.name - 1)
         return
     }
 
     if isSpecial and not isLifetimeName(name) and not isReserved(name)
     {
-        program.reportToken(item.unit, .SemaErrSpecOpUnknown, tree.slot(item.node, 0), {"tok", name})
-        program.reportToken(item.unit, .SemaNoteSpecOpReserved, tree.slot(item.node, 0))
+        program.reportToken(item.unit, .SemaErrSpecOpUnknown, declaration.name, {"tok", name})
+        program.reportToken(item.unit, .SemaNoteSpecOpReserved, declaration.name)
         return
     }
 
@@ -600,11 +601,11 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let owner    = ref program.symbols[holder]
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
-    let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
-    if item.isPublic and flags & NodeFlag.FuncShort != 0 and tree.child(item.node, Slot.FunctionDecl.ReturnType) == 0
+    let hasBody  = declaration.body != 0
+    if item.isPublic and flags & NodeFlag.FuncShort != 0 and declaration.returnType == 0
     {
         // A mixin can publish a declaration that came from its own local scope.
-        program.reportToken(item.unit, .ParserErrPublicExpressionReturn, tree.child(item.node, Slot.FunctionDecl.Name))
+        program.reportToken(item.unit, .ParserErrPublicExpressionReturn, declaration.name)
         return
     }
 
@@ -615,7 +616,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
-        hasConstraints: hasConditions(tree, item.node, cast(u32, Slot.FunctionDecl.Constraints)),
+        hasConstraints: hasConditions(tree, declaration.constraints),
         container: item.parent,
         unit: item.unit,
         node: item.node,
@@ -632,7 +633,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 
     if isSpecial and program.rareOf(ref item.attributes).danger != 0
     {
-        program.reportToken(item.unit, .SemaErrNeedsTrustPlace, tree.child(item.node, Slot.FunctionDecl.Name), {"tok", name})
+        program.reportToken(item.unit, .SemaErrNeedsTrustPlace, declaration.name, {"tok", name})
         return
     }
 
@@ -640,17 +641,17 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     {
         if hasBody
         {
-            program.reportToken(item.unit, .SemaErrForeignCannotHaveBody, tree.child(item.node, Slot.FunctionDecl.Name))
+            program.reportToken(item.unit, .SemaErrForeignCannotHaveBody, declaration.name)
             return
         }
 
         if program.origins[foreign - 1].library == 0
         {
-            program.reportToken(item.unit, .SemaErrForeignNeedsModule, tree.child(item.node, Slot.FunctionDecl.Name))
+            program.reportToken(item.unit, .SemaErrForeignNeedsModule, declaration.name)
             return
         }
 
-        if info.isFallible and not isOurs or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        if info.isFallible and not isOurs or declaration.genericParams.count != 0
         {
             program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible and not isOurs ? "a foreign function that can fail" : "a generic foreign function"})
             return
@@ -675,7 +676,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     var added = item
     added.kind  = isGroup ? .Group : .Function
     added.state = .Done
-    added.token = tree.child(item.node, Slot.FunctionDecl.Name)
+    added.token = declaration.name
     added.name  = program.nameOf(item.unit, added.token)
     if item.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
@@ -684,7 +685,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         addMixin(program, added.name, cast(u32, program.functions.count))
     }
 
-    if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+    if declaration.genericParams.count != 0
     {
         // Only its instances have code.
         info.isLazy  = true

@@ -156,7 +156,11 @@ impl IAllocator for Under
         .parent.realloc(request)
     }
 
-    mtd impl free(request: *AllocatorRequest) { .parent.free(request) }
+    mtd impl free(request: *AllocatorRequest)
+        where ends request.address
+    {
+        .parent.free(request)
+    }
 }
 
 func copyOf(text: string)->String

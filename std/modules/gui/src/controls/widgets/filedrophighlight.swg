@@ -175,7 +175,9 @@ impl FileDropHighlight
                 .shown = origin.isEmpty() ? target : origin
             }
 
-            discard animator.animateRectangle(me, shape, .shown, target, func(wnd, value) { wnd.shown = value }, glide)
+            // The update writes `shown`: the animator gets where it starts as a copy.
+            let from = .shown
+            discard animator.animateRectangle(me, shape, from, target, func(wnd, value) { wnd.shown = value }, glide)
         }
 
         discard animator.animateF32(me, opacity, .shownAlpha, 1, func(wnd, value) { wnd.shownAlpha = value }, glide)

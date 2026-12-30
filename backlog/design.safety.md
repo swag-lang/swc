@@ -480,7 +480,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
   it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
-- Problem: a function can give an address that it received to an allocator, by a request, and say nothing: `tests/strict/open/memory.raw_release.swg`.
+- Decided: `IAllocator.free` ends `request.address`. Strict callers must declare the end of
+  borrowed storage passed in an allocator request (`memory.raw_release.swg`). Freeing that
+  block leaves independent allocations live (`memory.raw_release_valid.swg`).
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
@@ -828,10 +830,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
-  produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
-  `raw_release`. Two depend on the unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 16 memory fixtures outside the normal strict suite. Ten
+  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
+  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+  Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -877,8 +879,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 160 | 27 of 168 |
   | `video` | 112 of 316 | 152 of 202 |
-  | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 520 of 542 | 367 of 391 |
+  | `gui` | 210 of 283 | 336 of 362 |
+  | `compiler` | 522 of 544 | 368 of 392 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets

@@ -7,8 +7,8 @@
     // Setup can change language guards, but cannot change its allocator's compiled capabilities.
     let hasSafety      = #hastag("Swag.AllocatorSafety")
     let hasDiagnostics = #hastag("Swag.AllocatorDiagnostics")
-    Swag.assert(hasSafety == #gettag("test.allocatorSafety", bool, #cfg == "devmode"))
-    Swag.assert(hasDiagnostics == #gettag("test.allocatorDiagnostics", bool, #cfg == "devmode"))
+    Swag.assert(hasSafety == #gettag("test.allocatorSafety", bool, #cfg != "release"))
+    Swag.assert(hasDiagnostics == #gettag("test.allocatorDiagnostics", bool, #cfg != "release"))
 
     cfg.safetyGuards = .None
     #static if #hastag("Swag.AllocatorDiagnostics")

@@ -7,8 +7,8 @@ using Core
 struct DriverWorkspace
 {
     directory: String
-    root:      String             // Directory of `runtime` and `std`, from this one, or nothing
-    options:   Driver.Options     // Those that no argument gives
+    root:      String     // Directory of `runtime` and `std`, from this one, or nothing
+    options:   Driver.Options = {configuration: .DevMode}     // DevMode baseline for fixtures that do not exercise the default
 }
 
 impl DriverWorkspace

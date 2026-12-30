@@ -2,6 +2,37 @@ using Core, Pixel
 
 impl RichEditCtrl
 {
+    // Returns the selected text and its styles. A rectangle gives one line for each line it spans.
+    mtd selectionData()->struct { text: Array!{rune}, styles: Array!{u8} }
+    {
+        var result: #returntype
+
+        let start = .selectionStart()
+        let end   = .selectionEnd()
+        if not .hasSelRect or .lines.isEmpty()
+        {
+            let range = .textRangeData(start, end)
+            return {range.text, range.styles}
+        }
+
+        .computeRectangularSelection()
+        for lineIndex in start.lineIndex to end.lineIndex
+        {
+            var rankBeg, rankEnd: u64
+            if .selectionRectRange(lineIndex, ref rankBeg, ref rankEnd)
+            {
+                let line = unwrap .lines[lineIndex]
+                result.text.add(line.chars.toSlice()[rankBeg until rankEnd])
+                result.styles.add(line.styles.toSlice()[rankBeg until rankEnd])
+            }
+
+            result.text.add('\n')
+            result.styles.add(0)
+        }
+
+        return result
+    }
+
     mtd textRangeData(start, end: RichEditCursor)->struct { text: Array!{rune}, styles: Array!{u8} }
     {
         var result: #returntype
@@ -12,93 +43,70 @@ impl RichEditCtrl
             return result
         }
 
-        if not .hasSelRect
+        // First line
+        var line  = unwrap .lines[start.lineIndex]
+        var count = line.length()
+        if count
         {
-            // First line
-            var line  = unwrap .lines[start.lineIndex]
-            var count = line.length()
+            let pchar  = line.chars.storage()
+            let pstyle = line.styles.storage()
+            if start.lineIndex == end.lineIndex
+            {
+                count = end.charPosInLine
+            }
+
+            for var i = start.charPosInLine; i < count; i += 1
+            {
+                result.text.add(pchar[i])
+                result.styles.add(pstyle[i])
+            }
+        }
+
+        if start.lineIndex != end.lineIndex and not .lines[start.lineIndex + 1]!.wordWrap
+        {
+            result.text.add('\n')
+            result.styles.add(0)
+        }
+
+        // Inside lines
+        if end.lineIndex > start.lineIndex + 1
+        {
+            // Pre allocate string to optimize append
+            count = 0
+            for var i = start.lineIndex + 1; i < end.lineIndex; i += 1
+            {
+                count += .lines[i]!.length()
+            }
+
+            result.text.reserve(result.text.count + count)
+            result.styles.reserve(result.styles.count + count)
+
+            for var i = start.lineIndex + 1; i < end.lineIndex; i += 1
+            {
+                result.text.add(.lines[i]!.chars.toSlice())
+                result.styles.add(.lines[i]!.styles.toSlice())
+                if not .lines[i + 1]!.wordWrap
+                {
+                    result.text.add('\n')
+                    result.styles.add(0)
+                }
+            }
+        }
+
+        // Last line
+        if start.lineIndex != end.lineIndex
+        {
+            line  = unwrap .lines[end.lineIndex]
+            count = line.length()
             if count
             {
                 let pchar  = line.chars.storage()
                 let pstyle = line.styles.storage()
-                if start.lineIndex == end.lineIndex
-                {
-                    count = end.charPosInLine
-                }
-
-                for var i = start.charPosInLine; i < count; i += 1
+                for i in end.charPosInLine
                 {
                     result.text.add(pchar[i])
                     result.styles.add(pstyle[i])
                 }
-            }
-
-            if start.lineIndex != end.lineIndex and not .lines[start.lineIndex + 1]!.wordWrap
-            {
-                result.text.add('\n')
-                result.styles.add(0)
-            }
-
-            // Inside lines
-            if end.lineIndex > start.lineIndex + 1
-            {
-                // Pre allocate string to optimize append
-                count = 0
-                for var i = start.lineIndex + 1; i < end.lineIndex; i += 1
-                {
-                    count += .lines[i]!.length()
-                }
-
-                result.text.reserve(result.text.count + count)
-                result.styles.reserve(result.styles.count + count)
-
-                for var i = start.lineIndex + 1; i < end.lineIndex; i += 1
-                {
-                    result.text.add(.lines[i]!.chars.toSlice())
-                    result.styles.add(.lines[i]!.styles.toSlice())
-                    if not .lines[i + 1]!.wordWrap
-                    {
-                        result.text.add('\n')
-                        result.styles.add(0)
-                    }
-                }
-            }
-
-            // Last line
-            if start.lineIndex != end.lineIndex
-            {
-                line  = unwrap .lines[end.lineIndex]
-                count = line.length()
-                if count
-                {
-                    let pchar  = line.chars.storage()
-                    let pstyle = line.styles.storage()
-                    for i in end.charPosInLine
-                    {
-                        result.text.add(pchar[i])
-                        result.styles.add(pstyle[i])
-                    }
-                }
-            }
-        }
-        else
-        {
-            var li = start.lineIndex
-            while li <= end.lineIndex
-            {
-                var rankBeg, rankEnd: u64
-                if .selectionRectRange(li, ref rankBeg, ref rankEnd)
-                {
-                    for i in rankEnd - rankBeg
-                    {
-                        result.text.add(.lines[li]!.chars[rankBeg + i])
-                        result.styles.add(.lines[li]!.styles[rankBeg + i])
-                    }
-                }
-
-                result.text.add('\n')
-                result.styles.add(0)
-                li += 1
             }
         }
 
@@ -302,7 +310,7 @@ impl RichEditCtrl
         .recomputeScroll = true
     }
 
-    mtd insertTextPrivate(cp: *RichEditCursor, runes: Array!{rune}, nstyles: Array!{u8}, selRect: bool)
+    mtd insertTextPrivate(cp: *RichEditCursor, runes: Array!{rune}, runeStyles: Array!{u8})
         where ends .lines
     {
         if runes.isEmpty()
@@ -310,71 +318,15 @@ impl RichEditCtrl
             return
         }
 
-        Swag.assert(runes.count == nstyles.count)
+        Swag.assert(runes.count == runeStyles.count)
         if .lines.isEmpty()
         {
             .newLine(0)
         }
 
-        if not selRect
+        for c, i in runes
         {
-            for i in runes.count
-            {
-                let c = runes[i]
-                let s = nstyles[i]
-                .insertRunePrivate(cp, c, s)
-            }
-        }
-        else
-        {
-            var lineIndex = cp.lineIndex
-            var posInLine = cp.charPosInLine
-
-            var rankBeg, rankEnd: u64
-            for
-            {
-                let line = unwrap .lines[lineIndex]
-                if rankEnd == runes.count or runes[rankEnd] == '\n'
-                {
-                    var posIns = posInLine
-                    if posIns > line.length()
-                    {
-                        posIns = line.length()
-                    }
-
-                    line.insertRunes(posIns, Swag.makeSlice(runes.buffer + rankBeg, rankEnd - rankBeg), Swag.makeSlice(nstyles.buffer + rankBeg, rankEnd - rankBeg))
-                    if rankEnd == runes.count
-                    {
-                        break
-                    }
-
-                    if rankEnd >= runes.count - 1
-                    {
-                        break
-                    }
-
-                    lineIndex += 1
-                    if lineIndex == .lines.count
-                    {
-                        .newLine(lineIndex)
-                        posInLine = 0
-                    }
-
-                    rankEnd += 1
-                    rankBeg = rankEnd
-                    continue
-                }
-
-                if rankEnd == runes.count
-                {
-                    break
-                }
-
-                rankEnd += 1
-            }
-
-            cp.lineIndex     = lineIndex
-            cp.charPosInLine = posInLine + (rankEnd - rankBeg)
+            .insertRunePrivate(cp, c, runeStyles[i])
         }
 
         .recomputeScroll = true
@@ -408,69 +360,53 @@ impl RichEditCtrl
         .recomputeScroll = true
     }
 
-    mtd deleteTextPrivate(posStart, posEnd: RichEditCursor, selRect: bool)
+    mtd deleteTextPrivate(posStart, posEnd: RichEditCursor)
     {
-        // Nothing to delete
-        if posStart.lineIndex == posEnd.lineIndex and posStart.charPosInLine == posEnd.charPosInLine
+        if posStart.lineIndex == posEnd.lineIndex
         {
+            .lines[posStart.lineIndex]!.removeRunes(posStart.charPosInLine, posEnd.charPosInLine - posStart.charPosInLine)
+            .recomputeScroll = true
             return
         }
 
-        if not selRect
+        // Inside lines
+        var lastLine = posEnd.lineIndex
+        while lastLine > posStart.lineIndex + 1
         {
-            let ps = posStart
-            var pe = posEnd
-
-            // Remove inside lines
-            while pe.lineIndex > ps.lineIndex + 1
-            {
-                .deleteLine(ps.lineIndex + 1)
-                pe.lineIndex -= 1
-            }
-
-            let lineSrc = unwrap .lines[ps.lineIndex]
-            let lineEnd = unwrap .lines[pe.lineIndex]
-
-            if ps.lineIndex == pe.lineIndex
-            {
-                lineSrc.removeRunes(ps.charPosInLine, pe.charPosInLine - ps.charPosInLine)
-            }
-            else
-            {
-                lineSrc.removeRunes(ps.charPosInLine, lineSrc.length() - ps.charPosInLine)
-                lineEnd.removeRunes(0, pe.charPosInLine)
-                if lineEnd.length()
-                {
-                    lineSrc.insertRunes(ps.charPosInLine, lineEnd, 0, lineEnd.length())
-                }
-
-                .deleteLine(pe.lineIndex)
-            }
-        }
-        else
-        {
-            var ps = posStart
-            var pe = posEnd
-            if ps.lineIndex > pe.lineIndex
-            {
-                swap(ref ps, ref pe)
-            }
-
-            var li = ps.lineIndex
-            while li <= pe.lineIndex
-            {
-                var rankBeg, rankEnd: u64
-                if .selectionRectRange(li, ref rankBeg, ref rankEnd)
-                {
-                    let ln = unwrap .lines[li]
-                    ln.removeRunes(rankBeg, rankEnd - rankBeg)
-                }
-
-                li += 1
-            }
+            .deleteLine(posStart.lineIndex + 1)
+            lastLine -= 1
         }
 
+        // The rest of the last line joins what stays of the first one.
+        let lineSrc = unwrap .lines[posStart.lineIndex]
+        let lineEnd = unwrap .lines[lastLine]
+        lineSrc.removeRunes(posStart.charPosInLine, lineSrc.length() - posStart.charPosInLine)
+        lineEnd.removeRunes(0, posEnd.charPosInLine)
+        if lineEnd.length()
+        {
+            lineSrc.insertRunes(posStart.charPosInLine, lineEnd, 0, lineEnd.length())
+        }
+
+        .deleteLine(lastLine)
         .recomputeScroll = true
+    }
+
+    func samePlace(a, b: RichEditCursor)->bool => a.lineIndex == b.lineIndex and a.charPosInLine == b.charPosInLine
+
+    // Where `cp` stands once the runes from `beg` to `end`, both on one line, are removed.
+    func cursorAfterRemoval(cp, beg, end: RichEditCursor)->RichEditCursor
+    {
+        if cp.lineIndex != beg.lineIndex or cp.charPosInLine <= beg.charPosInLine
+        {
+            return cp
+        }
+
+        if cp.charPosInLine <= end.charPosInLine
+        {
+            return beg
+        }
+
+        return {cp.lineIndex, cp.charPosInLine - (end.charPosInLine - beg.charPosInLine)}
     }
 
     func isWord(c: rune)->bool => Unicode.isLetterOrDigit(c) or c == '_'
@@ -530,7 +466,7 @@ public impl RichEditCtrl
     // Returns the selected plain text.
     mtd selectedText()->String
     {
-        let res = .textRangeData(.selectionStart(), .selectionEnd())
+        let res = .selectionData()
         return Utf8.fromUnicode(res.text.toSlice())
     }
 
@@ -581,6 +517,9 @@ public impl RichEditCtrl
         }
 
         .insertTextPrivate(ref cp, text, txtStyle)
+
+        // No undo step brings back the document without the added text.
+        .modifiedUndoMarker = Swag.U64.Max
         .setModified(true)
     }
 
@@ -618,6 +557,7 @@ public impl RichEditCtrl
                     continue
                 }
 
+                .setRectangularSelection(false)
                 var start: RichEditCursor
                 start.lineIndex     = lineIndex
                 start.charPosInLine = Utf8.countRunes(utf8.toSlice()[0 until found])
@@ -645,40 +585,76 @@ public impl RichEditCtrl
     mtd insertText(text: string)
         where drops RichEditUndo
     {
-        let undo = Memory.new!{RichEditUndo}()
-        undo.type  = .Insert
-        undo.runes = Unicode.fromUtf8(text)
-        undo.styles.resize(undo.runes.count)
-        undo.selBeg     = .selBeg
-        undo.cursorPos  = .cursorPos
-        undo.hasSelRect = .hasSelRect
-        undo.serial     = 0
-        .resetUndo()
-        .toUndo.add(undo)
-        .insertTextPrivate(ref .cursorPos, text, 0)
-        .clearSelection()
-        .setModified(true)
-        .reportCaretMove()
+        let runes = Unicode.fromUtf8(text)
+        var txtStyles: Array!{u8}
+        txtStyles.resize(runes.count)
+        .setRectangularSelection(false)
+        .insertText(text, txtStyles)
     }
 
     // Inserts `text` at the caret with one style index per rune from `txtStyles`.
     mtd insertText(text: string, txtStyles: Array!{u8})
         where drops RichEditUndo
     {
-        let undo = Memory.new!{RichEditUndo}()
-        undo.type       = .Insert
-        undo.runes      = Unicode.fromUtf8(text)
-        undo.styles     = txtStyles
-        undo.selBeg     = .selBeg
-        undo.cursorPos  = .cursorPos
-        undo.hasSelRect = .hasSelRect
-        undo.serial     = 0
-        .resetUndo()
-        .toUndo.add(undo)
-        .insertTextPrivate(ref .cursorPos, undo.runes, undo.styles, .hasSelRect)
+        let runes = Unicode.fromUtf8(text)
+        if runes.isEmpty()
+        {
+            return
+        }
+
+        if .hasSelRect
+        {
+            .insertColumns(runes, txtStyles)
+        }
+        else
+        {
+            .recordInsertion(ref .cursorPos, runes, txtStyles)
+        }
+
         .clearSelection()
         .setModified(true)
         .reportCaretMove()
+    }
+
+    // Inserts each line of `runes` in the column of the caret, on the caret line and those below it.
+    //
+    // A line shorter than the column receives its text at its end, and the document grows when it
+    // has too few lines.
+    private mtd insertColumns(runes: Array!{rune}, runeStyles: Array!{u8})
+    {
+        let column    = .cursorPos.charPosInLine
+        var lineIndex = .cursorPos.lineIndex
+        var begin     = 0_u64
+        while begin < runes.count
+        {
+            var end = begin
+            while end < runes.count and runes[end] != '\n'
+            {
+                end += 1
+            }
+
+            if lineIndex < .lines.count
+            {
+                .cursorPos = {lineIndex, Math.min(column, .lines[lineIndex]!.length())}
+            }
+            else if lineIndex
+            {
+                .cursorPos = {lineIndex - 1, .lines[lineIndex - 1]!.length()}
+                .recordTyping(ref .cursorPos, '\n')
+            }
+
+            if end > begin
+            {
+                var row:       Array!{rune}
+                var rowStyles: Array!{u8}
+                row.add(runes.toSlice()[begin until end])
+                rowStyles.add(runeStyles.toSlice()[begin until end])
+                .recordInsertion(ref .cursorPos, row, rowStyles)
+            }
+
+            lineIndex += 1
+            begin     = end + 1
+        }
     }
 
     // Returns the rune and style at a document cursor.
@@ -716,156 +692,108 @@ public impl RichEditCtrl
             .newLine(0)
         }
 
-        // Start a new undo action when the next rune cannot join the current insertion.
-        var forceUndo = false
-        var pundo     = .currentUndo ? .undoMgr[.currentUndo - 1] : null
-        if not .hasSelRect and not .isSelectionEmpty()
-        {
-            forceUndo = true
-        }
-        else if .hasSelRect and .cursorPos.charPosInLine != .selBeg.charPosInLine
-        {
-            forceUndo = true
-        }
-        else if not .currentUndo
-        {
-            forceUndo = true
-        }
-        else if pundo and not pundo.concatChars
-        {
-            forceUndo = true
-        }
-        else if pundo and pundo.cursorPos.lineIndex != .cursorPos.lineIndex
-        {
-            forceUndo = true
-        }
-        else if pundo and .cursorPos.charPosInLine != pundo.cursorPos.charPosInLine + pundo.runes.count
-        {
-            forceUndo = true
-        }
-
-        if forceUndo
+        // A rune typed after another one joins its undo step, up to the end of the line or a save.
+        let joins = .undoCounter == 0 and .canJoinTyping()
+        if joins and not .hasSelRect and not .isOverwriting()
         {
             .resetUndo()
-
-            // Delete actual selection
-            if not .hasSelRect and not .isSelectionEmpty()
-            {
-                .deleteSelection()
-            }
-            else if .hasSelRect and .cursorPos.charPosInLine != .selBeg.charPosInLine
-            {
-                .deleteSelection()
-            }
-            else
-            {
-                .serialUndo += 1
-            }
-
-            // Register action of deletion for overmode
-            if .overwriteMode and .cursorPos.charPosInLine != .lines[.cursorPos.lineIndex]!.length()
-            {
-                pundo                    = Memory.new!{RichEditUndo}()
-                pundo.type               = .Delete
-                pundo.concatChars        = true
-                pundo.selBeg             = .selBeg
-                pundo.cursorPos          = .cursorPos
-                pundo.serial             = .serialUndo
-                pundo.begSelectionBefore = .selBeg
-                pundo.endSelectionBefore = .cursorPos
-                .undoMgr.add(pundo)
-                .currentUndo += 1
-            }
-
-            // Register action of insertion
-            pundo                    = Memory.new!{RichEditUndo}()
-            pundo.type               = .Insert
-            pundo.concatChars        = true
-            pundo.selBeg             = .selBeg
-            pundo.cursorPos          = .cursorPos
-            pundo.serial             = .serialUndo
-            pundo.begSelectionBefore = .selBeg
-            pundo.endSelectionBefore = .cursorPos
-            pundo.hasSelRect         = .hasSelRect
-            .undoMgr.add(pundo)
-            .currentUndo += 1
+            let undo  = unwrap .undoMgr[.currentUndo - 1]
+            let style = .typingStyle(.cursorPos)
+            undo.runes.add(c)
+            undo.styles.add(style)
+            .insertRunePrivate(ref .cursorPos, c, style)
+            .clearSelection()
+            undo.end = .cursorPos
+            undo.begSelectionAfter = .cursorPos
+            undo.endSelectionAfter = .cursorPos
+            .setModified(true)
+            .reportCaretMove()
+            return
         }
 
-        var az: [4] u8
-        let cpt = Utf8.encodeRune(az, c)
-
-        // Add a deletion
-        if .currentUndo > 1
+        .pushUndo()
+        if joins
         {
-            pundo = unwrap .undoMgr[.currentUndo - 2]
-            if pundo.type == .Delete and pundo.concatChars
+            .serialUndo -= 1
+        }
+
+        if not .isSelectionEmpty() and not .isColumnCaret()
+        {
+            .deleteSelection()
+        }
+
+        if .isColumnCaret() and c != '\n'
+        {
+            // The caret stands on several lines, and each one that reaches its column receives the rune.
+            let column = .cursorPos.charPosInLine
+            var after  = column
+            for lineIndex in .selectionStart().lineIndex to .selectionEnd().lineIndex where column <= .lines[lineIndex]!.length()
             {
-                if .cursorPos.charPosInLine != .lines[.cursorPos.lineIndex]!.length()
-                {
-                    let r = .runeAt(.cursorPos)
-                    pundo.runes.add(r.char)
-                    pundo.styles.add(r.style)
-                    discard .moveCursorRight(ref pundo.selBeg)
-                    .deleteTextPrivate(.cursorPos, pundo.selBeg, false)
-                    .clearSelection()
-                }
-            }
-        }
-
-        // Append the character to the last undo
-        pundo = unwrap .undoMgr[.currentUndo - 1]
-        pundo.runes.add(c)
-
-        // Get the style from the previous character
-        let line = unwrap .lines[.cursorPos.lineIndex]
-        var st: u8
-        if not .cursorPos.charPosInLine and line.length()
-        {
-            st = line.styles[0]
-        }
-        else if .cursorPos.charPosInLine and .cursorPos.charPosInLine - 1 < line.length()
-        {
-            st = line.styles[.cursorPos.charPosInLine - 1]
-        }
-
-        pundo.styles.add(st)
-
-        // Do action
-        if .hasSelRect
-        {
-            let sb = .selectionStart()
-            let se = .selectionEnd()
-            for caretI in sb.lineIndex to se.lineIndex
-            {
-                var cp = se
-                cp.lineIndex = caretI
-                if cp.charPosInLine > .lines[cp.lineIndex]!.length()
-                {
-                    continue
-                }
-
-                .insertTextPrivate(ref cp, Swag.makeString(ref az[0], cpt), st)
+                var cp = RichEditCursor{lineIndex, column}
+                .recordTyping(ref cp, c)
+                after = cp.charPosInLine
             }
 
-            .moveCursorRight(ref .selBeg)
-            .moveCursorRight(ref .cursorPos)
+            .selBeg.charPosInLine    = after
+            .cursorPos.charPosInLine = after
         }
         else
         {
-            .insertTextPrivate(ref .cursorPos, Swag.makeString(ref az[0], cpt), st)
+            if .isOverwriting()
+            {
+                .recordDeletion(.cursorPos, {.cursorPos.lineIndex, .cursorPos.charPosInLine + 1})
+            }
+
+            .recordTyping(ref .cursorPos, c)
             .clearSelection()
         }
 
-        pundo.begSelectionAfter = .selBeg
-        pundo.endSelectionAfter = .cursorPos
+        .popUndo()
+        .undoMgr[.currentUndo - 1]!.concatChars = true
         .setModified(true)
+        .reportCaretMove()
+    }
+
+    // Whether a rune typed now belongs to the same undo step as the one typed last.
+    private mtd canJoinTyping()->bool
+    {
+        if not .currentUndo or .currentUndo == .modifiedUndoMarker
+        {
+            return false
+        }
+
+        let last = unwrap .undoMgr[.currentUndo - 1]
+        return last.concatChars and
+               last.columnsAfter == .hasSelRect and
+               last.start.lineIndex == last.end.lineIndex and
+               samePlace(last.begSelectionAfter, .selBeg) and
+               samePlace(last.endSelectionAfter, .cursorPos)
+    }
+
+    // Whether a rune typed at the caret replaces the one that follows.
+    private mtd isOverwriting()->bool => .overwriteMode and .cursorPos.charPosInLine < .lines[.cursorPos.lineIndex]!.length()
+
+    // Returns the style that a rune typed at `cp` takes: the one of the preceding rune, or of the first one.
+    private mtd typingStyle(cp: RichEditCursor)->RichEditStyleRef
+    {
+        let line = unwrap .lines[cp.lineIndex]
+        return line.length() ? line.styles[cp.charPosInLine ? cp.charPosInLine - 1 : 0] : 0
+    }
+
+    // Records the insertion of one typed rune at `cp`, and moves it after the rune.
+    private mtd recordTyping(cp: *RichEditCursor, c: rune)
+    {
+        var runes:      Array!{rune}
+        var runeStyles: Array!{u8}
+        runes.add(c)
+        runeStyles.add(.typingStyle(deref cp))
+        .recordInsertion(cp, runes, runeStyles)
     }
 
     // Inserts `txt` at the start of each selected line, as one undoable step.
     mtd insertBegLine(txt: string)
         where drops RichEditUndo
     {
-        var first       = true
         let insertedLen = Utf8.countRunes(cast([..] const u8, txt))
 
         var beg = .selectionStart()
@@ -877,6 +805,8 @@ public impl RichEditCtrl
 
         let multiline = end.lineIndex > beg.lineIndex
 
+        .pushUndo()
+        .setRectangularSelection(false)
         while beg.lineIndex <= end.lineIndex
         {
             if beg.lineIndex == end.lineIndex and end.charPosInLine == 0 and multiline
@@ -884,17 +814,9 @@ public impl RichEditCtrl
                 break
             }
 
-            .pushUndo()
-            if not first
-            {
-                .serialUndo -= 1
-            }
-
             .cursorPos = beg
             .selBeg    = beg
             .insertText(txt)
-
-            .popUndo()
 
             if beg.lineIndex == savepos0.lineIndex and savepos0.charPosInLine
             {
@@ -907,22 +829,12 @@ public impl RichEditCtrl
             }
 
             beg.lineIndex += 1
-            first         = false
         }
 
         .selBeg    = savepos0
         .cursorPos = savepos1
-
-        // A dummy undo just to restore the selection
-        if not first
-        {
-            .pushUndo()
-            .serialUndo -= 1
-            .undoRestoreSelection()
-            .popUndo()
-        }
-
-        .setModified(true)
+        .popUndo()
+        .reportCaretMove()
     }
 
     // Removes `txt`, or the whitespace up to the previous tab stop, before the text of each selected line.
@@ -932,29 +844,33 @@ public impl RichEditCtrl
     mtd deleteBegLine(txt: string, lastLine: bool)
         where drops RichEditUndo
     {
+        if .lines.isEmpty()
+        {
+            return
+        }
+
         let arrR   = Unicode.fromUtf8(txt)
-        var first  = true
         let lenTxt = arrR.count
         var beg    = .selectionStart()
         let end    = .selectionEnd()
 
-        if not lastLine
-        {
-            if beg.charPosInLine == 0 and beg.lineIndex == end.lineIndex
-            {
-                return
-            }
-        }
-        else
+        let multiline = beg.lineIndex != end.lineIndex
+        if lastLine or multiline
         {
             beg.charPosInLine = 0
         }
+        else if beg.charPosInLine == 0
+        {
+            return
+        }
 
-        let multiline = beg.lineIndex != end.lineIndex
-        let size      = .xGlyphSize()
-        var savepos0  = .selBeg
-        var savepos1  = .cursorPos
+        let size     = .xGlyphSize()
+        var savepos0 = .selBeg
+        var savepos1 = .cursorPos
+        var changed  = false
 
+        .pushUndo()
+        .setRectangularSelection(false)
         while beg.lineIndex <= end.lineIndex
         {
             // Go to the first non white character
@@ -1006,29 +922,11 @@ public impl RichEditCtrl
             // Delete
             if beg1.charPosInLine != beg.charPosInLine
             {
-                .pushUndo()
-                if not first
-                {
-                    .serialUndo -= 1
-                }
-
-                .selBeg    = beg
-                .cursorPos = beg1
-                .deleteSelectionPrivate(beg, beg1, false)
-                .popUndo()
-
-                if beg.lineIndex == savepos0.lineIndex and savepos0.charPosInLine
-                {
-                    savepos0.charPosInLine -= beg1.charPosInLine - beg.charPosInLine
-                }
-
-                if beg.lineIndex == savepos1.lineIndex and savepos1.charPosInLine
-                {
-                    savepos1.charPosInLine -= beg1.charPosInLine - beg.charPosInLine
-                }
+                .recordDeletion(beg, beg1)
+                savepos0 = cursorAfterRemoval(savepos0, beg, beg1)
+                savepos1 = cursorAfterRemoval(savepos1, beg, beg1)
+                changed  = true
             }
-
-            first = false
 
             // Next line
             if beg.lineIndex == end.lineIndex
@@ -1046,17 +944,13 @@ public impl RichEditCtrl
 
         .selBeg    = savepos0
         .cursorPos = savepos1
+        .popUndo()
 
-        // A dummy undo just to restore the selection
-        if not first
+        if changed
         {
-            .pushUndo()
-            .serialUndo -= 1
-            .undoRestoreSelection()
-            .popUndo()
+            .setModified(true)
+            .reportCaretMove()
         }
-
-        .setModified(true)
     }
 
     // Returns the size the whole document needs, margins and padding included, in logical pixels.

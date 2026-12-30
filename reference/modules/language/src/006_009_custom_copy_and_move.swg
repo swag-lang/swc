@@ -227,8 +227,9 @@ rejects proven reads from moved-from locals and writes through pointers into the
 predate the move. Reassigning the source or taking a fresh pointer can reinitialize it;
 'opPostMove' can repair self-pointers in the destination.
 
-The separate '.Lifecycle' runtime safety guard, enabled by default in 'devmode', poisons
-abandoned or dropped storage with '0xDD' bytes to expose stale reads the proof misses.
+The separate '.Lifecycle' runtime safety guard is enabled by default in 'devmode' and
+'release-safe'. It poisons abandoned or dropped storage with '0xDD' bytes to expose stale reads
+the proof misses.
 Poisoning does not detect writes through stale pointers. A '#move' of a type with 'opDrop',
 and a '#relocate' out of such a local whose lifetime goes on, reset the source to its defaults
 instead, which is defined behavior.

@@ -32,9 +32,9 @@ default output paths before launching a temporary reproducer.
 Inspect the final diff and decide, in order:
 
 1. Which compiler executable must drive validation: the devmode `swc`, the release one, or both.
-2. Which compiled-program configuration can execute the changed path: `devmode`, `release`,
-   or a justified union; and independently, whether a dedicated debug-information test needs
-   `--debug`.
+2. Which compiled-program configuration can execute the changed path. Choose `devmode`, `release`,
+   `release-safe`, or a justified combination. Select `--debug` independently for a dedicated
+   debug-information test.
 3. Which smallest behavioral boundary observes the change: one test file of the compiler module, compiler source
    file, module test file, application consumer, smoke, generated diff, or golden.
 
@@ -72,12 +72,14 @@ The registered presets are the contract:
 
 | Configuration | Relevant properties | Select it for |
 | --- | --- | --- |
-| `devmode` | backend optimization; safety and sanity guards; lighter allocator diagnostics; automatic inlining | focused diagnosis of a Release-specific failure or a check that explicitly requires the guarded preset |
-| `release` | backend optimization; no runtime safety guards; sanity guards; automatic inlining, SSE2 vectorization, aggressive FP policy | repository health campaign and routine builds and tests in the Swag workspaces |
-| `release-safe` | release optimization and static sanity; runtime safety guards; no allocator diagnostics; no unsafe nonfinite FP assumptions | Optimized shipped programs that retain located runtime checks |
+| `devmode` | Faster compilation with runtime safety and static sanity checks. Allocator safety and diagnostics capabilities are enabled by default. | Focused diagnosis with runtime guards |
+| `release` | Full optimization, static sanity checks, and aggressive floating-point assumptions. Runtime guards and allocator capabilities are off by default. | Repository health and routine workspace validation |
+| `release-safe` | Full optimization with runtime safety and static sanity checks. Allocator safety and diagnostics capabilities are enabled by default. NaN and infinity keep their meaning. | Default compiler preset and guarded delivery |
 
-The `test` command enables `.Assert` by default in every preset; explicit local `Swag.Safety`
-overrides still apply. Other runtime guards retain their configured defaults.
+Ordinary `swc test` enables `.Assert` by default in every preset. `swc test --delivery` runs
+selected tests from a native executable with the build's safety and optimization settings. The
+module setup sees `Swag.CompilerCommand.Build`, and test sources see `Swag.CompilerCommand.Test`.
+Local `Swag.Safety` overrides apply in both modes. Keep test verdicts on `Swag.require` and `Swag.check`.
 
 No preset emits CodeView or PDB information by default. `--debug` is an orthogonal output
 request, not a third configuration: use it only for the dedicated compiler unit tests that inspect
@@ -91,7 +93,8 @@ Apply these reductions:
   on the smallest reproducer when the failure may depend on the Release program configuration.
 - For an optimization or micro-pass change, use `release` when it executes the pass. Add
   another preset only when it exercises a distinct relevant path.
-- For runtime safety guards, use `devmode` and omit `release`, where those guards are disabled.
+- For runtime safety guards use `devmode`, or `release-safe` to exercise full optimization with the
+  guards still enabled.
 - For static sanity analysis, one representative configuration is enough unless the rule reads a
   configuration value or interacts with optimized lowering.
 - For allocator behavior exposed through an explicit build setting or tag, enable that setting in

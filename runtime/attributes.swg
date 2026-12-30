@@ -556,7 +556,7 @@ namespace Swag
         Memory      = 0x0200     // Memory misuse, mostly found by the sanity pass
         Expect      = 0x0400     // Check presence for 'unwrap' and asserted accesses; 'expect' always panics on error
         Lifecycle   = 0x0800     // Use of moved-from values, and poisoning of abandoned or dropped storage
-        Assert      = 0x1000     // Assertions; enabled by default in devmode and by the test command, including release
+        Assert      = 0x1000     // Assertions; ordinary tests enable them in all configurations
         Assume      = 0x2000     // Invariants asserted by 'assume', including casts and fallible operations
         ValueBorrow = 0x4000     // Writes or invalidation of storage borrowed by a value argument
         None        = 0x0000     // No check

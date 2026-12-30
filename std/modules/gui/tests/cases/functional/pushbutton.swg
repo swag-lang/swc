@@ -478,3 +478,20 @@ func pushButtonHeadlessResetCounters()
     Swag.require(PushButtonHeadlessPressedCount == 1)
     Swag.require(host.commandCount == 1 and host.lastCommand == PushButtonHeadless_Command)
 }
+
+// Two quick clicks activate a button twice: the second press arrives as a double click.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 100)
+    let button = PushButton.create(ref host.root, "Next", {10, 10, 100, 30})
+    var count: u32
+    button.sigPressed += func|total = ref count|(_) { deref total += 1 }
+
+    var at = button.surfaceRect().center()
+    host.surface.surfaceToScreen(ref at)
+    host.click(at)
+    host.doubleClick(at)
+    host.mouseUp(at)
+    Swag.require(count == 2)
+}

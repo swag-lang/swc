@@ -1370,9 +1370,15 @@ impl ViewerHome
             return
         }
 
+        // Hiding the cross asks for another layout and drops its press, so it only changes when the
+        // page does.
         let place   = .layout()
         let vacant  = .isVacant()
-        .closePane.hide()
+        if not vacant
+        {
+            .closePane.hide()
+        }
+
         let metrics = .themeMetrics()
         let height  = metrics.btnPush_Height
         for target, index in .rowTargets
@@ -1405,11 +1411,11 @@ impl ViewerHome
             let room   = Math.max(client.width - 2 * inset, 0)
             let width  = Math.min(Math.max(.openButton.position.width, .exploreButton.position.width), room)
             let left   = Math.round(client.horzCenter() - width * 0.5)
+            .closePane.show(close)
             if close
             {
                 .closePane.toolTip = appStrings().scene_CloseView
                 .closePane.setPosition({x, top, size, size})
-                .closePane.show()
             }
 
             .openButton.setPosition({left, place.actions, width, height})

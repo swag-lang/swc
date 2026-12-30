@@ -7,6 +7,7 @@ using Core
 // Normalizes the `//` comments and flows their text again when asked.
 func arrangeComments(model: *Model)
     where ends model.lineStarts
+    where ends model.text
 {
     let options       = ref model.options
     let fixPrefix     = options.spaceAfterLineCommentPrefix == .Yes or options.commentReflow != .Preserve
@@ -79,7 +80,7 @@ private func addSpaceAfterPrefix(model: *Model, piece: u32)
     let source = model.pieces[piece].text
     let start  = model.textEnd()
     discard model.addText("// ")
-    discard model.addText(model.view({source.start + 2, source.length - 2}))
+    model.appendSpan({source.start + 2, source.length - 2})
     model.pieces[piece].text = model.textSince(start)
 }
 
@@ -170,10 +171,10 @@ private func reflowRun(model: *Model, run: [..] const u32, lines: *Array!{TextSp
             if j != i
             {
                 discard model.addText(model.lineEnding())
-                discard model.addText(model.view(indent))
+                model.appendSpan(indent)
             }
 
-            discard model.addText(model.view(lines[j]))
+            model.appendSpan(lines[j])
         }
 
         model.pieces[piece].text = model.textSince(start)
@@ -228,7 +229,7 @@ private func splitWords(model: *Model, run: [..] const u32, limit: u32, lines: *
                 column += 1
             }
 
-            discard model.addText(model.view(word))
+            model.appendSpan(word)
             column += size
         }
     }

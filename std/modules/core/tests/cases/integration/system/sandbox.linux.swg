@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -25,22 +26,64 @@
         temporary[index] = byte
     }
 
-    let created = Linux.mkdtemp(temporary.buffer)
+    var created: maybe [*] u8
+    #[Swag.Trusted("The template ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        created = Linux.mkdtemp(temporary.buffer)
+    }
     Swag.require(created == temporary.buffer)
-    defer discard Linux.unlinkat(Linux.AT_FDCWD, temporary.buffer, Linux.AT_REMOVEDIR)
-    let outside    = cast(string, cast(cstring, temporary.buffer))
+    defer
+    {
+        #[Swag.Trusted("The template ends with a zero byte and has the room that mkdtemp writes")]
+        {
+            discard Linux.unlinkat(Linux.AT_FDCWD, temporary.buffer, Linux.AT_REMOVEDIR)
+        }
+    }
+    var outside: string
+    #[Swag.Trusted("The text that mkdtemp left in the buffer ends with a zero byte, and the buffer outlives the string")]
+    {
+        outside = cast(string, cast(cstring, temporary.buffer))
+    }
     let marker     = Path.combine(outside, "marker")
-    let descriptor = Linux.openat(Linux.AT_FDCWD, marker.storage(), Linux.O_RDWR | Linux.O_CREAT | Linux.O_EXCL | Linux.O_CLOEXEC, 0x180_u32)
+    var descriptor: s32
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        descriptor = Linux.openat(Linux.AT_FDCWD, marker.storage(), Linux.O_RDWR | Linux.O_CREAT | Linux.O_EXCL | Linux.O_CLOEXEC, 0x180_u32)
+    }
     Swag.require(descriptor >= 0)
-    defer discard Linux.close(descriptor)
-    defer discard Linux.unlinkat(Linux.AT_FDCWD, marker.storage(), 0)
-    let written = Linux.write(descriptor, "keep".buffer, 4)
+    defer
+    {
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            discard Linux.close(descriptor)
+        }
+    }
+    defer
+    {
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            discard Linux.unlinkat(Linux.AT_FDCWD, marker.storage(), 0)
+        }
+    }
+    var written: s64
+    #[Swag.Trusted("A literal ends with a zero byte and lasts as long as the program, and it has the four bytes that are written")]
+    {
+        written = Linux.write(descriptor, "keep".buffer, 4)
+    }
     Swag.require(written == 4)
 
     let directoryLink   = Path.combine(root, "directory-link")
     let fileLink        = Path.combine(root, "file-link")
-    let linkedDirectory = Linux.symlinkat(temporary.buffer, Linux.AT_FDCWD, directoryLink.storage())
-    let linkedFile      = Linux.symlinkat(marker.storage(), Linux.AT_FDCWD, fileLink.storage())
+    var linkedDirectory: s32
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        linkedDirectory = Linux.symlinkat(temporary.buffer, Linux.AT_FDCWD, directoryLink.storage())
+    }
+    var linkedFile: s32
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        linkedFile = Linux.symlinkat(marker.storage(), Linux.AT_FDCWD, fileLink.storage())
+    }
     Swag.require(linkedDirectory == 0 and linkedFile == 0)
     Swag.require(not Env.isInsideDirectory(root, Path.combine(directoryLink, "marker")))
     Swag.require(Env.absolutePath(Path.combine(directoryLink, "..")) == Env.absolutePath("/tmp"))

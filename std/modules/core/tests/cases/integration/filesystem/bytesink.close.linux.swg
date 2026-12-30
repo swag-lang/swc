@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -26,12 +27,24 @@ func checkFileCloseError()
     defer discard catch File.delete(path)
 
     var action: Linux.sigaction_t
-    action.handler = cast(*void, ref ignoreFileSizeSignal)
-    Swag.require(Linux.sigemptyset(ref action.mask) == 0)
-    Swag.require(Linux.sigaction(FileSizeSignal, ref action, null) == 0)
+    #[Swag.Trusted("The handler has the signature that the signal asks, and is a function of this file")]
+    {
+        action.handler = cast(*void, ref ignoreFileSizeSignal)
+    }
+    #[Swag.Trusted("The call fills the mask of a local action")]
+    {
+        Swag.require(Linux.sigemptyset(ref action.mask) == 0)
+    }
+    #[Swag.Trusted("The action is a local of the type that the call reads, and its handler is a function of this file")]
+    {
+        Swag.require(Linux.sigaction(FileSizeSignal, ref action, null) == 0)
+    }
     const Limit = 2_u64
     let limit = ByteSinkFileLimit{soft: Limit, hard: Limit}
-    Swag.require(setrlimit(FileSizeResource, ref limit) == 0)
+    #[Swag.Trusted("The limit is a local of the type that the call reads")]
+    {
+        Swag.require(setrlimit(FileSizeResource, ref limit) == 0)
+    }
 
     var sink = expect ByteSink.createFile(path)
     expect sink.write(Bytes)

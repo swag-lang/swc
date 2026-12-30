@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -5,7 +6,11 @@ using Swag, Core.Errors
 
 func openFullByteSink()->ByteSink
 {
-    let descriptor = Linux.openat(Linux.AT_FDCWD, "/dev/full".buffer, Linux.O_RDWR | Linux.O_CLOEXEC)
+    var descriptor: s32
+    #[Swag.Trusted("A literal ends with a zero byte and lasts as long as the program")]
+    {
+        descriptor = Linux.openat(Linux.AT_FDCWD, "/dev/full".buffer, Linux.O_RDWR | Linux.O_CLOEXEC)
+    }
     Swag.require(descriptor >= 0)
     var stream: File.FileStream
     stream.open("/dev/full", File.nativeFileHandle(descriptor), true, true, true)

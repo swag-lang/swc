@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -8,11 +9,17 @@ func setDesktopTestEnvironment(name: string, value: maybe string)
     if value
     {
         let nativeValue = String.from(value)
-        status = Linux.setenv(nativeName.storage(), nativeValue.storage(), 1)
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            status = Linux.setenv(nativeName.storage(), nativeValue.storage(), 1)
+        }
     }
     else
     {
-        status = Linux.unsetenv(nativeName.storage())
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            status = Linux.unsetenv(nativeName.storage())
+        }
     }
 
     Swag.require(status == 0)
@@ -40,7 +47,11 @@ func writeDesktopRevealLauncher(path: string, ending: string)
 #test
 {
     var temporary = Path.combine(Env.getSpecialDirectory(.Temp), "swag-desktop-action-XXXXXX")
-    let created   = Linux.mkdtemp(temporary.storage())
+    var created: maybe [*] u8
+    #[Swag.Trusted("The template ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        created = Linux.mkdtemp(temporary.storage())
+    }
     Swag.require(created == temporary.buffer)
     let root = temporary.toString()
     defer expect Directory.delete(root, recurse: true)

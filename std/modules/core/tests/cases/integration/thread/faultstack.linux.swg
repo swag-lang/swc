@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -26,7 +27,13 @@ private func sigaltstack(stack: maybe *const SignalStack, previous: maybe *Signa
     var threads: [2] Thread
     for ref thread, i in threads
     {
-        expect thread.init(func||(self) { Swag.require(sigaltstack(null, cast(*SignalStack, unwrap self.userParam)) == 0) }, ref stacks[i])
+        expect thread.init(func||(self)
+        {
+            #[Swag.Trusted("The thread was given the address of one of the stacks, which outlives it, and the call fills it")]
+            {
+                Swag.require(sigaltstack(null, cast(*SignalStack, unwrap self.userParam)) == 0)
+            }
+        }, ref stacks[i])
         expect thread.start()
         thread.wait()
     }

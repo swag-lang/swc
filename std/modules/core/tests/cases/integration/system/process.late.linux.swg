@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -11,7 +12,10 @@ func closeAfterProcessShutdown()
     process.close()
 
     var status: s32
-    Swag.require(Linux.waitpid(pid, ref status, Linux.WNOHANG) < 0 and Linux.errno() == Linux.ECHILD)
+    #[Swag.Trusted("waitpid fills a local status, and errno is read on the same thread")]
+    {
+        Swag.require(Linux.waitpid(pid, ref status, Linux.WNOHANG) < 0 and Linux.errno() == Linux.ECHILD)
+    }
 }
 
 #premain

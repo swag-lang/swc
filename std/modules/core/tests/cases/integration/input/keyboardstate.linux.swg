@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -7,7 +8,11 @@
 {
     Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1")
     var temporary = Path.combine(Env.getSpecialDirectory(.Temp), "swag-keypad-poll-XXXXXX")
-    let created   = Linux.mkdtemp(temporary.storage())
+    var created: maybe [*] u8
+    #[Swag.Trusted("The template is a String, which ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        created = Linux.mkdtemp(temporary.storage())
+    }
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
     var ready  = Path.combine(temporary, "ready")
@@ -55,7 +60,11 @@
 {
     Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1")
     var temporary = Path.combine(Env.getSpecialDirectory(.Temp), "swag-button-poll-XXXXXX")
-    let created   = Linux.mkdtemp(temporary.storage())
+    var created: maybe [*] u8
+    #[Swag.Trusted("The template is a String, which ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        created = Linux.mkdtemp(temporary.storage())
+    }
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
     var ready  = Path.combine(temporary, "ready")

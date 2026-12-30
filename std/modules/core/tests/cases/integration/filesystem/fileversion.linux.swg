@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -15,7 +16,11 @@
     discard expect File.writeAllText(target, "source")
     let nativeTarget = expect Path.nativePath(target)
     let nativeLink   = expect Path.nativePath(link)
-    let linked       = Linux.symlinkat(nativeTarget.storage(), Linux.AT_FDCWD, nativeLink.storage())
+    var linked: s32
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        linked = Linux.symlinkat(nativeTarget.storage(), Linux.AT_FDCWD, nativeLink.storage())
+    }
     Swag.require(linked == 0)
 
     let original = expect File.version(link)
@@ -35,9 +40,24 @@
 #test
 {
     var pipe: [2] s32
-    Swag.require(Linux.pipe2(pipe.buffer, Linux.O_CLOEXEC) == 0)
-    defer discard Linux.close(pipe[0])
-    defer discard Linux.close(pipe[1])
+    #[Swag.Trusted("The array has the two descriptors that pipe2 writes")]
+    {
+        Swag.require(Linux.pipe2(pipe.buffer, Linux.O_CLOEXEC) == 0)
+    }
+    defer
+    {
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            discard Linux.close(pipe[0])
+        }
+    }
+    defer
+    {
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            discard Linux.close(pipe[1])
+        }
+    }
     let path = Format.toString("/proc/self/fd/%", pipe[0])
     requireError(try File.openReadRegular(path), Errors.BadParameterError)
 }

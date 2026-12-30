@@ -1,15 +1,37 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
 func openDescriptorCount()->u32
 {
-    let directory = Linux.opendir("/proc/self/fd".buffer)
+    var directory: maybe *void
+    #[Swag.Trusted("A literal ends with a zero byte and lasts as long as the program")]
+    {
+        directory = Linux.opendir("/proc/self/fd".buffer)
+    }
     Swag.require(directory != null)
-    defer discard Linux.closedir(unwrap directory)
+    defer
+    {
+        #[Swag.Trusted("The directory is the one that opendir gave")]
+        {
+            discard Linux.closedir(unwrap directory)
+        }
+    }
 
     var count = 0_u32
-    while Linux.readdir(directory)
+    for
     {
+        var entry: maybe *Linux.dirent
+        #[Swag.Trusted("The directory is open until the closedir above runs")]
+        {
+            entry = Linux.readdir(directory)
+        }
+
+        if not entry
+        {
+            break
+        }
+
         count += 1
     }
 

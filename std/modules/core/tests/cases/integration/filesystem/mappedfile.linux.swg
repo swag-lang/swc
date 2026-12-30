@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -42,11 +43,29 @@
 #[Swag.TestTag("integration.memory")]
 #test
 {
-    let size   = cast(u64, Linux.getpagesize()) * 3
-    let memory = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_PRIVATE | Linux.MAP_ANONYMOUS, -1, 0)
+    var size: u64
+    #[Swag.Trusted("The call takes only numbers")]
+    {
+        size = cast(u64, Linux.getpagesize()) * 3
+    }
+    var memory: maybe *void
+    #[Swag.Trusted("A new mapping at an address that the kernel chooses")]
+    {
+        memory = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_PRIVATE | Linux.MAP_ANONYMOUS, -1, 0)
+    }
     Swag.require(cast(s64, memory) != -1 and memory != null)
-    defer discard Linux.munmap(memory, size)
-    let bytes = Swag.makeSlice(cast([*] u8, memory), size)
+    defer
+    {
+        #[Swag.Trusted("This is the mapping and the size that mmap gave above")]
+        {
+            discard Linux.munmap(memory, size)
+        }
+    }
+    var bytes: [..] u8
+    #[Swag.Trusted("mmap gave a mapping of size bytes, which stays until the munmap below")]
+    {
+        bytes = Swag.makeSlice(cast([*] u8, memory), size)
+    }
     for ref value, index in bytes
     {
         deref value = cast(u8, (index % 239))
@@ -71,24 +90,70 @@
 #[Swag.TestTag("integration.memory")]
 #test
 {
-    let descriptor = Linux.memfd_create("swag-core-release-pages".buffer, Linux.MFD_CLOEXEC)
+    var descriptor: s32
+    #[Swag.Trusted("A literal ends with a zero byte and lasts as long as the program")]
+    {
+        descriptor = Linux.memfd_create("swag-core-release-pages".buffer, Linux.MFD_CLOEXEC)
+    }
     Swag.require(descriptor >= 0)
-    defer discard Linux.close(descriptor)
-    let size    = cast(u64, Linux.getpagesize()) * 2
-    let resized = Linux.ftruncate(descriptor, cast(s64, size))
+    defer
+    {
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            discard Linux.close(descriptor)
+        }
+    }
+    var size: u64
+    #[Swag.Trusted("The call takes only numbers")]
+    {
+        size = cast(u64, Linux.getpagesize()) * 2
+    }
+    var resized: s32
+    #[Swag.Trusted("The call takes only numbers")]
+    {
+        resized = Linux.ftruncate(descriptor, cast(s64, size))
+    }
     Swag.require(resized == 0)
 
-    let shared = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, descriptor, 0)
+    var shared: maybe *void
+    #[Swag.Trusted("A new mapping at an address that the kernel chooses")]
+    {
+        shared = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_SHARED, descriptor, 0)
+    }
     Swag.require(cast(s64, shared) != -1 and shared != null)
-    defer discard Linux.munmap(shared, size)
-    let original = Swag.makeSlice(cast([*] u8, shared), size)
+    defer
+    {
+        #[Swag.Trusted("This is the mapping and the size that mmap gave above")]
+        {
+            discard Linux.munmap(shared, size)
+        }
+    }
+    var original: [..] u8
+    #[Swag.Trusted("mmap gave a mapping of size bytes, which stays until the munmap below")]
+    {
+        original = Swag.makeSlice(cast([*] u8, shared), size)
+    }
     original[0]        = 31
     original[size - 1] = 47
 
-    let view = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_PRIVATE, descriptor, 0)
+    var view: maybe *void
+    #[Swag.Trusted("A new mapping at an address that the kernel chooses")]
+    {
+        view = Linux.mmap(null, size, Linux.PROT_READ | Linux.PROT_WRITE, Linux.MAP_PRIVATE, descriptor, 0)
+    }
     Swag.require(cast(s64, view) != -1 and view != null)
-    defer discard Linux.munmap(view, size)
-    let changed = Swag.makeSlice(cast([*] u8, view), size)
+    defer
+    {
+        #[Swag.Trusted("This is the mapping and the size that mmap gave above")]
+        {
+            discard Linux.munmap(view, size)
+        }
+    }
+    var changed: [..] u8
+    #[Swag.Trusted("mmap gave a mapping of size bytes, which stays until the munmap below")]
+    {
+        changed = Swag.makeSlice(cast([*] u8, view), size)
+    }
     Swag.require(changed[0] == 31 and changed[size - 1] == 47)
     changed[0]        = 99
     changed[size - 1] = 100

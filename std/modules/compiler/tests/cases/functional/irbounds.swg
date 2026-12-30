@@ -1092,3 +1092,76 @@ func buildBounds(b: *IrBuilder, seed: u64)
         }
     }
 }
+
+// A complete fill gives every word the range of a dynamic expression.
+// An incomplete fill, another writer or a wider expression keeps the guard.
+#test
+{
+    enum Fill
+    {
+        Complete
+        Partial
+        Repeated
+        Changed
+        Wider
+        Unaligned
+        Outside
+        EntryStore
+    }
+
+    var prover: GuardProver
+    for kind in Fill
+    {
+        const Count = 128
+        const Size  = Count * 4 + 1
+        var module: IrModule
+        module.data.resize(16 + Size)
+        module.variables.add({16, Size, 8, false})
+        var b       = IrWriter.start(ref module, "fill", .I32, [.I64, .I32])
+        let index   = b.value(.I32)
+        let head    = b.addBlock()
+        let next    = b.addBlock()
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let table   = b.op(.GlobalAddress, .I64, imm: 16)
+        let scale   = b.integer(.I64, 2)
+        let read    = b.op(.And, .I64, 0, b.integer(.I64, kind == .Outside ? 255 : 127))
+        let address = b.op(.Add, .I64, table, b.op(.Shl, .I64, read, scale))
+        if kind == .EntryStore
+        {
+            b.store(.I32, table, b.integer(.I32, 99), 400)
+        }
+
+        b.copy(index, b.integer(.I32, 0))
+        b.jump(head)
+        b.begin(head)
+        let part   = kind == .Repeated ? b.op(.And, .I32, index, b.integer(.I32, 63)) : index
+        let offset = b.op(.Shl, .I64, b.op(.ExtendS, .I64, part), scale)
+        let word   = b.op(.And, .I32, 1, b.integer(.I32, kind == .Wider ? 63 : 31))
+        b.store(.I32, b.op(.Add, .I64, table, offset), word)
+        let step = b.op(.Add, .I32, index, b.integer(.I32, 1))
+        b.copy(index, step)
+        b.branch(b.op(.LtS, .I32, step, b.integer(.I32, kind == .Partial ? Count - 1 : Count)), head, next)
+        b.begin(next)
+        if kind == .Changed
+        {
+            b.store(.I32, table, b.integer(.I32, 99))
+        }
+
+        let entry = b.op(.Load, .I32, address, imm: kind == .Unaligned ? 1 : 0)
+        b.branch(b.op(.LtS, .I32, entry, b.integer(.I32, 32)), pass, stop)
+        b.begin(pass)
+        b.ret(entry)
+        b.begin(stop)
+        b.trap(.Bounds)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        var graph: FlowGraph
+        var cfg:   CfgSimplifier
+        let code = ref module.functions[0]
+        graph.build(code)
+        discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, Size}])
+        discard cfg.run(code)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Complete ? 0_u32 : 1), Format.toString("%", cast(u8, kind)).toString())
+    }
+}

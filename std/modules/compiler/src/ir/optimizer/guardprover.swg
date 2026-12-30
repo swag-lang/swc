@@ -80,6 +80,7 @@ private struct WrittenTable
     place:  u32
     known:  u64
     type:   IrType
+    source: u32 = NoValue
     words:  [TableWords] u64
     filled: u32     // Block containing the final store
 }
@@ -3735,6 +3736,26 @@ private impl GuardProver
                 continue
             }
 
+            // A final jump to a return or trap cannot reach another
+            // candidate either, unless this block itself reads a table.
+            if last.op == .Jump
+            {
+                let end = function.terminatorOf(last.a).op
+                if end == .Trap or end == .Return
+                {
+                    var reads = false
+                    for at in info.first until info.first + info.count - 1
+                    {
+                        reads = reads or function.code[at].op == .Load
+                    }
+
+                    if not reads
+                    {
+                        continue
+                    }
+                }
+            }
+
             for at in info.first until info.first + info.count - 1
             {
                 let inst = ref function.code[at]
@@ -4035,6 +4056,39 @@ private impl GuardProver
             return false
         }
 
+        // A large array needs a bound on the stored expression, not a
+        // copy of each entry. Require one aligned store at every index.
+        if count > TableWords
+        {
+            let scale = .definitionOf(address.b)
+            if table.type != .I32 or
+               count > Swag.S32.Max or
+               (step.type != .I32 and step.type != .I64) or
+               not scale or
+               scale.op != .Shl or
+               scale.type != .I64
+            {
+                return false
+            }
+
+            let shift    = .constantOf(scale.b)
+            var cursor   = scale.a
+            let extended = .definitionOf(cursor)
+            if extended and (extended.op == .ExtendS or extended.op == .ExtendU)
+            {
+                cursor = extended.a
+            }
+
+            if not shift.isKnown or shift.bits != 2 or cursor != step.a
+            {
+                return false
+            }
+
+            table.source = store.b
+            table.filled = block
+            return true
+        }
+
         for i in count
         {
             const MaxWordSteps = 32_u32
@@ -4080,7 +4134,8 @@ private impl GuardProver
             }
 
             let offset = target.offset - #wrap place.offset
-            if not target.isFixed or
+            if place.size - 1 > TableWords * width or
+               not target.isFixed or
                offset % width != 0 or
                offset >= place.size - 1
             {
@@ -4117,7 +4172,8 @@ private impl GuardProver
         deref table = WrittenTable{place, type: type}
         if not .readWrittenTable(table)
         {
-            table.known = 0
+            table.source = NoValue
+            table.known  = 0
         }
 
         return cast(u32, .written.count - 1)
@@ -4205,7 +4261,12 @@ private impl GuardProver
                not isInteger(load.type) or
                stride < width or
                (offset + displacement) % width != 0 or
-               bytes > TableWords * width or
+               (bytes > TableWords * width and
+                (load.type != .I32 or
+                 not isSigned or
+                 .readsOffset or
+                 .assumed.count != 0 or
+                 .active.count != 0)) or
                bytes % width != 0 or
                .code.count > MaxTableCode
             {
@@ -4220,7 +4281,7 @@ private impl GuardProver
 
             written = .writtenTable(place, load.type)
             if written == NoValue or
-               .written[written].known == 0 or
+               (.written[written].known == 0 and .written[written].source == NoValue) or
                .written[written].filled == block or
                not .graph!.dominates(.written[written].filled, block)
             {
@@ -4232,6 +4293,14 @@ private impl GuardProver
         if last.high != 0 or last.low > size - displacement - width
         {
             return limit
+        }
+
+        if written != NoValue and .written[written].source != NoValue
+        {
+            let table = ref .written[written]
+            .readsOffset = true
+            defer .readsOffset = false
+            return .rangeOf(table.source, true, isLeast, {table.filled}, MaxRange)
         }
 
         let count = last.low / stride + 1

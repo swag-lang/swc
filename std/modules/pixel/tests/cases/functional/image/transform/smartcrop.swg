@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 #test
@@ -63,12 +65,12 @@ using Swag, Core
 #test
 {
     var source = Image.create(64, 32, .Gray8)
-    Memory.set(source.pixels.storage(), 0, source.pixels.count)
+    Slice.fill(source.pixels.toSlice(), 0_u8)
     for y in 8
     {
         for x in 8
         {
-            source.pixels.storage()[(y + 4) * source.width + (x + 4)] = 255
+            source.pixels[(y + 4) * source.width + (x + 4)] = 255
         }
     }
 
@@ -97,13 +99,13 @@ using Swag, Core
 #test
 {
     var source = Image.create(140, 160, .RGB8)
-    source.visitPixels()
+    source.transformPixels()
     {
-        let row    = image.height - 1 - y
+        let row    = layout.height - 1 - y
         let header = x >= 57 and x < 83 and (row == 7 or row == 9)
         let text   = x >= 35 and x < 105 and row >= 24 and row < 80 and row % 5 < 2
         let paper  = cast(u8, 250 - Math.max(row - 125, 0) / 2)
-        let bottom = row == image.height - 1 and x >= 90
+        let bottom = row == layout.height - 1 and x >= 90
         let ink    = bottom ? 0_u8 : 80
         let dark   = text or bottom
         pix[0] = header ? 190 : dark ? ink : 253
@@ -124,7 +126,7 @@ using Swag, Core
 {
     var source = Image.create(80, 40, .Gray8)
     source.fill(Color.fromRgb(64, 64, 64))
-    source.visitPixels()
+    source.transformPixels()
     {
         if x >= 60
         {

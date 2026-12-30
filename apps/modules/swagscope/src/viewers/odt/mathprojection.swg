@@ -174,7 +174,7 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
 
             if sub and sup and children.count == 3
             {
-                return Format.toString("%<span style=\"display:inline-flex;flex-direction:column;margin-bottom:-0.24em;font-size:75%%;line-height:0.8\"><span>%</span><span>%</span></span>",
+                return Format.toString("%<span style=\"display:inline-block;vertical-align:-0.24em;font-size:75%%;line-height:0.8\"><span style=\"display:block\">%</span><span style=\"display:block\">%</span></span>",
                                        children[0],
                                        children[2],
                                        children[1])

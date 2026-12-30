@@ -51,8 +51,9 @@ struct AnchoredShape
 // A drawing that waits for the paragraph that anchors it to be written.
 struct PendingDrawing
 {
-    html: String     // Its distance from the flow is the `DrawingTopMarker`.
-    top:  f64        // Pixels from the top of the paragraph's text.
+    html:  String     // Its distance from the flow is the `DrawingTopMarker`.
+    top:   f64        // Pixels from the top of the paragraph's text.
+    apart: bool       // It leaves the flow, so its distance does not join the margin of the block before it.
 }
 
 private const DrawingTopMarker = "{{SWAGSCOPE_DRAWING_TOP}}"
@@ -1194,12 +1195,15 @@ private impl Reader
         let alignment = drawn.centered ? "center" : drawn.bottomed ? "flex-end" : ""
         if flow == .Inline and alignment.count
         {
-            // Only a block column shares out its free height, so the line holds a box around it.
+            // Only a block column shares out its free height, so the line holds a box around it. The empty
+            // line under the column puts the bottom of the shape on the baseline of the text, rather than its last words.
             let column = Format.toString("display:flex;flex-direction:column;justify-content:%;box-sizing:border-box;width:%px;height:%px;",
                                          alignment,
                                          pixels(cast(f64, .imageWidth)),
                                          pixels(cast(f64, .imageHeight)))
-            return Format.toString("<div style=\"%\">%</div>", .placementCss(flow, ""), .shapeBox(ref drawn, column))
+            return Format.toString("<div style=\"%\">%<div style=\"font-size:0;line-height:0\"><span style=\"display:inline-block\"></span></div></div>",
+                                   .placementCss(flow, ""),
+                                   .shapeBox(ref drawn, column))
         }
 
         return .shapeBox(ref drawn, .placementCss(flow, alignment))
@@ -1344,7 +1348,7 @@ private impl Reader
                 let fromText = shape.verticalFrom.isEmpty() or
                                shape.verticalFrom == "paragraph" or
                                shape.verticalFrom == "line"
-                .pendingDrawings.add(PendingDrawing{#move html, fromText ? cast(f64, shape.vertical) / 9525 : 0.0})
+                .pendingDrawings.add(PendingDrawing{#move html, fromText ? cast(f64, shape.vertical) / 9525 : 0.0, flow != .Block})
             }
         }
 
@@ -1357,12 +1361,12 @@ private impl Reader
     }
 
     // Writes the drawings that the paragraph anchors before the paragraph, whose text starts `gap` pixels below the
-    // block before it.
-    mtd writePendingDrawings(gap: f64)
+    // block before it, whose own margin is `margin` pixels of them.
+    mtd writePendingDrawings(gap, margin: f64)
     {
         for ref drawing in .pendingDrawings
         {
-            drawing.html.replace(DrawingTopMarker, pixels(drawing.top + gap))
+            drawing.html.replace(DrawingTopMarker, pixels(drawing.top + gap - (drawing.apart ? margin : 0)))
             .sectionHtml += drawing.html
         }
 

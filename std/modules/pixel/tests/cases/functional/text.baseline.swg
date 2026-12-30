@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Where a single line of text lands, and what it is level with.
@@ -36,6 +37,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
 
     Swag.require(font.capHeight > 0)
     Swag.require(font.capHeight < font.ascent)
+    Swag.require(font.xHeight > font.capHeight * 0.6 and font.xHeight < font.capHeight)
 }
 
 // The middle a glyph is levelled with is the middle of the capitals: inside the band the

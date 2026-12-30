@@ -234,7 +234,7 @@ using Core, Gui, Viewers
     let formula  = Utf8.indexOf(document.html, "<i>SO</i>")
     Swag.require(document.omitted == 1 and document.images == 0)
     Swag.require(Utf8.indexOf(document.html, "Before") < formula and formula < Utf8.indexOf(document.html, "After"))
-    Swag.require(Utf8.contains(document.html, "<span>2-&lt;</span><span>4</span>"))
+    Swag.require(Utf8.contains(document.html, ">2-&lt;</span><span style=\"display:block\">4</span>"))
     Swag.require(Utf8.contains(document.html, "border-bottom:1px solid\">1</span><span style=\"display:block;padding:0 0.2em\">2</span>"))
     Swag.require(not Utf8.contains(document.html, "Source annotation"))
 }

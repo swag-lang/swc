@@ -11,16 +11,16 @@ func near(value, expected: f32, tolerance: f32 = 0.01)->bool => Math.abs(value -
     let page = ref deck.slides[0]
     Swag.require(deck.slides.count == 4 and not page.simplified and page.shapes.count == 3)
     let left = page.shapes[1].html.toString()
-    Swag.require(Utf8.contains(left, "color:#D8A21F;\">• </span>Level 1"))
-    Swag.require(Utf8.contains(left, "color:#2F6FB0;\">– </span>Level 2"))
-    Swag.require(Utf8.contains(left, "color:#923F22;\">» </span>Level 3"))
+    Swag.require(Utf8.contains(left, "color:#D8A21F;\">•&nbsp;</span>Level 1"))
+    Swag.require(Utf8.contains(left, "color:#2F6FB0;\">–&nbsp;</span>Level 2"))
+    Swag.require(Utf8.contains(left, "color:#923F22;\">»&nbsp;</span>Level 3"))
     Swag.require(Utf8.contains(left, "font-size:1.4583vw;margin-left:16.8750vw;text-indent:-1.8750vw;"))
 
     // The second placeholder states a first-level size in its layout, and its own bullets keep the master's color.
     let right = ref page.shapes[2]
     Swag.require(right.fontSize == 2000)
-    Swag.require(Utf8.contains(right.html, "color:#D8A21F;\">► </span>Own bullet"))
-    Swag.require(Utf8.contains(right.html, "color:#C00000;\">✓ </span>Check bullet"))
+    Swag.require(Utf8.contains(right.html, "color:#D8A21F;\">►&nbsp;</span>Own bullet"))
+    Swag.require(Utf8.contains(right.html, "color:#C00000;\">✓&nbsp;</span>Check bullet"))
     Swag.require(Utf8.contains(right.html, "No bullet, no indent</p>") and not Utf8.contains(right.html, "</span>No bullet"))
 }
 

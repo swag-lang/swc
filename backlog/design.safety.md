@@ -906,21 +906,28 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 57 | |
+  | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 76 of 336 |
+  | `core` | 58 of 407 | 81 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 107 of 485 |
-  | `gpu` | 65 of 168 | 28 of 172 |
+  | `pixel` | 43 of 487 | 100 of 485 |
+  | `gpu` | 65 of 170 | 27 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 496 of 566 | 354 of 410 |
+  | `compiler` | 496 of 567 | 356 of 412 |
   | `swc` command | 0 of 1 | |
 
+- Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
+  over bounded byte slices. The native fixtures use explicit table bytes and compare both build
+  configurations. The tested Linux executable uses DWARF. The loaded table, its mapped storage
+  and the raw entry points still belong to `runtime/symbols.swg`.
+- Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
+  fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
+  The full transform selection passes 50 tests natively in Release and Release Safe.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.
@@ -985,6 +992,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
   and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Evidence: the compiler SPIR-V writer lowers individual instructions in strict code. Shader
+  initialization and recursive control emission remain in `writer.control.swg`. The checker still
+  refuses views held by the writer passes of sibling storage and needs precise effects through
+  recursive emission. The nested-loop shader with a synthetic exit flag retains exactly the same
+  SPIR-V bytes.
+- Evidence: SoftGpu raster coverage and interpolation use bounded vector loads in strict code.
+  The remaining rasterizer retains input and quad views across clipping and shading.
+  The strict test driver stores observed quads by value without their temporary rasterizer view.
 - Evidence: SoftGpu SPIR-V scalar conversions are strict. Narrow and two-word accesses
   use the bounds of each lane's value and definedness arrays. The other typed instruction
   families still use the raw instruction adapters.
@@ -1128,6 +1143,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
+- `thread/event.threaded.swg` passes an event through the erased `Thread.userParam`, and the
+  callback type does not declare `waits`. `thread/event.status-error.swg` needs the local
+  allocator's context lifetime under design.safety.032 and guarded recording of the panic hook.
+- `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
+  shared area table. Check the same non-atomic calculation at each of its lane counts.
 - `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends
   `.stringRanges`, but the callback type of `Json.visitArray` has no such effect. Retain the
   completed, stopped early, and duplicate-property cases while proving the callback's effects.
@@ -1136,6 +1156,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
+  read that observes the existing terminator without changing it. `text/format.borrowed.swg`
+  needs the contract that formatting reads the borrowed arguments before replacement ends them.
+- `src/diagnostics/log.swg` needs independent lifetimes for its writer list and builder buffer,
+  plus a checked Console write that balances the nested lock without changing callback order.
+- `diagnostics/safety.boundcheck-disabled.swg` deliberately disables `BoundCheck`, which strict
+  code forbids. Keep the suppression behavior exercised separately.
+- `collections/list.lifecycle.swg` needs precise lifetime effects: removing one node must
+  preserve views of the other nodes, `clear` must permit refill, and the moved-from list's
+  empty state must remain observable for its reset test.
+- `collections/arrayptr.detach.swg` still loses the transferred object's view at `detachAll`,
+  and `destroy` cannot prove that the argument is the object being released.
+  `collections/arrayptr.growth-failure.swg` still needs the contract for the test's local
+  allocator and its returned storage in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps

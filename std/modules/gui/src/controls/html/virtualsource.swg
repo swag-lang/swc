@@ -97,6 +97,7 @@ impl HtmlView
         .releasePreparation()
         let anchor = requestedY >= 0 ? .virtualAnchor() : HtmlVirtualAnchor{}
         .document.clear()
+        .document.expectPage(.fileName.toString())
         .styles.clear()
         .parser.start(ref .document)
         .layout.boxes.clear()

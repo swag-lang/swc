@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Swag
@@ -68,10 +70,9 @@ func blend(first, second: Color, weight: u32)->Color
     let source = Image.create(2, 2, .BGRA8, Bytes)
     var cpu: RenderCpu
     cpu.begin(Width, Height)
-    let renderer: IRenderer = ref cpu
-    defer renderer.end()
-    var texture = renderer.addImage(source)
-    defer renderer.removeTexture(ref texture)
+    defer cpu.IRenderer.end()
+    var texture = cpu.IRenderer.addImage(source)
+    defer cpu.IRenderer.removeTexture(ref texture)
 
     var painter = Painter.createScanline(ref cpu)
     painter.begin()
@@ -83,7 +84,7 @@ func blend(first, second: Color, weight: u32)->Color
     painter.setTransform(Math.Transform2{-Width, 0, 0, -Height, Width, Height})
     painter.drawTexture({0, 0, 1, 1}, texture)
     painter.end()
-    expect renderer.draw(ref painter)
+    expect painter.render()
     let image = cpu.surfaceImage()
 
     func overWhite(channel, alpha: u8)->u8
@@ -132,11 +133,55 @@ func blend(first, second: Color, weight: u32)->Color
     }
 }
 
+private func requirePackedDownscale(source: *const Image, width, height: s32)
+{
+    var cpu: RenderCpu
+    cpu.begin(width, height)
+    defer cpu.IRenderer.end()
+    var texture = cpu.IRenderer.addImage(deref source)
+    defer cpu.IRenderer.removeTexture(ref texture)
+
+    var painter = Painter.createScanline(ref cpu)
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.White))
+    painter.setColorMaskColor()
+    painter.setAntialiased(false)
+    painter.setInterpolationMode(.Linear)
+    painter.setTransform(Math.Transform2{-width, 0, 0, -height, width, height})
+    painter.drawTexture({0, 0, 1, 1}, texture)
+    painter.end()
+    expect painter.render()
+    let image = cpu.surfaceImage()
+
+    func overWhite(channel, alpha: u8)->u8
+    {
+        return cast(u8, (cast(u32, channel) * alpha + 255 * (255_u32 - alpha)) / 255)
+    }
+
+    for y in height
+    {
+        let v  = 1.0 - (cast(f32, y) + 0.5 - height) / -height
+        let py = (1.0 - v) * source.height - 0.5
+        let iy = cast(s32, Math.floor(py))
+        let wy = cast(u32, (py - Math.floor(py)) * 65536)
+        for x in width
+        {
+            let px       = (cast(f32, width - x) - 0.5) / width * source.width - 0.5
+            let ix       = cast(s32, Math.floor(px))
+            let wx       = cast(u32, (px - Math.floor(px)) * 65536)
+            let upper    = blend(source.pixelColor(ix, iy), source.pixelColor(ix + 1, iy), wx)
+            let lower    = blend(source.pixelColor(ix, iy + 1), source.pixelColor(ix + 1, iy + 1), wx)
+            let sampled  = blend(upper, lower, wy)
+            let expected = Color.fromArgb(255_u8, overWhite(sampled.r, sampled.a), overWhite(sampled.g, sampled.a), overWhite(sampled.b, sampled.a))
+            Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
+        }
+    }
+}
+
 // The downscale sampler gathers four neighboring pairs and leaves a scalar tail.
 #test
 {
-    const Width        = 67
-    const Height       = 65
     const SourceWidth  = 131
     const SourceHeight = 113
     const Formats      = [PixelFormat.BGRA8, .RGBA8]
@@ -148,48 +193,6 @@ func blend(first, second: Color, weight: u32)->Color
             source.pixels[i] = cast(u8, (17 * i + i / 503) & 255)
         }
 
-        var cpu: RenderCpu
-        cpu.begin(Width, Height)
-        let renderer: IRenderer = ref cpu
-        defer renderer.end()
-        var texture = renderer.addImage(source)
-        defer renderer.removeTexture(ref texture)
-
-        var painter = Painter.createScanline(ref cpu)
-        painter.begin()
-        painter.setColorMaskFull()
-        painter.clear(Color.fromArgb(Argb.White))
-        painter.setColorMaskColor()
-        painter.setAntialiased(false)
-        painter.setInterpolationMode(.Linear)
-        painter.setTransform(Math.Transform2{-Width, 0, 0, -Height, Width, Height})
-        painter.drawTexture({0, 0, 1, 1}, texture)
-        painter.end()
-        expect renderer.draw(ref painter)
-        let image = cpu.surfaceImage()
-
-        func overWhite(channel, alpha: u8)->u8
-        {
-            return cast(u8, (cast(u32, channel) * alpha + 255 * (255_u32 - alpha)) / 255)
-        }
-
-        for y in Height
-        {
-            let v  = 1.0 - (cast(f32, y) + 0.5 - Height) / -Height
-            let py = (1.0 - v) * SourceHeight - 0.5
-            let iy = cast(s32, Math.floor(py))
-            let wy = cast(u32, (py - Math.floor(py)) * 65536)
-            for x in Width
-            {
-                let px       = (cast(f32, Width - x) - 0.5) / Width * SourceWidth - 0.5
-                let ix       = cast(s32, Math.floor(px))
-                let wx       = cast(u32, (px - Math.floor(px)) * 65536)
-                let upper    = blend(source.pixelColor(ix, iy), source.pixelColor(ix + 1, iy), wx)
-                let lower    = blend(source.pixelColor(ix, iy + 1), source.pixelColor(ix + 1, iy + 1), wx)
-                let sampled  = blend(upper, lower, wy)
-                let expected = Color.fromArgb(255_u8, overWhite(sampled.r, sampled.a), overWhite(sampled.g, sampled.a), overWhite(sampled.b, sampled.a))
-                Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)) == expected)
-            }
-        }
+        requirePackedDownscale(ref source, 67, 65)
     }
 }

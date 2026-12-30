@@ -64,7 +64,8 @@ private struct LoopExit
 private const MaxAccesses = 256_u64
 private const MaxSize     = 200_u32     // Instructions of a loop
 private const MaxPlaces   = 4_u32       // For one loop
-private const MaxExits    = 4_u32
+private const MaxExits    = 8_u32       // Includes cold paths to safety traps
+private const MaxStores   = 16_u32      // Across all exits of one loop
 
 impl StoreSinker
 {
@@ -207,7 +208,8 @@ private impl StoreSinker
             if .runsBefore(function, graph, access, loop)
             {
                 .sunk.add(SunkPlace{loop, access.at, .finder.homes[access.place.base], access.place, function.addValue(access.type)})
-                if .sunk.count == firstPlace + MaxPlaces
+                let count = .sunk.count - firstPlace
+                if count == MaxPlaces or (count + 1) * (.exits.count - firstExit) > MaxStores
                 {
                     break
                 }

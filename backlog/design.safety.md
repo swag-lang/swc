@@ -929,7 +929,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 65 of 170 | 27 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 498 of 569 | 358 of 415 |
+  | `compiler` | 496 of 569 | 356 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -956,6 +956,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the seven ImageReader animation blend operations and 18 reader fixtures are strict.
   The 26 reader tests include the alpha-pair sweep and the separate allocator case. That case
   still needs a lifetime contract for the two allocator interfaces.
+- Evidence: the compiler formats numeric constants and captured print output in strict code.
+  The append operations name the text buffer they can grow. Formatting and driver tests run
+  the existing cases for signed zero, nonfinite values, and large exponents.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

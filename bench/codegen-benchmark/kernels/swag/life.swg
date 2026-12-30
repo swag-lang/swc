@@ -23,7 +23,8 @@ func turn(source: Grid, target: *Grid)
         let out: [..] u8       = (deref target)[y]
         for x in 1 to W
         {
-            let n = a[x - 1] + a[x] + a[x + 1] + b[x - 1] + b[x + 1] + c[x - 1] + c[x] + c[x + 1]
+            // Match the byte sum used by the other implementations. Each cell is zero or one.
+            let n = a[x - 1] + #wrap a[x] + #wrap a[x + 1] + #wrap b[x - 1] + #wrap b[x + 1] + #wrap c[x - 1] + #wrap c[x] + #wrap c[x + 1]
             out[x] = n == 3 or n == 2 and b[x] != 0 ? 1 : 0
         }
     }

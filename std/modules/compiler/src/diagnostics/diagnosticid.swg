@@ -77,6 +77,7 @@ enum DiagnosticId: u16
     ParserErrConstParameter
     ParserErrRangeSpelling
     ParserErrReturnTypeNeedsArrow
+    ParserErrReturnFunctionNeedsParentheses
     ParserErrSpacedPostfix
     ParserErrNumericDotNeedsMember
     ParserErrScopeSpelling
@@ -746,6 +747,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' cannot precede a parameter name; [help] write 'name: Type' and qualify the type where needed"},
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
+    {.ParserErrReturnFunctionNeedsParentheses,      "parser_err_return_function_needs_parentheses",      .Error,   "a returned function type needs parentheses"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
     {.ParserErrNumericDotNeedsMember,              "parser_err_numeric_dot_needs_member",               .Error,   "'.' after an integer has no member name; [help] add a member name, or write '.0' to make a floating-point literal"},
     {.ParserErrScopeSpelling,                      "parser_err_scope_spelling",                          .Error,   "a qualified name needs '.' between its parts; [help] replace '::' with '.'"},

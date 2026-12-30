@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
@@ -151,32 +153,41 @@ func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory
     rawCredential.bytes.add(accessTestPassword())
 
     // Add the first key file to a password-only vault.
-    var volume = expect Volume.create(vault, rawCredential.toSlice(), MinimumSize)
-    expect volume.changePassword(rawCredential.toSlice(), oldCredential.toSlice())
-    Swag.require(volume.keySlotCount() == 1)
-    volume.close()
+    scope
+    {
+        var volume = expect Volume.create(vault, rawCredential.toSlice(), MinimumSize)
+        expect volume.changePassword(rawCredential.toSlice(), oldCredential.toSlice())
+        Swag.require(volume.keySlotCount() == 1)
+        volume.close()
+    }
 
     var rawAfterAddErrorOutcome: Swag.Error
     discard catch Volume.open(vault, rawCredential.toSlice()) into rawAfterAddErrorOutcome
     let rawAfterAddError = rawAfterAddErrorOutcome.value()
     Swag.require(rawAfterAddError != null)
-    volume = expect Volume.open(vault, oldCredential.toSlice())
 
     // Replace its key-file set.
-    expect volume.changePassword(oldCredential.toSlice(), newCredential.toSlice())
-    Swag.require(volume.keySlotCount() == 1)
-    volume.close()
+    scope
+    {
+        var volume = expect Volume.open(vault, oldCredential.toSlice())
+        expect volume.changePassword(oldCredential.toSlice(), newCredential.toSlice())
+        Swag.require(volume.keySlotCount() == 1)
+        volume.close()
+    }
 
     var oldErrorOutcome: Swag.Error
     discard catch Volume.open(vault, oldCredential.toSlice()) into oldErrorOutcome
     let oldError = oldErrorOutcome.value()
     Swag.require(oldError != null)
-    volume = expect Volume.open(vault, newCredential.toSlice())
 
     // Remove every key file while preserving the panel password.
-    expect volume.changePassword(newCredential.toSlice(), rawCredential.toSlice())
-    Swag.require(volume.keySlotCount() == 1)
-    volume.close()
+    scope
+    {
+        var volume = expect Volume.open(vault, newCredential.toSlice())
+        expect volume.changePassword(newCredential.toSlice(), rawCredential.toSlice())
+        Swag.require(volume.keySlotCount() == 1)
+        volume.close()
+    }
 
     var newAfterRemoveErrorOutcome: Swag.Error
     discard catch Volume.open(vault, newCredential.toSlice()) into newAfterRemoveErrorOutcome

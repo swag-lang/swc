@@ -317,7 +317,9 @@ impl Button
                 }
             }
 
-        case .Pressed:
+        // The second press of two quick clicks is a press like any other: the first one may even have
+        // gone to another button that stood at the same place.
+        case .Pressed, .DoubleClick:
             if evt.button == .Left
             {
                 // The press itself says where the pointer is: it may have reached the button

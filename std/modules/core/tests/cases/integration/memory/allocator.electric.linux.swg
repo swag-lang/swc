@@ -4,15 +4,7 @@
 
 using Swag
 
-// Writes one byte that the system must refuse.
-func writeRefusedByte(address: u64)
-{
-    #[Swag.Trusted("The page is inaccessible: this write ends the peer process, which exists for that alone")]
-    {
-        Swag.memset(cast(*void, address), 0x5A, 1)
-    }
-}
-
+#[Swag.Trusted("Writes outside a live block on purpose: the guard page must stop it")]
 func electricFaultPeer(stale: bool)
 {
     var allocator: Allocator
@@ -31,13 +23,13 @@ func electricFaultPeer(stale: bool)
         allocator.freeBlock(ref request)
 
         // The reservation remains, but its payload pages are inaccessible after free.
-        writeRefusedByte(address)
+        Swag.memset(cast(*void, address), 0x5A, 1)
     }
     else
     {
         // The first byte after the committed region belongs to the guard page.
         let guard = cast(u64, header.allocAddr) + header.commitSize
-        writeRefusedByte(guard)
+        Swag.memset(cast(*void, guard), 0x5A, 1)
     }
 
     Env.exit(37)

@@ -334,8 +334,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: what stays compares mostly values read from memory, or sums without a known bound. For complete groups,
   `i < n / width` now proves `i * width + offset < n` for constant unsigned widths and offsets below the width.
   On Linux this removes 38 index checks from `core` in `release-safe`, 36 in loops (5434 to 5396, 3469 to 3433 in loops).
-- Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`. Then look at a loop on arrays whose sums can overflow:
-  the vectors can compute all the turns and tell whether one overflowed, before the loop that was written finds the place.
+- Evidence: the `raster` pixel loop retains one index check shared by both image arrays. Asserting the clipped coordinate bounds
+  outside the loop makes that check and three integer overflow checks redundant, but does not make the benchmark faster. Color
+  conversions and the conditional pixel counter still have checks.
+- Next: trace the bounds through the floating-point selection and the checked conversion, including NaNs and out-of-range values.
+  Measure the pixel loop after each proof; keep the checks where an input can fail. The `wrap` and `csv` benchmarks also retain a
+  measurable cost for integer overflow checks. Read which guards stay in the loops of `mpeg2`, `h265` and `zstd`.
+  For arrays whose sums can overflow, look at computing a group with vectors and using the original loop to report any failure.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067

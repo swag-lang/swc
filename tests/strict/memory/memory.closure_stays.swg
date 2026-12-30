@@ -103,7 +103,7 @@ func part(window: *Window, button: *Button)
 }
 
 // Who gets the closure can put it anywhere.
-func made(item: *Item)->func||()
+func made(item: *Item)->(func||())
     where result from item
 {
     return func|item|() { item.value += 1 }     // swc-expected-error {{strict_err_stored_capture}}

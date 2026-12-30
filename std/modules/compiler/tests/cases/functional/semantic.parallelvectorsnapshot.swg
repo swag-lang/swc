@@ -106,7 +106,7 @@
     let source =
         #raw """
             alias U32x4 = #simd [4] u32
-            func escaping()->func||()->u32
+            func escaping()->(func||()->u32)
             {
                 let mask: U32x4 = [1, 2, 4, 8]
                 return func|mask|()->u32 => mask[0]

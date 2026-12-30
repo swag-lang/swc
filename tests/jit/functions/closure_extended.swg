@@ -37,11 +37,11 @@ var GlobalSeed = 40
 
 func addOne(value: s32)->s32 => value + 1
 func invokeUnary(cb: func||(s32)->s32, value: s32)->s32 => cb(value)
-func relayUnary(cb: func||(s32)->s32)->func||(s32)->s32 => cb
+func relayUnary(cb: func||(s32)->s32)->(func||(s32)->s32) => cb
 
 impl PathOwner
 {
-    mtd makeCallback()->func||()->s32
+    mtd makeCallback()->(func||()->s32)
     {
         return func|me.target, me.bias|()->s32
         {
@@ -60,7 +60,7 @@ func maybeInvoke(cb: maybe func||()->s32 = null)->s32
     return -1
 }
 
-func makeParamPairClosure(pair: Pair)->func||(s32)->s32
+func makeParamPairClosure(pair: Pair)->(func||(s32)->s32)
 {
     return func|var pair|(value: s32)->s32
     {
@@ -69,7 +69,7 @@ func makeParamPairClosure(pair: Pair)->func||(s32)->s32
     }
 }
 
-func makeParamArrayClosure(values: [3] s32)->func||()->s32
+func makeParamArrayClosure(values: [3] s32)->(func||()->s32)
 {
     return func|var values|()->s32
     {

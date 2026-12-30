@@ -104,6 +104,18 @@ using Core
     Swag.require(Utf8.endsWith(work.run("syntax -f old.swg -s").toString(), "exit 0\n"))
 }
 
+// Nested function types can put several closing parentheses at one byte.
+#test
+{
+    var work: DriverWorkspace
+    work.add("old.swg", "func factory()->func()->func() fail => callback\n")
+    let report = work.run("syntax -f old.swg -s")
+    work.add("out", report)
+    work.require("fix --edits out", "Applied:\n  old.swg: 3 edits\ncommand ok: fix sources\nexit 0\n")
+    Swag.require(work.text("old.swg") == "func factory()->(func()->(func() fail)) => callback\n")
+    Swag.require(Utf8.endsWith(work.run("syntax -f old.swg -s").toString(), "exit 0\n"))
+}
+
 // The places of the compiler are shown without any source.
 #test
 {

@@ -89,7 +89,7 @@
 }
 
 // Closure capturing accumulator pattern
-func makeAccumulator(start: s32)->func||(s32)->s32
+func makeAccumulator(start: s32)->(func||(s32)->s32)
 {
     var total = start
     return func|var total|(delta: s32)->s32

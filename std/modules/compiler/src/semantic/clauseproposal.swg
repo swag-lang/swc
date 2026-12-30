@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Writes the clauses of the signatures from what the analyses found in the bodies.
 //
@@ -173,7 +173,7 @@ private impl ClauseWriter
         var result = 0_u64
         for ref place in places
         {
-            let param = paramOf(.program, ref info, rootOf(summary, place.region))
+            let param = paramAt(.program, ref info, rootOf(summary, place.region))
             if param >= 64
             {
                 continue
@@ -243,7 +243,7 @@ private impl ClauseWriter
         for i in Math.min(info.paramCount, 64) where sources >> i & 1 != 0 and showsOthers(program, program.params[info.firstParam + i].type)
         {
             result |= 1_u64 << i
-            for ref item in shown where paramOf(program, ref info, rootOf(summary, item.region)) == i
+            for ref item in shown where paramAt(program, ref info, rootOf(summary, item.region)) == i
             {
                 let source = .madePlace(function, summary, item.region, i)
                 addText(ref draft.makes, Format.toString("result keeps %", .placeText(draft.function, ref source)))
@@ -316,7 +316,7 @@ private impl ClauseWriter
             }
 
             let keeper = .placeText(draft.function, ref place)
-            for ref item in shown where paramOf(program, ref info, rootOf(summary, item.region)) == i
+            for ref item in shown where paramAt(program, ref info, rootOf(summary, item.region)) == i
             {
                 let source = .keptPlace(function, summary, item.region, i)
                 addText(ref draft.keeps, Format.toString("% keeps %", keeper, .placeText(draft.function, ref source)))
@@ -412,7 +412,7 @@ private impl ClauseWriter
             return false
         }
 
-        place.param = paramOf(program, ref info, summary.regions[path.back()].index)
+        place.param = paramAt(program, ref info, summary.regions[path.back()].index)
         if place.param == NoValue
         {
             return false
@@ -624,32 +624,11 @@ private impl ClauseWriter
 private func hasCallers(program: *const Program, info: *const FunctionInfo)->bool
 {
     const Expanded = AttributeFlags.Macro | .Mixin
-    if info.kind != .Normal or
-       info.isLambda or
-       info.symbol == 0 or
-       info.node == 0 or
-       program.units[info.unit].isLazy or
-       program.units[info.unit].isOwn or
-       isLifetimeName(program.names.get(program.symbols[info.symbol].name)) or
-       info.attributes.flags & Expanded
-    {
-        return false
-    }
-
-    var at = info.symbol
-    while at != 0
-    {
-        let symbol     = ref program.symbols[at]
-        let isInstance = symbol.kind == .Block and symbol.index != 0
-        if symbol.isPrivate or symbol.kind == .Block and not isInstance
-        {
-            return false
-        }
-
-        at = symbol.parent
-    }
-
-    return true
+    return info.node != 0 and
+           not program.units[info.unit].isLazy and
+           not program.units[info.unit].isOwn and
+           not (info.attributes.flags & Expanded) and
+           isExported(program, info)
 }
 
 // Returns the parameter of the code that leads to a region, or `NoValue`.
@@ -667,26 +646,6 @@ private func rootOf(summary: *const CallSummary, region: u32)->u32
     }
 
     return summary.regions[at].index
-}
-
-// Returns the parameter that one of the code belongs to, or `NoValue`: an address with a count takes two of them, after
-// the place of the result.
-private func paramOf(program: *const Program, info: *const FunctionInfo, index: u32)->u32
-{
-    var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
-    for i in info.paramCount
-    {
-        let isPair = TypeTable.isPair(program.types.storageKind(program.params[info.firstParam + i].type))
-        let next   = first + (isPair ? 2_u32 : 1)
-        if index >= first and index < next
-        {
-            return i
-        }
-
-        first = next
-    }
-
-    return NoValue
 }
 
 // Returns whether what a parameter holds belongs to the function, and not to its caller.

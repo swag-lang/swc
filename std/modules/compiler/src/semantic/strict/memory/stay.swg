@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // A sort takes a value out of a block, shifts the others, and puts it back. Until then, the block has its place in a variable of the
 // function, and the object of the block is still the only owner: nothing has ended. Such a move is not an event. The other rules stay:

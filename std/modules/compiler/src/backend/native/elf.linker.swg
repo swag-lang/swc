@@ -95,10 +95,8 @@ private struct Linker
 private const BindGlobal = 1_u8
 private const BindWeak   = 2_u8
 
-private const KindData    = 1_u8
-private const KindSection = 3_u8
-private const KindThread  = 6_u8
-private const KindChoice  = 10_u8     // A function that returns the function to call
+private const KindData   = 1_u8
+private const KindChoice = 10_u8     // A function that returns the function to call
 
 // Takes from the archives the objects that the program needs, and resolves their symbols.
 //

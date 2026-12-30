@@ -9,7 +9,7 @@ using Core
 // value to the field: before, or after and then before anything can read the field again. Only the `opDrop` of the struct leaves it as it is.
 
 // Tells where a pointer that owns its object was read.
-private struct OwnedWord
+internal struct OwnedWord
 {
     region:  u32 = NoValue
     offset:  u64
@@ -113,50 +113,6 @@ impl MemoryChecker
         }
     }
 
-    // Returns whether the code can go from after an instruction to `goal` while a field still has the same value, or to anything that can read
-    // the field, without a goal.
-    private mtd keepsWord(from, goal: u32, word: *const OwnedWord)->bool
-    {
-        let code = unwrap .code
-        var seen, next: Array!{u32}
-        next.add(from + 1)
-        var at = 0_u64
-        while at < next.count
-        {
-            let start = next[at]
-            at += 1
-            for ref block in code.blocks where start >= block.first and start < block.first + block.count
-            {
-                var isStopped: bool
-                for i in start until block.first + block.count where not isStopped
-                {
-                    if i == goal or goal == NoValue and .readsWord(i, word)
-                    {
-                        return true
-                    }
-
-                    isStopped = .replaces(ref code.code[i], word)
-                }
-
-                if isStopped
-                {
-                    break
-                }
-
-                let ways = successorsOf(ref code.code[block.first + block.count - 1])
-                for way in [ways.first, ways.second] where way != NoValue and not seen.contains(way)
-                {
-                    seen.add(way)
-                    next.add(code.blocks[way].first)
-                }
-
-                break
-            }
-        }
-
-        return false
-    }
-
     // Returns whether the fields that a pointer was read from, in `origins`, leave their object to an instruction.
     private mtd areFree(at: u32)->bool
     {
@@ -168,7 +124,7 @@ impl MemoryChecker
                 continue
             }
 
-            if .keepsWord(origin, at, ref word) and .keepsWord(at, NoValue, ref word) or .isReadTwice(origin, ref word)
+            if .goesTo(origin, at, word: ref word) and .goesTo(at, NoValue, word: ref word) or .isReadTwice(origin, ref word)
             {
                 return false
             }
@@ -211,7 +167,7 @@ impl MemoryChecker
             if read.region != NoValue and
                read.offset == word.offset and
                .graph.regions[read.region].type == .graph.regions[word.region].type and
-               (.keepsWord(origin, other, word) or .keepsWord(other, origin, ref read))
+               (.goesTo(origin, other, word: word) or .goesTo(other, origin, word: ref read))
             {
                 return true
             }

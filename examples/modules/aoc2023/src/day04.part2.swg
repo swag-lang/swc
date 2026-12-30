@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Just as you're about to report your findings to the Elf, one of you realizes that the rules have actually been printed on the back of every card this whole time.
@@ -36,11 +38,11 @@ private struct Card
     copies:     s32
 }
 
-private var cards: Array!{Card}
-
 func day4B()
 {
     let lines = readPuzzleLines("day04.txt")
+
+    var cards: Array!{Card}
 
     for l in lines
     {

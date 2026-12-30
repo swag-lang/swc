@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 9: Sensor Boost ---
 You've just said goodbye to the rebooted rover and left Mars when you receive a faint distress signal coming from the asteroid belt. It must be the Ceres monitoring station!
@@ -42,14 +44,27 @@ private func run(op: *Array!{s64}, input: s64)->s64
     var output, ip, base = 0_s64
 
     #[Swag.Mixin]
-    func valp(offset: u64)->*s64
+    func ensureMemory(offset: u64)
     {
-        op.resize(Math.max(op.count, offset + 1))
-        return op.storage() + offset
+        if offset >= op.count
+        {
+            op.resize(offset + 1)
+        }
     }
 
     #[Swag.Mixin]
-    func val(offset: u64)->s64 => deref valp(offset)
+    func val(offset: u64)->s64
+    {
+        ensureMemory(offset)
+        return op[offset]
+    }
+
+    #[Swag.Mixin]
+    func store(offset: u64, value: s64)
+    {
+        ensureMemory(offset)
+        op[offset] = value
+    }
 
     #[Swag.Mixin]
     func parameterAddress(offset, mode: s64)->s64
@@ -81,15 +96,17 @@ private func run(op: *Array!{s64}, input: s64)->s64
         switch inst
         {
         case 1:
-            deref valp(param2) = val(param0) + val(param1)
+            let value = val(param0) + val(param1)
+            store(param2, value)
             ip += 4
 
         case 2:
-            deref valp(param2) = val(param0) * val(param1)
+            let value = val(param0) * val(param1)
+            store(param2, value)
             ip += 4
 
         case 3:
-            deref valp(param0) = input
+            store(param0, input)
             ip += 2
 
         case 4:
@@ -103,11 +120,13 @@ private func run(op: *Array!{s64}, input: s64)->s64
             ip = not val(param0) ? val(param1) : ip + 3
 
         case 7:
-            deref valp(param2) = val(param0) < val(param1) ? 1 : 0
+            let value = val(param0) < val(param1) ? 1_s64 : 0_s64
+            store(param2, value)
             ip += 4
 
         case 8:
-            deref valp(param2) = val(param0) == val(param1) ? 1 : 0
+            let value = val(param0) == val(param1) ? 1_s64 : 0_s64
+            store(param2, value)
             ip += 4
 
         case 9:

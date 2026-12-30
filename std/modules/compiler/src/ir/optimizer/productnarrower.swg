@@ -81,6 +81,24 @@ private impl ProductNarrower
         }
 
         let wide = ref function.code[place]
+        if wide.op == .Add and wide.type == .I64 and inst.type == .I32
+        {
+            var steps: [16] u32
+            var count: u32
+            if .collectSum(function, block, inst.a, steps, ref count)
+            {
+                for step in steps[0 until count]
+                {
+                    function.code[step].type       = .I32
+                    function.values[function.code[step].dst] = .I32
+                    .uses[function.code[step].dst] = 0
+                }
+
+                inst.op = .Copy
+                return true
+            }
+        }
+
         if wide.op != .Mul and wide.op != .Shl
         {
             return false
@@ -136,6 +154,37 @@ private impl ProductNarrower
         deref inst = {op: wide.op, type: inst.type, dst: inst.dst, a: first, b: constant, position: inst.position}
         deref wide = {op: .Const, type: inst.type, dst: constant, a: NoValue, b: NoValue, imm: bits & maskOf(inst.type), position: wide.position}
         return true
+    }
+
+    // Every intermediate sum can use low bits if the truncation reads it alone.
+    mtd collectSum(function: *const IrFunction, block, value: u32, steps: [..] u32, count: *u32)->bool
+    {
+        let definitions = unwrap .definitions
+        let place       = definitions.at[value]
+        if deref count == steps.count or
+           definitions.isVariable[value] or
+           place == NoValue or
+           definitions.block[value] != block or
+           .uses[value] != 1
+        {
+            return false
+        }
+
+        let inst = ref function.code[place]
+        if inst.type != .I64
+        {
+            return false
+        }
+
+        steps[deref count] = place
+        deref count        += 1
+        if inst.op == .Add
+        {
+            return .collectSum(function, block, inst.a, steps, count) and
+                   .collectSum(function, block, inst.b, steps, count)
+        }
+
+        return (inst.op == .ExtendU or inst.op == .ExtendS) and sizeOf(function.values[inst.a]) < sizeOf(.I32)
     }
 
     // The low product only needs the low bits of the original factor.

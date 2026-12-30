@@ -906,3 +906,65 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
         Swag.require(indexed != changes, Format.toString("changed %", changes).toString())
     }
 }
+
+// Two paths enter the same lookup. One has already read the element
+// before it copied its index. The other reads it through the cursor.
+#test
+{
+    enum Change
+    {
+        None
+        Store
+        Index
+        Offset
+    }
+
+    for change in Change
+    {
+        var module: IrModule
+        module.data.resize(128)
+        for i in 64
+        {
+            module.data[i + 16] = cast(u8, i)
+        }
+
+        var b       = IrWriter.start(ref module, "lookup", .I8, [.I64])
+        let first   = b.op(.GlobalAddress, .I64, imm: 16)
+        let source  = b.op(.And, .I64, 0, b.integer(.I64, 15))
+        let cursor  = b.value(.I64)
+        let address = b.op(.Add, .I64, first, source)
+        let initial = b.op(.Load, .I8, address, imm: change == .Offset ? 1 : 0)
+        let copy    = b.addBlock()
+        let read    = b.addBlock()
+        let join    = b.addBlock()
+        b.branch(b.op(.LtU, .I8, initial, b.integer(.I8, 8)), copy, read)
+        b.begin(copy)
+        if change == .Store
+        {
+            b.store(.I8, address, b.integer(.I8, 7))
+        }
+
+        b.copy(cursor, source)
+        if change == .Index
+        {
+            b.copy(cursor, b.integer(.I64, 3))
+        }
+
+        b.jump(join)
+        b.begin(read)
+        b.copy(cursor, b.integer(.I64, 20))
+        discard b.op(.Load, .I8, b.op(.Add, .I64, first, cursor))
+        b.jump(join)
+        b.begin(join)
+        b.ret(b.op(.Load, .I8, b.op(.Add, .I64, first, cursor)))
+        var original = module
+        var graph: FlowGraph
+        let f        = ref module.functions[0]
+        graph.build(f)
+        graph.findLoops()
+        var reuser: PlaceReuser
+        let changed = reuser.run(f, [KeptPlace{16, 64}], ref graph)
+        Swag.require(changed == (change == .None), Format.toString("%", change).toString())
+        Swag.require(checkModule(ref module, ref original))
+    }
+}

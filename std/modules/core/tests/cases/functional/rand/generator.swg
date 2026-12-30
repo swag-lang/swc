@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -182,12 +183,11 @@ internal impl MaxRandomSource
 #test
 {
     const Seed = 0x1234_5678_u32
-    let shared = Random.shared()
-    shared.seedU32(Seed)
-    let first  = shared.nextU32()
-    let second = shared.nextU32()
+    Random.shared().seedU32(Seed)
+    let first  = Random.shared().nextU32()
+    let second = Random.shared().nextU32()
 
-    shared.seedU32(Seed)
-    Swag.require(shared.nextU32() == first)
-    Swag.require(shared.nextU32() == second)
+    Random.shared().seedU32(Seed)
+    Swag.require(Random.shared().nextU32() == first)
+    Swag.require(Random.shared().nextU32() == second)
 }

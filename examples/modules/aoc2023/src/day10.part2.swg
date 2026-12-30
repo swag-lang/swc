@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 You quickly reach the farthest point of the loop, but the animal never emerges. Maybe its nest is within the area enclosed by the loop?
@@ -119,7 +121,7 @@ func day10B()
     maze.resize(width * height)
 
     #[Swag.Mixin]
-    func pipeAt(x, y: s64)->*Dir => maze.storage() + ((x + 1) + (y + 1) * cast(s64, width))
+    func pipeAt(x, y: s64)->*Dir => ref maze[(x + 1) + (y + 1) * cast(s64, width)]
 
     var startX, startY: s64
     for sourceLine, lineIndex in lines

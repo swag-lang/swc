@@ -43,6 +43,7 @@ enum Stage: u8
     Syntax     // After the tree
     Sema       // After the checks
     All        // After the program ran
+    Check      // After every semantic and safety check
 }
 
 // Selects the file that `build` writes.
@@ -250,6 +251,7 @@ private enum OptionKind: u8
     LexOnly
     SyntaxOnly
     SemaOnly
+    CheckOnly
 }
 
 private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean", "smoke", "new", "fix", "info", "audit"]
@@ -315,7 +317,7 @@ private const Specs: [?] OptionSpec = [
     {"--test-tag",              "",     .TestTag,         "",                                                                 "test",                                      "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
     {"--tag",                   "",     .Tag,             "",                                                                 "sema, doc, test, build, run, suite",        "Give a value to the sources, as Name, Name=value or Name:type=value; repeat the option to give more"},
     {"--style",                 "",     .FormatStyle,     "preserve, swag",                                                   "format",                                    "Set the layout that the .swc-format files change; preserve rewrites nothing"},
-    {"--os",                    "",     .TargetOs,        "windows, linux",                                                   "doc, sema, build, fix, audit",              "Select the target operating system"},
+    {"--os",                    "",     .TargetOs,        "windows, linux",                                                   "doc, sema, build, fix, audit, test",        "Select the target operating system"},
     {"--doc-output-dir",        "",     .PageDir,         "",                                                                 "doc",                                       "Write the documentation to this directory"},
     {"--css",                   "",     .StyleSheet,      "",                                                                 "doc",                                       "Set the path of the style sheet in the directory of the documentation"},
     {"--output-doc",            "",     .PageOutput,      "",                                                                 "doc",                                       "Write the documentation, which is the default; use --no-output-doc to only check that it can be made"},
@@ -333,7 +335,8 @@ private const Specs: [?] OptionSpec = [
     {"--silent",                "-s",   .Silent,          "",                                                                 "!new",                                      "Leave out the lines of the stages"},
     {"--lex-only",              "",     .LexOnly,         "",                                                                 "test, suite",                               "Stop after the lexer"},
     {"--syntax-only",           "",     .SyntaxOnly,      "",                                                                 "test, suite",                               "Stop after the parser"},
-    {"--sema-only",             "",     .SemaOnly,        "",                                                                 "test, suite",                               "Stop after the semantic checks"}]
+    {"--sema-only",             "",     .SemaOnly,        "",                                                                 "test, suite",                               "Stop after the semantic checks"},
+    {"--check-only",            "",     .CheckOnly,       "",                                                                 "test",                                      "Check the test bodies and their safety rules without running the tests"}]
 
 // Reads the arguments of a command line, without the name of the program.
 //
@@ -494,7 +497,7 @@ private struct ArgumentReader
     command:   string = ""
     config:    String       // Absolute path of the file of options, or nothing
     place:     String       // Line of this file that is being read, or nothing for the command line
-    stages:    [3] bool     // `--lex-only`, `--syntax-only` and `--sema-only` are on
+    stages:    [4] bool     // Which options ask to stop before execution
     isPartial: bool         // `--rebuild-module` is on
 }
 
@@ -517,8 +520,8 @@ private impl ArgumentReader
     // Checks the options that go together.
     mtd finish()->bool
     {
-        const Names = ["--lex-only", "--syntax-only", "--sema-only"]
-        const Stages: [3] Stage = [.Lex, .Syntax, .Sema]
+        const Names = ["--lex-only", "--syntax-only", "--sema-only", "--check-only"]
+        const Stages: [4] Stage = [.Lex, .Syntax, .Sema, .Check]
         let options = .options
         var first   = ""
         for name, i in Names where .stages[i]
@@ -810,6 +813,7 @@ private impl ArgumentReader
         case .LexOnly:       .stages[0] = isOn
         case .SyntaxOnly:    .stages[1] = isOn
         case .SemaOnly:      .stages[2] = isOn
+        case .CheckOnly:     .stages[3] = isOn
         default:             unreachable
         }
     }
@@ -1060,7 +1064,7 @@ private func isFlag(kind: OptionKind)->bool
     switch kind
     {
     case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .CheckClauses, .RebuildModule,
-         .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .TestJit, .TestNative, .Output,
+         .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .CheckOnly, .TestJit, .TestNative, .Output,
          .ShowConfig, .ShowChecks, .ShowShaders, .DumpConfig, .VerboseVerify, .Debug:
         return true
 

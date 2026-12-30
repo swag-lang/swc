@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 10: Pipe Maze ---
 You use the hang glider to ride the hot air from Desert Island all the way up to the floating metal island. This island is surprisingly cold and there definitely aren't any thermals to glide on, so you leave your hang glider behind.
@@ -116,7 +118,7 @@ func day10A()
     maze.resize(width * height)
 
     #[Swag.Mixin]
-    func pipeAt(x, y: s64)->*Dir => maze.storage() + ((x + 1) + (y + 1) * cast(s64, width))
+    func pipeAt(x, y: s64)->*Dir => ref maze[(x + 1) + (y + 1) * cast(s64, width)]
 
     var startX, startY: s64
     for sourceLine, lineIndex in lines

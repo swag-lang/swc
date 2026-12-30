@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 5: A Maze of Twisty Trampolines, All Alike ---
 The input is a list of relative jump offsets. Start at the first entry, read its offset,

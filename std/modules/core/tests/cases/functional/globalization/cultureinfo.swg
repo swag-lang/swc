@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -64,9 +65,8 @@ using Swag
     defer Globalization.setCurrentCulture(deref previous)
 
     var isDone: Swag.AtomicFlag
-    let done   = ref isDone
     var writer: Threading.Thread
-    expect writer.init(func|done|(_: *const Threading.Thread)
+    expect writer.init(func(thread: *const Threading.Thread)
     {
         let dots   = Globalization.CultureInfo.fromName("en-US")
         var commas = dots
@@ -79,8 +79,11 @@ using Swag
             Threading.Thread.yield()
         }
 
-        done.raise()
-    })
+        #[Swag.Trusted("The caller passes an AtomicFlag that stays alive until it joins the writer")]
+        {
+            cast(*Swag.AtomicFlag, unwrap thread.userParam).raise()
+        }
+    }, ref isDone)
     expect writer.start()
     defer writer.wait()
 

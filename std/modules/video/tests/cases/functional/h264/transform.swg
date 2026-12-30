@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -30,7 +31,7 @@ func assertIdct4x4Case(seed: u64)
 
     H264.addIdct4x4Scalar(expected[4 until expected.count], Stride, block)
     H264.addIdct4x4(actual[4 until actual.count], Stride, block)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 
     // The flat DC add on the same samples, over the whole range of the rounded value.
     var dc = cast(s32, (cast(s64, ((seed * 8191 + 17) & 0x3FFF)) - 0x2000))
@@ -41,7 +42,7 @@ func assertIdct4x4Case(seed: u64)
 
     H264.addDc4x4Scalar(expected[4 until expected.count], Stride, dc)
     H264.addDc4x4(actual[4 until actual.count], Stride, dc)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
 // The four-block flat add against four scalar 4x4 adds on an 8x8 block, one of the values
@@ -75,7 +76,7 @@ func assertDc8x8QuadCase(seed: u64)
     H264.addDc4x4Scalar(expected[4 + 4 * Stride until expected.count], Stride, dcs[2])
     H264.addDc4x4Scalar(expected[8 + 4 * Stride until expected.count], Stride, dcs[3])
     H264.addDc8x8Quad(actual[4 until actual.count], Stride, dcs[0], dcs[1], dcs[2], dcs[3])
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
 // The packed inverse 8x8 transform against its scalar form, same conventions.
@@ -107,7 +108,7 @@ func assertIdct8x8Case(seed: u64)
 
     H264.addIdct8x8Scalar(expected[4 until expected.count], Stride, block)
     H264.addIdct8x8(actual[4 until actual.count], Stride, block)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
 // The packed Hadamard transform must match the scalar 32-bit reference over the full input
@@ -125,7 +126,7 @@ func assertHadamard4x4Case(seed: u64)
 
     H264.hadamard4x4Scalar(expected)
     H264.hadamard4x4(actual)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, #sizeof(actual)) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
 #test
@@ -142,5 +143,5 @@ func assertHadamard4x4Case(seed: u64)
     var actual = expected
     H264.hadamard4x4Scalar(expected)
     H264.hadamard4x4(actual)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, #sizeof(actual)) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }

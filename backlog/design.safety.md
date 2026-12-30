@@ -880,14 +880,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 28 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 398 | 77 of 328 |
+  | `core` | 61 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 110 of 316 | 146 of 202 |
+  | `video` | 110 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -949,6 +949,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
+  to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
+  the scoped temporary allocator need the lifetime contract in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps
@@ -993,6 +996,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The planar decode fixtures in `selection` and `discard.padding` still fail when their target
   outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
   Clarify the contract for returning or reusing the supplied planes.
+  The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
+  code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
+  block. Give the fixture an existing bounded initialization path, or make active references a
+  bounded field before enabling the marker.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with

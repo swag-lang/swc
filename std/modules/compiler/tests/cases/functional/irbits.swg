@@ -112,3 +112,48 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
     b.ret(b.op(.ExtendU, .I64, b.op(.CountOnes, .I16, b.op(.Truncate, .I16, 0))))
     Swag.require(not verifyModule(ref module).isValid())
 }
+
+// Equality can only hold if all bits forced by a mask agree with the constant.
+#test
+{
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let high = 1_u64 << cast(u32, widthOf(type) * 8 - 1)
+        let mask = high | 5
+        for op in [IrOp.Or, .And]
+        {
+            for test in [IrOp.Eq, .Ne]
+            {
+                for bits in [0_u64, 1, high, mask, mask | 8]
+                {
+                    var module: IrModule
+                    var b      = IrWriter.start(ref module, "mask", .I64, [.I64])
+                    let input  = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
+                    let fixed  = b.op(.Const, type, imm: mask)
+                    let value  = test == .Eq ? b.op(op, type, input, fixed) : b.op(op, type, fixed, input)
+                    let result = b.op(test, type, value, b.op(.Const, type, imm: bits))
+                    b.ret(b.op(.ExtendU, .I64, result))
+                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeModule(ref module, .Full)
+                    Swag.require(verifyModule(ref module).isValid())
+                    if (bits & mask) != (op == .Or ? mask : bits)
+                    {
+                        for ref inst in module.functions[0].code
+                        {
+                            Swag.require(inst.op != test and inst.op != op)
+                        }
+                    }
+
+                    var folded: Interpreter
+                    requireLoaded(ref folded, ref module)
+                    for x in [0_u64, 1, 5, high, bits, Swag.U64.Max]
+                    {
+                        let masked   = op == .Or ? (x | mask) & maskOf(type) : x & mask
+                        let expected = (masked == bits) == (test == .Eq)
+                        Swag.require(folded.call(0, [x]).value == (expected ? 1_u64 : 0))
+                    }
+                }
+            }
+        }
+    }
+}

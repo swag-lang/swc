@@ -2653,12 +2653,22 @@ private impl ValueNumbering
         {
         case .Eq, .Ne:
 
-            // The high bit is set exactly when a signed comparison finds the value below zero.
-            if fact.op == .And and (bits == 0 or bits == lowest)
+            // OR forces the bits in its mask, AND clears those outside it.
+            // A comparison that disagrees on any forced bit is already decided.
+            if fact.op == .And or fact.op == .Or
             {
                 let first = .constantOf(fact.a)
                 let mask  = first.isKnown ? first : .constantOf(fact.b)
-                if mask.isKnown and mask.bits == lowest
+                if mask.isKnown and (bits & mask.bits) != (fact.op == .Or ? mask.bits : bits)
+                {
+                    return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
+                }
+
+                // The high bit is set exactly when a signed comparison finds the value below zero.
+                if fact.op == .And and
+                   mask.isKnown and
+                   mask.bits == lowest and
+                   (bits == 0 or bits == lowest)
                 {
                     let source = .holderOf(first.isKnown ? fact.b : fact.a)
                     if source != NoValue

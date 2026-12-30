@@ -2066,10 +2066,9 @@ private impl Body
                 .foldDivisionGuard(inst, block)
             }
 
-            .boundDivisor(inst)
             if inst.type == .I64 or inst.type == .I32
             {
-                let most = .divisionBound(inst.b, inst.type)
+                let most = .boundDivisor(inst)
                 if inst.type == .I64 and
                    most <= Swag.U32.Max and
                    .divisionBound(inst.a, .I64) <= Swag.U32.Max
@@ -2184,52 +2183,45 @@ private impl Body
         return mask
     }
 
-    // A small unsigned term added to or subtracted from a constant
-    // can exclude both exceptional divisors. Compare distances modulo
-    // the operand width so a wrapped offset cannot hide either value.
-    mtd boundDivisor(inst: *Inst)
+    // Return an unsigned upper bound. Mark the divisor nonzero separately:
+    // an OR forces a bit even if the addition used for its bound would wrap.
+    mtd boundDivisor(inst: *Inst)->u64
     {
         let type = inst.type
-        if type != .I32 and type != .I64
-        {
-            return
-        }
-
-        let def = .onlyDef(inst.b)
+        let def  = .onlyDef(inst.b)
         if not def or def.form != .None or def.type != type
         {
-            return
+            return .divisionBound(inst.b, type)
+        }
+
+        let mask = maskOf(type)
+        if (def.op == .Add or def.op == .Or) and def.flags == .ImmB
+        {
+            let constant = def.imm & mask
+            let most     = .mostUnsigned(def.a, type)
+            let fits     = most <= mask - constant
+            if constant and (def.op == .Or or fits)
+            {
+                inst.flags |= .NonZero
+            }
+
+            return fits ? constant + most : mask
         }
 
         var constant: u64
-        var term:     u32
-        if def.op == .Add and def.flags == .ImmB
+        if def.op == .Sub and def.flags == .Zero and .constantOf(def.a, ref constant)
         {
-            constant = def.imm
-            term     = def.a
-        }
-        else if def.op == .Sub and def.flags == .Zero and .constantOf(def.a, ref constant)
-        {
-            term = def.b
-        }
-        else
-        {
-            return
+            constant &= mask
+            if .mostUnsigned(def.b, type) < constant
+            {
+                inst.flags |= .NonZero
+                return constant
+            }
+
+            return mask
         }
 
-        let mask = zeroExtend(type, Swag.U64.Max)
-        let most = .mostUnsigned(term, type)
-        constant &= mask
-        let zero     = def.op == .Sub ? constant : (0 - #wrap constant) & mask
-        let minusOne = def.op == .Sub ? (constant + #wrap 1) & mask : mask - constant
-        if most < zero
-        {
-            inst.flags |= .NonZero
-            if most < minusOne and (inst.op == .DivS or inst.op == .RemS)
-            {
-                inst.form = .BoundedDiv
-            }
-        }
+        return .mostUnsigned(inst.b, type)
     }
 
     // Division by -1 already negates the dividend. Test overflow on that negation.

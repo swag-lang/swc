@@ -171,7 +171,7 @@ impl ByteSink
     // An open file sink and a zero-byte reservation return null and preserve the position.
     // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
     mtd reserveMemory(count: u64)->maybe [..] u8 fail
-        where ends .buffer
+        where result from .buffer
     {
         try .requireOpen()
         if .isFile or not count
@@ -185,7 +185,8 @@ impl ByteSink
             fail OverflowError{"byte sink reservation exceeds the memory position limit"}
         }
 
-        let reserved = buffer.reserveInPlace(count)
+        // A memory sink keeps the cursor at the end, including after a patch.
+        let reserved = buffer.reserveAtEnd(count)
         .written += count
         return reserved
     }

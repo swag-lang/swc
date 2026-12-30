@@ -37,7 +37,7 @@ enum VectorShape: u8
     Constant        // The bits `imm` in every eight bytes, through the loop
     ByteTable       // Two copies of a byte table: `imm`, then those bytes increased by `offset`
     Broadcast       // The scalar `scalar` in every lane, through the loop
-    Index           // The number of the iteration, that constant `b` makes grow
+    Index           // Iteration number, scaled by a nonzero `imm` when present. Constant `b` advances it
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
     Spread          // Reads one lane at address `address`, which stays the same, into every lane

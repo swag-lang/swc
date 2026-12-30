@@ -173,6 +173,45 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
     }
 }
 
+// A scaled 64-bit counter and the ordinary index advance independently, even on a tail.
+#test
+{
+    for step in [3_s64, 13579, 1664525, -1, -3, -1025]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "scaled", .I64, [.I64, .I64, .I64])
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let product = b.op(.Mul, .I64, index, b.integer(.I64, step))
+        let number  = b.op(.Xor, .I64, index, b.op(.Add, .I64, product, 0))
+        let place   = b.op(.Mul, .I64, index, b.integer(.I64, 8))
+        b.store(.I64, b.op(.Add, .I64, 1, place), number)
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+        b.begin(done)
+        b.ret(0)
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
+        let program = expect JitProgram.compile(ref module)
+        for last in 1_u64 until Count
+        {
+            var numbers: [Count] u64
+            let start = Swag.U64.Max - 9
+            discard cast(Numbers, program.address(0))(start, ref numbers, last)
+            for i in Count
+            {
+                let wanted = (start + #wrap i * #wrap cast #bit(u64, step)) ^ i
+                Swag.require(numbers[i] == (i < last ? wanted : 0))
+            }
+        }
+    }
+}
+
 // A counter that goes down is stored after it moved: its step is negative.
 #test
 {

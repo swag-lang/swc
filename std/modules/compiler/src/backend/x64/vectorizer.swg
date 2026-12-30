@@ -888,11 +888,20 @@ private impl Vectorizer
             return NoValue
         }
 
-        var number = NoValue
+        // A 64-bit lane has no packed product. Start with scaled indices instead, then
+        // advance by the number of lanes times the step. The arithmetic wraps at 64 bits.
+        if not step
+        {
+            return NoValue
+        }
+
+        let isPower = step > 0 and (step & (step - 1)) == 0
+        let scale   = isLong and not isPower ? cast #bit(u64, step) : 0_u64
+        var number  = NoValue
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = ref .body().vectorOps[i]
-            if op.shape == .Index and op.type == type
+            if op.shape == .Index and op.type == type and op.imm == scale
             {
                 number = i
             }
@@ -900,17 +909,11 @@ private impl Vectorizer
 
         if number == NoValue
         {
-            number = .addOp(VectorOp{shape: .Index, type: type})
+            number = .addOp(VectorOp{shape: .Index, type: type, imm: scale})
         }
 
-        if step != 1
+        if step != 1 and not scale
         {
-            let isPower = step > 0 and (step & (step - 1)) == 0
-            if isLong and not isPower
-            {
-                return NoValue
-            }
-
             number = isPower ? .shiftOp(.Shl, type, number, Math.trailingZeros(cast(u64, step)))
                      : .binaryOp(.Mul, type, number, .constantOp(type, zeroExtend(type, cast #bit(u64, step))))
         }
@@ -2550,7 +2553,7 @@ private impl Vectorizer
             let op = .body().vectorOps[i]
             if op.shape == .Index
             {
-                .body().vectorOps[op.b].imm = repeatLane(op.type, width)
+                .body().vectorOps[op.b].imm = repeatLane(op.type, op.imm ? op.imm * #wrap width : width)
             }
             else if op.shape == .Binary and op.type == .I64
             {

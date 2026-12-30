@@ -176,6 +176,18 @@ private impl Emitter
             let lanes = VectorBytes >> sizeLog2(op.type)
             for c in op.registers(copies)
             {
+                if op.imm
+                {
+                    var indices: [4] u64
+                    for i in 4_u64
+                    {
+                        indices[i] = (c * lanes + i) * #wrap op.imm
+                    }
+
+                    asm.vex(true, .None, .Op0F, 0x10, op.regs[c], NoReg, memOperand(.poolVector(indices)))
+                    continue
+                }
+
                 let bytes = 0x0706_0504_0302_0100_u64 + #wrap repeatLane(.I8, c * lanes)
                 asm.vex(true, .P66, .Op0F38, op.type == .I64 ? 0x32 : 0x31, op.regs[c], NoReg, memOperand(.poolMem(bytes)))
             }

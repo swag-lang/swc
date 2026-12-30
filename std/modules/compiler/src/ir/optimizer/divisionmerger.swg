@@ -138,8 +138,6 @@ private impl DivisionMerger
 
     mtd rewrite(function: *IrFunction)
     {
-        .code.clear()
-        .blocks.clear()
         rebuildBlocks(function, ref .code, ref .blocks)
         {
             for at in block.first until block.first + block.count

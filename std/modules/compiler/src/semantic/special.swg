@@ -797,36 +797,56 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
     return true
 }
 
-// Returns the next function of a chain of symbols with one name, its signature resolved, or `NoValue`. `symbol` follows the chain.
-func nextFunction(program: *Program, symbol: *u32)->u32
+// The functions that a struct declares with one name.
+struct NamedFunctions
 {
-    while deref symbol != 0
+    program: *Program
+    first:   u32     // First symbol of the name, or zero
+}
+
+impl NamedFunctions
+{
+    // Visits each function, its signature resolved.
+    #[Swag.Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(index: u32))
+        when not ptr
     {
-        let item = deref ref program.symbols[deref symbol]
-        deref symbol = item.next
-        if item.kind == .Function
+        scope(Up)
         {
-            resolveSignature(program, item.index)
-            return item.index
+            var symbol = .first
+            while symbol != 0
+            {
+                let item = deref ref .program.symbols[symbol]
+                symbol = item.next
+                if item.kind == .Function
+                {
+                    resolveSignature(.program, item.index)
+                    scope(Down)
+                    {
+                        #inject(stmt, index = item.index, break = break to Up, continue = break to Down)
+                    }
+                }
+            }
         }
     }
+}
 
-    return NoValue
+// Returns the functions of a struct with one name, such as `opSet`.
+func functionsNamed(program: *Program, type: TypeId, name: string)->NamedFunctions
+{
+    return {program, program.find(program.types.structOf(type).symbol, program.names.intern(name))}
 }
 
 // Returns the function `opEquals` that compares two values of one type, or `NoValue`.
 func equalsOf(program: *Program, type: TypeId)->u32
 {
-    let owner  = program.types.kindOf(type) == .Struct ? program.types.structOf(type).symbol : 0_u32
-    var symbol = owner != 0 ? program.find(owner, program.names.intern("opEquals")) : 0_u32
-    for
+    if program.types.kindOf(type) != .Struct or program.types.structOf(type).symbol == 0
     {
-        let index = nextFunction(program, ref symbol)
-        if index == NoValue
-        {
-            break
-        }
+        return NoValue
+    }
 
+    for index in functionsNamed(program, type, "opEquals")
+    {
         let info  = deref program.function(index)
         let other = info.paramCount == 2 ? program.params[info.firstParam + 1].type : 0_u32
         if other == type or other != 0 and program.types.kindOf(other) == .Pointer and program.types.get(other).element == type
@@ -848,16 +868,9 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
                   context.role == .Explicit or
                   context.role == .Initial or
                   context.role == .Field
-    var best   = NoValue
-    var symbol = program.find(program.types.structOf(target).symbol, program.names.intern("opSet"))
-    for
+    var best = NoValue
+    for index in functionsNamed(program, target, "opSet")
     {
-        let index = nextFunction(program, ref symbol)
-        if index == NoValue
-        {
-            break
-        }
-
         let info = deref program.function(index)
         if info.paramCount != 2 or info.generic != 0 or not isAsked and not (info.attributes.flags & .Implicit)
         {
@@ -886,16 +899,9 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
 // Returns the function `opCast` of a struct that gives a value of type `target`, or `NoValue`.
 func findCast(program: *Program, value: Operand, target: TypeId, context: CastContext)->u32
 {
-    var best   = NoValue
-    var symbol = program.find(program.types.structOf(value.type).symbol, program.names.intern("opCast"))
-    for
+    var best = NoValue
+    for index in functionsNamed(program, value.type, "opCast")
     {
-        let index = nextFunction(program, ref symbol)
-        if index == NoValue
-        {
-            break
-        }
-
         let info = deref program.function(index)
         if info.paramCount != 1 or context.role != .Explicit and not (info.attributes.flags & .Implicit)
         {

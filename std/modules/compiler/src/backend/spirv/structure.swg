@@ -323,8 +323,7 @@ private impl FlowStructure
         .exits.clear()
         for block in graph.order where graph.isInLoop(block, loop)
         {
-            let ways = successorsOf(function.terminatorOf(block))
-            for way in [ways.first, ways.second] where way != NoValue and not graph.isInLoop(way, loop)
+            for way in successorsOf(function.terminatorOf(block)) where not graph.isInLoop(way, loop)
             {
                 if block == header and graph.dominates(header, way)
                 {
@@ -358,8 +357,7 @@ private impl FlowStructure
                 count = given
             }
 
-            let ways = successorsOf(function.terminatorOf(block))
-            for way in [ways.first, ways.second] where way != NoValue and .rank[way] > .rank[block]
+            for way in successorsOf(function.terminatorOf(block)) where .rank[way] > .rank[block]
             {
                 .reached[way] |= .reached[block]
             }

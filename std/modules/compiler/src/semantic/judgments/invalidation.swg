@@ -648,8 +648,7 @@ private impl ViewChanges
 
     mtd addNext(function: *IrFunction, block: u32)
     {
-        let next = successorsOf(function.terminatorOf(block))
-        for target in [next.first, next.second] where target != NoValue and not .visited[target]
+        for target in successorsOf(function.terminatorOf(block)) where not .visited[target]
         {
             .visited[target] = true
             .pending.add(target)

@@ -142,6 +142,52 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A negative divisor changes only the quotient. Compare every lane with the scalar IR.
+#test
+{
+    var dice = IrDice{107}
+    for type in [IrType.I16, .I32, .I64]
+    {
+        let size = sizeOf(type)
+        let high = 1_u64 << cast(u32, size * 8 - 1)
+        for divisor in [2_u64, 8, Swag.U64.Max - 1, Swag.U64.Max - 7, high]
+        {
+            for op in [IrOp.DivS, .RemS]
+            {
+                var module: IrModule
+                buildLoop(ref module, cast(s64, size), func|op, type, divisor|(b, offset)
+                {
+                    let x     = b.op(.Load, type, b.op(.Add, .I64, 1, offset))
+                    let value = b.op(op, type, x, b.op(.Const, type, imm: divisor & maskOf(type)))
+                    b.store(type, b.op(.Add, .I64, 0, offset), value)
+                })
+
+                Swag.require(isVectorized(ref module), Format.toString("% % %", type, divisor, op).toString())
+                let program = expect JitProgram.compile(ref module)
+                var input, out: [68 * 8] u8
+                for i in 68_u64
+                {
+                    let value = i == 0 ? high : i == 1 ? high - 1 : i == 2 ? Swag.U64.Max : dice.next()
+                    Memory.copy(ref input[i * size], ref value, size)
+                }
+
+                for count in 1_u64 until 68
+                {
+                    cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+                    for i in count
+                    {
+                        var x, value: u64
+                        Memory.copy(ref x, ref input[i * size], size)
+                        Memory.copy(ref value, ref out[i * size], size)
+                        let expected = foldBinary(op, type, x, divisor & maskOf(type)).bits
+                        Swag.require(value == expected, Format.toString("% % % count % i % x % got % wanted %", type, op, divisor, count, i, x, value, expected).toString())
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The scalar loop after the vectors is aligned as the other ones: a short loop spends its time there.
 #test
 {

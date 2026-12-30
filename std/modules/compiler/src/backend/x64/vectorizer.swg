@@ -519,7 +519,7 @@ private impl Vectorizer
                 return false
 
             case .DivS, .DivU, .RemS, .RemU:
-                if not (inst.flags & .ImmB) or (inst.type != .I32 and inst.type != .I16)
+                if inst.type != .I64 and (not (inst.flags & .ImmB) or (inst.type != .I16 and inst.type != .I32))
                 {
                     return false
                 }
@@ -1735,6 +1735,33 @@ private impl Vectorizer
         return a != NoValue and b != NoValue and .addBinary(inst.dst, inst.type, inst.op, a, b)
     }
 
+    // Signed powers need only the bias for truncation toward zero. A negative
+    // divisor reverses the quotient and leaves the remainder unchanged.
+    mtd divideByPower(inst: *const Inst, a, bits, shift: u32, isNegative: bool)->bool
+    {
+        let type     = inst.type
+        let sign     = .shiftOp(.ShrS, type, a, bits - 1)
+        let bias     = .shiftOp(.ShrU, type, sign, bits - shift)
+        let adjusted = .binaryOp(.Add, type, a, bias)
+        if inst.op == .RemS
+        {
+            let mask    = Swag.U64.Max << shift
+            let rounded = .binaryOp(.And, type, adjusted, .constantOp(type, mask))
+            return .setVector(inst.dst, .binaryOp(.Sub, type, a, rounded))
+        }
+
+        if isNegative and type == .I64
+        {
+            // Reverse the subtraction that restores the sign of a shifted qword.
+            let low  = .shiftOp(.ShrU, type, adjusted, shift)
+            let high = .constantOp(type, 1_u64 << (63 - shift))
+            return .setVector(inst.dst, .binaryOp(.Sub, type, high, .binaryOp(.Xor, type, low, high)))
+        }
+
+        let quotient = .shiftOp(.ShrS, type, adjusted, shift)
+        return .setVector(inst.dst, isNegative ? .binaryOp(.Sub, type, .constantOp(type, 0), quotient) : quotient)
+    }
+
     // Divides by a constant like the scalar code: through the high half of a product.
     mtd classifyDivision(inst: *const Inst, at: u32)->bool
     {
@@ -1750,10 +1777,32 @@ private impl Vectorizer
             return false
         }
 
+        // The scalar path keeps some qword divisors in registers, including the minimum.
+        var raw = inst.imm
+        if not (inst.flags & .ImmB) and ((inst.flags & .MemB) or not .body().constantOf(inst.b, ref raw))
+        {
+            return false
+        }
+
         let isSigned = inst.op == .DivS or inst.op == .RemS
         let bits     = 8_u32 << sizeLog2(type)
-        let divisor  = isSigned ? cast #bit (u64, signExtend(type, inst.imm)) : zeroExtend(type, inst.imm)
-        if isSigned and (divisor == 1 or divisor == Swag.U64.Max)
+        let divisor  = isSigned ? cast #bit(u64, signExtend(type, raw)) : zeroExtend(type, raw)
+        if divisor == 0 or isSigned and (divisor == 1 or divisor == Swag.U64.Max)
+        {
+            return false
+        }
+
+        if isSigned
+        {
+            let below     = cast #bit(s64, divisor) < 0
+            let magnitude = below ? 0_u64 - #wrap divisor : divisor
+            if Math.isPowerOf2(magnitude)
+            {
+                return .divideByPower(inst, a, bits, cast(u32, Math.trailingZeros(magnitude)), below)
+            }
+        }
+
+        if type == .I64
         {
             return false
         }

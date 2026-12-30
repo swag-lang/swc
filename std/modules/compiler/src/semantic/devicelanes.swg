@@ -535,7 +535,7 @@ func lowerDeviceVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     switch kind
     {
     case .VecDot, .VecCross where shape.isFloat and (kind == .VecDot or shape.count == 3):
-        let other = convert(body, evaluateValue(body, list[1], shape.type), shape.type, list[1], {role: .Argument, index: 2})
+        let other = argumentAs(body, list[1], shape.type, 2)
         if other.isError()
         {
             return other
@@ -581,7 +581,7 @@ func lowerDeviceVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         }
 
         let kept = shapeOf(body, yes.type)
-        let no   = convert(body, evaluateValue(body, list[2], yes.type), yes.type, list[2], {role: .Argument, index: 3})
+        let no   = argumentAs(body, list[2], yes.type, 3)
         if no.isError() or laneTypeOf(kept) == .Void or maskShape(body, kept).type != value.type
         {
             return no.isError() ? no : rejectArgument(body, value, node)

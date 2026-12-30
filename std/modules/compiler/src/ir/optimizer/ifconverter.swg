@@ -644,12 +644,7 @@ private impl IfConverter
         for at in it.first until it.first + it.count - 1
         {
             let inst = ref function.code[at]
-            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
-               inst.op == .SqrtF or
-               inst.op == .DivF or
-               inst.op == .Compute and
-               readsTexture(deviceCallOf(inst.detail)) or
-               isOptional(inst) or
+            if not isCheap(inst) or
                (inst.op != .Nop and .definitions[inst.dst] > 1)
             {
                 return false
@@ -697,14 +692,7 @@ private impl IfConverter
 
         for at in it.first until it.first + it.count - 1
         {
-            let inst   = ref function.code[at]
-            let traits = traitsOf(inst.op)
-            if traits & (.Effect | .LoadsMemory | .Divides) or
-               inst.op == .SqrtF or
-               inst.op == .DivF or
-               inst.op == .Compute and
-               readsTexture(deviceCallOf(inst.detail)) or
-               isOptional(inst)
+            if not isCheap(ref function.code[at])
             {
                 return false
             }
@@ -890,4 +878,14 @@ private func costOnDevice(inst: *const IrInst)->u32
     default:
         return 1
     }
+}
+
+// Tells whether an instruction can run where the program did not ask for it: it only computes, always, and in little time.
+private func isCheap(inst: *const IrInst)->bool
+{
+    return not (traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides)) and
+           inst.op != .SqrtF and
+           inst.op != .DivF and
+           not (inst.op == .Compute and readsTexture(deviceCallOf(inst.detail))) and
+           not isOptional(inst)
 }

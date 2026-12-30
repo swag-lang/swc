@@ -620,11 +620,7 @@ private impl KeptCode
             }
         }
 
-        swap(ref function.code, ref made.code)
-        swap(ref function.blocks, ref made.blocks)
-        swap(ref function.slots, ref made.slots)
-        swap(ref function.arguments, ref made.arguments)
-        swap(ref function.values, ref made.values)
+        exchangeCode(function, ref made)
         return true
     }
 

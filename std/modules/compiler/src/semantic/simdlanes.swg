@@ -507,7 +507,7 @@ func lowerGeometry(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] co
         return applyLanes(body, .SymSlash, shape, value, length, node, node, node)
     }
 
-    let other = convert(body, evaluateValue(body, list[1], shape.type), shape.type, list[1], {role: .Argument, index: 2})
+    let other = argumentAs(body, list[1], shape.type, 2)
     if other.isError()
     {
         return other
@@ -605,7 +605,7 @@ private func selectLanes(body: *Body, node: NodeId, list: [..] const u32, mask: 
 
     let shape = shapeOf(body, yes.type)
     let first = lanesOf(body, yes)
-    let no    = convert(body, evaluateValue(body, list[2], yes.type), yes.type, list[2], {role: .Argument, index: 3})
+    let no    = argumentAs(body, list[2], yes.type, 3)
     if no.isError() or maskShape(body, shape).type != mask.type
     {
         return no.isError() ? no : rejectArgument(body, mask, node)

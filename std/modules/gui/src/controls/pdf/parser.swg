@@ -471,11 +471,11 @@ impl PdfParser
         let generation = .nodes[nodeId].objectGeneration
         for i in 3
         {
-            objectKeyInput.add(cast(u8, number >> (i * 8)))
+            objectKeyInput.add(Math.byteAt(number, i))
         }
 
-        objectKeyInput.add(cast(u8, generation))
-        objectKeyInput.add(cast(u8, generation >> 8))
+        objectKeyInput.add(Math.byteAt(generation, 0))
+        objectKeyInput.add(Math.byteAt(generation, 1))
         if method == "AESV2"
         {
             objectKeyInput.add("sAlT")
@@ -905,6 +905,12 @@ impl PdfParser
             .skip()
             if .pos >= .bytes.count
             {
+                // Ending here keeps a repair linear: a failure would make each container read the rest again.
+                if .isRepairing
+                {
+                    break
+                }
+
                 fail InvalidFormatError{"PDF array is not closed"}
             }
 

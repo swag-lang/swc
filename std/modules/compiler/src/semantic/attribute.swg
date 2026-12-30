@@ -75,6 +75,9 @@ enum AttributeFlags: u32
     NeverLocks   = 0x80000000     // `Swag.NeverLocks`, which is then in [[Compiler.Semantic.SourceUnit.neverLocks]]
 }
 
+// The functions whose code is written again at each call.
+const Expanded = AttributeFlags.Macro | .Mixin
+
 // Names a calling convention.
 enum Convention: u8
 {
@@ -459,9 +462,9 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     case .Flag:
         result.flags |= known.flag
-        const Expanded = AttributeFlags.Inline | .Macro | .Mixin
-        let modes = result.flags & Expanded
-        if known.flag & Expanded != .Zero and modes != known.flag
+        const Modes = AttributeFlags.Inline | Expanded
+        let modes = result.flags & Modes
+        if known.flag & Modes != .Zero and modes != known.flag
         {
             program.report(unit, .SemaErrAttributeInlineMacroMixinConflict, item)
         }
@@ -472,10 +475,10 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
             program.report(unit, .SemaErrAttributeInlineNoinlineConflict, item)
         }
 
-        const Written = AttributeFlags.Macro | .Mixin | .Propagate
+        const Written = AttributeFlags.Propagate | Expanded
         if known.flag & Written != .Zero and
            result.flags & .Propagate and
-           result.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+           result.flags & Expanded != .Zero
         {
             program.report(unit, .SemaErrAttributePropagateMacroMixinConflict, item)
         }

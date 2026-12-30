@@ -280,8 +280,9 @@ impl Prefilter
             return result
         }
 
+        // An offset that accepts no byte at all stays a set, whose scan then finds nothing.
         result.offsets[0] = bestSingle
-        if sets[bestSingle].members <= MaxScanBytes
+        if sets[bestSingle].members != 0 and sets[bestSingle].members <= MaxScanBytes
         {
             result.kind      = .Bytes
             result.byteCount = sets[bestSingle].listBytes(result.bytes)

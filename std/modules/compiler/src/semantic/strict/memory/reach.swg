@@ -126,12 +126,10 @@ impl MemoryChecker
     // Reads the addresses of a place: the closures are found, and the others can lead to one.
     private mtd readCodeWords(step: *const CodeStep, found: *Array!{MemoryClosure})
     {
-        var word = .graph.regions[step.region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(step.region)
         {
             let item   = .graph.words[word]
             let target = .graph.find(item.target)
-            word = item.next
             if not meets(item.offset, 8, step.first, step.size)
             {
                 continue
@@ -177,11 +175,9 @@ impl MemoryChecker
     {
         // An address without a type can be the code of a closure: who has the same one has this closure.
         let isCode = .graph.regions[step.region].type == Native.Invalid
-        var at     = .graph.regions[step.region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(step.region)
         {
             let link = .graph.links[at]
-            at = link.next
             if link.kind == .Inside or link.kind == .Shown and isCode
             {
                 .addCodeStep({.graph.find(link.region), link.first, link.size})
@@ -241,11 +237,9 @@ impl MemoryChecker
         {
             for ref region, i in .graph.regions where .graph.ups[i] == i
             {
-                var at = region.firstLink
-                while at != NoValue
+                for at in .graph.linksFrom(region.firstLink)
                 {
                     let link = .graph.links[at]
-                    at = link.next
                     if link.kind == .Inside
                     {
                         search.addBack(.graph.find(link.region), {cast(u32, i), .Part, link.first, link.size}, isAdding)
@@ -375,7 +369,7 @@ impl MemoryChecker
         let target = .codeOf(ref closure)
         if target == NoValue or not .graph.isKnownCode(target)
         {
-            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
+            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize})
         }
 
         if target == NoValue
@@ -406,8 +400,7 @@ impl MemoryChecker
         for ref block, b in code.blocks
         {
             let last = block.first + block.count - 1
-            let next = successorsOf(ref code.code[last])
-            for goal in [next.first, next.second] where goal != NoValue and goal <= b
+            for goal in successorsOf(ref code.code[last]) where goal <= b
             {
                 let start = code.blocks[goal].first
                 loops[start] = Math.max(loops[start], cast(u32, last + 1))

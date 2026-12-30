@@ -181,11 +181,9 @@ private impl SpirvWriter
         let isVariable = ref .definitions.isVariable
         for ref node, i in .structure.nodes where node.detour != NoValue
         {
-            var at = node.detour
-            while at != NoValue
+            for at in chainOf(ref .structure.detours, node.detour)
             {
                 isVariable[.structure.detours[at].flag] = true
-                at = .structure.detours[at].next
             }
 
             for value in cast(u32, isVariable.count) where not isVariable[value] and .isLiveAfter(cast(u32, i), value)
@@ -232,16 +230,13 @@ private impl SpirvWriter
             return true
         }
 
-        var at = part.detour
-        while at != NoValue
+        for at in chainOf(ref .structure.detours, part.detour)
         {
             let detour = .structure.detours[at]
             if detour.flag == value or .liveness.isLive(detour.target, value)
             {
                 return true
             }
-
-            at = detour.next
         }
 
         return false
@@ -329,11 +324,9 @@ private impl SpirvWriter
         {
             let first  = .states[.incoming[meeting.first].state + i]
             var isSame = true
-            var at     = meeting.first
-            while at != NoValue
+            for at in chainOf(ref .incoming, meeting.first)
             {
                 isSame = isSame and .states[.incoming[at].state + i] == first
-                at     = .incoming[at].next
             }
 
             .current[i] = isSame ? first : 0_u32
@@ -344,13 +337,11 @@ private impl SpirvWriter
 
             let type = .typeOfVariable(value)
             var ways: Array!{u32}
-            at = meeting.first
-            while at != NoValue
+            for at in chainOf(ref .incoming, meeting.first)
             {
                 let way = .incoming[at]
                 let id  = .states[way.state + i]
                 ways.add([id != 0 ? id : .undefined(type), way.from])
-                at = way.next
             }
 
             .current[i] = .words.compute(.Phi, type, ways.toSlice())
@@ -369,8 +360,7 @@ private impl SpirvWriter
     // Writes a list of parts, and tells whether its end is reached.
     mtd writeList(first: u32)->bool
     {
-        var at = first
-        while at != NoValue
+        for at in chainOf(ref .structure.nodes, first)
         {
             let node      = .structure.nodes[at]
             var isReached = true
@@ -417,8 +407,6 @@ private impl SpirvWriter
             {
                 return false
             }
-
-            at = node.next
         }
 
         return true

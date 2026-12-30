@@ -120,7 +120,7 @@ impl MemoryChecker
 
         .readLoops()
         .sharing.clear()
-        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in .code!.code where isCall(inst.op)
         {
             if .canShare(cast(u32, i), inst)
             {
@@ -256,15 +256,9 @@ impl MemoryChecker
             }
 
             .holders.add(region)
-            var word = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region) where .graph.words[word].use != .None
             {
-                if .graph.words[word].use != .None
-                {
-                    .captured.add(.graph.words[word].target)
-                }
-
-                word = .graph.words[word].next
+                .captured.add(.graph.words[word].target)
             }
         }
     }
@@ -280,11 +274,9 @@ impl MemoryChecker
         reset(ref .leadingStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where .graph.ups[i] == i
         {
-            var at = region.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(region.firstLink)
             {
                 var link = .graph.links[at]
-                at = link.next
                 .leadingStart[.graph.find(link.region) + 1] += 1
                 if link.kind == .Inside and
                    link.from == StoredPart and
@@ -306,14 +298,12 @@ impl MemoryChecker
         .leading.resize(.leadingStart[count])
         for ref region, i in .graph.regions where .graph.ups[i] == i
         {
-            var at = region.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(region.firstLink)
             {
                 let link = deref ref .graph.links[at]
                 let goal = .graph.find(link.region)
                 .leading[next[goal]] = 2 * cast(u32, i) + (link.kind == .Shown ? 1_u32 : 0)
                 next[goal] += 1
-                at         = link.next
             }
         }
     }
@@ -332,11 +322,9 @@ impl MemoryChecker
     {
         let item   = ref .graph.regions[region]
         var result = outsideBy(item.flags, isShown)
-        var other  = item.firstAlias
-        while other != NoValue
+        for other in chainOf(ref .graph.aliases, item.firstAlias)
         {
             result = Math.max(result, outsideBy(.graph.aliases[other].flags, isShown))
-            other  = .graph.aliases[other].next
         }
 
         return .isCaptured(region) ? Math.max(result, isShown ? OfOthers : OfParam) : result

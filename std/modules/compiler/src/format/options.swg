@@ -415,21 +415,33 @@ impl Options
     // it are applied.
     mtd load(text: string) fail
     {
-        var styles = ConfigReader{rest: text}
-        while try styles.next()
+        var styles: ConfigReader
+        for
         {
-            if styles.name == "style"
+            let entry = try styles.next(text)
+            if entry.isEmpty()
             {
-                deref me = .of(try styles.styleValue())
+                break
+            }
+
+            if entry.name == "style"
+            {
+                deref me = .of(try entry.styleValue())
             }
         }
 
-        var reader = ConfigReader{rest: text}
-        while try reader.next()
+        var reader: ConfigReader
+        for
         {
-            if reader.name != "style"
+            let entry = try reader.next(text)
+            if entry.isEmpty()
             {
-                try reader.store(me)
+                break
+            }
+
+            if entry.name != "style"
+            {
+                try entry.store(me)
             }
         }
     }
@@ -488,74 +500,8 @@ impl Options
     }
 }
 
-// Reads the entries of a configuration one by one.
-internal struct ConfigReader
+internal impl ConfigLine
 {
-    rest:  string          // Lines not read yet
-    line:  u32             // Line of the entry, from one
-    name:  string = ""     // Name of the entry
-    value: string = ""     // Value of the entry, without its quotes
-}
-
-internal impl ConfigReader
-{
-    // Goes to the next entry, and returns false past the last one.
-    mtd next()->bool fail
-    {
-        if .line == 0 and Utf8.startsWith(.rest, "\uFEFF")
-        {
-            .rest = .rest[3 until .rest.count]
-        }
-
-        while .rest.count != 0
-        {
-            .line += 1
-            let end   = Math.min(Utf8.indexOf(.rest, '\n'_u8), .rest.count)
-            let entry = try .withoutComment(.rest[0 until end])
-            .rest = end < .rest.count ? .rest[end + 1 until .rest.count] : ""
-            if entry.count == 0
-            {
-                continue
-            }
-
-            let assign = findUnquoted(entry, '=')
-            if assign == Swag.U64.Max
-            {
-                fail .errorOf("expected 'name = value'")
-            }
-
-            .name  = Latin1.trim(entry[0 until assign])
-            .value = Latin1.trim(entry[assign + 1 until entry.count])
-            if .name.count == 0
-            {
-                fail .errorOf("missing option name")
-            }
-
-            let quote = .value.count >= 2 ? .value[0] : 0_u8
-            if (quote == '\'' or quote == '"') and .value[.value.count - 1] == quote
-            {
-                .value = .value[1 until .value.count - 1]
-            }
-
-            return true
-        }
-
-        return false
-    }
-
-    mtd const withoutComment(text: string)->string fail
-        where result from text
-    {
-        // An odd number of quotes leaves the end of the line inside one.
-        let comment = findUnquoted(text, '#')
-        if comment == InsideQuotes
-        {
-            fail .errorOf("unterminated quoted value")
-        }
-
-        return Latin1.trim(comment == Swag.U64.Max ? text : text[0 until comment])
-    }
-
     // Stores the value in the field that the entry names.
     mtd const store(options: *Options) fail
     {
@@ -587,23 +533,6 @@ internal impl ConfigReader
         fail .errorOf("unknown option")
     }
 
-    mtd const styleValue()->Style fail => try .enumValue(Style) == cast(u8, Style.Swag) ? Style.Swag : Style.Preserve
-
-    mtd const numberValue()->u32 fail
-    {
-        let number = catch StrConv.parseU32(.value)
-        {
-            fail .errorOf("expected a number")
-        }
-
-        if number.ovf or number.eat != .value.count
-        {
-            fail .errorOf("expected a number")
-        }
-
-        return number.value
-    }
-
     // Returns the value of the enum `type` that the entry spells.
     mtd const enumValue(type: typeinfo)->u8 fail
     {
@@ -627,36 +556,6 @@ internal impl ConfigReader
 
         fail .errorOf("this option does not accept this value")
     }
-
-    mtd const errorOf(message: string)->ConfigError
-        where result from message =>
-    {base: {message}, line: .line}
-}
-
-private const InsideQuotes = Swag.U64.Max - 1     // The text ends inside quotes
-
-// Returns the position of `what` outside quotes, `Swag.U64.Max` when there is none.
-private func findUnquoted(text: string, what: u8)->u64
-{
-    var quote = 0_u8
-    for i in text.count
-    {
-        let c = text[i]
-        if quote != 0
-        {
-            quote = c == quote ? 0_u8 : quote
-        }
-        else if c == what
-        {
-            return i
-        }
-        else if c == '\'' or c == '"'
-        {
-            quote = c
-        }
-    }
-
-    return quote != 0 ? InsideQuotes : Swag.U64.Max
 }
 
 // Appends the identifier `name` in lowercase words joined by dashes.
@@ -679,33 +578,4 @@ private func appendValue(text: *String, type: typeinfo, name: maybe string)
     }
 
     appendSpelled(text, name)
-}
-
-// Returns whether `text` spells the identifier `name` in lowercase words joined by dashes.
-private func isSpelled(text: string, name: maybe string)->bool
-{
-    var at = 0_u64
-    for i in name.count
-    {
-        let c = name![i]
-        if c >= 'A' and c <= 'Z' and i != 0
-        {
-            if at >= text.count or text[at] != '-'
-            {
-                return false
-            }
-
-            at += 1
-        }
-
-        let lower = c >= 'A' and c <= 'Z' ? c + 32 : c
-        if at >= text.count or text[at] != lower
-        {
-            return false
-        }
-
-        at += 1
-    }
-
-    return at == text.count
 }

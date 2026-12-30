@@ -1176,10 +1176,9 @@ private impl ThreadOrigins
         while next.count != 0
         {
             let block = next.popBack()
-            let goals = successorsOf(code.terminatorOf(block))
-            for target in [goals.first, goals.second]
+            for target in successorsOf(code.terminatorOf(block))
             {
-                if target == NoValue or isSeen[target]
+                if isSeen[target]
                 {
                     continue
                 }
@@ -1334,7 +1333,7 @@ func isConstView(program: *const Program, type: TypeId)->bool
 {
     // What a strict source says of a type changes neither its kind nor its flags.
     let record = program.types.get(type)
-    return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
+    return (TypeTable.isPointer(record.kind) or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 
 // Returns whether a function belongs to a splitter that has a `take`: `Swag.Lanes`, `Swag.TileRuns` or `Swag.RectRuns`.

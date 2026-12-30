@@ -157,13 +157,6 @@ impl SpirvWords
         .decorations.add(operands)
     }
 
-    mtd nameMember(id, member: u32, name: string)
-    {
-        let words = textWords(name)
-        .names.add([headOf(.MemberName, words.count + 3), id, member])
-        .names.add(words.toSlice())
-    }
-
     // Declares the entry point `function`, once the variables that it uses are.
     mtd declareEntry(function: u32, name: string, model: SpvModel)
     {

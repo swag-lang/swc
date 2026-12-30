@@ -327,8 +327,7 @@ impl MemoryChecker
             }
 
             .graph.steps += 1 + (fresh.actStart[b + 1] - fresh.actStart[b]) / 4
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
-            for goal in [next.first, next.second] where goal != NoValue
+            for goal in successorsOf(code.lastOf(block))
             {
                 if (fresh.now & ~fresh.entries[goal]) | (fresh.far & ~fresh.farEntries[goal])
                 {
@@ -465,12 +464,9 @@ impl MemoryChecker
         let first   = place.first
         let isExact = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, size)
         let isWhole = .isWholeVariable(region, first, place.size)
-        var next    = .graph.regions[region].firstWord
-        while next != NoValue
+        for word in .graph.wordsOf(region)
         {
-            let word = next
             let item = .graph.words[word]
-            next = item.next
             if not .isFollowed(word) or not meets(item.offset, 8, first, place.size)
             {
                 continue
@@ -544,12 +540,10 @@ impl MemoryChecker
             {
                 let region = fresh.found[i]
                 var fields = fresh.partOf[region]
-                var next   = .graph.regions[region].firstLink
-                while next != NoValue
+                for next in .graph.linksOf(region)
                 {
                     let link = .graph.links[next]
                     fields       |= link.kind != .Shown ? fresh.partOf[.graph.find(link.region)] : 0_u64
-                    next         = link.next
                     .graph.steps += 1
                 }
 
@@ -588,8 +582,7 @@ impl MemoryChecker
         let region = .graph.find(.regionOf[address])
         let first  = .shiftOf[address]
         let isWhole = .isWholeVariable(region, first, size)
-        var word    = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue)
         {
             let item = .graph.words[word]
             if .isFollowed(word) and
@@ -597,8 +590,6 @@ impl MemoryChecker
             {
                 .giveValue(at, .flow.firstWord + word, .Fresh, 0, isActing, region)
             }
-
-            word = item.next
         }
     }
 
@@ -743,16 +734,13 @@ impl MemoryChecker
     // Returns whether the address of a variable is in another one, where a call can find it.
     private mtd const isShownElsewhere(region: u32)->bool
     {
-        var link = .graph.regions[region].firstLink
-        while link != NoValue
+        for link in .graph.linksOf(region)
         {
             let item = .graph.links[link]
             if item.kind == .Shown or item.kind == .Same
             {
                 return true
             }
-
-            link = item.next
         }
 
         return false

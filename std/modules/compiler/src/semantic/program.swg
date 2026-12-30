@@ -188,7 +188,6 @@ struct Program
     isSetup:         bool                               // It is the setup of a module, which can import others
     target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
     imports:         Array!{LoweredImport}              // Those that it imports
-    isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     cpu:             String                             // Value of `#cpu`
     warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
@@ -1113,6 +1112,13 @@ impl Program
 
     // Returns what a closure captures.
     mtd const capturesOf(info: *const FunctionInfo)->[..] const ClosureCapture => rangeOf(ref .closureCaptures, info.firstCapture, info.captureCount)
+
+    // Returns the parameters of a generic declaration.
+    mtd const paramsOf(decl: *const GenericDecl)->[..] const GenericParam => rangeOf(ref .genericParams, decl.firstParam, decl.paramCount)
+
+    // Returns the arguments of an instance.
+    mtd const argumentsOf(instance: *const GenericInstance)->[..] const Operand =>
+        rangeOf(ref .genericArgs, instance.firstArg, .generics[instance.generic].paramCount)
 
     // Returns the name of a symbol alone, such as `area`, valid until the next name is added.
     mtd const simpleName(symbol: SymbolId)->string

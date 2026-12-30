@@ -20,13 +20,6 @@ struct CallArgument
     isTrailing:  bool        // Block written after the call
 }
 
-// Tells why a function that is generic or has constraints cannot take a call.
-struct Rejection
-{
-    function: u32     // The function
-    reason:   DiagnosticId     // Error that calling it alone would report
-}
-
 // Holds the pieces of a call while the function it reaches is chosen.
 struct CallSite
 {
@@ -37,7 +30,7 @@ struct CallSite
     destination: Operand                  // Where the result can be built
     explicit:    maybe [..] const u32     // Generic arguments between braces, or null
     lender:      SymbolId                 // The alias that gives the first generic arguments, or zero
-    rejected:    Array!{Rejection}        // Generic functions that refused the call
+    rejected:    Array!{DiagnosticId}     // By generic function that refused the call: the error that calling it alone would report
     given:       Operand                  // Generic argument that an operator gives
     fillsLanes:  bool                     // A number can fill the lanes of a vector: no function takes the arguments as they are
     isCommuted:  bool                     // The receiver is written after the other operand
@@ -434,7 +427,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     markDanger(body, index, site.node)
-    if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    if info.attributes.flags & Expanded != .Zero
     {
         return expandCall(body, index, site, ref order)
     }
@@ -1025,7 +1018,7 @@ private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size &
 func isLentStruct(program: *Program, type: TypeId)->bool
 {
     let kind = program.types.kindOf(type)
-    return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
+    return kind == .Closure or TypeTable.hasFields(kind) and not fitsRegister(program.types.sizeOf(type))
 }
 
 // Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes, or any plain struct for a
@@ -1033,7 +1026,7 @@ func isLentStruct(program: *Program, type: TypeId)->bool
 private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
 {
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
-    let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
+    let size = TypeTable.hasFields(kind) ? body.program.types.sizeOf(value.type) : 0
     return size != 0 and
            (isNative or fitsRegister(size)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and
@@ -1092,7 +1085,7 @@ private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, 
 // Evaluates the default value of a parameter where the function is declared.
 func defaultArgument(program: *Program, info: FunctionInfo, param: Parameter)->Operand
 {
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     body.receiver = info.receiver
     if isCallerLocation(program, info.unit, param.init)
     {

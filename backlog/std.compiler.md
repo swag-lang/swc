@@ -1240,3 +1240,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   source record index with a small bound on copied code. Keep the original dispatch for indices outside a proven range.
 - Done when: both modes retain the correct case and operand reads over the full input domain and the new dispatch gives a
   repeatable gain with the checksum and fallback paths verified.
+
+### std.compiler.143 — Decide what two private methods of one name mean in two files of a type
+
+- Tags: #bug #compiler #language
+- Evidence: the reference grants a private member to every file that implements its type (`002_009_visibility_and_exports`).
+  Two files of one module can still each write `private mtd one(_: u32)->s32` in an `impl S`: the program compiles, and each
+  file calls its own. When one of them is renamed or removed, the calls of its file go to the other one without a word. The
+  same two methods without `private` are refused with `sema_err_already_defined`.
+- Evidence: the strict memory checker had two such `isHandedOver` methods, one for the number of a parameter and one for a
+  region. Both take a `u32`.
+- Next: choose between refusing the second declaration and stating in the reference that the file comes first.
+- Done when: the reference and `declareUnique` say the same thing, with a test of two files.

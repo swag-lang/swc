@@ -84,9 +84,11 @@ impl CallOrder
         }
     }
 
+    // Returns how many calls to `function` the program holds, before any is replaced.
+    mtd const callersOf(function: u32)->u32 => .callers[function]
+
     // Tells whether the program calls `function` in one place.
-    mtd const hasOneCall(function: u32)->bool  => .callers[function] == 1
-    mtd const hasTwoCalls(function: u32)->bool => .callers[function] == 2
+    mtd const hasOneCall(function: u32)->bool => .callers[function] == 1
 
     // Returns the functions that `function` calls.
     mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
@@ -177,6 +179,8 @@ private const MaxCalleeSize   = 24       // Instructions
 private const MaxCallerSize   = 7        // Instructions of a function that makes calls
 private const MaxAskedCaller  = 40       // The same, for a function that asks to be copied
 private const MaxLoopSize     = 48       // Instructions of a function called in a loop
+private const MaxLoopCaller   = 12       // The same, for one that always makes a call and that more than [[FewCallers]] calls name
+private const FewCallers      = 4        // Calls to a function whose copies take little place
 private const MaxPairSize     = 64       // The same, for one called in two places, that calls nothing
 private const MaxOnlySize     = 400      // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
@@ -509,7 +513,7 @@ private impl Inliner
 
                 let size = callee.code.count
                 if not isShort(callee, depth > 0) and
-                   (calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])) and
+                   (calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth, calls.isRecursive[index])) and
                    sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index])
                 {
                     wanted[shareOf(depth)] += size
@@ -565,7 +569,7 @@ private impl Inliner
                 // Nothing tells how many times a call that comes from a copy is in the program.
                 let callers = .isCopied ? NoValue : calls.callers[target]
                 let isPair  = callee.isLocal and callers == 2
-                let isFit   = calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
+                let isFit   = calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth, calls.isRecursive[index])
                 var chosen  = sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
                               (isFit or
                                (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
@@ -575,9 +579,11 @@ private impl Inliner
                     reads.add(target << 2 | cast(u32, isCopy ? KeptRead.Input : .Output))
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
 
-                    // Constants that remove a third of a function called in two places are worth two versions of it.
+                    // Constants that remove a third of a function called in two places are worth two versions of it, and so
+                    // are they for one that is better called.
                     // A checked scanner can run at every level of a recursive descent.
                     let fitsLoop = rest <= .folded and
+                                   (not isBetterCalled(callee, callers, depth) or rest * 3 <= size * 2) and
                                    (depth > 0 or isPair or fitsGuardedLoop(callee, size)) and
                                    (rest <= MaxLoopSize or
                                     (depth > 1 and
@@ -973,7 +979,7 @@ private func slotLimitOf(callee: *IrFunction, callers: u32, isInCycle: bool)->u6
 }
 
 // Returns how many instructions a function can have to be copied in place of one of its calls.
-private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle: bool)->u64
+private func sizeLimitOf(callee: *IrFunction, callers: u32, depth: s32, isInCycle: bool)->u64
 {
     // The copy of the only call replaces the function.
     if callee.isLocal and callers == 1
@@ -983,19 +989,19 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle:
 
     if callee.isInlined
     {
-        return isInLoop or not makesCalls(callee) ? MaxInlinedSize : MaxAskedCaller
+        return depth > 0 or not makesCalls(callee) ? MaxInlinedSize : MaxAskedCaller
     }
 
     // The caller then keeps in registers the variables of the module that the function writes, such as the position of a
     // parser. A function that calls itself back runs often too.
-    if callee.isLocal and callers == 2 and (isInLoop or isInCycle) and writesVariable(callee)
+    if callee.isLocal and callers == 2 and (depth > 0 or isInCycle) and writesVariable(callee)
     {
         return MaxPairSize
     }
 
-    if isInLoop
+    if depth > 0
     {
-        return MaxLoopSize
+        return isBetterCalled(callee, callers, depth) ? MaxLoopCaller : MaxLoopSize
     }
 
     // The calls that such a function makes cost more than the one to it.
@@ -1003,21 +1009,24 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle:
 }
 
 // Returns a number that changes with what a call depends on when nothing reads the code of `callee` for it.
-func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)->u64
+func outlineOfSize(callee: *const IrFunction, callers: u32)->u64
 {
     if callee.isKept
     {
         return 0
     }
 
-    let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
-    let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MinGrowthBudget)
-    let size    = Math.min(callee.code.count, limit + 1)
-    return (size << 6) |
+    let isCalledOnce  = callers == 1
+    let isCalledTwice = callers == 2
+    let isLarge       = callee.isInlined or callee.isLocal and isCalledOnce
+    let limit         = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MinGrowthBudget)
+    let size          = Math.min(callee.code.count, limit + 1)
+    return (size << 7) |
            (isCalledTwice and callee.isLocal ? 4_u64 : 0) |
            (isShort(callee, true) ? 32_u64 : 0) |
            (isCalledTwice and callee.isLocal and writesVariable(callee) ? 8_u64 : 0) |
            (makesCalls(callee) ? 1_u64 : 0) |
+           (callers > FewCallers and alwaysCalls(callee) ? 64_u64 : 0) |
            (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0) |
            (callee.isLocal and isCalledOnce and sizeOfSlots(callee) > MaxOnlySlots ? 16_u64 : 0)
 }
@@ -1039,6 +1048,60 @@ private func writesVariable(function: *const IrFunction)->bool
     }
 
     return false
+}
+
+// Tells whether a call in a single loop is better left as it is. The function makes another call each time it runs, which costs
+// more than the one to it, and its many callers would each hold a copy. In deeper loops, the call itself counts.
+private func isBetterCalled(callee: *const IrFunction, callers: u32, depth: s32)->bool
+{
+    return depth == 1 and callers > FewCallers and callee.code.count > MaxLoopCaller and alwaysCalls(callee)
+}
+
+// Tells whether every way through a function makes a call.
+private func alwaysCalls(function: *const IrFunction)->bool
+{
+    const MaxBlocks = 64_u64
+    if function.blocks.count > MaxBlocks
+    {
+        return false
+    }
+
+    var seen = 1_u64
+    var left = 1_u64
+    while left
+    {
+        let at    = Swag.trailingZeros(left)
+        let block = ref function.blocks[at]
+        left &= left - 1
+
+        var hasCall = false
+        for i in block.first until block.first + block.count where isCall(function.code[i].op)
+        {
+            hasCall = true
+            break
+        }
+
+        if hasCall
+        {
+            continue
+        }
+
+        let last = function.terminatorOf(cast(u32, at))
+        if last.op == .Return
+        {
+            return false
+        }
+
+        let next = successorsOf(last)
+        for target, i in [next.first, next.second] where i < next.count
+        {
+            let bit = 1_u64 << target
+            left |= bit & ~seen
+            seen |= bit
+        }
+    }
+
+    return true
 }
 
 private func makesCalls(function: *const IrFunction)->bool

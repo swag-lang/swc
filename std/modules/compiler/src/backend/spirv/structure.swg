@@ -323,8 +323,7 @@ private impl FlowStructure
         .exits.clear()
         for block in graph.order where graph.isInLoop(block, loop)
         {
-            let ways = successorsOf(function.terminatorOf(block))
-            for way in [ways.first, ways.second] where way != NoValue and not graph.isInLoop(way, loop)
+            for way in successorsOf(function.terminatorOf(block)) where not graph.isInLoop(way, loop)
             {
                 if block == header and graph.dominates(header, way)
                 {
@@ -358,8 +357,7 @@ private impl FlowStructure
                 count = given
             }
 
-            let ways = successorsOf(function.terminatorOf(block))
-            for way in [ways.first, ways.second] where way != NoValue and .rank[way] > .rank[block]
+            for way in successorsOf(function.terminatorOf(block)) where .rank[way] > .rank[block]
             {
                 .reached[way] |= .reached[block]
             }
@@ -409,6 +407,7 @@ private impl FlowStructure
                 break
             }
 
+            // What the body just added after this node is walked too.
             at = .nodes[at].next
         }
     }
@@ -475,17 +474,15 @@ private impl FlowStructure
     // Goes on with the exits that crossed a loop.
     mtd addDetours(index: u32)
     {
-        var at   = .nodes[index].detour
         var last = index
         let rest = .nodes[index].next
-        while at != NoValue
+        for at in chainOf(ref .detours, .nodes[index].detour)
         {
             let detour = .detours[at]
             let exit   = addIndexed(ref .nodes, FlowNode{kind: detour.kind, target: detour.target, owner: detour.owner})
             let choice = addIndexed(ref .nodes, FlowNode{kind: .Choice, block: .nodes[index].block, target: .nodes[index].target, isFlag: true, value: detour.flag, constant: detour.constant, first: exit})
             .nodes[last].next = choice
             last = choice
-            at   = detour.next
         }
 
         if last != index
@@ -513,8 +510,7 @@ private impl FlowStructure
     mtd closeScopes(first: u32)->u32
     {
         var list: FlowList
-        var at = first
-        while at != NoValue
+        for at in chainOf(ref .nodes, first)
         {
             let node = .nodes[at]
             .nodes[at].next = NoValue
@@ -531,8 +527,6 @@ private impl FlowStructure
                 .nodes[at].second = second
                 .append(ref list, at)
             }
-
-            at = node.next
         }
 
         return list.first
@@ -624,16 +618,13 @@ private impl FlowStructure
     // Tells whether something in a list leaves a scope.
     mtd const hasExit(first, owner: u32)->bool
     {
-        var at = first
-        while at != NoValue
+        for at in chainOf(ref .nodes, first)
         {
             let node = .nodes[at]
             if node.kind == .Break and node.owner == owner or node.kind == .Choice and (.hasExit(node.first, owner) or .hasExit(node.second, owner))
             {
                 return true
             }
-
-            at = node.next
         }
 
         return false

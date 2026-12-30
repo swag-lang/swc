@@ -34,10 +34,22 @@ private func buildBc4Fits(weights: [..] const s32, divisor: s32)->[32896] u16
     return result
 }
 
-const Bc4Fits      = #run buildBc4Fits([7, 0, 6, 5, 4, 3, 2, 1], 7)
-const Bc4InnerFits = #run buildBc4Fits([0, 5, 1, 2, 3, 4], 5)
+// The fits of both palettes, made for the first block: the program does not hold these 128 KB.
+struct Bc4Fits
+{
+    whole: [32896] u16
+    inner: [32896] u16     // Of the palette that reserves two entries
+}
 
-private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->struct {bits: u64, error: s32}
+private var g_Bc4Fits: Swag.Once!{Bc4Fits}
+
+func bc4Fits()->*const Bc4Fits
+    where result from g_Bc4Fits
+{
+    return g_Bc4Fits.get(func()->Bc4Fits => {buildBc4Fits([7, 0, 6, 5, 4, 3, 2, 1], 7), buildBc4Fits([0, 5, 1, 2, 3, 4], 5)})
+}
+
+private func fitBc4Range!{SHIFT: u32}(fits: *const Bc4Fits, pixels: [16] u32, high, low: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2
@@ -46,7 +58,7 @@ private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->struct {
     for pixel, texel in pixels
     {
         let value = (pixel >> SHIFT) & 255
-        let fit   = Bc4Fits[row + value - low]
+        let fit   = fits.whole[row + value - low]
         result.error += cast(s32, fit >> 3)
         result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
     }
@@ -56,7 +68,7 @@ private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->struct {
 
 // The two reserved codes fit 0 and 255 exactly. All other samples lie between
 // the inner endpoints and are closer to those than to either reserved code.
-private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->struct {bits: u64, error: s32}
+private func fitBc4Inner!{SHIFT: u32}(fits: *const Bc4Fits, pixels: [16] u32, low, high: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2
@@ -65,7 +77,7 @@ private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->struct {
     for pixel, texel in pixels
     {
         let value = (pixel >> SHIFT) & 255
-        let fit   = value == 0 ? 6_u16 : value == 255 ? 7_u16 : Bc4InnerFits[row + value - low]
+        let fit   = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[row + value - low]
         result.error += cast(s32, fit >> 3)
         result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
     }
@@ -96,7 +108,8 @@ func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [..] u8)
         return
     }
 
-    var fit = fitBc4Range!{SHIFT}(pixels, high, low)
+    let fits = bc4Fits()
+    var fit  = fitBc4Range!{SHIFT}(fits, pixels, high, low)
     if fit.error and (low == 0 or high == 255)
     {
         // A block of only extremes already fit exactly, so at least one
@@ -113,7 +126,7 @@ func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [..] u8)
             }
         }
 
-        let alternate = fitBc4Inner!{SHIFT}(pixels, innerLow, innerHigh)
+        let alternate = fitBc4Inner!{SHIFT}(fits, pixels, innerLow, innerHigh)
         if alternate.error < fit.error
         {
             fit = alternate

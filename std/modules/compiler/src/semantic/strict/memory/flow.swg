@@ -25,10 +25,9 @@ struct MemoryFlow
     isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
     isKeptOuter: Array!{bool}     // The same, by place that a relocation left with bytes
     isLeft:      Array!{bool}     // The same: nothing is lost with it, and its place is perhaps another element of the same block
-    moveAt:      Array!{u32}
-    entries:     Array!{u64}     // By block, what is ended at its start
-    ends:        Array!{u64}     // By block, what it ends
-    keeps:       Array!{u64}     // By block, what it leaves as it was
+    entries:     Array!{u64}      // By block, what is ended at its start
+    ends:        Array!{u64}      // By block, what it ends
+    keeps:       Array!{u64}      // By block, what it leaves as it was
     low:         Array!{u64}
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported
@@ -214,8 +213,7 @@ impl MemoryChecker
         while not .flow.waiting.isEmpty()
         {
             let block = ref code.blocks[.flow.waiting.popBack()]
-            let next  = successorsOf(ref code.code[block.first + block.count - 1])
-            for goal in [next.first, next.second] where goal != NoValue and not .flow.isAfter[goal]
+            for goal in successorsOf(code.lastOf(block)) where not .flow.isAfter[goal]
             {
                 .flow.isAfter[goal] = true
                 .flow.waiting.add(goal)
@@ -612,16 +610,13 @@ impl MemoryChecker
             return false
         }
 
-        var at = .graph.regions[owner].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(owner)
         {
             let link = .graph.links[at]
             if link.kind == .Inside or link.kind == .Same
             {
                 return false
             }
-
-            at = link.next
         }
 
         // Most events have no such word: the set of their regions is made for the first one.
@@ -674,11 +669,9 @@ impl MemoryChecker
     {
         for made in .newObjects where made.at == at
         {
-            var word = .graph.regions[made.region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(made.region)
             {
                 .flow.clear(.flow.firstWord + word)
-                word = .graph.words[word].next
             }
         }
     }
@@ -696,7 +689,7 @@ impl MemoryChecker
 
         .applyEvents(at, true)
         .applyTurns(at)
-        if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        if isCall(inst.op)
         {
             // What the call puts in a variable can be there before it ends something.
             .flow.fresh.pass(at)
@@ -830,16 +823,13 @@ impl MemoryChecker
             return
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             if isWhole or item.offset != AnyOffset and item.offset >= first and item.offset < first + #wrap size
             {
                 .flow.clear(.flow.firstWord + word)
             }
-
-            word = item.next
         }
     }
 
@@ -1093,8 +1083,7 @@ impl MemoryChecker
     {
         let start  = .flow.gathered * .flow.width
         let folded = .foldedAt(region, first, size)
-        var word   = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             if item.use != .Owned and item.use != .None and meets(item.offset, item.size, folded, size)
@@ -1102,8 +1091,6 @@ impl MemoryChecker
                 let bit = .flow.firstWord + word
                 .flow.reached[start + bit / 64] |= 1_u64 << (bit % 64)
             }
-
-            word = item.next
         }
 
         for ref place, i in .moved where .graph.find(place.region) == region and meets(place.first, place.size, first, size)
@@ -1134,12 +1121,10 @@ impl MemoryChecker
             return
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let index = word
             let item  = .graph.words[word]
-            word = item.next
             if item.use == .Owned or item.use == .None or not .flow.isSet(.flow.firstWord + index)
             {
                 continue
@@ -1283,12 +1268,10 @@ impl MemoryChecker
         while k < .flow.seen.count
         {
             let region = .flow.seen[k]
-            var word   = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                word         = item.next
                 .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or .flow.known.contains(next)
                 {
@@ -1306,11 +1289,9 @@ impl MemoryChecker
             }
 
             // What a field shows is a region of its own: it has no word of each object that the function stored there, though it can be any of them.
-            var stored = .graph.regions[region].firstLink
-            while stored != NoValue
+            for stored in .graph.linksOf(region)
             {
                 let link = .graph.links[stored]
-                stored = link.next
                 if link.kind != .Inside or link.from != StoredPart
                 {
                     continue
@@ -1348,12 +1329,10 @@ impl MemoryChecker
     private mtd readHolders(at, region: u32, name: NameId)
     {
         let item = ref .graph.regions[region]
-        var next = item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue
-        while next != NoValue
+        for next in .graph.linksFrom(item.isLoose and .flow.linked.add(region) ? item.firstLink : NoValue)
         {
             let link   = .graph.links[next]
             let holder = .graph.find(link.region)
-            next = link.next
 
             // The object can be one that a call made, whose views have no place.
             let isPart = link.size != WholeSize or .graph.regions[holder].isMade and .graph.regions[holder].isVaried
@@ -1364,12 +1343,10 @@ impl MemoryChecker
 
             .graph.steps += 1
             .readRegion(at, holder, link.first, link.size, name, 0)
-            var word = .graph.regions[holder].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(holder)
             {
                 let inner  = .graph.words[word]
                 let target = .graph.find(inner.target)
-                word = inner.next
                 if inner.use != .None and
                    meets(inner.offset, inner.size, link.first, link.size) and
                    .flow.known.add(target)

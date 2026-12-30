@@ -66,7 +66,6 @@ private struct LaneTurn
 {
     variable: u32
     source:   u32     // Value that the next turn finds in it
-    copy:     u32     // The instruction that writes it
 }
 
 private enum LaneKind: u8
@@ -1795,7 +1794,7 @@ private impl LanePacker
 
             if not isOther
             {
-                .turns.add(LaneTurn{variable: inst.dst, source: inst.a, copy: k})
+                .turns.add(LaneTurn{variable: inst.dst, source: inst.a})
             }
         }
     }

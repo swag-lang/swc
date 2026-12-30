@@ -221,7 +221,7 @@ func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.asserted = outer
     if value.kind == .Functions
     {
-        let word = body.program.tokenText(body.unit, tree.node(node).token)
+        let word = body.textOf(node)
         return body.reject(.SemaErrNotnullOperandFunction, operand, {"tok", word}, {"value", body.program.names.get(body.nameOf(operand))})
     }
 
@@ -233,7 +233,7 @@ func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if given.state == .Proven
     {
-        let word = body.program.tokenText(body.unit, tree.node(node).token)
+        let word = body.textOf(node)
         return body.reject(.SemaErrTaggedCaseAlreadyProven, node, {"tok", word}, {"sym", body.program.names.get(body.nameOf(given.node))})
     }
 
@@ -251,7 +251,7 @@ func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operand
             return result
         }
 
-        let word  = body.program.tokenText(body.unit, tree.node(node).token)
+        let word  = body.textOf(node)
         let inner = tree.child(node, Slot.ErrorManagementExpr.Value)
         return body.reject(.SemaErrNotnullAlreadyProven, inner, {"tok", word}, {"type", body.program.typeName(provenType(body, value))})
     }

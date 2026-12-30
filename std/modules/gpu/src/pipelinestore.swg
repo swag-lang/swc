@@ -54,6 +54,8 @@ interface IPipelineStore
     // and may borrow its captures only for the duration of this call.
     mtd const save(key: PipelineCacheKey, capacity: u64, fill: func||([..] u8)->u64 fail) fail
 
-    // Releases the storage owned by this store.
+    // Releases the store and the storage that it owns.
     mtd release()
+        where ends me
+        where drops IPipelineStore
 }

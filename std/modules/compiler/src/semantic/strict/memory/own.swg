@@ -79,7 +79,7 @@ impl MemoryChecker
         {
             let place = .paramPlace[i]
             let kind  = types.kindOf(place.type)
-            if place.isHeld or kind != .Struct and kind != .Record
+            if place.isHeld or not TypeTable.hasFields(kind)
             {
                 continue
             }
@@ -191,25 +191,28 @@ impl MemoryChecker
         let param = root.index
         let place = .paramPlace[param]
         let kind  = .program!.types.kindOf(place.type)
-        if place.isHeld or kind != .Struct and kind != .Record
+        if place.isHeld or not TypeTable.hasFields(kind)
         {
             return
         }
 
         let event  = ref .events[index]
         let region = .graph.find(place.region)
+        if root.hops == 0 and .deletesViewHolder(event, ref place, region)
+        {
+            return
+        }
+
         .judgeUnnamed(event, root, ref place)
         if .graph.regions[region].outline != NoValue
         {
             return
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             let at   = word
-            word         = item.next
             .graph.steps += 1
             if canShowItself(item.use) and
                item.offset != AnyOffset and
@@ -221,6 +224,35 @@ impl MemoryChecker
                 .ownViews.add({at, index, param, place.type, false})
             }
         }
+    }
+
+    // An exact parameter whose whole lifetime ends needs no renewal of its own views.
+    private mtd deletesViewHolder(event: *const MemoryEvent, place: *const MemoryPlace, region: u32)->bool
+    {
+        if not (event.isDeleted or event.drops == place.type) or
+           event.isEntry or event.effect != NoValue or event.param == NoValue or
+           event.place.base != place.base or .writes[place.base] != 0 or
+           .graph.find(event.place.region) != region or
+           not .graph.isOne(region) or .graph.regions[region].isLost or .graph.regions[region].isCarved
+        {
+            return false
+        }
+
+        for i in .flow.eventStart[event.at] until .flow.eventStart[event.at + 1]
+        {
+            let deletion = ref .events[.flow.eventOrder[i]]
+            let ended    = ref deletion.place
+            if deletion.isDeleted and deletion.released == Native.Invalid and
+               not deletion.isEntry and deletion.effect == NoValue and
+               deletion.callee == event.callee and deletion.param == event.param and
+               ended.base == place.base and ended.first == 0 and ended.type == place.type and
+               ended.size == .types.sizeOf(place.type) and .graph.find(ended.region) == region
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Does the same for the addresses that the function never names, and so never renews: their types tell what they can show.
@@ -261,15 +293,12 @@ impl MemoryChecker
     // Returns whether a region has an address of its own at an offset.
     private mtd const isNamed(region: u32, offset: u64)->bool
     {
-        var word = .graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue)
         {
             if .graph.words[word].offset == offset
             {
                 return true
             }
-
-            word = .graph.words[word].next
         }
 
         return false
@@ -310,7 +339,10 @@ impl MemoryChecker
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
-        if first == AnyOffset or size == WholeSize or record.kind != .Struct and record.kind != .Record or not .types.hasUnion(item)
+        if first == AnyOffset or
+           size == WholeSize or
+           not TypeTable.hasFields(record.kind) or
+           not .types.hasUnion(item)
         {
             return true
         }
@@ -380,8 +412,7 @@ impl MemoryChecker
             return true
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item  = ref .graph.words[word]
             let shown = .graph.find(item.target)
@@ -389,8 +420,6 @@ impl MemoryChecker
             {
                 return true
             }
-
-            word = item.next
         }
 
         return false

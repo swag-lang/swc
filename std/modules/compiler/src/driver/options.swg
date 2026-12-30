@@ -651,23 +651,24 @@ private impl ArgumentReader
 
         .config = path
         defer .place.clear()
-        var entries = Formatting.ConfigReader{rest: Swag.makeString(bytes.buffer, bytes.count)}
+        let text = cast(string, bytes.toSlice())
+        var entries: Formatting.ConfigReader
         for
         {
-            let isFound = catch entries.next() as failure
+            let entry = catch entries.next(text) as failure
             {
                 let because = (catch cast(Swag.BaseError, failure) orelse {}).message orelse ""
                 .writer.error("cmd_err_config_invalid_entry", Format.toString("cannot apply config entry at '%:%': %", shown, entries.line, because))
                 return false
             }
 
-            if not isFound
+            if entry.isEmpty()
             {
                 return true
             }
 
             .place = Format.toString("%:%", shown, entries.line)
-            if not .apply(entries.name, entries.value)
+            if not .apply(entry.name, entry.value)
             {
                 return false
             }

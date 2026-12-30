@@ -160,7 +160,7 @@ func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: Nod
         return
     }
 
-    let isAddress = from.kind == .Pointer or from.kind == .BlockPointer
+    let isAddress = TypeTable.isPointer(from.kind)
     if isView and isAddress
     {
         markRaw(body, .Type, node)
@@ -215,7 +215,7 @@ func acceptsAnyBytes(types: *const TypeTable, type: TypeId)->bool
         return acceptsAnyBytes(types, types.get(plain).element)
     }
 
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return TypeTable.isInteger(kind) or TypeTable.isFloat(kind)
     }
@@ -236,7 +236,7 @@ func acceptsAnyBytes(types: *const TypeTable, type: TypeId)->bool
 func isBareAddress(types: *const TypeTable, type: TypeId)->bool
 {
     let record = types.get(types.plainOf(type))
-    return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
+    return TypeTable.isPointer(record.kind) and types.plainOf(record.element) == Native.Void
 }
 
 // Returns whether nothing tells how much is at an address of this type.
@@ -278,7 +278,7 @@ func nameResult(body: *Body, place: Operand)
     }
 
     let kind     = body.kindOf(place.type)
-    let isStruct = kind == .Struct or kind == .Record
+    let isStruct = TypeTable.hasFields(kind)
     body.builder.markPlace(isStruct ? .Temporary : .Frame, place.first, place.type, body.builder.position)
 }
 

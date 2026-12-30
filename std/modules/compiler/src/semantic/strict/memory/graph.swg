@@ -88,7 +88,6 @@ struct Region
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
     changed:    u32      // Last time that it became another region, or that it stopped being a constant
-    linked:     u32      // Last time that it received a link
     isMade:     bool     // A call of the function gave it, and it can show what the function puts there
     isTold:     bool     // A callee gives or keeps the bytes of the numbers that it has
     isCarved:   bool     // Trusted code made it from what it is inside, which has no such type
@@ -472,7 +471,6 @@ impl RegionGraph
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
         .clock += 1
-        .regions[start].linked = .clock
         if .regions[start].flags == .Fixed
         {
             .regions[start].changed = .clock
@@ -639,6 +637,13 @@ impl RegionGraph
             .linkWord(start, .find(word.target), word.offset, fact)
         }
     }
+
+    // Returns the numbers of the words of a region, and of the links to it.
+    mtd const wordsOf(region: u32)->ItemChain!{RegionWord} => .wordsFrom(.regions[region].firstWord)
+    mtd const linksOf(region: u32)->ItemChain!{RegionLink} => .linksFrom(.regions[region].firstLink)
+
+    mtd const wordsFrom(first: u32)->ItemChain!{RegionWord} => chainOf(ref .words, first)
+    mtd const linksFrom(first: u32)->ItemChain!{RegionLink} => chainOf(ref .links, first)
 
     // Returns the word at an offset of a region, or `NoValue`.
     mtd const wordOf(start: u32, offset: u64)->u32
@@ -1098,7 +1103,6 @@ impl RegionGraph
             .ups[from] = into
             .unions    += 1
             .touch(into)
-            .regions[into].linked = .clock
             let kept = ref .regions[into]
             let head = item.outline != NoValue ? .regions[item.outline].firstWord : NoValue
             if kept.outline == NoValue and item.outline != NoValue

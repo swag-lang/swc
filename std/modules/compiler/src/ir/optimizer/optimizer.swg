@@ -172,6 +172,8 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    rows:      RowPairs
+    squares:   SquareTail
     tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
@@ -204,6 +206,7 @@ internal struct Optimizer
     copies:    CopyCoalescer
     chains:    ChainShortener
     bitRows:   BitRows
+    searches:  SearchPairs
     hoister:   BranchHoister
     storer:    StoreCarrier
     delayer:   StoreSinker
@@ -531,6 +534,13 @@ internal impl Optimizer
         .deadCode.run(module, function)
         if level == .Full and .bitRows.run(function)
         {
+            .deadCode.run(module, function)
+        }
+
+        if level == .Full and .searches.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
             .deadCode.run(module, function)
         }
 
@@ -955,6 +965,20 @@ internal impl Optimizer
         }
 
         .moveGuards(module, function)
+        if .rows.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if .squares.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .jamLoops(module, function)
         .reusePlaces(module, function)
         .graph.build(function)

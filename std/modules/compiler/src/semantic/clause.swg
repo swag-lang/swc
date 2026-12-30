@@ -144,11 +144,6 @@ func provesTests(program: *const Program, info: *const FunctionInfo)->bool
 }
 
 // Tells whether a function has a condition after `when`, and not only clauses.
-func hasConditions(tree: *const SyntaxTree, node: NodeId, slot: u32)->bool
-{
-    return hasConditions(tree, tree.listOf(node, slot))
-}
-
 func hasConditions(tree: *const SyntaxTree, children: [..] const NodeId)->bool
 {
     for child in children where tree.kindOf(child) != .ClauseDecl
@@ -699,7 +694,7 @@ private func isOwnedField(program: *Program, owner: TypeId, names: [..] const Na
     for name, k in names
     {
         item = TypeTable.isAddress(program.types.kindOf(item)) ? program.types.plainOf(program.types.get(item).element) : item
-        if program.types.kindOf(item) != .Struct and program.types.kindOf(item) != .Record
+        if not TypeTable.hasFields(program.types.kindOf(item))
         {
             return false
         }

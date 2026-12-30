@@ -71,7 +71,7 @@ impl PathBar
                 else
                 {
                     let target = String.from(path.items[index].tag)
-                    result.sigNavigate.call(result, target)
+                    result.sigNavigate.call(result, target.toString())
                 }
             }
 

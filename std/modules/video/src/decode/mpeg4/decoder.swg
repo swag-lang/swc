@@ -5,6 +5,7 @@
 //
 #global namespace Mpeg4
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel
 
@@ -13,7 +14,7 @@ const DefaultNeighbourDc = 1024_s32
 
 // What a block outside the picture or the video packet predicts with: the default direct
 // current and no coefficients, which predict nothing whatever its quantiser.
-private var OutsideBlock = BlockState{dc: DefaultNeighbourDc}
+private const OutsideBlock = BlockState{dc: DefaultNeighbourDc}
 
 // Derived macroblock types, clause 6.3.7. Five is the stuffing code, which carries no macroblock.
 const TypeInter    = 0_u32
@@ -200,6 +201,13 @@ impl Decoder
     // A sample can carry more than one plane, so a caller asks again, handing the same bytes back
     // each time, until the answer is no.
     mtd nextPicture(bytes: [..] const u8)->bool fail
+        where ends .anchorOld
+        where ends .anchorNew
+        where ends .current
+        where ends .blocks
+        where ends .coLocated
+        where ends .macroblocks
+        where ends .partitioned
     {
         for
         {
@@ -319,7 +327,9 @@ impl Decoder
         {
             let time = (.lastTimeBase + cast(s64, header.moduloTime)) * resolution + cast(s64, header.timeIncrement)
             .planeSpan = .anchorSpan - (.anchorTime - time)
-            if .fieldSpan <= 0
+
+            // A plane left out after a seek has no older anchor to measure from.
+            if .fieldSpan <= 0 and .anchors == 2
             {
                 .fieldSpan = .planeSpan
             }
@@ -337,6 +347,9 @@ impl Decoder
 
     // Moves the picture just decoded into the anchor pair.
     mtd rotateAnchors()
+        where ends .anchorOld
+        where ends .anchorNew
+        where ends .current
     {
         var temp: Frame = #move .anchorOld
         .anchorOld = #move .anchorNew
@@ -356,6 +369,15 @@ impl Decoder
 
     // Sizes the pictures and the prediction state for the layer geometry.
     mtd allocate()
+        where ends .anchorOld.luma
+        where ends .anchorOld.chromaB
+        where ends .anchorOld.chromaR
+        where ends .anchorNew.luma
+        where ends .anchorNew.chromaB
+        where ends .anchorNew.chromaR
+        where ends .current.luma
+        where ends .current.chromaB
+        where ends .current.chromaR
         where ends .blocks
         where ends .coLocated
         where ends .macroblocks
@@ -396,6 +418,7 @@ impl Decoder
     // The state of one block of one macroblock, or the default when it is outside the picture
     // or the video packet.
     mtd const neighbour(mbX, mbY: s32, block: u64)->*const BlockState
+        where result from .blocks
     {
         if mbX < 0 or mbY < 0 or mbX >= cast(s32, .layer.mbWidth) or mbY >= cast(s32, .layer.mbHeight)
         {
@@ -1478,15 +1501,15 @@ impl Decoder
         for row in 16_u64
         {
             let at = lumaAt + row * .current.strideLuma
-            Memory.copy(.current.luma.storage() + at, .anchorNew.luma.storage() + at, 8 * 16)
+            Slice.copy(.current.luma.toSlice()[at until at + 8 * 16], .anchorNew.luma.toSlice()[at until at + 8 * 16])
         }
 
         let chromaAt = .current.chromaOrigin() + y * 8 * .current.strideChroma + x * 8
         for row in 8_u64
         {
             let at = chromaAt + row * .current.strideChroma
-            Memory.copy(.current.chromaB.storage() + at, .anchorNew.chromaB.storage() + at, 8 * 8)
-            Memory.copy(.current.chromaR.storage() + at, .anchorNew.chromaR.storage() + at, 8 * 8)
+            Slice.copy(.current.chromaB.toSlice()[at until at + 8 * 8], .anchorNew.chromaB.toSlice()[at until at + 8 * 8])
+            Slice.copy(.current.chromaR.toSlice()[at until at + 8 * 8], .anchorNew.chromaR.toSlice()[at until at + 8 * 8])
         }
 
         for at in index until index + 8
@@ -1505,15 +1528,15 @@ impl Decoder
         for row in 16_u64
         {
             let at = lumaAt + row * .current.strideLuma
-            Math.Simd.store(.current.luma.storage() + at, Math.Simd.load(anchor.luma.storage() + at))
+            Slice.storeAt(.current.luma.toSlice(), at, Slice.loadAt!{Math.Simd.U8x16}(anchor.luma.toSlice(), at))
         }
 
         let chromaAt = .current.chromaOrigin() + y * 8 * .current.strideChroma + x * 8
         for row in 8_u64
         {
             let at = chromaAt + row * .current.strideChroma
-            cast([*] u64, .current.chromaB.storage() + at)[0] = cast([*] const u64, anchor.chromaB.storage() + at)[0]
-            cast([*] u64, .current.chromaR.storage() + at)[0] = cast([*] const u64, anchor.chromaR.storage() + at)[0]
+            Slice.storeAt(.current.chromaB.toSlice(), at, Slice.loadAt!{u64}(anchor.chromaB.toSlice(), at))
+            Slice.storeAt(.current.chromaR.toSlice(), at, Slice.loadAt!{u64}(anchor.chromaR.toSlice(), at))
         }
     }
 
@@ -1566,7 +1589,8 @@ impl Decoder
         var corner: *const BlockState
 
         // The three neighbours of figure 7-6, then the direction of clause 7.4.3.1.
-        let own = cast([*] const BlockState, ref .blocks[mbIndex * 6])
+        let first = mbIndex * 6
+        let own   = .blocks.toSlice()[first until first + 6]
         switch block
         {
         case 0:

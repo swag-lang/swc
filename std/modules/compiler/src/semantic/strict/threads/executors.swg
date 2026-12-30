@@ -78,15 +78,12 @@ impl ThreadExecutors
     // Returns the executor that a variable with these attributes is bound to, or zero.
     mtd const boundOf(program: *const Program, uses: u32)->SymbolId
     {
-        var item = uses
-        while item != 0
+        for item in usesFrom(program, uses)
         {
             if let known = .bound.tryFind(item)
             {
                 return known.value
             }
-
-            item = program.attributeUses[item - 1].previous
         }
 
         return 0

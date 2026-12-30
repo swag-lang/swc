@@ -360,8 +360,7 @@ private impl ImageWriter
         var start = .size()
         if program.output == .Executable and program.imports.count
         {
-            .bytes.add(cast([..] const u8, program.loader))
-            .bytes.add(0_u8)
+            Native.addTerminated(ref .bytes, program.loader)
             .segments.add(Segment{.Headers, .Read, HeaderSize, 0, 0, 8})
             discard .endLoaded(Section{name: ".interp", type: .Program, flags: .Allocated}, start)
             .segments.add(Segment{.Interpreter, .Read, start, .size() - start, .size() - start, 1})

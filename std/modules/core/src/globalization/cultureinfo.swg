@@ -44,11 +44,23 @@ public impl CultureInfo
 
     internal mtd const isNamed(locale: string)->bool => Utf8.compare(.name.toSlice(), cast([..] const u8, locale), .Latin1NoCase) == 0
 
+    // Groups digits with spaces and writes `symbol` after an amount, as much of Europe does.
+    private mtd useSpacedNumbers(symbol: string)
+        where .currencyFormat.symbol keeps symbol
+    {
+        .numberFormat.decimalSeparator  = ','
+        .numberFormat.groupSeparator    = 0x00A0
+        .currencyFormat.symbol          = symbol
+        .currencyFormat.positivePattern = .SymbolAfterWithSpace
+    }
+
     // Creates formatting and language rules for a BCP 47 locale name.
     //
     // The built-in profiles cover English, French, German, Hindi, Turkish,
-    // Russian, Arabic, Japanese, Swedish, Polish, and Czech. Other locale names
-    // use invariant English display data and the general plural rules.
+    // Russian, Arabic, Japanese, Swedish, Polish, and Czech. Outside English, a profile follows
+    // the most common conventions of its language, whatever the region: `de-CH` counts in euros,
+    // and Arabic in Egyptian pounds. Other locale names use invariant English display data and
+    // the general plural rules.
     func fromName(name: string)->CultureInfo
     {
         // The defaults of every format are the invariant English conventions.
@@ -60,7 +72,7 @@ public impl CultureInfo
         {
             if britishEnglish
             {
-                result.currencyFormat.symbol = "\u00A3"
+                result.currencyFormat.symbol = "£"
                 result.currencyFormat.negativePattern = .SignBeforeSymbol
             }
 
@@ -70,17 +82,17 @@ public impl CultureInfo
         {
             result.numberFormat.decimalSeparator  = ','
             result.numberFormat.groupSeparator    = 0x202F
-            result.currencyFormat.symbol          = "\u20AC"
+            result.currencyFormat.symbol          = "€"
             result.currencyFormat.positivePattern = .SymbolAfterWithSpace
             result.currencyFormat.negativePattern = .SignBeforeNumber
 
             with result.dateTimeFormat
             {
                 .monthNames = [
-                    "janvier", "f\u00E9vrier", "mars",
+                    "janvier", "février", "mars",
                     "avril", "mai", "juin",
-                    "juillet", "ao\u00FBt", "septembre",
-                    "octobre", "novembre", "d\u00E9cembre"]
+                    "juillet", "août", "septembre",
+                    "octobre", "novembre", "décembre"]
                 .dayNames = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"]
 
                 .useDayFirst24Hour("dddd d MMMM yyyy")
@@ -90,14 +102,14 @@ public impl CultureInfo
         {
             result.numberFormat.decimalSeparator  = ','
             result.numberFormat.groupSeparator    = '.'
-            result.currencyFormat.symbol          = "\u20AC"
+            result.currencyFormat.symbol          = "€"
             result.currencyFormat.positivePattern = .SymbolAfterWithSpace
             result.currencyFormat.negativePattern = .SignBeforeNumber
 
             with result.dateTimeFormat
             {
                 .monthNames = [
-                    "Januar", "Februar", "M\u00E4rz",
+                    "Januar", "Februar", "März",
                     "April", "Mai", "Juni",
                     "Juli", "August", "September",
                     "Oktober", "November", "Dezember"]
@@ -108,48 +120,124 @@ public impl CultureInfo
         }
         else if result.isLanguage("hi")
         {
-            result.numberFormat.groupSizes         = [3, 2]
-            result.numberFormat.groupSizeCount     = 2
-            result.currencyFormat.symbol           = "\u20B9"
-            result.dateTimeFormat.shortDatePattern = "dd/MM/yyyy"
-            result.dateTimeFormat.dateOrder        = .DayMonthYear
-        }
-        else if result.isLanguage("tr")
-        {
-            result.numberFormat.decimalSeparator  = ','
-            result.numberFormat.groupSeparator    = '.'
-            result.currencyFormat.symbol          = "\u20BA"
-            result.currencyFormat.positivePattern = .SymbolAfterWithSpace
+            result.numberFormat.groupSizes     = [3, 2]
+            result.numberFormat.groupSizeCount = 2
+            result.currencyFormat.symbol       = "₹"
 
             with result.dateTimeFormat
             {
                 .monthNames = [
-                    "Ocak", "\u015Eubat", "Mart",
-                    "Nisan", "May\u0131s", "Haziran",
-                    "Temmuz", "A\u011Fustos", "Eyl\u00FCl",
-                    "Ekim", "Kas\u0131m", "Aral\u0131k"]
-                .dayNames = ["Pazar", "Pazartesi", "Sal\u0131", "\u00C7ar\u015Famba", "Per\u015Fembe", "Cuma", "Cumartesi"]
+                    "जनवरी", "फ़रवरी", "मार्च",
+                    "अप्रैल", "मई", "जून",
+                    "जुलाई", "अगस्त", "सितंबर",
+                    "अक्टूबर", "नवंबर", "दिसंबर"]
+                .dayNames = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"]
+
+                .shortDatePattern = "dd/MM/yyyy"
+                .longDatePattern  = "dddd, d MMMM yyyy"
+                .dateOrder        = .DayMonthYear
+            }
+        }
+        else if result.isLanguage("tr")
+        {
+            result.numberFormat.decimalSeparator = ','
+            result.numberFormat.groupSeparator   = '.'
+            result.currencyFormat.symbol         = "₺"
+
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "Ocak", "Şubat", "Mart",
+                    "Nisan", "Mayıs", "Haziran",
+                    "Temmuz", "Ağustos", "Eylül",
+                    "Ekim", "Kasım", "Aralık"]
+                .dayNames = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"]
 
                 .useDayFirst24Hour("d MMMM yyyy dddd", '.')
             }
         }
-        else if result.isLanguage("ru") or result.isLanguage("pl") or result.isLanguage("cs")
+        else if result.isLanguage("ru")
         {
-            result.numberFormat.decimalSeparator = ','
-            result.numberFormat.groupSeparator   = 0x00A0
+            result.useSpacedNumbers("₽")
 
-            let longDatePattern = result.dateTimeFormat.longDatePattern
-            result.dateTimeFormat.useDayFirst24Hour(longDatePattern, '.')
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "января", "февраля", "марта",
+                    "апреля", "мая", "июня",
+                    "июля", "августа", "сентября",
+                    "октября", "ноября", "декабря"]
+                .dayNames = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"]
+
+                .useDayFirst24Hour("dddd, d MMMM yyyy г.", '.')
+            }
+        }
+        else if result.isLanguage("pl")
+        {
+            result.useSpacedNumbers("zł")
+
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "stycznia", "lutego", "marca",
+                    "kwietnia", "maja", "czerwca",
+                    "lipca", "sierpnia", "września",
+                    "października", "listopada", "grudnia"]
+                .dayNames = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"]
+
+                .useDayFirst24Hour("dddd, d MMMM yyyy", '.')
+            }
+        }
+        else if result.isLanguage("cs")
+        {
+            result.useSpacedNumbers("Kč")
+
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "ledna", "února", "března",
+                    "dubna", "května", "června",
+                    "července", "srpna", "září",
+                    "října", "listopadu", "prosince"]
+                .dayNames = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"]
+
+                .useDayFirst24Hour("dddd d. MMMM yyyy", '.')
+            }
+        }
+        else if result.isLanguage("sv")
+        {
+            result.useSpacedNumbers("kr")
+
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "januari", "februari", "mars",
+                    "april", "maj", "juni",
+                    "juli", "augusti", "september",
+                    "oktober", "november", "december"]
+                .dayNames = ["söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag"]
+
+                .useDayFirst24Hour("dddd d MMMM yyyy", '-')
+                .shortDatePattern = "yyyy/MM/dd"
+                .dateOrder        = .YearMonthDay
+            }
         }
         else if result.isLanguage("ja")
         {
-            result.currencyFormat.symbol        = "\u00A5"
+            result.currencyFormat.symbol        = "¥"
             result.currencyFormat.decimalDigits = 0
 
             with result.dateTimeFormat
             {
+                .monthNames = [
+                    "1月", "2月", "3月",
+                    "4月", "5月", "6月",
+                    "7月", "8月", "9月",
+                    "10月", "11月", "12月"]
+                .dayNames = ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"]
+
                 .shortDatePattern = "yyyy/MM/dd"
-                .longDatePattern  = "yyyy\u5E74M\u6708d\u65E5dddd"
+                .longDatePattern  = "yyyy年M月d日dddd"
                 .shortTimePattern = "H:mm"
                 .longTimePattern  = "H:mm:ss"
                 .dateOrder        = .YearMonthDay
@@ -158,11 +246,20 @@ public impl CultureInfo
         }
         else if result.isLanguage("ar")
         {
-            result.currencyFormat.symbol = "\u062C.\u0645."
+            result.currencyFormat.symbol = "ج.م."
             result.currencyFormat.positivePattern = .SymbolAfterWithSpace
 
-            let longDatePattern = result.dateTimeFormat.longDatePattern
-            result.dateTimeFormat.useDayFirst24Hour(longDatePattern)
+            with result.dateTimeFormat
+            {
+                .monthNames = [
+                    "يناير", "فبراير", "مارس",
+                    "أبريل", "مايو", "يونيو",
+                    "يوليو", "أغسطس", "سبتمبر",
+                    "أكتوبر", "نوفمبر", "ديسمبر"]
+                .dayNames = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
+
+                .useDayFirst24Hour("dddd، d MMMM yyyy")
+            }
         }
 
         return result
@@ -246,9 +343,14 @@ public impl CultureInfo
             return integer >= 2 and integer <= 4 ? .Few : .Other
         }
 
-        if .isLanguage("fr") and integer <= 1
+        if .isLanguage("fr")
         {
-            return .One
+            if integer <= 1
+            {
+                return .One
+            }
+
+            return integral and integer % 1_000_000 == 0 ? .Many : .Other
         }
 
         if .isLanguage("hi") and (integer == 0 or absolute == 1)
@@ -281,7 +383,26 @@ public impl CultureInfo
                 return .Few
             }
         }
-        else if .isLanguage("fr") and value == 1
+        else if .isLanguage("sv")
+        {
+            let mod10  = value % 10
+            let mod100 = value % 100
+            if (mod10 == 1 or mod10 == 2) and mod100 != 11 and mod100 != 12
+            {
+                return .One
+            }
+        }
+        else if .isLanguage("hi")
+        {
+            switch value
+            {
+            case 1:    return .One
+            case 2, 3: return .Two
+            case 4:    return .Few
+            case 6:    return .Many
+            }
+        }
+        else if value == 1 and (.isLanguage("fr") or .isLanguage("vi"))
         {
             return .One
         }

@@ -89,7 +89,7 @@ impl MemoryChecker
         .aroundSeen.clear()
         .regionHides.clear()
         .moduleCalls.clear()
-        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in .code!.code where isCall(inst.op)
         {
             if .runsModule(cast(u32, i), inst)
             {
@@ -125,18 +125,14 @@ impl MemoryChecker
         var held: Array!{HeldPlace}
         for i in .graph.regions.count where .graph.ups[i] == i and not .graph.regions[i].isEmpty
         {
-            var at = .graph.regions[i].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(cast(u32, i))
             {
                 let link = ref .graph.links[at]
-                let next = link.next
                 .graph.steps += 1
                 if link.kind == .Inside and not .isToldWhole(link)
                 {
                     .addHeld(cast(u32, i), at, ref held)
                 }
-
-                at = next
             }
         }
 
@@ -200,13 +196,11 @@ impl MemoryChecker
             let place = ref item.place
             let step  = MemoryRoot{region: place.region, first: place.first, size: place.size}
             .pushWords(place.region, place.first, place.size, ref event)
-            var next = item.firstLink
-            while next != NoValue
+            for next in chainOf(ref .heldLinks, item.firstLink)
             {
                 let known = .heldLinks[next]
                 var back  = .graph.links[known.link]
-                back.region = known.region
-                next        = known.next
+                back.region  = known.region
                 .graph.steps += 1
                 .pushPart(ref step, ref back, place.region, place.type, false)
             }
@@ -253,10 +247,9 @@ impl MemoryChecker
             let region = ways.popBack()
             let item   = ref .graph.regions[region]
             .graph.steps += 1
-            .isOwnFound = .isOwnFound and .reachAtCall(region, at) == OnlyLocal
-            .isAllFound = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
-            var word = item.firstWord
-            while word != NoValue
+            .isOwnFound  = .isOwnFound and .reachAtCall(region, at) == OnlyLocal
+            .isAllFound  = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
+            for word in .graph.wordsFrom(item.firstWord)
             {
                 let known = ref .graph.words[word]
                 let next  = .graph.find(known.target)
@@ -264,8 +257,6 @@ impl MemoryChecker
                 {
                     ways.add(next)
                 }
-
-                word = known.next
             }
 
             for i in .backStart[region] until .backStart[region + 1] where .foundBy.add(.backLinks[i].region)
@@ -307,13 +298,11 @@ impl MemoryChecker
         for i in .graph.regions.count where .graph.ups[i] == i
         {
             let inner = ref .graph.regions[i]
-            var at    = inner.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(inner.firstLink)
             {
                 let link   = ref .graph.links[at]
                 let holder = .graph.find(link.region)
                 let item   = ref .graph.regions[holder]
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside
                 {
@@ -336,11 +325,9 @@ impl MemoryChecker
                     continue
                 }
 
-                var known = item.firstType
-                while known != NoValue
+                for known in chainOf(ref .graph.regionTypes, item.firstType)
                 {
                     .noteHidersIn(.graph.regionTypes[known].type, link.first, link.size, false)
-                    known = .graph.regionTypes[known].next
                 }
             }
 
@@ -600,8 +587,7 @@ impl MemoryChecker
         reset(ref near.unknown, .graph.links.count, false)
         for i in .graph.regions.count where .graph.ups[i] == i
         {
-            var at = .graph.regions[i].firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(.graph.regions[i].firstLink)
             {
                 let link = .graph.links[at]
                 .graph.steps += 1
@@ -614,8 +600,6 @@ impl MemoryChecker
                                        ? .numberParts(item.firstType, link.first, link.size)
                                        : .numberPart(item.type, link.first, link.size)
                 }
-
-                at = link.next
             }
 
             if .hasUnionAt(cast(u32, i))
@@ -1095,7 +1079,7 @@ impl MemoryChecker
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
-        let isView = record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice
+        let isView = TypeTable.isPointer(record.kind) or record.kind == .Slice
         return .types.holds(isView ? record.element : item, goal)
     }
 

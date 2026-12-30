@@ -594,7 +594,7 @@ func integerOf(type: IrType)->IrType => type == .F32 ? .I32 : type == .F64 ? .I6
 
 private func rejectOperator(body: *Body, type: TypeId, node: NodeId)->Operand
 {
-    let word = body.program.tokenText(body.unit, body.tree().node(node).token)
+    let word = body.textOf(node)
     return body.rejectToken(.SemaErrSimdOperator, node, {"type", body.program.typeName(type)}, {"tok", word})
 }
 
@@ -680,7 +680,7 @@ func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, l
 private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, count: Operand, node, countNode: NodeId)->Operand
 {
     let kind = body.kindOf(count.type)
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         return rejectOperands(body, value, count, node, node, countNode)
     }

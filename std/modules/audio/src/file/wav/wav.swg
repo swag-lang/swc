@@ -305,6 +305,11 @@ private func subformatTag(subformat: [..] const u8)->u16 fail
     fail UnsupportedFormatError{"unsupported wav format"}
 }
 
+// Returns the format tag that the 16-byte `subformat` of an extensible `WAVEFORMAT` stands for, or zero.
+//
+// Such a description states 0xFFFE as its own tag. [[Audio.Wav.formatEncoding]] takes the result.
+public func extensibleFormatTag(subformat: [..] const u8)->u32 => catch subformatTag(subformat) orelse 0
+
 // Reads what a `fmt ` chunk declares.
 private func parseFormat(bytes: [..] const u8)->Format fail
 {

@@ -120,17 +120,15 @@ impl MemoryChecker
         while k < turns.regions.count
         {
             let region = turns.regions[k]
-            var word   = .graph.regions[region].firstWord
             k += 1
             if .graph.regions[region].outline != NoValue
             {
                 .addTurn(.graph.regions[region].outline)
             }
 
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 .addTurn(.graph.find(.graph.words[word].target))
-                word          = .graph.words[word].next
                 .graph.steps += 1
             }
 
@@ -184,11 +182,9 @@ impl MemoryChecker
     // Returns whether all that leads to a region is in the regions under study.
     private mtd isOnlyHeldIn(region: u32)->bool
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = ref .graph.links[at]
-            at            = link.next
             .graph.steps += 1
             if (link.kind == .Inside or link.kind == .Same or link.kind == .Shown) and not .flow.turns.isIn.contains(.graph.find(link.region))
             {

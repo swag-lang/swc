@@ -852,10 +852,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 12 memory fixtures outside the normal strict suite. Seven
-  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
-  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
-  Two depend on the unfinished arena and pin rules.
+- Evidence: the 12 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
+  Seven still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
+  `stored_after`, `tied_locals` and `two_lists` account for seven refusals, and `tree_views` adds 16
+  beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
+  `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -869,9 +870,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
-- Next: classify each open fixture by checker and prerequisite. Check that the cases for the documented
-  guarantees run in the normal suite when their rule is implemented, including view fields written as
-  slices and strings. Rerun the extended watcher on stored closures with real `core` and repeated task orders.
+- Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
+  focused cases. Move each fixture into the normal suite once its documented verdict holds, including
+  view fields written as slices and strings. Rerun the extended watcher on stored closures with real `core`
+  and repeated task orders.
 - Done when: `tests/strict/open` is empty, the normal corpus and randomized checks cover the design across
   the supported targets, and each checker meets the pilot and performance gates.
 - Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006, design.safety.013,
@@ -893,22 +895,63 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 60 of 398 | 74 of 328 |
+  | `core` | 61 of 401 | 75 of 332 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 161 | 28 of 169 |
-  | `video` | 107 of 316 | 143 of 203 |
+  | `gpu` | 71 of 163 | 28 of 170 |
+  | `video` | 104 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 549 | 350 of 396 |
+  | `compiler` | 514 of 557 | 354 of 400 |
 
-- Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
-  formatter options need typed reflection for the fields now read and written by address.
-  The wrap pass still needs precise effects on the formatting model.
-- Waiting in GPU: the Vulkan device retains a pipeline store. Its close path needs a
-  release contract for `IPipelineStore` and the ownership of the store on the device.
+- Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
+  The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
+  The file fixtures check LF, CRLF and preservation of lone CR while formatting.
+- Evidence: the strict formatter piece splitter edits the piece, gap and token-index arrays
+  from bounded source bytes. It reads the format-off and format-on comments through arguments
+  while marking frozen regions.
+- Evidence: the formatter passes format-off and format-on strings to the operations that read
+  them. Its reusable model keeps only scalar layout settings. The comment reflow fixture
+  checks that the original custom markers remain intact.
+- Evidence: the strict formatter model stores a record of the scalar layout choices. The
+  public options keep their existing fields and defaults. The formatter passes declare
+  which calls can grow the text buffer and end its views.
+- Evidence: the strict configuration cursor keeps only byte and line positions. Each
+  entry borrows bounded names and values from the caller's text.
+- Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
+  the previous output intact until the final render. The reuse fixture borrows the
+  format markers from that output and verifies they still freeze the rewritten source.
+- Waiting in the compiler formatter: the option fields read and written by address
+  still need typed reflection. The public entry needs a checked output borrow
+  contract that permits reading markers from the previous output before replacing it.
+- Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
+  and compiler lists remain inputs to the services initialized during `open`. The new
+  fixture reads all ten settings after those host views end. The device and Prism
+  pipeline-cache cases pass on native Linux and in Windows semantic checks.
+- Evidence: the Vulkan feature, adapter and extension queries are strict. Borrowed features
+  and extension names are tied to the device fields that hold them. The native Prism
+  profile probe also verifies extension names copied across device closure.
+- Evidence: the strict checker accepts a view inside its own holder when that exact
+  parameter object ends as a whole. Separate holders and ambiguous choices still need
+  usable views. The fixtures cover a typed deletion, an independent reader and a holder
+  refreshed and returned after its earlier views expire. The Vulkan probe now accepts
+  ending the device's own `.caps.identity` view when closing the device.
+- Waiting in GPU: the Vulkan `open` family still needs checked ownership and retained-view
+  contracts. The close-contract probe states ownership for headless results and passes
+  the Windows slot check. Linux still ends a concrete device view across `IDevice.createHeap`,
+  whose signature ends the receiver.
+- Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
+  traversal moves one result array through nested structs in declaration order. The
+  parser still needs checked writes to the fields selected by reflection.
+  The read-only dynamic array type queries are also strict. Their fixtures check the element
+  descriptor of a nested `Array` and reject null, fixed arrays and other generic structs.
+  Reflected mutation still needs a checked storage contract. `PriorityQueue` still needs the
+  array descriptor to stay live across growth and removal of elements with borrowed fields.
+- Evidence: the `NameMatcher`, `NameTerm` and `NameFilter` constructors are strict.
+  The matcher still needs a contract for the compiled expression and the subject it borrows
+  when matching. The focused name and filter fixtures pass on Linux and in Windows semantic checks.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.
@@ -918,6 +961,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
+- Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
+  `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
+  The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
+  before the next decode. The planar, MPEG-TS and MXF fixtures pass in Release and Release Safe
+  on Linux, and the Video semantic and public clause checks pass on both targets.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
 - Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
@@ -1013,18 +1061,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   public boundary. The generic `Elements.opIndexPtr` and `ConstElements.opIndex` are instantiated by
   Pixel parallel dispatch when consumers such as Video compile. The portable GPU tests alone miss
   these instantiations.
-- Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
-  as already ended. A local temporary and explicit provenance from the sink buffer did not remove
-  the refusal. Preserve the in-place write and check both memory and file output when fixing it.
-  The planar decode fixtures in `selection` and `discard.padding` still fail when their target
-  outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
-  Clarify the contract for returning or reusing the supplied planes.
-  The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
-  code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
-  block. Give the fixture an existing bounded initialization path, or make active references a
-  bounded field before enabling the marker.
-  MPEG-4 global motion now takes bounded padded plane slices through its scalar and SIMD paths.
-  The other MPEG-4 predictors still receive an address through the reference adapter.
+- Evidence: `ByteSink.reserveMemory` appends a contiguous reservation without ending the active
+  buckets and returns a bounded view of its backing buffer. The strict fixture grows the buffer
+  and checks that the first reservation is still valid.
+- Evidence: the Y4M encoder is strict. The memory path converts directly into the reserved
+  buffer. The three-span `ByteSink.write` overload executes the existing file writes in order.
+  The fixtures compare memory and file output byte for byte and verify that the logical
+  position still counts the first two spans if the third fails. The Y4M cases pass natively
+  on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
+- Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
+  bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
+  Linux, and the Video semantic and public clause checks pass on both targets.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1411,10 +1458,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
-- Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
-  `ends any TaskGraphNode`. The finding survives a no-op `Work` body that captures the
-  node. Distinguish submitting the node's work from an effect that ends the node or an
-  object shown by the user's job. Reset already describes expiration of its node storage.
+- Evidence: Core clause checks pass on Linux and Windows after correcting capture lookup
+  for the plain function address in `Work`. The checker omits capture effects only for
+  an exact function field in an unambiguous layout. The adjacent closure still keeps
+  its captured owner. The earlier `String.clear` probe only writes existing storage.
+  The clause fixture checks that a submitted `Array.free` callback ends `items.buffer`,
+  and the strict Work fixture rejects reuse of a view after the callback and wait. The
+  layout fixture checks that overlays cannot prove a plain function slot. The five
+  `TaskGraph` findings are resolved.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

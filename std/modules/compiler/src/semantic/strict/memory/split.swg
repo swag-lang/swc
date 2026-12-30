@@ -213,8 +213,7 @@ impl MemoryChecker
         reset(ref split.before, code.blocks.count + 2, 0_u32)
         for ref block in code.blocks
         {
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
-            for goal in [next.first, next.second] where goal != NoValue
+            for goal in successorsOf(code.lastOf(block))
             {
                 split.before[goal + 2] += 1
             }
@@ -228,8 +227,7 @@ impl MemoryChecker
         split.froms.resize(split.before.back())
         for ref block, b in code.blocks
         {
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
-            for goal in [next.first, next.second] where goal != NoValue
+            for goal in successorsOf(code.lastOf(block))
             {
                 split.froms[split.before[goal + 1]] = cast(u32, b)
                 split.before[goal + 1] += 1

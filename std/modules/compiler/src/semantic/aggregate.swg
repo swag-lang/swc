@@ -139,7 +139,7 @@ private impl AggregateWriter
             body.storeData(offset + .offsets[i], .values[i])
         }
 
-        if record.kind == .Struct or record.kind == .Record
+        if TypeTable.hasFields(record.kind)
         {
             writeIdentities(body.program, offset, .type)
         }
@@ -153,7 +153,7 @@ private func clearPadding(body: *Body, target: Operand)
 {
     let types  = ref body.program.types
     let record = deref types.get(target.type)
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return
     }
@@ -195,7 +195,7 @@ func initialize(body: *Body, target: Operand)
         return
     }
 
-    if record.kind == .Struct or record.kind == .Record
+    if TypeTable.hasFields(record.kind)
     {
         let source = defaultOf(body, target.type)
         if source != NoValue and holdsDefaults(body, target.type)
@@ -359,7 +359,7 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
         return true
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return false
     }
@@ -425,7 +425,7 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
             return Operand.error()
         }
 
-        if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
+        if not TypeTable.hasFields(body.kindOf(type))
         {
             return body.unsupported(node, "the construction of this type")
         }
@@ -437,7 +437,7 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         let list   = tree.childList(node, Slot.StructLiteral.Children)
         let wanted = body.kindOf(expected)
-        if wanted == .Struct or wanted == .Record
+        if TypeTable.hasFields(wanted)
         {
             // Parentheses make a tuple, which a struct never takes.
             completeType(body.program, expected)
@@ -467,15 +467,8 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
 private func listTakenBy(program: *Program, type: TypeId)->TypeId
 {
     var result = Native.Invalid
-    var symbol = program.find(program.types.structOf(type).symbol, program.names.intern("opSet"))
-    for
+    for index in functionsNamed(program, type, "opSet")
     {
-        let index = nextFunction(program, ref symbol)
-        if index == NoValue
-        {
-            break
-        }
-
         let info  = deref program.function(index)
         let param = info.paramCount == 2 ? program.params[info.firstParam + 1].type : Native.Invalid
         let kind  = program.types.kindOf(param)
@@ -672,7 +665,7 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
     let program = body.program
     let tree    = body.tree()
     let kind    = body.kindOf(type)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -1456,7 +1449,7 @@ private func buildPayload(body: *Body, node: NodeId, children: [..] const u32, w
 {
     let tree   = body.tree()
     let kind   = body.kindOf(field.type)
-    let isList = (kind == .Struct or kind == .Record or kind == .Array) and not isTagged(body.program, field.type)
+    let isList = (TypeTable.hasFields(kind) or kind == .Array) and not isTagged(body.program, field.type)
     if isList and not isWhole(body, children, field.type)
     {
         return kind == .Array

@@ -84,13 +84,9 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
         else if left.kind == .Type and types.kindOf(left.type) == .Enum
         {
             let layout = types.enumOf(left.type)
-            for i in layout.memberCount
+            for ref member in types.membersOf(layout) where member.name == name
             {
-                let member = ref types.members[layout.firstMember + i]
-                if member.name == name
-                {
-                    return tokenLocation(program, program.symbols[layout.symbol].unit, member.token, "")
-                }
+                return tokenLocation(program, program.symbols[layout.symbol].unit, member.token, "")
             }
         }
     }

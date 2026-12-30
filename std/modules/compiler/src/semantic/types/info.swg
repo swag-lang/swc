@@ -686,7 +686,7 @@ private func completeInfo(program: *Program, key: u64)
     let plain     = types.withoutFlags(type, .Const | .Maybe)
     let isInfo    = isInfoPointer(program, type)
     var flags     = Swag.TypeInfoFlags.CanCopy
-    let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
+    let isPointer = TypeTable.isPointer(record.kind)
     let isStrict  = record.strict != 0 and not (record.flags & .Attribute)
     let isMade    = record.kind == .Function and record.owner != 0 and isInstance(program, record.owner - 1) or record.kind == .Struct and isInstanceOf(program, type)
     flags |= isMade or record.flags & .Generic != .Zero ? .Generic : .Zero
@@ -1111,7 +1111,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
         let isOwn    = item.parent == symbol or program.symbols[item.parent].kind == .Implementation and program.symbols[item.parent].parent == symbol
         let isMethod = isOwn and item.kind == .Function
         let isWhole  = isMethod and program.function(item.index).generic == 0
-        if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin | .Compiler))
+        if isWhole and not (item.attributes.flags & (Expanded | .Compiler))
         {
             // One that is written again in each caller has no address, and the program has none of the compiler.
             found.add(i)
@@ -1647,7 +1647,7 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
     }
 
     let record    = deref body.typeOf(value.type)
-    let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
+    let isPointer = TypeTable.isPointer(record.kind)
     if not isPointer
     {
         return body.reject(.SemaErrExpectedTypeFam, node, {"type", program.typeName(value.type)}, {"a-requested-type-fam", "a pointer"})

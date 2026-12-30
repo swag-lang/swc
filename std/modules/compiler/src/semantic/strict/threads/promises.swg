@@ -64,7 +64,6 @@ private struct KnownEnd
 private struct OwedState
 {
     first, count: u32
-    isKnown:      bool
     isEntered:    bool     // The walk passed there
 }
 
@@ -277,7 +276,7 @@ private impl PromiseChecker
         for i in info.firstCapture until info.firstCapture + info.captureCount where not program.closureCaptures[i].isAddress
         {
             let capture = ref program.closureCaptures[i]
-            .requireLevels(capture.type, capture.uses, closure.at(#sizeof(u64) + capture.offset))
+            .requireLevels(capture.type, capture.uses, closure.at(ClosureCaptureStart + capture.offset))
         }
     }
 
@@ -504,7 +503,7 @@ private impl PromiseChecker
             }
         }
 
-        deref state = {first, cast(u32, .kept.count) - first, true, false}
+        deref state = {first, cast(u32, .kept.count) - first, false}
     }
 
     mtd visit(inst: *const IrInst)

@@ -489,7 +489,7 @@ private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32}, 
         }
         else
         {
-            site.rejected.add({index, program.lastHushed})
+            site.rejected.add(program.lastHushed)
         }
     }
 

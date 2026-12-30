@@ -147,8 +147,6 @@ impl KeptCode
 {
     mtd opDrop() { .writing.wait() }
 
-    mtd const isOpen()->bool => .path.count != 0
-
     // Takes the text of the next source of the module.
     mtd addSource(path: string, text: [..] const u8)
         where .texts keeps text
@@ -1108,7 +1106,7 @@ private impl KeptCode
         var hash = mixHash(.functions[index].face, use.kept)
         hash = mixHash(hash, use.read)
         hash = mixHash(hash, use.written)
-        return mixHash(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index), .plan.calls.hasTwoCalls(index)))
+        return mixHash(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.callersOf(index)))
     }
 
     // Lists what the optimizer read for a function.

@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -101,7 +102,6 @@ struct Branch
 // Refers to the branches of one `if` statement, linked in source order.
 struct BranchChain
 {
-    statement:   u32     // First piece of the whole statement
     firstBranch: u32
     lastBranch:  u32
     count:       u32
@@ -205,7 +205,7 @@ struct PieceRange
 // Holds a source as pieces and gaps, which the passes edit before the text is written again.
 struct Model
 {
-    options: Options
+    options: #decltype(DefaultLayout) = DefaultLayout
 
     pieces: Array!{Piece}
     gaps:   Array!{Gap}     // Gap before each piece, then the one after the last
@@ -224,11 +224,10 @@ struct Model
 
     private
     {
-        text:          Array!{u8}     // The source, a run of spaces, then the texts of the passes
+        text:          TextBuffer     // The source, a run of spaces, then the texts of the passes
         sourceLength:  u32
         prefixLength:  u32          // Byte order mark
-        blanks:        TextSpan     // Longest run of spaces
-        eol:           string = "\n"
+        eol:           SourceLineEnding
         newlineLimit:  u32     // Line breaks kept in a gap
         trailingLimit: u32
         leadingLimit:  u32
@@ -239,17 +238,29 @@ struct Model
 
 impl Model
 {
-    // Splits a parsed source into pieces. The texts of `options` must outlive the use of the model.
+    // Splits a parsed source into pieces and retains its scalar layout settings.
     mtd build(source: *const SourceFile, tokens: *const TokenList, options: *const Options)
+        where .text apart from options
+        where .text apart from source
+        where ends .bitwiseExpressions
+        where ends .blocks
+        where ends .branchChains
+        where ends .branches
+        where ends .caseItems
+        where ends .caseValues
+        where ends .functionBodies
         where ends .gaps
+        where ends .hangingLines
+        where ends .logicalExpressions
         where ends .pieces
         where ends .stack
+        where ends .text
         where ends .tokenToPiece
     {
-        .options = deref options
-        if options.indentStyle == .Tabs
+        .options = layoutOf(options)
+        if .options.indentStyle == .Tabs
         {
-            .options.tabWidth = options.indentWidth     // A tab is one level, or each measure of a line would indent it more
+            .options.tabWidth = .options.indentWidth     // A tab is one level, or each measure of a line would indent it more
         }
 
         .pieces.clear()
@@ -265,16 +276,12 @@ impl Model
         .functionBodies.clear()
 
         let bytes = source.text()
-        .text.clear()
-        .text.reserve(bytes.count + bytes.count / 4 + 1024)
-        .text.add(Swag.makeSlice(bytes.buffer, bytes.count))
+        .text.reset(bytes)
         .sourceLength = cast(u32, bytes.count)
-        .blanks       = {.sourceLength, 0}
-        .growBlanks(256)
 
         .splitPieces(tokens)
-        .detectEol()
-        .markFrozenRegions()
+        .eol = .text.lineEnding(.sourceLength)
+        .markFrozenRegions(options.formatOffComment, options.formatOnComment)
         .computeBrackets()
 
         let limit = options.maxConsecutiveEmptyLines
@@ -358,11 +365,7 @@ impl Model
     // Returns the text of a span, valid until a text is added.
     #[Swag.Inline]
     mtd const view(span: TextSpan)->string
-        where result from .text
-    {
-        let first = cast(u64, span.start)
-        return cast(string, .text.toSlice()[first until first + span.length])
-    }
+        where result from .text => .text.view(span)
 
     // Returns the text of a piece, valid until a text is added.
     #[Swag.Inline]
@@ -375,7 +378,7 @@ impl Model
 
     // Returns the first line ending of the source.
     mtd const lineEnding()->string
-        where result from nothing => .eol
+        where result from nothing => .eol.toText()
 
     // Returns the byte at `index` of a span.
     #[Swag.Inline]
@@ -384,70 +387,33 @@ impl Model
     // Adds text from outside the buffer. Use `appendSpan` for text already in the buffer.
     mtd addText(text: string)->TextSpan
         where ends .text
-    {
-        let start = .textEnd()
-        .text.add(cast([..] const u8, text))
-        return {start, cast(u32, text.count)}
-    }
+        where .text apart from text => .text.append(text)
 
     // Appends a copy of the text already in the buffer at `span`.
     mtd appendSpan(span: TextSpan)
-        where ends .text
-    {
-        if not span.length
-        {
-            return
-        }
-
-        let first = cast(u64, span.start)
-        var copy: Array!{u8}
-        copy.add(.text.toSlice()[first until first + span.length])
-        .text.add(copy.toSlice())
-    }
+        where ends .text => .text.appendSpan(span)
 
     // Returns the end of the buffer, where the next text starts.
-    mtd const textEnd()->u32 => cast(u32, .text.count)
+    mtd const textEnd()->u32 => .text.end()
 
     // Adds one byte to the text being made at the end of the buffer.
     #[Swag.Inline]
     mtd addByte(byte: u8)
-        where ends .text
-    {
-        .text.add(byte)
-    }
+        where ends .text => .text.appendByte(byte)
 
     // Returns the text added since the end of the buffer was `start`.
     mtd const textSince(start: u32)->TextSpan => {start, .textEnd() - start}
 
     // Returns a text of `count` spaces.
     mtd spaces(count: u32)->TextSpan
-    {
-        if count > .blanks.length
-        {
-            .growBlanks(count * 2)
-        }
-
-        return {.blanks.start, count}
-    }
+        where ends .text => .text.spaces(count)
 
     // Returns a text of `count` tabs, then of `spaces` spaces.
     mtd tabs(count: u32, spaces = 0_u32)->TextSpan
-    {
-        let start = .textEnd()
-        for _ in count
-        {
-            .text.add('\t')
-        }
-
-        for _ in spaces
-        {
-            .text.add(' ')
-        }
-
-        return .textSince(start)
-    }
+        where ends .text => .text.tabs(count, spaces)
 
     mtd replaceText(piece: u32, text: string)
+        where .text apart from text
         where ends .text
     {
         .pieces[piece].text = .addText(text)
@@ -662,28 +628,22 @@ impl Model
 
     // Returns `indent` one level deeper.
     mtd deeper(indent: TextSpan)->TextSpan
+        where ends .text
     {
         let style = .options.indentStyle
         let width = Math.max(.options.indentWidth, 1)
-        if style != .Tabs and .isBlankRun(indent)
+        if style != .Tabs and .text.isBlankRun(indent)
         {
             return .spaces(indent.length + width)
         }
 
         let useTab = style == .Tabs or (style == .Preserve and Utf8.contains(.view(indent), '\t'_u8))
-        let start  = .textEnd()
-        .text.reserve(.text.count + indent.length + width)
-        .text.add(Swag.makeSlice(.view(indent).buffer, indent.length))
-        for _ in useTab ? 1 : width
-        {
-            .text.add(useTab ? '\t'_u8 : ' '_u8)
-        }
-
-        return .textSince(start)
+        return .text.appendIndent(indent, width, useTab)
     }
 
     // Returns the indent that reaches a column.
     mtd indentTo(column: u32)->TextSpan
+        where ends .text
     {
         if .options.indentStyle != .Tabs
         {
@@ -756,25 +716,6 @@ impl Model
         }
     }
 
-    // Returns whether a text holds spaces only.
-    private mtd const isBlankRun(span: TextSpan)->bool
-    {
-        if span.start >= .blanks.start and span.start + span.length <= .blanks.start + .blanks.length
-        {
-            return true
-        }
-
-        for i in span.length
-        {
-            if .text[span.start + i] != ' '
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
     #[Swag.Inline]
     private mtd const limitOf(gap: u32)->u32
     {
@@ -784,178 +725,6 @@ impl Model
         }
 
         return gap + 1 == .gaps.count ? .trailingLimit : .newlineLimit
-    }
-}
-
-private impl Model
-{
-    mtd splitPieces(tokens: *const TokenList)
-    {
-        let count = tokens.items.count
-        .tokenToPiece.clear()
-        .tokenToPiece.growResize(count)
-        .pieces.reserve(count)
-        .gaps.reserve(count + 1)
-
-        // The mark is three bytes when there is one, since the source was accepted.
-        .prefixLength = .sourceLength >= 3 and .text[0] == 0xEF and .text[1] == 0xBB and .text[2] == 0xBF ? 3 : 0
-        var at = .prefixLength
-        for ref token, i in tokens.items
-        {
-            at = .splitTrivia(at, token.start)
-            if token.kind == .EndOfFile
-            {
-                .tokenToPiece[i] = NoPiece
-                break
-            }
-
-            let length = tokens.lengthOf(cast(u32, i))
-            .tokenToPiece[i] = .count()
-            .pieces.add(Piece{text: {token.start, length}, kind: token.kind})
-            at = token.start + length
-        }
-    }
-
-    // Adds the comments between two tokens and the gaps around them. Returns the end.
-    mtd splitTrivia(first, end: u32)->u32
-    {
-        var at       = first
-        var gap      = first
-        var newlines = 0_u32
-        while at < end
-        {
-            let c = .text[at]
-            if c == '/' and at + 1 < end
-            {
-                .addGap(gap, at, newlines)
-                let isLine = .text[at + 1] == '/'
-                let stop   = isLine ? .endOfLineComment(at, end) : .endOfBlockComment(at, end)
-                .pieces.add(Piece{text: {at, stop - at}, kind: .Invalid, comment: isLine ? CommentKind.Line : CommentKind.Block})
-                at       = stop
-                gap      = stop
-                newlines = 0
-                continue
-            }
-
-            if c == '\n' or (c == '\r' and (at + 1 == end or .text[at + 1] != '\n'))
-            {
-                newlines += 1
-            }
-
-            at += 1
-        }
-
-        .addGap(gap, end, newlines)
-        return end
-    }
-
-    mtd addGap(first, end, newlines: u32) { .gaps.add(Gap{source: {first, end - first}, newlines: newlines, wasBreak: newlines != 0}) }
-
-    mtd const endOfLineComment(first, end: u32)->u32
-    {
-        var at = first
-        while at < end and not isEolByte(.text[at])
-        {
-            at += 1
-        }
-
-        return at
-    }
-
-    mtd const endOfBlockComment(first, end: u32)->u32
-    {
-        var at    = first + 2
-        var depth = 1_u32
-        while at + 1 < end
-        {
-            if .text[at] == '/' and .text[at + 1] == '*'
-            {
-                depth += 1
-                at    += 2
-            }
-            else if .text[at] == '*' and .text[at + 1] == '/'
-            {
-                depth -= 1
-                at    += 2
-                if depth == 0
-                {
-                    return at
-                }
-            }
-            else
-            {
-                at += 1
-            }
-        }
-
-        return end
-    }
-
-    mtd detectEol()
-    {
-        .eol = "\n"
-        for i in .sourceLength
-        {
-            if .text[i] == '\n'
-            {
-                return
-            }
-
-            if .text[i] == '\r'
-            {
-                .eol = i + 1 < .sourceLength and .text[i + 1] == '\n' ? "\r\n" : "\r"
-                return
-            }
-        }
-    }
-
-    mtd markFrozenRegions()
-    {
-        let off = .options.formatOffComment
-        let on  = .options.formatOnComment
-        .hasFrozen = false
-        if off.count == 0
-        {
-            return
-        }
-
-        var enabled = true
-        for ref piece, i in .pieces
-        {
-            if enabled
-            {
-                if piece.comment != .None and Utf8.contains(.view(piece.text), off)
-                {
-                    enabled = false
-                }
-
-                continue
-            }
-
-            // The gap before the last comment of the region keeps its source; the comment does not.
-            .hasFrozen      = true
-            .gaps[i].frozen = true
-            if piece.comment != .None and on.count != 0 and Utf8.contains(.view(piece.text), on)
-            {
-                enabled = true
-                continue
-            }
-
-            piece.frozen = true
-        }
-
-        if not enabled
-        {
-            .hasFrozen = true
-            .gaps.backPtr().frozen = true
-        }
-    }
-
-    mtd growBlanks(count: u32)
-    {
-        .blanks = {.textEnd(), count}
-        .text.resize(.text.count + count)
-        Memory.set(.text.storage() + .blanks.start, ' ', count)
     }
 }
 

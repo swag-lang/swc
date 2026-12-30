@@ -175,7 +175,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         }
     }
 
-    var encoder = VulkanBc7Encoder{validation: true}
+    var encoder = TextureCookDevice{validation: true}
     let blocks  = encoder.tryEncode(image)
     Swag.require(blocks.count == TextureFormat.Bc7.byteCount(Width, Height))
     let gpu: IDevice = unwrap encoder.device

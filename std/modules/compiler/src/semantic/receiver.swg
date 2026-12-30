@@ -571,7 +571,7 @@ impl ReceiverReader
         }
 
         let kind = .program.types.kindOf(holder.type)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return {}
         }

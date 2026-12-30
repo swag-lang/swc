@@ -278,14 +278,14 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let isTuple = body.typeOf(value.type).flags & .Tuple
         body.report(isTuple ? .SemaErrTypeNotIndexable : .SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
         return
     }
 
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         body.report(.SemaErrInvalidCountofType, what, {"type", body.program.typeName(value.type)})
         return
@@ -546,9 +546,9 @@ private func enumValues(body: *Body, type: TypeId)->Operand
     let layout = deref program.types.enumOf(type)
     let size   = program.types.sizeOf(type)
     let offset = program.addData(size * layout.memberCount, Math.max(size, 1))
-    for i in layout.memberCount
+    for ref member, i in program.types.membersOf(ref layout)
     {
-        body.storeData(offset + i * size, memberValue(type, ref program.types.members[layout.firstMember + i]))
+        body.storeData(offset + i * size, memberValue(type, member))
     }
 
     return Operand.data(program.types.arrayOf(type, layout.memberCount), offset)
@@ -599,7 +599,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
         let name     = body.program.nameOf(body.unit, names[0])
 
         // The elements that are structs are not copied: the name is their address.
-        if byRef or kind == .Struct or kind == .Record
+        if byRef or TypeTable.hasFields(kind)
         {
             let type = types.pointerTo(element, byRef and isMutable ? .Zero : .Const)
             var held = variableStorage(body, name, type)

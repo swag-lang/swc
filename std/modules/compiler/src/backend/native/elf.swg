@@ -5,6 +5,7 @@ using Core
 
 // The records and the numbers of the ELF format, as the System V ABI gives them for x86-64.
 
+const MachineX64  = 62_u16
 const HeaderSize  = 64_u64
 const SegmentSize = 56_u64
 const SectionSize = 64_u64
@@ -109,8 +110,7 @@ impl Names
         }
 
         let offset = cast(u32, .bytes.count)
-        .bytes.add(cast([..] const u8, name))
-        .bytes.add(0_u8)
+        Native.addTerminated(ref .bytes, name)
         return offset
     }
 }
@@ -285,7 +285,6 @@ impl Writer
 
         // 64 bits, little-endian, version 1, no particular system.
         const Identity: [16] u8 = [0x7F, 0x45, 0x4C, 0x46, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        const MachineX64        = 62_u16
         let hasSegments = segmentCount != 0
         var header: Array!{u8}
         header.add(Identity)

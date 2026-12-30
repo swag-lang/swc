@@ -124,7 +124,7 @@ func findLending(body: *Body, type: TypeId, name: NameId, declares: func(*Body, 
 
         let inner     = lentType(program, field.type)
         let kind      = program.types.kindOf(inner)
-        let isStruct  = kind == .Struct or kind == .Record
+        let isStruct  = TypeTable.hasFields(kind)
         let isRunning = isStruct and program.types.structOf(inner).state == .Running
         if isStruct and not isRunning
         {

@@ -4400,7 +4400,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineStore_load">IPipelineStore.load</a></td><td><p>Returns the complete blob for the key, or an empty result when the cache is unavailable.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_IPipelineStore_release">IPipelineStore.release</a></td><td><p>Releases the storage owned by this store.</p>
+<tr><td class="code-type"><a href="#Gpu_IPipelineStore_release">IPipelineStore.release</a></td><td><p>Releases the store and the storage that it owns.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineStore_save">IPipelineStore.save</a></td><td><p>Supplies <span class="code-inline">capacity</span> bytes to <span class="code-inline">fill</span> and publishes the bytes it wrote when it succeeds.</p>
 </td></tr>
@@ -8228,7 +8228,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tbody>
 <tr><td class="code-type"><a href="#Gpu_IPipelineStore_load">load</a></td><td><p>Returns the complete blob for the key, or an empty result when the cache is unavailable.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_IPipelineStore_release">release</a></td><td><p>Releases the storage owned by this store.</p>
+<tr><td class="code-type"><a href="#Gpu_IPipelineStore_release">release</a></td><td><p>Releases the store and the storage that it owns.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineStore_save">save</a></td><td><p>Supplies <span class="code-inline">capacity</span> bytes to <span class="code-inline">fill</span> and publishes the bytes it wrote when it succeeds.</p>
 </td></tr>
@@ -25810,8 +25810,10 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_IPipelineStore_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.release</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L58">src</a></div>
-<p>Releases the storage owned by this store.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
+<p>Releases the store and the storage that it owns.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()
+    <span class="SLgc">where</span> ends <span class="STpe">me</span>
+    <span class="SLgc">where</span> drops <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_IPipelineStore_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.save</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L55">src</a></div>
@@ -26610,9 +26612,10 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endStreamingUploads</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_features" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.features</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_features" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/device.swg#L257">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_features" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.features</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_features" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/devicefeatures.swg#L9">src</a></div>
 <p>Returns the capabilities of the open device.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">features</span>()-&gt;<span class="SCst"><a href="#Gpu_DeviceFeatures">DeviceFeatures</a></span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">features</span>()-&gt;<span class="SCst"><a href="#Gpu_DeviceFeatures">DeviceFeatures</a></span>
+    <span class="SLgc">where</span> result from .caps</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_finishAccelerationRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.finishAccelerationRestore</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_finishAccelerationRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/structurecook.swg#L244">src</a></div>
@@ -33727,7 +33730,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "f|Gpu.IPipelineStatistics.readPipelineStatistics|Gpu_IPipelineStatistics_readPipelineStatistics|Copies the statistics from first for results.count queries without waiting.",
 "f|Gpu.IPipelineStatistics.resetPipelineStatistics|Gpu_IPipelineStatistics_resetPipelineStatistics|Resets the first count queries so they can be written again.",
 "f|Gpu.IPipelineStore.load|Gpu_IPipelineStore_load|Returns the complete blob for the key, or an empty result when the cache is unavailable.",
-"f|Gpu.IPipelineStore.release|Gpu_IPipelineStore_release|Releases the storage owned by this store.",
+"f|Gpu.IPipelineStore.release|Gpu_IPipelineStore_release|Releases the store and the storage that it owns.",
 "f|Gpu.IPipelineStore.save|Gpu_IPipelineStore_save|Supplies capacity bytes to fill and publishes the bytes it wrote when it succeeds.",
 "f|Gpu.IShaderStore.canCookStage|Gpu_IShaderStore_canCookStage|",
 "f|Gpu.IShaderStore.compileStage|Gpu_IShaderStore_compileStage|",

@@ -26,16 +26,14 @@ func resolveEnum(program: *Program, index: u32)
     defer closeNeed(program)
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
-    var use     = symbol.attributes.uses
     var isFlags = first.isFlags
-    while use != 0
+    for use in usesFrom(program, symbol.attributes.uses)
     {
         let item = program.attributeUses[use - 1]
         if item.known == 0 and adoptUse(program, use - 1)
         {
             isFlags = isFlags or program.names.get(program.attributeUses[use - 1].known) == "EnumFlags"
         }
-        use     = item.previous
     }
 
     program.types.enums[index].isFlags = isFlags

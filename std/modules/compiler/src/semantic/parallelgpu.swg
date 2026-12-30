@@ -863,7 +863,7 @@ private func kernelInteger(body: *Body, node: NodeId, number: *WideInteger)->boo
     let tree = body.tree()
     let kind = tree.kindOf(node)
     return (kind == .IntegerLiteral or kind == .HexaLiteral or kind == .BinaryLiteral) and
-           parseInteger(body.program.tokenText(body.unit, tree.node(node).token), number)
+           parseInteger(body.textOf(node), number)
 }
 
 // The sign belongs to the literal for range checking. In particular the
@@ -1304,7 +1304,7 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
     var value: f64
     if not dropSuffix(body, ref number, .TypeF32) or
        tree.kindOf(number) != .FloatLiteral or
-       not parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
+       not parseFloat(body.textOf(number), ref value)
     {
         return false
     }
@@ -1437,7 +1437,7 @@ private func pointwiseHelper(info: *const FunctionInfo)->bool
            not info.isLambda and not info.isClosure and not info.isFallible and not info.isInferred and
            info.generic == 0 and info.bindings == 0 and not info.hasConstraints and
            info.paramCount != 0 and info.paramCount <= 2 and
-           info.attributes.flags & (.Macro | .Mixin | .Compiler | .NoReturn) == .Zero
+           info.attributes.flags & (Expanded | .Compiler | .NoReturn) == .Zero
 }
 
 // Bind only calls resolved by normal overload selection in the partition or a scalar helper.

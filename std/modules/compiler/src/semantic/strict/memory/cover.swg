@@ -289,11 +289,9 @@ impl MemoryChecker
     // Gives a set of regions to the places that a region is inside.
     private mtd giveInside(region: u32, set: u64)
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = .graph.links[at]
-            at = link.next
             .graph.steps += 1
             if link.kind == .Inside
             {
@@ -322,11 +320,9 @@ impl MemoryChecker
         cover.sets.take(part.fresh, fresh)
 
         // Which part of the place it is only matters here.
-        var at = place.hasSame ? .graph.regions[place.region].firstLink : NoValue
-        while at != NoValue
+        for at in .graph.linksFrom(place.hasSame ? .graph.regions[place.region].firstLink : NoValue)
         {
             let link = .graph.links[at]
-            at = link.next
             .graph.steps += 1
             if link.kind == .Same
             {
@@ -335,22 +331,18 @@ impl MemoryChecker
         }
 
         // The region can also be something that the place owns.
-        var group = .groupOwned(place.region, part.first, part.size)
-        while group != NoValue
+        for group in chainOf(ref .ways.groups, .groupOwned(place.region, part.first, part.size))
         {
             let kind = .ways.groups[group]
             let fits = .fitsFor(kind.type)
-            group = kind.next
             if not cover.sets.isShared(fresh, fits)
             {
                 continue
             }
 
-            var item = kind.first
-            while item != NoValue
+            for item in chainOf(ref .ways.items, kind.first)
             {
                 .givePart(.ways.items[item].target, 0, WholeSize, fresh, fits)
-                item = .ways.items[item].next
             }
         }
     }
@@ -358,15 +350,9 @@ impl MemoryChecker
     // Tells whether another region stands for the same place.
     private mtd hasSame(region: u32)->bool
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region) where .graph.links[at].kind == .Same
         {
-            if .graph.links[at].kind == .Same
-            {
-                return true
-            }
-
-            at = .graph.links[at].next
+            return true
         }
 
         return false
@@ -430,16 +416,13 @@ impl MemoryChecker
         if same != Swag.U64.Max
         {
             // One that starts where the place starts and has its type has the same addresses at the same offsets.
-            var part = place.firstPart
-            while part != NoValue
+            for part in chainOf(ref cover.parts, place.firstPart)
             {
                 let item = cover.parts[part]
                 for i in cover.sets.width where item.first == 0
                 {
                     cover.sets.bits[exact + i] |= cover.sets.bits[item.set + i] & cover.sets.bits[cover.types[same].set + i]
                 }
-
-                part = item.next
             }
         }
 
@@ -462,11 +445,9 @@ impl MemoryChecker
             }
 
             cover.sets.empty(other)
-            var part = place.firstPart
-            while part != NoValue
+            for part in chainOf(ref cover.parts, place.firstPart)
             {
                 let item = cover.parts[part]
-                part         = item.next
                 .graph.steps += 1
                 if meets(word.offset, 8, item.first, item.size)
                 {
@@ -502,11 +483,9 @@ impl MemoryChecker
             return
         }
 
-        var at = cover.kinds[known].first
-        while at != NoValue
+        for at in chainOf(ref cover.shown, cover.kinds[known].first)
         {
             let item = cover.shown[at]
-            at = item.next
             .graph.steps += 1
             if cover.sets.has(set, item.bit)
             {

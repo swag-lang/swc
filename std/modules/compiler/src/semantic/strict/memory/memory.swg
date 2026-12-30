@@ -377,7 +377,6 @@ struct MemoryChecker
     quiet:        QuietCalls
     codeSearch:   CodeSearch
     calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
-    isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
@@ -1297,16 +1296,13 @@ impl MemoryChecker
             let item  = ref .graph.regions[start]
             item.isChoice = false
             goals.clear()
-            var at = item.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = ref .graph.links[at]
                 if link.kind == .Inside and link.from == StoredPart
                 {
                     goals.add(link.region)
                 }
-
-                at = link.next
             }
 
             for goal in goals
@@ -1319,11 +1315,9 @@ impl MemoryChecker
     // Returns whether a choice has a region among those that it can be.
     private mtd const hasChoice(choice, region: u32)->bool
     {
-        var at = .graph.regions[choice].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(choice)
         {
             let link = ref .graph.links[at]
-            at = link.next
             if link.kind == .Inside and .graph.find(link.region) == region
             {
                 return true

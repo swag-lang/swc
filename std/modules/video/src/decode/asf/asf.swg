@@ -98,10 +98,10 @@ private impl Decoder
         {
             let track  = owner.getMutable()
             var isOpen = false
-            if track.isPlayable and source.path().count and not track.marks.isEmpty()
+            if track.isPlayable and source.path().count and not track.payload.marks.isEmpty()
             {
                 var failure: Swag.Error
-                let sound = catch track.payload.open(source, ref track.sound, .pictures.originSeconds()) into failure orelse {}
+                let sound = catch track.payload.open(source, ref track.objects.layout, ref track.sound, .pictures.originSeconds()) into failure orelse {}
                 if failure.isEmpty()
                 {
                     isOpen = true

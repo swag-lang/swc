@@ -482,12 +482,6 @@ impl ScopeTable
         return result
     }
 
-    mtd const isType(id: DeclId)->bool
-    {
-        let kind = .decls[id].kind
-        return id != 0 and (kind == .Struct or kind == .Interface or kind == .Enum or kind == .Alias)
-    }
-
     // Returns whether a scope is a generic type, or is in one.
     mtd const isInGeneric(place: DeclId)->bool
     {

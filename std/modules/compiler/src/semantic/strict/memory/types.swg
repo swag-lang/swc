@@ -150,7 +150,7 @@ impl StructFacts
         let types = ref program.types
         let item  = types.plainOf(type)
         let kind  = types.kindOf(item)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return false
         }
@@ -172,7 +172,7 @@ impl StructFacts
     {
         let item = types.plainOf(type)
         let kind = types.kindOf(item)
-        return kind == .Array ? .isResetByMove(types, types.get(item).element) : (kind == .Struct or kind == .Record) and .isReset[types.structIndex(item)]
+        return kind == .Array ? .isResetByMove(types, types.get(item).element) : TypeTable.hasFields(kind) and .isReset[types.structIndex(item)]
     }
 
     // Returns what the address in a field means for its struct.
@@ -216,8 +216,7 @@ private func useOf(program: *Program, field: *const Field, isInOwner, isStrict: 
     let types = ref program.types
     let type  = types.plainOf(field.type)
     let kind  = types.kindOf(type)
-    var item  = field.uses
-    while item != 0
+    for item in usesFrom(program, field.uses)
     {
         let use = ref program.attributeUses[item - 1]
         switch use.known != 0 ? program.names.get(use.known) : ""
@@ -225,7 +224,7 @@ private func useOf(program: *Program, field: *const Field, isInOwner, isStrict: 
         case "Owns": return .Owned
         case "View": return .View
         case "Up":   return .Up
-        default:     item = use.previous
+        default:     break
         }
     }
 
@@ -249,16 +248,13 @@ private func useOf(program: *Program, field: *const Field, isInOwner, isStrict: 
 // Returns whether a field says if it owns, shows or points back.
 func hasMark(program: *const Program, field: *const Field)->bool
 {
-    var item = field.uses
-    while item != 0
+    for item in usesFrom(program, field.uses)
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0 and Slice.contains(["Owns", "View", "Up"], program.names.get(use.known))
         {
             return true
         }
-
-        item = use.previous
     }
 
     return false
@@ -277,7 +273,7 @@ func startsWith(types: *const TypeTable, type, base: TypeId)->bool
         }
 
         let kind = types.kindOf(item)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return false
         }
@@ -311,7 +307,6 @@ internal struct TypeStep
 // Holds an address of a type that can lead to an object of another one.
 struct TypeWay
 {
-    word:     AddressWord
     isShown:  bool     // It can show the object, or something that has it
     isPassed: bool     // The addresses behind it can lead there
     isExact:  bool     // What it shows is the object, and nothing else in it can be
@@ -628,7 +623,7 @@ impl MemoryTypes
             return .hasUnion(record.element, isTagged)
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             return false
         }
@@ -774,7 +769,7 @@ impl MemoryTypes
         .seen.clear()
         .waiting.clear()
         .waiting.add({type, not isContent})
-        if isOpen and (types.kindOf(type) == .Struct or types.kindOf(type) == .Record)
+        if isOpen and TypeTable.hasFields(types.kindOf(type))
         {
             .addHeirs(types.structIndex(type))
         }
@@ -815,7 +810,7 @@ impl MemoryTypes
                 {
                     let use  = facts.useOf(i)
                     let kind = types.kindOf(types.plainOf(types.fields[i].type))
-                    if kind == .Struct or kind == .Record or kind == .Array
+                    if TypeTable.hasFields(kind) or kind == .Array
                     {
                         .waiting.add({types.plainOf(types.fields[i].type), step.isContent, step.isOwner or use == .Owned})
                     }
@@ -887,7 +882,7 @@ impl MemoryTypes
 
         .waiting.add({types.plainOf(target), true, isOwner})
         let kind = types.kindOf(types.plainOf(target))
-        if kind == .Struct or kind == .Record
+        if TypeTable.hasFields(kind)
         {
             .addHeirs(types.structIndex(types.plainOf(target)))
         }
@@ -956,8 +951,7 @@ impl MemoryTypes
     {
         let types = ref .program!.types
         let facts = unwrap .facts
-        var at    = facts.firstHeir[base]
-        while at != NoValue
+        for at in chainOf(ref facts.heirs, facts.firstHeir[base])
         {
             let heir = facts.heirs[at].item
             let type = types.structs[heir].type
@@ -970,8 +964,6 @@ impl MemoryTypes
                 .waiting.add({type, true})
                 .addHeirs(heir)
             }
-
-            at = facts.heirs[at].next
         }
     }
 
@@ -1107,7 +1099,7 @@ impl MemoryTypes
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record
+            if not TypeTable.hasFields(record.kind)
             {
                 break
             }
@@ -1256,13 +1248,13 @@ impl MemoryTypes
         {
             result = .isLongArray(ref record) or .hasLongArray(record.element)
         }
-        else if (record.kind == .Struct or record.kind == .Record) and not (record.flags & .Union)
+        else if TypeTable.hasFields(record.kind) and not (record.flags & .Union)
         {
             let layout = types.structOf(item)
             for ref field in types.fieldsOf(layout)
             {
                 let kind = types.kindOf(types.plainOf(field.type))
-                result = result or (kind == .Struct or kind == .Record or kind == .Array) and .hasLongArray(field.type)
+                result = result or (TypeTable.hasFields(kind) or kind == .Array) and .hasLongArray(field.type)
             }
         }
 
@@ -1347,7 +1339,7 @@ impl MemoryTypes
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record or record.flags & .Union
+            if not TypeTable.hasFields(record.kind) or record.flags & .Union
             {
                 break
             }
@@ -1400,7 +1392,7 @@ impl MemoryTypes
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record or record.flags & .Union
+            if not TypeTable.hasFields(record.kind) or record.flags & .Union
             {
                 return false
             }
@@ -1549,7 +1541,7 @@ impl MemoryTypes
             return .hasClosure(record.element)
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             return false
         }
@@ -1608,7 +1600,7 @@ impl MemoryTypes
                 {
                     places.add(place)
                 }
-                else if kind == .Struct or kind == .Record or kind == .Array
+                else if TypeTable.hasFields(kind) or kind == .Array
                 {
                     .listHidden(field.type, place, places)
                 }
@@ -1669,7 +1661,6 @@ impl MemoryTypes
         let isAny  = goal == Native.Invalid or word.target == Native.Invalid
         let isGoal = word.target == (goal == TextBytes ? Native.U8 : goal)
         return {
-            word,
             word.use != .Owned and
             (isAny or
              isGoal or
@@ -1759,7 +1750,7 @@ impl MemoryTypes
                 let field = ref types.fields[i]
                 let place = offset == AnyOffset ? AnyOffset : offset + field.offset
                 let kind  = types.kindOf(types.plainOf(field.type))
-                if kind == .Struct or kind == .Record or kind == .Array or kind == .Closure and .facts!.useOf(i) != .None
+                if TypeTable.hasFields(kind) or kind == .Array or kind == .Closure and .facts!.useOf(i) != .None
                 {
                     let start = words.count
                     .listWords(field.type, place, words, isUnion or record.flags & .Union)

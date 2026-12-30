@@ -292,8 +292,8 @@ impl Model
         where ends output
     {
         let style = .options.endOfLineStyle
-        let cr    = style == .Crlf or (style == .Preserve and .eol[0] == '\r')
-        let lf    = style != .Preserve or .eol[.eol.count - 1] == '\n'
+        let cr    = style == .Crlf or (style == .Preserve and .eol != .Lf)
+        let lf    = style != .Preserve or .eol != .Cr
         if cr
         {
             output.add('\r')

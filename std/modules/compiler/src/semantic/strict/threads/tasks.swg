@@ -399,9 +399,8 @@ private impl TaskChecker
 
         let place = .origins.places.placeOf(closure)
         let code  = ref program.functions[body]
-        for i in code.captureCount
+        for ref capture, i in program.capturesOf(code)
         {
-            let capture = ref program.closureCaptures[code.firstCapture + i]
             let isShown = function.signatures.isView(program, capture.type)
             let held    = isShown ? HeldViews{} : viewsHeld(program, function.signatures, capture.type)
             let isView  = isShown or held.isAny
@@ -426,7 +425,7 @@ private impl TaskChecker
             sent.isWrite = isBehind or sent.isWrite and (not isLoop or sent.position != NoValue)
             sent.isKnown = true
             sent.isShown = not capture.isAddress and TypeTable.isAggregate(program.types.storageKind(capture.type))
-            let offset = place.offset + #sizeof(u64) + capture.offset
+            let offset = place.offset + ClosureCaptureStart + capture.offset
             let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
             .found.clear()
             if write == NoValue
@@ -450,7 +449,7 @@ private impl TaskChecker
             }
 
             let first = .loans.count
-            .addLoans(at, i, group, isLoop, ref sent)
+            .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             if capture.isAddress and isView and not sent.isShared
             {
                 // What the variable shows goes with it, and can be written when the variable is only read.
@@ -473,7 +472,7 @@ private impl TaskChecker
                 sent.shown    = program.types.sizeOf(capture.type)
                 sent.isRead   = capture.flags & .Mutable == .Zero
                 sent.value    = NoValue
-                .addLoans(at, i, group, isLoop, ref sent)
+                .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             }
 
             if showsViews(program, function.signatures, capture.type, capture.isAddress)
@@ -487,7 +486,7 @@ private impl TaskChecker
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
                 sent.write    = NoValue
-                .addLoans(at, i, group, isLoop, ref sent)
+                .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             }
 
             // What the captured value shows comes from the same call.
@@ -652,7 +651,7 @@ private impl TaskChecker
             let param  = origin.root == .Value ? paramAt(program, function.info, origin.index) : NoValue
             let type   = program.types.plainOf(param == NoValue ? sent.type : program.params[function.info.firstParam + param].type)
             let kind   = program.types.kindOf(type)
-            let object = kind == .Pointer or kind == .BlockPointer or kind == .Slice ? program.types.get(type).element : 0_u32
+            let object = TypeTable.isPointer(kind) or kind == .Slice ? program.types.get(type).element : 0_u32
             if object == 0 or not signatures.isView(program, object)
             {
                 continue
@@ -1451,7 +1450,7 @@ func canPutView(program: *const Program, signatures: *const StrictSignatures, in
 {
     let param  = paramAt(program, info, index)
     let record = param == NoValue ? null : program.types.get(program.types.plainOf(program.params[info.firstParam + param].type))
-    if record == null or record.kind != .Pointer and record.kind != .BlockPointer and record.kind != .Slice
+    if record == null or not TypeTable.isPointer(record.kind) and record.kind != .Slice
     {
         return true
     }
@@ -1483,7 +1482,7 @@ private func viewsHeld(program: *const Program, signatures: *const StrictSignatu
             continue
         }
 
-        if record.kind != .Struct and record.kind != .Record or seen.contains(program.types.structIndex(item))
+        if not TypeTable.hasFields(record.kind) or seen.contains(program.types.structIndex(item))
         {
             continue
         }
@@ -1496,11 +1495,11 @@ private func viewsHeld(program: *const Program, signatures: *const StrictSignatu
         {
             let field = ref program.types.records[program.types.plainOf(program.types.fields[i].type)]
             let use   = signatures.structs.useOf(i)
-            if field.kind == .Struct or field.kind == .Record or field.kind == .Array
+            if TypeTable.hasFields(field.kind) or field.kind == .Array
             {
                 waiting.add(program.types.fields[i].type)
             }
-            else if (field.kind == .Pointer or field.kind == .BlockPointer) and (use == .None or use == .Owned)
+            else if TypeTable.isPointer(field.kind) and (use == .None or use == .Owned)
             {
                 let isView = signatures.isView(program, field.element)
                 result.isAny    = result.isAny or isView

@@ -207,15 +207,9 @@ impl MemoryChecker
     // Returns whether a region has an address of an object that a list owns.
     private mtd const hasItem(list: u32)->bool
     {
-        var at = .graph.regions[list].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(list) where .graph.words[at].isItem
         {
-            if .graph.words[at].isItem
-            {
-                return true
-            }
-
-            at = .graph.words[at].next
+            return true
         }
 
         return false
@@ -224,16 +218,13 @@ impl MemoryChecker
     // Returns whether a region is an object of the list whose storage is another one.
     private mtd isItemOf(list, region: u32)->bool
     {
-        var at = .graph.regions[list].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(list)
         {
             let word = ref .graph.words[at]
             if word.isItem and .graph.find(word.target) == region
             {
                 return true
             }
-
-            at = word.next
         }
 
         return false
@@ -242,16 +233,13 @@ impl MemoryChecker
     // Returns whether a list that owns its objects can have a region.
     private mtd isItem(region: u32)->bool
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = .graph.links[at]
             if link.kind == .Inside and .isItemOf(.graph.find(link.region), region)
             {
                 return true
             }
-
-            at = link.next
         }
 
         return false
@@ -439,7 +427,7 @@ impl MemoryChecker
         // A call that returns a whole value writes it there.
         let code    = unwrap .code
         let program = unwrap .program
-        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in code.code where isCall(inst.op)
         {
             let args   = code.argumentsOf(inst)
             let callee = .callees[i]
@@ -495,8 +483,7 @@ impl MemoryChecker
                     break
                 }
 
-                let ways = successorsOf(ref code.code[block.first + block.count - 1])
-                for way in [ways.first, ways.second] where way != NoValue and not seen.contains(way)
+                for way in successorsOf(code.lastOf(block)) where not seen.contains(way)
                 {
                     seen.add(way)
                     next.add(code.blocks[way].first)
@@ -608,16 +595,13 @@ impl MemoryChecker
             return .isPartIn(item.type, first, type) ? item.type : Native.Invalid
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             if .isPartIn(known.type, first, type)
             {
                 return known.type
             }
-
-            at = known.next
         }
 
         return Native.Invalid

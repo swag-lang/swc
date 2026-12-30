@@ -634,7 +634,7 @@ impl MemoryChecker
                 {
                     let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
-                    let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
+                    let isSet = (TypeTable.isPointer(kind) or kind == .Slice) and
                                 not other.isConst and
                                 not (types.get(types.get(other.type).element).flags & .Const) and
                                 not (types.get(other.type).flags & .Const)
@@ -747,7 +747,7 @@ impl MemoryChecker
             return width != 0 and .isInside(element, goal, offset % width)
         }
 
-        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        if not TypeTable.hasFields(types.kindOf(item))
         {
             return false
         }
@@ -824,7 +824,7 @@ impl MemoryChecker
                 // What a view shows ends, and not the view.
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: not TypeTable.hasFields(kind), callee: callee, effect: .effect,
                                         param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
                 return
             }
@@ -835,7 +835,7 @@ impl MemoryChecker
         let isWhole = place.root == .Param and
                       place.count == 0 and
                       not program.params[info.firstParam + place.index].isMe
-        let isOwner = kind == .Struct or kind == .Record
+        let isOwner = TypeTable.hasFields(kind)
         let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
                       ? .captureRange(callee, place.steps[0].first)
                       : CaptureRange{AnyOffset, 0}
@@ -923,12 +923,10 @@ impl MemoryChecker
         var step   = 0_u64
         for
         {
-            var word = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let item   = ref .graph.words[word]
                 let target = .graph.find(item.target)
-                word         = item.next
                 .graph.steps += 1
                 if item.use != .None and
                    (step != 0 or meets(item.offset, 8, place.first, place.size)) and
@@ -1057,7 +1055,7 @@ impl MemoryChecker
                 let field = ref types.fields[i]
                 let use   = signatures.structs.useOf(i)
                 let kind  = types.kindOf(types.plainOf(field.type))
-                let isIn  = kind == .Struct or kind == .Record or kind == .Array
+                let isIn  = TypeTable.hasFields(kind) or kind == .Array
                 if isIn or use == .Owned
                 {
                     .addEndEffects(at, {region: place.region, first: shifted(place.first, field.offset), size: types.sizeOf(field.type), type: types.plainOf(field.type)}, depth + (isIn ? 0_u32 : 1))
@@ -1076,7 +1074,7 @@ impl MemoryChecker
         let item  = types.plainOf(type)
         let held  = TypeTable.isAddress(types.kindOf(item)) ? types.plainOf(.types.targetOf(item)) : item
         let kind  = types.kindOf(held)
-        return (kind == .Struct or kind == .Record) and .isShown(place, held)
+        return TypeTable.hasFields(kind) and .isShown(place, held)
     }
 
     // Returns whether a place of a parameter is an owned storage whose values show nothing, as the one of `Array!{u8}`: whatever the
@@ -1124,7 +1122,7 @@ impl MemoryChecker
         }
 
         let types = ref .program!.types
-        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureCaptureSize + 8)
+        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureSize)
         return types.kindOf(type) == .Closure and types.get(types.plainOf(type)).element == Native.Void
     }
 
@@ -1274,7 +1272,7 @@ impl MemoryChecker
         let types = ref .program!.types
         var first = object
         let kind  = types.kindOf(types.plainOf(object.type))
-        if kind == .Slice or kind == .Pointer or kind == .BlockPointer
+        if kind == .Slice or TypeTable.isPointer(kind)
         {
             let shown = .graph.words[.graph.wordAt(object.region, object.first, ref .types)]
             first     = {region: shown.target, first: shown.shift, type: types.get(types.plainOf(object.type)).element}
@@ -1394,7 +1392,7 @@ impl MemoryChecker
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
-        const ClosureWords = ClosureCaptureSize / 8 + 1
+        const ClosureWords = ClosureSize / 8
         let areClosures = .areClosures(sources)
         var ready       = 0_u64
         for word, i in words where i >= ready and not .graph.isOver()
@@ -1780,7 +1778,7 @@ impl MemoryChecker
     private mtd isObject(type: TypeId)->bool
     {
         let kind = type != Native.Invalid ? .program!.types.storageKind(type) : TypeKind.Void
-        return kind == .Struct or kind == .Record
+        return TypeTable.hasFields(kind)
     }
 
     // Tells what the addresses of a new value show.
@@ -2095,16 +2093,13 @@ impl MemoryChecker
             .graph.addType(region, item.type)
         }
 
-        var at = item.isVaried ? item.firstType : NoValue
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.isVaried ? item.firstType : NoValue)
         {
             let known = .graph.regionTypes[at]
             if .areNumbers(known.type)
             {
                 .graph.addType(region, known.type)
             }
-
-            at = known.next
         }
     }
 
@@ -2320,11 +2315,9 @@ impl MemoryChecker
         }
 
         var result = mixed(region, .graph.regions[region].type)
-        var at     = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region)
         {
             result = .stateOfWord(result, at)
-            at     = .graph.words[at].next
         }
 
         return result
@@ -2523,7 +2516,7 @@ impl MemoryChecker
             if way.word.type == Native.Invalid and way.word.use == .View and not .graph.codes.isEmpty()
             {
                 // What a closure captured is known better than by the type.
-                if closure != AnyOffset and way.word.offset < closure + ClosureCaptureSize + 8
+                if closure != AnyOffset and way.word.offset < closure + ClosureSize
                 {
                     continue
                 }
@@ -2557,8 +2550,7 @@ impl MemoryChecker
     private mtd readAnyStep(step: *const ShownStep, group: u32)
     {
         var words: Array!{AddressWord}
-        var at = .graph.regions[.graph.find(step.region)].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(.graph.find(step.region))
         {
             let word   = .graph.words[at]
             let isCode = .graph.regions[.graph.find(word.target)].firstCode != NoValue
@@ -2566,8 +2558,6 @@ impl MemoryChecker
             {
                 words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, word.use})
             }
-
-            at = word.next
         }
 
         .unlisted |= step.goals

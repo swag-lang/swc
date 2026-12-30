@@ -36,7 +36,6 @@ struct KeptMarks
     changes:        Semantic.KeptChanges              // What the source changes while views can show it
     keepsViews:     bool                              // What the function returns is copied before its variables end
     returnsAddress: bool                              // The result of the function is a pointer
-    isAnalyzed:     bool                              // The function was judged, and nothing is left to report
 }
 
 // Holds the marks of a function that is written.
@@ -159,7 +158,7 @@ impl StoredMarks
     mtd const open()->KeptMarks
         where result keeps me
     {
-        var result = KeptMarks{errorValue: .errorValue, keepsViews: .keepsViews, returnsAddress: .returnsAddress, isAnalyzed: .isAnalyzed}
+        var result = KeptMarks{errorValue: .errorValue, keepsViews: .keepsViews, returnsAddress: .returnsAddress}
         if .lists == 0
         {
             return result

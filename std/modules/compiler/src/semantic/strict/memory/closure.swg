@@ -73,32 +73,33 @@ impl MemoryChecker
     // Copies a closure with all that it captured. Returns false when there is none at this place.
     private mtd copyClosure(at: u32, target, source: MemoryPlace, callee: u32)->bool
     {
-        const Size = ClosureCaptureSize + 8
-        if .codeAt(source.region, source.first) == NoValue or source.size < Size
+        if .codeAt(source.region, source.first) == NoValue or source.size < ClosureSize
         {
             return false
         }
 
         let holder = .graph.find(target.region)
         let origin = .graph.find(source.region)
-        if callee == NoValue and target.size == Size and source.size == Size and holder != origin and
-           .isWholeLocalClosure(holder, target.first) and .isWholeLocalClosure(origin, source.first) and .isWriteOnlyClosure(holder)
+        if callee == NoValue and
+           target.size == ClosureSize and
+           source.size == ClosureSize and
+           holder != origin and
+           .isWholeLocalClosure(holder, target.first) and
+           .isWholeLocalClosure(origin, source.first) and
+           .isWriteOnlyClosure(holder)
         {
             // The flow still checks the copy's source. Nothing can read a captured address from this destination.
             return true
         }
 
         var offsets: Array!{u64}
-        var word = .graph.regions[.graph.find(source.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(source.region))
         {
             let item = ref .graph.words[word]
-            if meets(item.offset, 8, source.first, Size)
+            if meets(item.offset, 8, source.first, ClosureSize)
             {
                 offsets.add(item.offset)
             }
-
-            word = item.next
         }
 
         for offset in offsets
@@ -177,11 +178,7 @@ impl MemoryChecker
         for ref inst in code.code
         {
             let traits = traitsOf(inst)
-            if traits & .ReadsA and inst.a == address and (inst.op != .MemCopy or inst.imm != ClosureCaptureSize + 8) or
-               traits & .ReadsB and inst.b == address or
-               traits & .ReadsImm and inst.imm == address or
-               traits & .ReadsDst and inst.dst == address or
-               traits & .ReadsList and Slice.contains(code.argumentsOf(inst), address)
+            if traits & .ReadsA and inst.a == address and (inst.op != .MemCopy or inst.imm != ClosureSize) or traits & .ReadsB and inst.b == address or traits & .ReadsImm and inst.imm == address or traits & .ReadsDst and inst.dst == address or traits & .ReadsList and Slice.contains(code.argumentsOf(inst), address)
             {
                 return false
             }
@@ -194,19 +191,16 @@ impl MemoryChecker
     private mtd addCaptured(region: u32, first: u64, group: u32, goals: u64, depth: u32)
     {
         var targets: Array!{u32}
-        var word = .graph.regions[.graph.find(region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(region))
         {
             let item = ref .graph.words[word]
             if item.offset != AnyOffset and
                first != AnyOffset and
                item.offset != first and
-               meets(item.offset, 8, first, ClosureCaptureSize + 8)
+               meets(item.offset, 8, first, ClosureSize)
             {
                 targets.add(.graph.find(item.target))
             }
-
-            word = item.next
         }
 
         for target in targets
@@ -245,7 +239,7 @@ impl MemoryChecker
                 .codeSearch.runs.add({at, NoValue, start, first, 8, isParamCall: true})
             }
 
-            .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureCaptureSize + 8})
+            .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureSize})
             return false
         }
 
@@ -256,7 +250,7 @@ impl MemoryChecker
             let target = .codeOf(closure)
             if target == NoValue or not .graph.isKnownCode(target)
             {
-                .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
+                .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize})
                 isKnown = false
             }
 
@@ -311,16 +305,13 @@ impl MemoryChecker
     private mtd runInside(at: u32, closure: *const MemoryClosure)
     {
         var targets: Array!{u32}
-        var word = .graph.regions[.graph.find(closure.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(closure.region))
         {
             let item = ref .graph.words[word]
             if item.use != .None and .isCapture(item.offset, closure.first)
             {
                 targets.add(.graph.find(item.target))
             }
-
-            word = item.next
         }
 
         for target in targets where .graph.regions[target].firstCode == NoValue
@@ -332,16 +323,13 @@ impl MemoryChecker
     // Returns the word of the code of the closure that captured what is at an offset of a region, or `NoValue`.
     mtd closureOf(region: u32, offset: u64)->u32
     {
-        var word = .graph.codes.isEmpty() ? NoValue : .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.codes.isEmpty() ? NoValue : .graph.regions[region].firstWord)
         {
             let item = ref .graph.words[word]
             if .isCapture(offset, item.offset) and .graph.regions[.graph.find(item.target)].firstCode != NoValue
             {
                 return word
             }
-
-            word = item.next
         }
 
         return NoValue
@@ -353,7 +341,7 @@ impl MemoryChecker
         return offset != AnyOffset and
                first != AnyOffset and
                offset > first and
-               offset < first + ClosureCaptureSize + 8
+               offset < first + ClosureSize
     }
 
     // Remembers that a place has a closure, with what this one captured.
@@ -394,11 +382,9 @@ impl MemoryChecker
 
         let region = .graph.find(.regionOf[value])
         var result = AnyOffset
-        var at     = .graph.regions[.graph.find(.captures)].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(.graph.find(.captures))
         {
             let word = ref .graph.words[at]
-            at = word.next
             if word.use != .View or .graph.find(word.target) != region
             {
                 continue
@@ -469,26 +455,21 @@ impl MemoryChecker
         }
 
         let captures = .graph.find(.captures)
-        var at       = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link = ref .graph.links[at]
             if link.kind != .Shown or .graph.find(link.region) != captures
             {
                 return AnyOffset
             }
-
-            at = link.next
         }
 
         var result: u64 = AnyOffset
         for ref other, i in .graph.regions where .graph.ups[i] == i
         {
-            var word = other.firstWord
-            while word != NoValue
+            for word in .graph.wordsFrom(other.firstWord)
             {
                 let shows = ref .graph.words[word]
-                word = shows.next
                 if .graph.find(shows.target) != goal
                 {
                     continue
@@ -650,12 +631,13 @@ impl MemoryChecker
         let first   = shifted(params[info.paramCount].first, other)
         let width   = program.types.sizeOf(capture.type)
         var views: Array!{RegionWord}
-        var word    = .graph.regions[.graph.find(closure.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(closure.region))
         {
             let item = ref .graph.words[word]
-            word = item.next
-            if item.use != .None and first != AnyOffset and item.offset >= first and item.offset < first + width
+            if item.use != .None and
+               first != AnyOffset and
+               item.offset >= first and
+               item.offset < first + width
             {
                 views.add(deref item)
             }
@@ -769,12 +751,10 @@ impl MemoryChecker
         }
 
         var from = AnyOffset
-        var at   = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link   = ref .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             if link.kind == .Shown and holder == inner and link.first == first
             {
                 continue
@@ -844,7 +824,6 @@ impl MemoryChecker
         while step < seen.count
         {
             let region = seen[step]
-            var at     = .graph.regions[region].firstWord
             step         += 1
             .graph.steps += 1
 
@@ -858,11 +837,10 @@ impl MemoryChecker
                 }
             }
 
-            while at != NoValue
+            for at in .graph.wordsOf(region)
             {
                 let word   = .graph.words[at]
                 let target = .graph.find(word.target)
-                at = word.next
                 if word.use == .None
                 {
                     continue
@@ -932,13 +910,13 @@ impl MemoryChecker
     // Remembers a closure that goes to a field without a mark, or to any place, with the place that it comes from.
     private mtd noteHidden(at: u32, place, goal: MemoryPlace, isAny = false)
     {
-        .hidden.add({at, {region: place.region, first: place.first, size: ClosureCaptureSize + 8}, goal, isAny})
+        .hidden.add({at, {region: place.region, first: place.first, size: ClosureSize}, goal, isAny})
     }
 
     // Remembers the closures that a copy puts in the fields without a mark of a place, whose region has this type.
     mtd noteCopied(at: u32, type: TypeId, source, goal: MemoryPlace)
     {
-        if source.size < ClosureCaptureSize + 8
+        if source.size < ClosureSize
         {
             return
         }
@@ -962,7 +940,7 @@ impl MemoryChecker
         {
             if place == AnyOffset or start == AnyOffset
             {
-                .noteHidden(at, {region: source.region, first: source.size == ClosureCaptureSize + 8 ? source.first : AnyOffset}, goal)
+                .noteHidden(at, {region: source.region, first: source.size == ClosureSize ? source.first : AnyOffset}, goal)
             }
             else if place >= start and (source.size == WholeSize or place < start + source.size)
             {
@@ -1057,7 +1035,7 @@ impl MemoryChecker
         var text: String
         if copy.goal.region != NoValue
         {
-            .climb(copy.goal.region, copy.goal.first, ClosureCaptureSize + 8, [])
+            .climb(copy.goal.region, copy.goal.first, ClosureSize, [])
             for ref root in .climbed where root.flags & .Param and root.index < info.paramCount
             {
                 let holder = .types.targetOf(.program.params[info.firstParam + root.index].type)
@@ -1105,8 +1083,7 @@ impl MemoryChecker
         }
 
         var shown: Array!{u32}
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             let next = .graph.find(item.target)
@@ -1114,8 +1091,6 @@ impl MemoryChecker
             {
                 shown.add(next)
             }
-
-            word = item.next
         }
 
         for item in shown
@@ -1212,7 +1187,7 @@ impl MemoryChecker
                 item = types.plainOf(types.get(item).element)
             }
 
-            if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+            if not TypeTable.hasFields(types.kindOf(item))
             {
                 return false
             }
@@ -1317,15 +1292,9 @@ impl MemoryChecker
             return false
         }
 
-        var at = shown.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(shown.firstLink) where .graph.links[at].kind != .Shown
         {
-            if .graph.links[at].kind != .Shown
-            {
-                return false
-            }
-
-            at = .graph.links[at].next
+            return false
         }
 
         return true
@@ -1340,11 +1309,22 @@ impl MemoryChecker
     // Ends all that a closure captured, when nothing tells what it does.
     private mtd endCaptured(at: u32, place: MemoryPlace)
     {
-        var word = .graph.regions[.graph.find(place.region)].firstWord
-        while word != NoValue
+        let region = .graph.find(place.region)
+        let holder = ref .graph.regions[region]
+        if .graph.isOne(region) and not holder.isLost and not holder.isCarved and place.first < .types.sizeOf(holder.type)
         {
-            let item = .graph.words[word]
-            word = item.next
+            let type = .typeAt(holder.type, place.first, #sizeof(u64), unshared: true)
+            // A plain function address has no captures. Other fields can follow it in the same object.
+            if .program!.types.storageKind(type) == .Function and
+               not .types.hasUnion(holder.type) and not .types.hasUnion(holder.type, false)
+            {
+                return
+            }
+        }
+
+        for word in .graph.wordsOf(region)
+        {
+            let item   = .graph.words[word]
             let target = .graph.find(item.target)
             let shown  = ref .graph.regions[target]
             if item.use != .None and
@@ -1374,12 +1354,10 @@ impl MemoryChecker
         }
 
         var isReceived: bool
-        var at = .graph.regions[.graph.find(.graph.words[word].target)].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(.graph.find(.graph.words[word].target))
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             if link.kind != .Shown or not .isInClosure(holder, link.first)
             {
                 return false

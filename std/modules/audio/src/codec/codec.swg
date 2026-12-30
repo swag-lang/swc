@@ -107,6 +107,17 @@ public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
     }
 }
 
+// Returns the number of sample frames that an ADPCM block of `blockBytes` decodes to, or zero for a block too
+// short to hold its header.
+//
+// `encoding` is [[Audio.SoundFileEncoding.AdpcmMs]] or [[Audio.SoundFileEncoding.AdpcmIma]], and the result is
+// zero for any other. The last block of a stream can be shorter than the others.
+public func adpcmBlockFrameCount(encoding: SoundFileEncoding, channels, blockBytes: u32)->u32
+{
+    let isBlock = encoding == .AdpcmMs or encoding == .AdpcmIma
+    return isBlock and channels ? cast(u32, Adpcm.blockFrameCount(encoding, channels, blockBytes)) : 0
+}
+
 // Reads the size and audio shape of an MPEG Layer III frame from its four-byte header.
 //
 // `byteSize` includes the header and `sampleFrames` counts frames across all channels.

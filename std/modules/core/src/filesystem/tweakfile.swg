@@ -16,8 +16,8 @@ struct Folder
 // Fills registered struct instances from a line-oriented tweak text.
 //
 // A line `/Name` selects the folder whose struct is named `Name`, with or without its namespace.
-// Every other line assigns one field, `name value`, where `name` reaches into a nested struct
-// through `.` and `value` can be `$other` to copy another field of the same folder once the
+// Every other line assigns one field, `name value`, where `name` reaches into a nested struct,
+// but not into a [[Core.String]] or a [[Core.Array]], through `.` and `value` can be `$other` to copy another field of the same folder once the
 // whole text is read. Empty lines and lines starting with `#` are ignored, and a `#` after a
 // value starts a comment. Lines that precede any folder line fill the last registered folder.
 //
@@ -110,6 +110,12 @@ impl TweakFile
 
         for
         {
+            // The fields of a text or of an array describe its storage, which only its methods can change.
+            if current == String or Reflection.isDynamicArray(current)
+            {
+                return {}
+            }
+
             let dot     = Slice.findLinear(rest, '.'_u8)
             let segment = dot == Swag.U64.Max ? rest.count : dot
             let field   = current == type ? .findField(type, rest[until segment]) : Reflection.findField(current, rest[until segment])
@@ -274,15 +280,25 @@ impl TweakFile
     private mtd parseFolder(text: string, line: u64)->*Folder fail
         where result from .folders
     {
-        let name = catch StrConv.parseIdentifier(text) { fail SyntaxError{"invalid folder name", line: line} }
+        let name = catch parseName(text) { fail SyntaxError{"invalid folder name", line: line} }
+        let rest = Tokenize.eatSpaces(text[name.count to])
+        if rest.count and rest[0] != '#'
+        {
+            fail SyntaxError{"invalid characters after folder name", line: line}
+        }
 
-        // A folder line names the struct without its namespace, so a tweak written for
-        // 'Gui.ThemeColors' simply says '/ThemeColors'. The full name keeps working for files
-        // that spelled it out.
+        // A tweak written for 'Gui.ThemeColors' simply says '/ThemeColors'. The name can also
+        // spell out the namespace, in full or from any of its parts.
         for ref folder in .folders
         {
             let structType = assume cast(*const Swag.TypeInfoStruct, folder.type)
-            if folder.type.name == name or structType.structName == name
+            let fullName   = folder.type.fullname orelse ""
+            if folder.type.name == name or
+               structType.structName == name or
+               fullName == name or
+               (fullName.count > name.count and
+                fullName[fullName.count - name.count - 1] == '.' and
+                Utf8.endsWith(fullName, name))
             {
                 return folder
             }

@@ -205,7 +205,7 @@ private func gatherMasks!{Channels: u64, SampleBytes: u64}()->[Channels][Channel
         for block in Channels
         {
             var bytes: [16] u8
-            for lane in 16
+            for lane in 16_u32
             {
                 let offset = (cast(u64, lane) / SampleBytes * Channels + channel) * SampleBytes + lane % SampleBytes
                 bytes[lane] = offset / 16 == block ? cast(u8, offset % 16) : 0x80

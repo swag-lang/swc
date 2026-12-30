@@ -65,7 +65,7 @@ private impl Input
             fail InvalidFormatError{"Radiance pixel data is truncated"}
         }
 
-        let pixel = Slice.loadAt!{[4] u8}(.bytes, .offset)
+        let pixel = Slice.loadAt!{#type [4] u8}(.bytes, .offset)
         .offset += 4
         return pixel
     }
@@ -275,7 +275,7 @@ private func decodeScanline(input: *Input, first: [4] u8, row: [..] f32, width: 
                 fail InvalidFormatError{"Radiance legacy run exceeds its scanline"}
             }
 
-            let previous = Slice.loadAt!{[3] f32}(row, (index - 1) * 3)
+            let previous = Slice.loadAt!{#type [3] f32}(row, (index - 1) * 3)
             for sample in count
             {
                 Slice.storeAt(row, (index + sample) * 3, previous)
@@ -404,7 +404,7 @@ private impl ScanlineLayout
             fail InvalidFormatError{"Radiance scanline width differs from its resolution"}
         }
 
-        for channel in 4
+        for channel in 4_u32
         {
             try decodePlane(input, planes[channel * .width until (channel + 1) * .width])
         }
@@ -425,7 +425,7 @@ private impl ScanlineLayout
             return false
         }
 
-        let first = Slice.loadAt!{[4] u8}(bytes, cursor)
+        let first = Slice.loadAt!{#type [4] u8}(bytes, cursor)
         if not .isPlanar(first) or ((cast(u64, first[2]) << 8) | first[3]) != .width
         {
             return false

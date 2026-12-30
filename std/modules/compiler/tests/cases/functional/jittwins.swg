@@ -17,10 +17,6 @@ struct TwinWriter
 
 impl TwinWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd number(value: u64)->u32 => .b.constant(.I64, value)
-
     // Returns the number of lane `lane`. Both lanes do the same operations when they get the same `seed`.
     mtd compute(lane, depth: u32, seed: u64)->u32
     {
@@ -58,23 +54,23 @@ impl TwinWriter
     // Writes the work of a few pairs of neighbors.
     mtd writeWork()
     {
-        for _ in 2 + .next(5)
+        for _ in 2 + .dice.below(5)
         {
             let work    = .dice.next()
-            let place   = .places[.next(3)]
-            let offset  = .next(20) * 8
-            let isTwin  = .next(6) != 0
-            let isMixed = .next(3) == 0
+            let place   = .places[.dice.below(3)]
+            let offset  = .dice.below(20) * 8
+            let isTwin  = .dice.below(6) != 0
+            let isMixed = .dice.below(3) == 0
             let first   = .compute(0, 0, work)
             if isMixed
             {
                 .b.store(.F64, place, first, offset)
             }
 
-            if .next(5) == 0
+            if .dice.below(5) == 0
             {
-                let type = .next(2) ? IrType.F64 : IrType.I64
-                .b.store(type, .places[.next(3)], .b.load(type, .places[0], 16), .next(20) * 8)
+                let type = .dice.below(2) ? IrType.F64 : IrType.I64
+                .b.store(type, .places[.dice.below(3)], .b.load(type, .places[0], 16), .dice.below(20) * 8)
             }
 
             let second = .compute(1, 0, isTwin ? work : work + 1)
@@ -84,14 +80,14 @@ impl TwinWriter
             }
 
             .b.store(.F64, place, second, offset + 8)
-            if .next(3) == 0
+            if .dice.below(3) == 0
             {
                 .known.add(second)
             }
 
-            if .next(4) == 0
+            if .dice.below(4) == 0
             {
-                .b.copy(.total, .b.binary(.AddF, .F64, .total, .next(2) ? first : second))
+                .b.copy(.total, .b.binary(.AddF, .F64, .total, .dice.below(2) ? first : second))
             }
         }
     }
@@ -102,21 +98,21 @@ impl TwinWriter
         discard .b.begin("twins", .I64, [.I64, .I64, .I64, .I64])
         .places[0] = .b.emit(.SlotAddress, .I64, .I64, .b.slot(Floats * 8), NoValue, 0)
         .places[2] = .b.emit(.SlotAddress, .I64, .I64, .b.slot(Floats * 8), NoValue, 0)
-        let shift = .b.binary(.Shl, .I64, .b.binary(.And, .I64, 1, .number(7)), .number(3))
+        let shift = .b.binary(.Shl, .I64, .b.binary(.And, .I64, 1, .b.constant(.I64, 7)), .b.constant(.I64, 3))
         .places[1] = .b.binary(.Add, .I64, .places[0], shift)
         let fill = .b.value(.I64)
-        .b.copy(fill, .number(0))
+        .b.copy(fill, .b.constant(.I64, 0))
         let filling = .b.newBlock()
         let filled  = .b.newBlock()
         .b.jump(filling)
         .b.enter(filling)
-        let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .number(62))
-        let value = .b.unary(.IntToFloatS, .F64, .b.binary(.Or, .I64, mixed, .number(1)))
-        let bytes = .b.binary(.Shl, .I64, fill, .number(3))
+        let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .b.constant(.I64, 62))
+        let value = .b.unary(.IntToFloatS, .F64, .b.binary(.Or, .I64, mixed, .b.constant(.I64, 1)))
+        let bytes = .b.binary(.Shl, .I64, fill, .b.constant(.I64, 3))
         .b.store(.F64, .b.binary(.Add, .I64, .places[0], bytes), value)
         .b.store(.F64, .b.binary(.Add, .I64, .places[2], bytes), .b.binary(.MulF, .F64, value, .b.float64(0.375)))
-        .b.copy(fill, .b.binary(.Add, .I64, fill, .number(1)))
-        .b.branch(.b.compare(.LtU, .I64, fill, .number(Floats)), filling, filled)
+        .b.copy(fill, .b.binary(.Add, .I64, fill, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, fill, .b.constant(.I64, Floats)), filling, filled)
         .b.enter(filled)
 
         .total = .b.value(.F64)
@@ -124,7 +120,7 @@ impl TwinWriter
         .known.add(.b.float64(0.5))
         .known.add(.b.load(.F64, .places[0], 40))
         .known.add(.b.unary(.IntToFloatS, .F64, 2))
-        if .next(2)
+        if .dice.below(2)
         {
             .writeWork()
         }
@@ -133,12 +129,12 @@ impl TwinWriter
             let turn = .b.value(.I64)
             let loop = .b.newBlock()
             let done = .b.newBlock()
-            .b.copy(turn, .number(0))
+            .b.copy(turn, .b.constant(.I64, 0))
             .b.jump(loop)
             .b.enter(loop)
             .writeWork()
-            .b.copy(turn, .b.binary(.Add, .I64, turn, .number(1)))
-            .b.branch(.b.compare(.LtU, .I64, turn, .number(12)), loop, done)
+            .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+            .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 12)), loop, done)
             .b.enter(done)
         }
 
@@ -151,8 +147,8 @@ impl TwinWriter
     {
         let at  = .b.value(.I64)
         let sum = .b.value(.I64)
-        .b.copy(at, .number(0))
-        .b.copy(sum, .number(0))
+        .b.copy(at, .b.constant(.I64, 0))
+        .b.copy(sum, .b.constant(.I64, 0))
         let adding = .b.newBlock()
         let end    = .b.newBlock()
         .b.jump(adding)
@@ -161,12 +157,12 @@ impl TwinWriter
         {
             let address = .b.binary(.Add, .I64, .places[i], at)
             let number  = .b.load(.F64, address)
-            let word    = .b.emit(.Select, .I64, .I64, .b.unary(.BitCast, .I64, number), .number(7), .b.compare(.EqF, .F64, number, number))
-            .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), word))
+            let word    = .b.emit(.Select, .I64, .I64, .b.unary(.BitCast, .I64, number), .b.constant(.I64, 7), .b.compare(.EqF, .F64, number, number))
+            .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .b.constant(.I64, 31)), word))
         }
 
-        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
-        .b.branch(.b.compare(.LtU, .I64, at, .number(Floats * 8)), adding, end)
+        .b.copy(at, .b.binary(.Add, .I64, at, .b.constant(.I64, 8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .b.constant(.I64, Floats * 8)), adding, end)
         .b.enter(end)
         .b.ret(.I64, sum)
     }

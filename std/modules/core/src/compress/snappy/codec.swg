@@ -132,8 +132,8 @@ private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocat
 {
     const ChunkBytes = 1024_u64 * 1024
     const BatchSize  = 16_u64
-    let chunkCount   = (buffer.count - 1) / ChunkBytes + 1
-    var first        = 0_u64
+    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
+    var first      = 0_u64
     while first < chunkCount
     {
         var packed: [BatchSize] Array!{u8}
@@ -286,7 +286,7 @@ internal func readHeader(buffer: [..] const u8, maxOutputSize: u64)->struct { si
 private const CopyTags = #run
 {
     var result: [256] u64
-    for tag in result.count
+    for tag in cast(u32, result.count)
     {
         let kind = tag & 3
         if not kind

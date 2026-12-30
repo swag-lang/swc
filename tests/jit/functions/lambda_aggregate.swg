@@ -32,7 +32,7 @@ func runAggregateLambda()->bool
     let cb: LambdaAggregate = func(payload, values, boxed)
     {
         #assert(#typeof(payload) == LambdaPayload)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         #assert(#typeof(boxed) == any)
 
         return {

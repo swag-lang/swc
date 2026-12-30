@@ -192,8 +192,8 @@ namespace GenericMkSliceLazyCodegen
                nestedCount!{Pair, 2}([{left: 1, right: 2}, {left: 3, right: 4}]) == 6 and
                directCount!{Triple, 3}([{first: 1_u8, second: 2_u16, third: 3_u32}, {first: 4_u8, second: 5_u16, third: 6_u32}, {first: 7_u8, second: 8_u16, third: 9_u32}]) == 3 and
                nestedCount!{Triple, 3}([{first: 1_u8, second: 2_u16, third: 3_u32}, {first: 4_u8, second: 5_u16, third: 6_u32}, {first: 7_u8, second: 8_u16, third: 9_u32}]) == 9 and
-               directCount!{[2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 2 and
-               nestedCount!{[2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 6
+               directCount!{#type [2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 2 and
+               nestedCount!{#type [2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 6
     }
 }
 
@@ -207,8 +207,8 @@ const DirectPairOk   = #run GenericMkSliceLazyCodegen.directCount!{GenericMkSlic
 const NestedPairOk   = #run GenericMkSliceLazyCodegen.nestedCount!{GenericMkSliceLazyCodegen.Pair, 2}([{left: 1, right: 2}, {left: 3, right: 4}]) == 6
 const DirectTripleOk = #run GenericMkSliceLazyCodegen.directCount!{GenericMkSliceLazyCodegen.Triple, 3}([{first: 1_u8, second: 2_u16, third: 3_u32}, {first: 4_u8, second: 5_u16, third: 6_u32}, {first: 7_u8, second: 8_u16, third: 9_u32}]) == 3
 const NestedTripleOk = #run GenericMkSliceLazyCodegen.nestedCount!{GenericMkSliceLazyCodegen.Triple, 3}([{first: 1_u8, second: 2_u16, third: 3_u32}, {first: 4_u8, second: 5_u16, third: 6_u32}, {first: 7_u8, second: 8_u16, third: 9_u32}]) == 9
-const DirectArrayOk  = #run GenericMkSliceLazyCodegen.directCount!{[2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 2
-const NestedArrayOk  = #run GenericMkSliceLazyCodegen.nestedCount!{[2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 6
+const DirectArrayOk  = #run GenericMkSliceLazyCodegen.directCount!{#type [2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 2
+const NestedArrayOk  = #run GenericMkSliceLazyCodegen.nestedCount!{#type [2]u8, 2}([[1_u8, 2_u8], [3_u8, 4_u8]]) == 6
 const SuiteOk        = #run GenericMkSliceLazyCodegen.runSuite()
 
 #test

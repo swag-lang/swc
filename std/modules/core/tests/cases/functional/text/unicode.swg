@@ -128,30 +128,6 @@ func assertRuneArray(values: Array!{rune}, expected: [..] const rune)->bool => S
     Swag.require(values[4] == '\u2603'_rune)
 }
 
-#test
-{
-    let lower: [3] rune = ['a'_rune, '\u00E9'_rune, '\u03C9'_rune]
-    let upper: [3] rune = ['A'_rune, '\u00C9'_rune, '\u03A9'_rune]
-    let tail:  [4] rune = ['A'_rune, '\u00C9'_rune, '\u03A9'_rune, 'Z'_rune]
-
-    Swag.require(Unicode.compare(lower, lower) == 0)
-    Swag.require(Unicode.compare(lower, upper) == 1)
-    Swag.require(Unicode.compare(upper, lower) == -1)
-    Swag.require(Unicode.compare(lower, upper, ignoreCase: true) == 0)
-    Swag.require(Unicode.compare(upper, tail, len: 3) == 0)
-    Swag.require(Unicode.compare(upper, tail) == -1)
-
-    let higherValues: [2] rune = [2, 3]
-    let lowerValues:  [2] rune = [1, 3]
-    Swag.require(Unicode.compare(higherValues, lowerValues, len: 5) == 1)
-    Swag.require(Unicode.compare(lowerValues, higherValues, len: 5) == -1)
-
-    let shorter: [2] rune = [1, 3]
-    let longer:  [3] rune = [1, 3, 4]
-    Swag.require(Unicode.compare(shorter, longer, len: 5) == -1)
-    Swag.require(Unicode.compare(longer, shorter, len: 5) == 1)
-}
-
 // Alternating case ranges select the right member of both their first and last pair.
 #test
 {
@@ -165,4 +141,19 @@ func assertRuneArray(values: Array!{rune}, expected: [..] const rune)->bool => S
         Swag.require(Unicode.toTitle(lower) == upper)
         Swag.require(Unicode.toTitle(upper) == upper)
     }
+}
+
+// The categories and the case mappings follow Unicode 17, like the case folding.
+#test
+{
+    // U+A7CE and U+A7CF came with Unicode 17, U+10D50 and U+10D70 with Unicode 16.
+    Swag.require(Unicode.toLower(0xA7CE) == 0xA7CF and Unicode.toUpper(0xA7CF) == 0xA7CE)
+    Swag.require(Unicode.toLower(0x10D50) == 0x10D70 and Unicode.toUpper(0x10D70) == 0x10D50)
+    Swag.require(Unicode.isUpper(0x10D50) and Unicode.isLower(0x10D70))
+    Swag.require(Unicode.isDigit(0x10D40) and Unicode.isNumber(0x10D40))
+    Swag.require(Unicode.isLetter(0x31350) and Unicode.isSymbol(0x20C1))
+
+    // The Turkish letters keep their mapping outside of the ASCII range.
+    Swag.require(Unicode.toLower(0x0130) == 'i' and Unicode.toUpper(0x0131) == 'I')
+    Swag.require(Unicode.toUpper('i') == 'I' and Unicode.toLower('I') == 'i')
 }

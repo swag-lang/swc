@@ -800,14 +800,9 @@ private impl Unroller
             {
                 .rename(ref inst, copy)
                 .followSequences(ref inst, i, isLast)
-                if inst.op == .Jump or inst.op == .Branch
+                visitTargets(ref inst)
                 {
-                    inst.a = (place + inst.a - .head) | InLoop
-                }
-
-                if inst.op == .Branch
-                {
-                    inst.b = (place + inst.b - .head) | InLoop
+                    deref target = (place + deref target - .head) | InLoop
                 }
             }
 
@@ -1051,14 +1046,9 @@ private impl Unroller
         for block in .blocks
         {
             let last = ref .insts[block.end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .finalTarget(last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .finalTarget(last.b)
+                deref target = .finalTarget(deref target)
             }
         }
 

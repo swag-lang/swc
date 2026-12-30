@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // A `...` takes what a pointer that cannot write points at, and any other pointer as it is.
 #test
 {

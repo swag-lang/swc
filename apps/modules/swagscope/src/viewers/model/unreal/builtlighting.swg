@@ -690,7 +690,7 @@ private func reorientCube(side: u32, pixels: [..] const u8)->Prism.ReflectionCub
         try checkCancellation()
         let stride = cast(u64, edge) * edge * 8
         let last   = edge - 1
-        for face in 6
+        for face in 6_u32
         {
             let source = start + stride * SourceFaces[face]
             let target = start + stride * face

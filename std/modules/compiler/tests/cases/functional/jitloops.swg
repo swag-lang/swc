@@ -40,9 +40,7 @@ private func buildLoop(module: *IrModule, stride: s64, body: func||(b: *IrWriter
 // Returns whether the machine code of the loop works on vectors.
 private func isVectorized(module: *const IrModule)->bool
 {
-    var body: X64.Body
-    body.build(module, 0)
-    return body.vectorLoops.count != 0
+    return countVectorLoops(module) != 0
 }
 
 // A masked count can put every turn below the minimum for a wide dot product.
@@ -134,7 +132,7 @@ private func isVectorized(module: *const IrModule)->bool
         {
             var out: [68] s64
             cast(Loop, program.address(0))(ref out, ref input, ref input, count)
-            for i in 68
+            for i in 68_u32
             {
                 Swag.require(out[i] == (i < count ? input[i] >> cast(u32, shift) : 0))
             }
@@ -612,7 +610,7 @@ private func isVectorized(module: *const IrModule)->bool
         {
             var out: [68] u64
             cast(Loop, program.address(0))(ref out, ref a, ref b, count)
-            for i in 68
+            for i in 68_u32
             {
                 let x = mode == 2 ? a[i] & 0xFFFF_FFFF : a[i]
                 let y = mode == 1 ? x : mode == 3 ? b[i] & 0xFFFF_FFFF : b[i]
@@ -1110,7 +1108,7 @@ private func isVectorized(module: *const IrModule)->bool
         let run     = cast(Loop, program.address(0))
         for count in [31_u64, 32, 63, 64, 65, 129]
         {
-            for start in 76
+            for start in 76_u32
             {
                 var found, wanted: [208] u8
                 for i in wanted.count
@@ -1193,7 +1191,7 @@ private func isVectorized(module: *const IrModule)->bool
             var bytes: [65] u8
             run(ref bytes, ref bytes, ref bytes, n)
             Swag.require(bytes[64] == (n == 0 ? 1 : 64))
-            for i in 64
+            for i in 64_u32
             {
                 Swag.require(bytes[i] == (n != 0 and (not moves or i >= n) ? 1 : 0))
             }

@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 const Libc: [1] NativeImport = [{library: "libc.so.6"}]
 
 // Builds a program with constants, variables, zeros and one import.

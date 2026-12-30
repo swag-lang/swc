@@ -62,6 +62,7 @@ enum DiagnosticId: u16
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
     ParserErrForMissingBinding
+    ParserErrParallelRangeOr
     ParserErrHashIfSpelling
     ParserErrAngleGeneric
     ParserErrInfixCastSpelling
@@ -77,6 +78,7 @@ enum DiagnosticId: u16
     ParserErrConstParameter
     ParserErrRangeSpelling
     ParserErrReturnTypeNeedsArrow
+    ParserErrReturnFunctionNeedsParentheses
     ParserErrSpacedPostfix
     ParserErrNumericDotNeedsMember
     ParserErrScopeSpelling
@@ -104,6 +106,7 @@ enum DiagnosticId: u16
     ParserErrGroupedParameterDefault
     ParserErrEmptyVarDecl
     ParserErrRawNeedsString
+    ParserErrCodeNeedsBody
     ParserErrInjectInstructionDone
     ParserErrInjectInvalidInstruction
     ParserErrDuplicateModifier
@@ -731,6 +734,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
     {.ParserErrForMissingBinding,                  "parser_err_for_missing_binding",                   .Error,   "an iteration needs a binding before 'in'; [help] write 'for _ in' when the body does not use a binding"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
+    {.ParserErrParallelRangeOr,                     "parser_err_parallel_range_or",                        .Error,   "bitwise OR after a capture initializer needs an explicit range; [help] parenthesize the OR in the capture or the range, or write '_ in' before a range that uses OR"},
     {.ParserErrHashIfSpelling,                     "parser_err_hash_if_spelling",                         .Error,   "'#if' does not start a compile-time branch; [help] write '#static if'"},
     {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},
     {.ParserErrInfixCastSpelling,                  "parser_err_infix_cast_spelling",                      .Error,   "'as' does not convert an expression; [help] write 'cast(Type, value)'"},
@@ -746,6 +750,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' cannot precede a parameter name; [help] write 'name: Type' and qualify the type where needed"},
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
+    {.ParserErrReturnFunctionNeedsParentheses,      "parser_err_return_function_needs_parentheses",      .Error,   "a returned function type needs parentheses"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
     {.ParserErrNumericDotNeedsMember,              "parser_err_numeric_dot_needs_member",               .Error,   "'.' after an integer has no member name; [help] add a member name, or write '.0' to make a floating-point literal"},
     {.ParserErrScopeSpelling,                      "parser_err_scope_spelling",                          .Error,   "a qualified name needs '.' between its parts; [help] replace '::' with '.'"},
@@ -776,6 +781,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrEmptyVarDecl,                       "parser_err_empty_var_decl",                         .Error,   "expected a type annotation or initializer after declaration name '{tok}'; found {next-tok-fam} '{next-tok}'; [help] add ': <type>' or '= <value>' after the declaration name"},
     {.ParserErrEmptyVarDecl,                       "parser_err_empty_var_decl",                         .Error,   "expected a type annotation or initializer after declaration name '{tok}'; [help] add ': <type>' or '= <value>' after the declaration name"},
     {.ParserErrRawNeedsString,                     "parser_err_raw_needs_string",                       .Error,   "'#raw' applies to a string literal; found {tok-fam} '{tok}'; [help] write '#raw \"...\"', or '#raw \"\"\"...\"\"\"' when the text contains a quote"},
+    {.ParserErrCodeNeedsBody,                       "parser_err_code_needs_body",                         .Error,   "'#code' needs a '{ ... }' block or a '=>' expression"},
     {.ParserErrInjectInstructionDone,              "parser_err_inject_instruction_done",                .Error,   "replacement instruction '{sym}' is already defined; [help] each instruction can be replaced at most once"},
     {.ParserErrInjectInstructionDone,              "parser_err_inject_instruction_done",                .Error,   "replacement instruction '{tok}' is already defined; [help] each instruction can be replaced at most once"},
     {.ParserErrInjectInvalidInstruction,           "parser_err_inject_invalid_instruction",             .Error,   "'#inject' cannot replace instruction '{tok}'; [help] only 'break' and 'continue' can be replaced"},

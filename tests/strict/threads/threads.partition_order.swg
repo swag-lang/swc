@@ -147,7 +147,7 @@ func blocksThroughATable(order: [..] const u64)
     let parts = expect Swag.Partition.from(order)
     parallel for |ref values, const parts| index in parts.count()
     {
-        for k in 4
+        for k in 4_u32
         {
             values[parts[index] * 4 + k] = cast(u32, k)
         }

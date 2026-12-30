@@ -333,8 +333,7 @@ private impl PlaceReuser
             .indexed[key.index] |= 1_u64 << cast(u32, .keys.count)
         }
 
-        .keys.add(key)
-        return cast(u32, .keys.count) - 1
+        return addIndexed(ref .keys, key)
     }
 
     // Splits an address in the address of a variable, if there is one, a value and a constant.

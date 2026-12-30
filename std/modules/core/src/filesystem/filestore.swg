@@ -35,8 +35,7 @@ const PropertyBoolean  = 5_u8
 private func storeId(text: string)->Guid128 => expect Guid128.parse(text)
 
 // Identifies a reference stored inside one item payload.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0101"),
-  Serialization.Version(1)]
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0101"), Serialization.Version(1)]
 struct Reference
 {
     public
@@ -44,9 +43,9 @@ struct Reference
         #[Serialization.TagBinFieldId(1)]
         targetId: Guid128     // GUID of the referenced item.
         #[Serialization.TagBinFieldId(2)]
-        chunkId: Guid128     // Payload chunk that contains the reference.
+        chunkId: Guid128      // Payload chunk that contains the reference.
         #[Serialization.TagBinFieldId(3)]
-        byteOffset: u64     // Byte offset of the GUID field within the uncompressed payload.
+        byteOffset: u64       // Byte offset of the GUID field within the uncompressed payload.
     }
 
     private
@@ -61,48 +60,46 @@ struct Reference
 }
 
 // Stores the name and searchable metadata shown to users.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0102"),
-  Serialization.Version(2)]
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0102"), Serialization.Version(2)]
 struct UserInfo
 {
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        id: Guid128     // Immutable physical identity of the item.
+        id: Guid128               // Immutable physical identity of the item.
         #[Serialization.TagBinFieldId(2)]
-        name: String     // User-facing name.
+        name: String              // User-facing name.
         #[Serialization.TagBinFieldId(3)]
-        parentId: Guid128     // Parent folder item, or null for the virtual root.
+        parentId: Guid128         // Parent folder item, or null for the virtual root.
         #[Serialization.TagBinFieldId(4)]
-        tags: Array!{String}     // Search terms attached to this item.
+        tags: Array!{String}      // Search terms attached to this item.
         #[Serialization.TagBinFieldId(5)]
         indexData: Array!{u8}     // Type-specific compact data owned by the item format.
         #[Serialization.TagBinFieldId(6)]
         properties: Array!{IndexedProperty}     // Typed values selected for catalogue search.
         #[Serialization.TagBinFieldId(7)]
-        isFolder: bool     // Whether this item represents a virtual folder.
+        isFolder: bool            // Whether this item represents a virtual folder.
     }
 }
 
 // Stores one typed value selected for database-style metadata queries.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0106"),
-  Serialization.Version(1)]
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0106"), Serialization.Version(1)]
 struct IndexedProperty
 {
     public
     {
         #[Serialization.TagBinFieldId(1)]
-        name: String     // Stable property name used by metadata queries.
+        name: String           // Stable property name used by metadata queries.
         #[Serialization.TagBinFieldId(2)]
-        kind: u8     // One of the Property* constants.
+        kind: u8               // One of the Property* constants.
         #[Serialization.TagBinFieldId(3)]
-        textValue: String     // Value used by PropertyText.
+        textValue: String      // Value used by PropertyText.
         #[Serialization.TagBinFieldId(4)]
-        signedValue: s64     // Value used by PropertySigned.
+        signedValue: s64       // Value used by PropertySigned.
         #[Serialization.TagBinFieldId(5)]
         unsignedValue: u64     // Value used by PropertyUnsigned.
         #[Serialization.TagBinFieldId(6)]
-        floatValue: f64     // Value used by PropertyFloat.
+        floatValue: f64        // Value used by PropertyFloat.
         #[Serialization.TagBinFieldId(7)]
         booleanValue: bool     // Value used by PropertyBoolean.
     }
@@ -346,8 +343,7 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
 }
 
 // Describes an item summary stored in the catalogue.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0103"),
-  Serialization.Version(1)]
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0103"), Serialization.Version(1)]
 struct CatalogEntry
 {
     public
@@ -939,9 +935,9 @@ impl Reader
 
 private func patchReferenceSlot(path: string,
                                 referenceChunkId: Guid128,
-                                reference: *const Reference,
-                                targetId: Guid128,
-                                removed: bool = false) fail
+                                reference:        *const Reference,
+                                targetId:         Guid128,
+                                removed:          bool = false) fail
 {
     if reference.slotIndex == Swag.U64.Max or reference.slotSequence == Swag.U64.Max
     {

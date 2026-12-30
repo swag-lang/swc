@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // C calls a Swag function that takes or returns a structure through an entry, which receives it in registers. These
 // functions are called by their address, from each engine and while the compiler runs.
 #test

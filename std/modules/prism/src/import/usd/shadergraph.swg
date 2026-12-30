@@ -787,7 +787,7 @@ private func constantSignal(property: *const Property, numbers: Array!{f64})->Si
     }
 
     var result = Signal{offset: [0, 0, 0, 1], isAuthored: true}
-    for i in 4 where count == 1 or i < count
+    for i in 4_u32 where count == 1 or i < count
     {
         let number = numbers[count == 1 ? 0 : i]
         result.offset[i] = Math.isFinite(number) ? cast(f32, number) : 0

@@ -222,7 +222,7 @@ private func layeredImage(width, height: s32, color: Vector3, bottom: *const Pix
                 mixed[2] = Math.lerp(mixed[2], cast(f32, texel.b), cover)
             }
 
-            for channel in 3
+            for channel in 3_u32
             {
                 target[cast(u64, column) * 3 + channel] = cast(u8, Math.round(mixed[channel]))
             }

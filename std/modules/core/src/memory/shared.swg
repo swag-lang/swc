@@ -37,6 +37,7 @@ impl Shared
         {
             storage.value = #move value
         }
+
         return {storage}
     }
 

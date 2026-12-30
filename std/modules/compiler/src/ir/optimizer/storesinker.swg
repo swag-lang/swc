@@ -138,7 +138,7 @@ private impl StoreSinker
                 }
                 else if traits & (.Effect | .LoadsMemory) and not (traits & .Ends) and inst.op != .Prefetch
                 {
-                    .close(graph, loop)
+                    graph.closeAround(ref .isClosed, loop)
                 }
             }
         }
@@ -152,7 +152,7 @@ private impl StoreSinker
         {
             if .sizes[i] > MaxSize
             {
-                .close(graph, i)
+                graph.closeAround(ref .isClosed, i)
             }
 
             let parent = graph.loops[i].parent
@@ -169,17 +169,6 @@ private impl StoreSinker
         }
 
         return true
-    }
-
-    // States that `loop` and the ones around it stay as they are.
-    mtd close(graph: *const FlowGraph, loop: u32)
-    {
-        var at = loop
-        while at != NoValue and not .isClosed[at]
-        {
-            .isClosed[at] = true
-            at = graph.loops[at].parent
-        }
     }
 
     // Finds the places that `loop` only writes, and where it ends.
@@ -399,14 +388,9 @@ private impl StoreSinker
             }
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, cast(u32, i), last.b)
+                deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})

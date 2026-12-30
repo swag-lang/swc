@@ -576,14 +576,16 @@ namespace Simd
     // Every interval must have positive width.
     func wrap(value, minimum, maximum: Simd.F32x8)->Simd.F32x8
     {
-        let width = maximum - minimum
-        return value - floor((value - minimum) / width) * width
+        let width   = maximum - minimum
+        let wrapped = value - floor((value - minimum) / width) * width
+        return Simd.select((wrapped < minimum) | (wrapped >= maximum), minimum, wrapped)
     }
 
     func wrap(value, minimum, maximum: Simd.F64x4)->Simd.F64x4
     {
-        let width = maximum - minimum
-        return value - floor((value - minimum) / width) * width
+        let width   = maximum - minimum
+        let wrapped = value - floor((value - minimum) / width) * width
+        return Simd.select((wrapped < minimum) | (wrapped >= maximum), minimum, wrapped)
     }
 
     // Returns the signed shortest turn between matching angles, per lane, in [-π, π).

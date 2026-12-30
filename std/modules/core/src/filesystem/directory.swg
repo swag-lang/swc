@@ -139,7 +139,8 @@ func delete(dirName: string, recurse = false) fail
 }
 
 // Returns the entries of `dirName` selected by `options`, or an empty array when `dirName` is null.
-// A missing directory or a native enumeration failure reports an error.
+// A missing directory or a native enumeration failure reports an error. An entry or a subdirectory that another
+// program deletes meanwhile is left out.
 //
 // When both `matchExtension` and `matchFileName` are set, an entry matching either one is kept.
 func enumerate(dirName: maybe string, options: EnumerationOptions)->Array!{File.FileInfo} fail
@@ -157,6 +158,7 @@ func enumerate(dirName: maybe string, options: EnumerationOptions)->Array!{File.
 
     var stack: Array!{String}
     stack.add(dirName)
+    var isRoot = true
     while not stack.isEmpty()
     {
         var toScan = stack.popBack()
@@ -165,7 +167,17 @@ func enumerate(dirName: maybe string, options: EnumerationOptions)->Array!{File.
             toScan += Path.DirectorySeparator
         }
 
-        var entries = try enumerateOneNative(toScan)
+        var entries = catch enumerateOneNative(toScan) as error
+        {
+            if not isRoot and error is Errors.FileNotFoundError
+            {
+                continue
+            }
+
+            fail error
+        }
+
+        isRoot = false
         for ref entry in entries
         {
             let fileName = Path.fileName(entry.fullName) orelse ""

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Lays out the fields of structs and unions.
 

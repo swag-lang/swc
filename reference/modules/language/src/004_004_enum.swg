@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -187,7 +188,7 @@ Enums can store array constants.
 #test
 {
     enum Value: [2] const s32 { A = [1, 2], B = [10, 20] }
-    #assert(#typeof(Value).rawType == [2] const s32)
+    #assert(#typeof(Value).rawType == #type [2] const s32)
 }
 
 /**

@@ -109,17 +109,9 @@ private impl IndexSimplifier
         }
     }
 
-    // Returns the only instruction that computes `value`, or null.
-    internal mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
-        where result from function
-    {
-        let at = .definitions!.at[value]
-        return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
-    }
-
     internal mtd isConstant(function: *IrFunction, value: u32, bits: *u64)->bool
     {
-        let def = .definitionOf(function, value)
+        let def = .definitions!.instructionOf(function, value)
         if not def or def.op != .Const
         {
             return false
@@ -129,19 +121,9 @@ private impl IndexSimplifier
         return true
     }
 
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = cast(u32, function.values.count)
-        function.values.add(inst.type)
-        deref append(ref .code) = inst
-        .code.backPtr().dst     = value
-        return value
-    }
-
     mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
     {
-        return .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: bits})
+        return function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: bits})
     }
 
     // Calls `stmt` for every instruction, to write what replaces it in `code`.
@@ -184,7 +166,7 @@ private impl IndexSimplifier
             return Swag.min(limit, .mostOfCounter(function, graph, value, steps - 1))
         }
 
-        let def = .definitionOf(function, value)
+        let def = .definitions.instructionOf(function, value)
         if not def
         {
             return limit
@@ -281,7 +263,7 @@ private impl IndexSimplifier
             return least
         }
 
-        let def = .definitionOf(function, value)
+        let def = .definitions.instructionOf(function, value)
         return def ? .multipleOfResult(function, def, variable, steps - 1) : 1
     }
 
@@ -399,7 +381,7 @@ private impl IndexSimplifier
         if sum.op == .Copy
         {
             sumAt = .definitions!.at[sum.a]
-            let def = .definitionOf(function, sum.a)
+            let def = .definitions.instructionOf(function, sum.a)
             if not def
             {
                 return Unbounded
@@ -416,14 +398,14 @@ private impl IndexSimplifier
         }
 
         // The test that ends the loop comes after, on the new value, by either of its names.
-        let test = .definitionOf(function, last.dst)
+        let test = .definitions!.instructionOf(function, last.dst)
         var growth: u64
         if (sum.op != .Add and (sum.op != .Shl or sum.type != .I64)) or
            sum.a != value or
            not .isConstant(function, sum.b, ref growth) or
            not test or
-           .definitions!.block[last.dst] != step.block or
-           .definitions!.at[last.dst] < step.at or
+           .definitions.block[last.dst] != step.block or
+           .definitions.at[last.dst] < step.at or
            (test.a != value and test.a != sum.dst) or
            test.type != function.values[value]
         {
@@ -504,13 +486,13 @@ private impl IndexSimplifier
         }
 
         // Such a sum did not wrap. A variable could have changed since.
-        let sum = .definitionOf(function, inst.a)
+        let sum = .definitions!.instructionOf(function, inst.a)
         if isStrict and
            sum and
            sum.op == .Add and
            sum.type == .I64 and
            mostA < top and
-           not .definitions!.isVariable[inst.b] and
+           not .definitions.isVariable[inst.b] and
            (sum.a == inst.b or sum.b == inst.b)
         {
             return 0
@@ -633,7 +615,7 @@ private impl IndexSimplifier
                     let a    = .widen(function, inst.a, inst.position)
                     let less = .decreaseOf(function, ref inst)
                     let b    = less ? .constant(function, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
-                    .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position})
+                    .wide[inst.dst] = function.compute(ref .code, IrInst{inst.op, .I64, NoValue, a, b, inst.position})
                     found = true
                 }
             }
@@ -660,7 +642,7 @@ private impl IndexSimplifier
         }
 
         let known = .wide[value]
-        return known != NoValue ? known : .emit(function, IrInst{.ExtendU, .I64, NoValue, value, NoValue, position})
+        return known != NoValue ? known : function.compute(ref .code, IrInst{.ExtendU, .I64, NoValue, value, NoValue, position})
     }
 }
 
@@ -744,7 +726,7 @@ private impl IndexSimplifier
             let inst = ref function.code[.writers[writer].at]
             if inst.op == .Copy
             {
-                let def = .definitionOf(function, inst.a)
+                let def = .definitions!.instructionOf(function, inst.a)
                 if def and def.op == .Add and def.a == value
                 {
                     return inst.a
@@ -780,7 +762,7 @@ private impl IndexSimplifier
                 {
                     if .wideOf(deref operand) != NoValue
                     {
-                        deref operand = .emit(function, IrInst{.Truncate, .I32, NoValue, .wide[deref operand], NoValue, inst.position})
+                        deref operand = function.compute(ref .code, IrInst{.Truncate, .I32, NoValue, .wide[deref operand], NoValue, inst.position})
                     }
                 }
             }
@@ -849,7 +831,7 @@ private impl IndexSimplifier
         // Both forms of the counter are the same, since it is not negative when a signed test reads it.
         let extension = inst.op == .LtS or inst.op == .LeS ? IrOp.ExtendS : IrOp.ExtendU
         inst.a    = .wide[inst.a]
-        inst.b    = .emit(function, IrInst{extension, .I64, NoValue, inst.b, NoValue, inst.position})
+        inst.b    = function.compute(ref .code, IrInst{extension, .I64, NoValue, inst.b, NoValue, inst.position})
         inst.type = .I64
         return true
     }
@@ -1037,7 +1019,7 @@ private impl IndexSimplifier
         for term in .terms
         {
             let part = .scale(function, term, position)
-            sum = sum == NoValue ? part : .emit(function, IrInst{.Add, .I64, NoValue, sum, part, position})
+            sum = sum == NoValue ? part : function.compute(ref .code, IrInst{.Add, .I64, NoValue, sum, part, position})
         }
 
         if not offset
@@ -1046,17 +1028,17 @@ private impl IndexSimplifier
         }
 
         let last = .constant(function, offset, position)
-        return .emit(function, IrInst{.Add, .I64, NoValue, sum, last, position})
+        return function.compute(ref .code, IrInst{.Add, .I64, NoValue, sum, last, position})
     }
 
     // Returns whether the address of access `at` already adds one part that changes to all the others.
     mtd isSeparate(function: *IrFunction, graph: *const FlowGraph, at, loop: u32)->bool
     {
         var bits: u64
-        var def = .definitionOf(function, function.code[at].a)
+        var def = .definitions!.instructionOf(function, function.code[at].a)
         if def and def.op == .Add and .isConstant(function, def.b, ref bits)
         {
-            def = .definitionOf(function, def.a)
+            def = .definitions.instructionOf(function, def.a)
         }
 
         if not def or def.op != .Add
@@ -1121,7 +1103,7 @@ private impl IndexSimplifier
 
         let isShift = isPowerOfTwo(term.factor)
         let factor  = .constant(function, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
-        return .emit(function, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position})
+        return function.compute(ref .code, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position})
     }
 
     // Finds in `terms`, and in `offset` for its constant part, what the address of access `at` adds up.
@@ -1136,7 +1118,7 @@ private impl IndexSimplifier
     // Adds the parts of `value * factor` to `terms`, and its constant part to `offset`. Access `at` reads them.
     mtd collect(function: *IrFunction, value: u32, factor: u64, steps: u32, offset: *u64, at: u32)->bool
     {
-        let def = .definitionOf(function, value)
+        let def = .definitions!.instructionOf(function, value)
         if def and steps and def.type == .I64
         {
             var bits: u64

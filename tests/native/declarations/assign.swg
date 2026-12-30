@@ -7,8 +7,8 @@
     ptr += 1
     var ptr1: [*] const s32 = cast([*] const s32, ref x)
     ptr1 += 1
-    Swag.require(#typeof(ptr) == [*] s32)
-    Swag.require(#typeof(ptr1) == [*] const s32)
+    Swag.require(#typeof(ptr) == #type [*] s32)
+    Swag.require(#typeof(ptr1) == #type [*] const s32)
 }
 
 enum R { A, B }

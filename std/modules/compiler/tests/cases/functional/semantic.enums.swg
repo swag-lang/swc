@@ -562,7 +562,7 @@
             enum E { A, B }
             const N = 3
             #main { #assert(#typeof(E.count) == s32 and #typeof("ab".count) == s32)
-             for x in E.count { #assert(#typeof(x) == u32)
+             for x in E.count { #assert(#typeof(x) == s32)
               Swag.print(x) }
              for x in N { #assert(#typeof(x) == s32)
               Swag.print(-x) } }

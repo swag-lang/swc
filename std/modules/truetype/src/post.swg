@@ -166,7 +166,7 @@ func parsePostGlyphNames(table: FontTable, glyphCount, format: u32)->GlyphNames 
                     }
                 }
 
-                for lane in 4
+                for lane in 4_u32
                 {
                     offsets[checked + lane] = cast(u32, offset)
                     offset += cast(u64, postTable[offset]) + 1

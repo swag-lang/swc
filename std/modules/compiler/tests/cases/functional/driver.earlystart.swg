@@ -20,7 +20,7 @@ const Library = """
     func grow(x: s32)->s32 { g_Total += x
         return g_Total }
     func keep(x: s32) { g_Text.value = x }
-    func chosen(isTwice: bool)->func(s32)->s32 => isTwice ? ref twice : ref grow
+    func chosen(isTwice: bool)->(func(s32)->s32) => isTwice ? ref twice : ref grow
     func largest!{T}(a, b: T)->T => a > b ? a : b
     interface IShape { mtd area()->s32 }
     struct Square { public size: s32 }

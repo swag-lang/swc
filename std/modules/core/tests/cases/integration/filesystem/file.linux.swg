@@ -70,6 +70,7 @@
         {
             flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
         }
+
         Swag.require(flags >= 0 and (flags & Linux.FD_CLOEXEC) != 0)
         var collision: Swag.Error
         discard catch File.open(path, .CreateNew, .Write, .Zero) into collision
@@ -109,6 +110,7 @@
         {
             flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
         }
+
         Swag.require(flags >= 0 and (flags & Linux.FD_CLOEXEC) == 0)
         let size = expect stream.size()
         Swag.require(size == 0)
@@ -200,6 +202,7 @@
     {
         Swag.require(Linux.mkdtemp(root.storage()) == root.buffer)
     }
+
     let folder = Path.combine(root, "restricted")
     let file   = Path.combine(root, "saved.txt")
     let child  = Path.combine(folder, "child.txt")
@@ -209,10 +212,12 @@
         {
             discard Linux.chmod(folder.storage(), 0x1C0)
         }
+
         #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
         {
             discard Linux.chmod(file.storage(), 0x180)
         }
+
         expect Directory.delete(root, recurse: true)
     }
 
@@ -225,6 +230,7 @@
     {
         Swag.require(Linux.chmod(file.storage(), 0) == 0)
     }
+
     var bytes: [5]u8
     Swag.require(expect held.readExact(bytes) and cast(string, bytes) == "saved")
     held.close()
@@ -238,6 +244,7 @@
     {
         Swag.require(Linux.chmod(file.storage(), 0x100) == 0)
     }
+
     var deniedWrite: Swag.Error
     discard catch File.open(file.toString(), .Create, .Write, .Zero) into deniedWrite
     let writeError = assume cast(*const Swag.SystemError, deniedWrite.value())
@@ -249,6 +256,7 @@
     {
         Swag.require(Linux.chmod(folder.storage(), 0x140) == 0)
     }
+
     var deniedCreate: Swag.Error
     discard catch File.open(Path.combine(folder, "new.txt").toString(), .CreateNew, .Write, .Zero) into deniedCreate
     let createError = assume cast(*const Swag.SystemError, deniedCreate.value())
@@ -259,6 +267,7 @@
     {
         Swag.require(Linux.chmod(folder.storage(), 0) == 0)
     }
+
     var deniedTraverse: Swag.Error
     discard catch File.openRead(child.toString()) into deniedTraverse
     let traverseError = assume cast(*const Swag.SystemError, deniedTraverse.value())

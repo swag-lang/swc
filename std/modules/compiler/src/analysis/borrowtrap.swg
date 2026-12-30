@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Holds an address that a parameter gives, and that is in the memory of the caller when a check of the function fails.
 struct TrappedWord
 {

@@ -17,9 +17,9 @@ struct Transform2
         #[Swag.Offset("m11")]
         m: [2, 2] f32     // Linear part as an array indexed by row, then column
         #[Swag.Offset("m31")]
-        tx: f32     // Translation along the X axis, stored in m31
+        tx: f32           // Translation along the X axis, stored in m31
         #[Swag.Offset("m32")]
-        ty: f32     // Translation along the Y axis, stored in m32
+        ty: f32           // Translation along the Y axis, stored in m32
     }
 }
 

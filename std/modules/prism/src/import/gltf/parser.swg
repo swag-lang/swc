@@ -110,9 +110,9 @@ struct Parser
     decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
     bufferFileSizes:   HashTable!{u32, u64}      // Size of each buffer file looked at for deferral.
     storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
-    buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
+    buffers:           Array!{#type [..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
     bufferLoaded:      Array!{bool}
-    views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
+    views:             Array!{#type [..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
     viewLoaded:        Array!{bool}
     accessorStorage:   Array!{u64}     // One more than the index in `storage` of an accessor built by the importer, else 0.
     accessorRead:      Array!{bool}    // Accessors whose bytes in `storage` were already handed out.

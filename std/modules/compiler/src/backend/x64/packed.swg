@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Tells how to write an operation on vectors that is one instruction: `t = a op b`.
 struct PackedForm
 {

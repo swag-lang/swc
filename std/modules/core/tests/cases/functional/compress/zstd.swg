@@ -153,7 +153,7 @@ func fillLetters(output: [..] u8)
         random ^= random << 13
         random ^= random >> 17
         random ^= random << 5
-        for byte in 4
+        for byte in 4_u32
         {
             input[start + Prefix.count + byte] = Math.byteAt(random, byte)
         }
@@ -258,6 +258,7 @@ func fillLetters(output: [..] u8)
     {
         parallelBacking = ref parallelAllocator
     }
+
     Memory.withAllocator(parallelBacking)
     {
         let packedFrames = Zstd.compressParallel(bytes, .Balanced)
@@ -311,6 +312,7 @@ func fillLetters(output: [..] u8)
     {
         allocator = ref scratch
     }
+
     Memory.withAllocator(allocator)
     {
         let fallback = Zstd.compressParallel(bytes, .Balanced)
@@ -587,7 +589,7 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         let tail    = size - segment * 3
         var streams: Array!{u8}
         streams.resize(6)
-        for stream in 3
+        for stream in 3_u32
         {
             let start = streams.count
             writePairedLiteralStream(ref streams, stream * segment, segment)

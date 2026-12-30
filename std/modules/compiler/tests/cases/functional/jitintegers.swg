@@ -1,8 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
-using Core
-
 const Types: [4] IrType = [.I8, .I16, .I32, .I64]
 
 const BinaryOps: [13] IrOp = [

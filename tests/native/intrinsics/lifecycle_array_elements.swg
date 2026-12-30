@@ -164,7 +164,7 @@ func initArrays!{T}(values: [*] T, count: u64)
         }
     }
 
-    initArrays!{[3] u32}(ref values[0], 2)
+    initArrays!{#type [3] u32}(ref values[0], 2)
     for i in 2
     {
         for j in 3
@@ -174,6 +174,6 @@ func initArrays!{T}(values: [*] T, count: u64)
     }
 
     var single = [1_u32, 2, 3]
-    initArrays!{[3] u32}(ref single, 1)
+    initArrays!{#type [3] u32}(ref single, 1)
     Swag.require(single[0] == 0 and single[1] == 0 and single[2] == 0)
 }

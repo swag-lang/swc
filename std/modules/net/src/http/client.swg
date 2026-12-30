@@ -68,12 +68,12 @@ func post(host: string, port: u16, path: string, secure = true, options: PostOpt
 
 // Sends one validated request, and decodes its body when the options ask for it.
 internal func transfer(session: maybe *NativeSession,
-                       host: string,
-                       port: u16,
-                       path: string,
-                       secure: bool,
-                       method: Method,
-                       options: RequestOptions,
+                       host:          string,
+                       port:          u16,
+                       path:          string,
+                       secure:        bool,
+                       method:        Method,
+                       options:       RequestOptions,
                        followsBySelf: bool)->Response fail
 {
     if options.cancellation and options.cancellation.isCancelled()
@@ -135,12 +135,7 @@ internal func validateHttpRequest(host: string, port: u16, path: string, options
             fail Errors.BadParameterError{}
         }
 
-        // A redirect could carry these values to another origin.
-        if followsRedirects and
-           (isSameName(header.name, "host") or
-            isSameName(header.name, "authorization") or
-            isSameName(header.name, "cookie") or
-            isSameName(header.name, "proxy-authorization"))
+        if followsRedirects and isOriginBound(header.name)
         {
             fail Errors.BadParameterError{}
         }

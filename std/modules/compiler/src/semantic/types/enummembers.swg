@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 impl TypeTable
 {
     // Number of values from which an enum finds them by name in a table.

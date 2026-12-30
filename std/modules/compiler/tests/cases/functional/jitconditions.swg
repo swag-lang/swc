@@ -16,16 +16,14 @@ struct ConditionWriter
 
 impl ConditionWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd variable()->IrValue => .values[.next(4)]
+    mtd variable()->IrValue => .values[.dice.below(4)]
 
     mtd operand()->IrValue
     {
-        switch .next(4)
+        switch .dice.below(4)
         {
-        case 0:  return .b.constant(.type, cast(u64, .next(3)))
-        case 1:  return .b.load(.type, .memory, cast(u64, .next(3)) * 8)
+        case 0:  return .b.constant(.type, cast(u64, .dice.below(3)))
+        case 1:  return .b.load(.type, .memory, cast(u64, .dice.below(3)) * 8)
         default: return .variable()
         }
     }
@@ -34,39 +32,39 @@ impl ConditionWriter
     {
         const Ops:    [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
         const Floats: [4] IrOp = [.EqF, .NeF, .LtF, .LeF]
-        if .next(4) == 0
+        if .dice.below(4) == 0
         {
             // Tests bits, or one bit against itself.
-            let bits  = .next(2) ? .b.constant(.type, 1_u64 << .next(9)) : .operand()
+            let bits  = .dice.below(2) ? .b.constant(.type, 1_u64 << .dice.below(9)) : .operand()
             let part  = .b.binary(.And, .type, .operand(), bits)
-            let other = .next(3) ? .b.constant(.type, 0) : bits
-            .truths.add(.b.compare(.next(2) ? .Eq : .Ne, .type, part, other))
+            let other = .dice.below(3) ? .b.constant(.type, 0) : bits
+            .truths.add(.b.compare(.dice.below(2) ? .Eq : .Ne, .type, part, other))
             return
         }
 
         // A truth value can have another content from there on.
-        if .truths.count and .next(5) == 0
+        if .truths.count and .dice.below(5) == 0
         {
-            .b.raw(Ops[.next(6)], .type, .truths[.next(cast(u32, .truths.count))], .operand(), .operand(), 0)
+            .b.raw(Ops[.dice.below(6)], .type, .truths[.dice.below(cast(u32, .truths.count))], .operand(), .operand(), 0)
             return
         }
 
-        if .next(6)
+        if .dice.below(6)
         {
-            .truths.add(.b.compare(Ops[.next(6)], .type, .operand(), .operand()))
+            .truths.add(.b.compare(Ops[.dice.below(6)], .type, .operand(), .operand()))
             return
         }
 
         let a = .b.emit(.IntToFloatS, .F64, .F64, .variable())
         let c = .b.emit(.IntToFloatS, .F64, .F64, .variable())
-        let x = .next(2) ? .b.binary(.DivF, .F64, a, c) : a
-        .truths.add(.b.compare(Floats[.next(4)], .F64, x, c))
+        let x = .dice.below(2) ? .b.binary(.DivF, .F64, a, c) : a
+        .truths.add(.b.compare(Floats[.dice.below(4)], .F64, x, c))
     }
 
     mtd statement()
     {
-        let truth = .truths[.next(cast(u32, .truths.count))]
-        switch .next(12)
+        let truth = .truths[.dice.below(cast(u32, .truths.count))]
+        switch .dice.below(12)
         {
         case 0:
             .compare()
@@ -75,10 +73,10 @@ impl ConditionWriter
             .b.copy(.variable(), .b.binary(.Add, .type, .variable(), .variable()))
 
         case 2:
-            .b.store(.type, .memory, .variable(), cast(u64, .next(3)) * 8)
+            .b.store(.type, .memory, .variable(), cast(u64, .dice.below(3)) * 8)
 
         case 3:
-            if .next(2)
+            if .dice.below(2)
             {
                 .b.copy(.variable(), .variable())
                 return
@@ -87,31 +85,31 @@ impl ConditionWriter
             // The machine cuts the count by itself, for the widths it has.
             const Shifts: [3] IrOp = [.Shl, .ShrS, .ShrU]
             let limit = .b.constant(.type, .type == .I64 ? 63 : .type == .I32 ? 31 : 7)
-            .b.copy(.variable(), .b.binary(Shifts[.next(3)], .type, .operand(), .b.binary(.And, .type, .variable(), limit)))
+            .b.copy(.variable(), .b.binary(Shifts[.dice.below(3)], .type, .operand(), .b.binary(.And, .type, .variable(), limit)))
 
         case 6:
 
             // The bit tested is often the last one that the shift throws away.
             let source = .variable()
-            let amount = 1 + .next(4)
-            let bit    = .b.constant(.type, 1_u64 << (amount - .next(5) / 4))
-            let half   = .b.constant(.type, .next(4) ? cast(u64, amount) : 2)
-            let isOdd  = .b.compare(.next(2) ? .Eq : .Ne, .type, .b.binary(.And, .type, source, .b.binary(.ShrU, .type, bit, .b.constant(.type, 1))), .b.constant(.type, 0))
-            if .next(4) == 0
+            let amount = 1 + .dice.below(4)
+            let bit    = .b.constant(.type, 1_u64 << (amount - .dice.below(5) / 4))
+            let half   = .b.constant(.type, .dice.below(4) ? cast(u64, amount) : 2)
+            let isOdd  = .b.compare(.dice.below(2) ? .Eq : .Ne, .type, .b.binary(.And, .type, source, .b.binary(.ShrU, .type, bit, .b.constant(.type, 1))), .b.constant(.type, 0))
+            if .dice.below(4) == 0
             {
                 .b.copy(source, .variable())
             }
 
-            let shifted = .b.binary(.next(2) ? .ShrU : .ShrS, .type, source, half)
-            .b.raw(.Select, .type, .next(2) ? source : .variable(), shifted, .variable(), cast(u64, isOdd))
+            let shifted = .b.binary(.dice.below(2) ? .ShrU : .ShrS, .type, source, half)
+            .b.raw(.Select, .type, .dice.below(2) ? source : .variable(), shifted, .variable(), cast(u64, isOdd))
 
         case 4:
-            if .next(3) == 0
+            if .dice.below(3) == 0
             {
-                .b.copy(.truths[.next(cast(u32, .truths.count))], truth)
+                .b.copy(.truths[.dice.below(cast(u32, .truths.count))], truth)
             }
 
-            if .type != .I8 and .next(2)
+            if .type != .I8 and .dice.below(2)
             {
                 .b.copy(.variable(), .b.emit(.ExtendU, .type, .type, truth))
             }
@@ -131,7 +129,7 @@ impl ConditionWriter
 
         default:
             let target = .variable()
-            .b.raw(.Select, .type, target, .variable(), .next(3) ? target : .operand(), cast(u64, truth))
+            .b.raw(.Select, .type, target, .variable(), .dice.below(3) ? target : .operand(), cast(u64, truth))
         }
     }
 
@@ -139,7 +137,7 @@ impl ConditionWriter
     {
         const Types: [4] IrType = [.I8, .I16, .I32, .I64]
         .dice = IrDice{seed}
-        .type = Types[.next(4)]
+        .type = Types[.dice.below(4)]
         discard .b.begin("conditions", .I64, [.I64, .I64, .I64, .I64])
         .memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot(24), NoValue)
         for i in 4_u32

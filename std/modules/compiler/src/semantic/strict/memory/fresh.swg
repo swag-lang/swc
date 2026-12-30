@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Variables that show only a constant, or nothing, at the time of an event: this one ends nothing of what they show.
 //
@@ -69,25 +69,20 @@ impl MemoryFresh
     }
 
     // Returns whether a holder shows a constant, or nothing.
-    mtd const isFresh(holder: u64)->bool
-    {
-        if holder >= .numberOf.count or .numberOf[holder] == NoNumber
-        {
-            return false
-        }
-
-        return .numberOf[holder] == OnlyFresh or .now >> .numberOf[holder] & 1 == 0
-    }
+    mtd const isFresh(holder: u64)->bool => .isApart(holder, .now)
 
     // Returns whether a holder shows a constant, a variable of the function, or nothing.
-    mtd const isPlaced(holder: u64)->bool
+    mtd const isPlaced(holder: u64)->bool => .isApart(holder, .far)
+
+    // Returns whether a holder is known, and not among those of `others`, one bit for each number.
+    private mtd const isApart(holder, others: u64)->bool
     {
         if holder >= .numberOf.count or .numberOf[holder] == NoNumber
         {
             return false
         }
 
-        return .numberOf[holder] == OnlyFresh or .far >> .numberOf[holder] & 1 == 0
+        return .numberOf[holder] == OnlyFresh or others >> .numberOf[holder] & 1 == 0
     }
 
     private mtd apply(act: *const FreshAct)

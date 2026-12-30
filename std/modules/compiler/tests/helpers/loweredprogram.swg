@@ -289,7 +289,7 @@ private func foreignFunction(library, name: string)->*const void
 struct RunOutput
 {
     text:    StrConv.StringBuilder     // Stays first: the printing functions receive its address
-    memory:  Array!{[..] u8}
+    memory:  Array!{#type [..] u8}
     running: u64     // Address of the machine code that runs, or zero
 }
 
@@ -413,4 +413,28 @@ private func hostFunction(name: string)->*const void
 
         output.appendFormat("%", decimal)
     }
+}
+
+// Expects each error of `source` to be `ids`, in the order of the source, on a line that ends with `//!`.
+func expectMarkedErrors(source: string, ids: [..] const DiagnosticId, options: LoweringOptions = {}, caller = #callerlocation)
+{
+    var file = SourceFile.fromText("t.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}], options)
+    let text    = file.text()
+    var count: u64
+    for ref item in unit.diagnostics.items where item.severity == .Error
+    {
+        var end = cast(u64, item.start)
+        while end < text.count and text[end] != '\n'
+        {
+            end += 1
+        }
+
+        Swag.require(count < ids.count and item.id == ids[count] and text[end - 3 until end] == "//!", item.message.toString(), caller)
+        count += 1
+    }
+
+    Swag.require(count == ids.count and program.errorCount == ids.count, "a message is missing", caller)
 }

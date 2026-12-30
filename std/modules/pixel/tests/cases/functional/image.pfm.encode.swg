@@ -21,7 +21,7 @@ using Swag, Core, Core.Errors
         for sample, i in Samples
         {
             let at = header.count + i * 4
-            for b in 4
+            for b in 4_u32
             {
                 let shift = cast(u32, (big ? 3 - b : b) * 8)
                 Swag.require(encoded[at + b] == cast(u8, (sample >> shift) & 255))

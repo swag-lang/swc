@@ -80,7 +80,7 @@ struct Decoder
         pending:      bool
         pendingSlots: [8] ReferenceSlot
         target:       u32
-        tiles:        Array!{[..] const u8}
+        tiles:        Array!{#type [..] const u8}
 
         // The picture shown last.
         surface:      Surface

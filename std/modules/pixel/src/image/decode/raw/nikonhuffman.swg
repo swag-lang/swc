@@ -183,7 +183,7 @@ private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: b
 
     let nominal = 1_u32 << bits
     var result: NikonCurve
-    for i in 4
+    for i in 4_u32
     {
         result.predictors[i] = cast(s32, Tiff.rd16(metadata, start + i * 2, littleEndian))
     }

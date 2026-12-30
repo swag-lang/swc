@@ -51,8 +51,8 @@ private func mergeMonoPcm16(head, tail: [..] const f32, packetOutput: [..] s16)
     for group in FrameSamples / 8
     {
         let index = 8 * group
-        let low   = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(head, index) + Slice.loadAt!{Simd.F32x4}(tail, index))
-        let high  = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(head, index + 4) + Slice.loadAt!{Simd.F32x4}(tail, index + 4))
+        let low   = roundPcm32(Slice.loadAt!{Simd.F32x4}(head, index) + Slice.loadAt!{Simd.F32x4}(tail, index))
+        let high  = roundPcm32(Slice.loadAt!{Simd.F32x4}(head, index + 4) + Slice.loadAt!{Simd.F32x4}(tail, index + 4))
         Slice.storeAt(packetOutput, index, Simd.packSigned(low, high))
     }
 }
@@ -81,7 +81,7 @@ private func mergeSurroundPcm16(worker: *const PacketDecoder, head: [..] const f
         let d     = Slice.loadAt!{Simd.F32x4}(inputs[3], frame) + Slice.loadAt!{Simd.F32x4}(history[3], frame)
         let e     = Slice.loadAt!{Simd.F32x4}(inputs[4], frame) + Slice.loadAt!{Simd.F32x4}(history[4], frame)
         let f     = Slice.loadAt!{Simd.F32x4}(inputs[5], frame) + Slice.loadAt!{Simd.F32x4}(history[5], frame)
-        storeSurroundPcm16(packetOutput[6 * frame to], packSurroundPair(a, b), packSurroundPair(c, d), packSurroundPair(e, f))
+        storeSurroundPcm16(packetOutput[6 * frame to], packPcm16Pair(a, b), packPcm16Pair(c, d), packPcm16Pair(e, f))
     }
 }
 
@@ -135,7 +135,7 @@ private func mergePacket!{T}(worker: *const PacketDecoder, head: [..] const f32,
                 let frame = 4 * group
                 let l     = Slice.loadAt!{Simd.F32x4}(left, frame) + Slice.loadAt!{Simd.F32x4}(leftTail, frame)
                 let r     = Slice.loadAt!{Simd.F32x4}(right, frame) + Slice.loadAt!{Simd.F32x4}(rightTail, frame)
-                Slice.storeAt(packetOutput, 2 * frame, packStereoPcm16(l, r))
+                Slice.storeAt(packetOutput, 2 * frame, packPcm16Pair(l, r))
             }
         }
         else if worker.channels == 1

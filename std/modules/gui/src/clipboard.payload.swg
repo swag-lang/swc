@@ -52,7 +52,7 @@ private func valueSchema()->Guid128 => expect Guid128.parse("f0c84b76-7036-483b-
 // The final little-endian word gives the length of the TagBin document.
 func encodeValue(data: *const void, type: typeinfo)->Array!{u8} fail
 {
-    var arrays: Array!{[..] const u8}
+    var arrays: Array!{#type [..] const u8}
     var offset = 0_u64
     let encode = func|arrays = ref arrays, offset = ref offset|(data: *const void, type: typeinfo, value: *Value)->bool fail
     {

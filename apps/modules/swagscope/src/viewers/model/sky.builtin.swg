@@ -66,7 +66,7 @@ private const PackedSky = #run
             if exponent
             {
                 let scale = cast(f64, ExponentScale[exponent])
-                for channel in 3
+                for channel in 3_u32
                 {
                     let sample = cast(u8, cast(f64, pixel[channel]) / scale)
                     Swag.require((cast(f32, sample) + 0.5_f32) * ExponentScale[exponent] == pixel[channel])

@@ -20,8 +20,8 @@ func firstNonAsciiRune(text: string)->rune
 
 func scalarUtf8FromUtf16(dest: [..] u8, src: [..] const u16)->u64
 {
-    var count      = 0_u64
-    var at = 0_u64
+    var count = 0_u64
+    var at    = 0_u64
     while at < src.count
     {
         let {c, eat} = Utf16.decodeRune(src[at to])
@@ -539,7 +539,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
 
         for sample in Boundaries where sample.width == width
         {
-            for lane in 3
+            for lane in 3_u32
             {
                 let offset = edge - width + lane * width
                 var input  = source
@@ -759,7 +759,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         deref value = 'a'
     }
 
-    for length in 66
+    for length in 66_u32
     {
         Swag.require(Utf8.countRunes(ascii[until length]) == length)
     }
@@ -776,7 +776,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     var values: [96] u8
     const ByteNeedles: [4] u8   = ['w', 'x', 'y', 'z']
     const RuneNeedles: [1] rune = ['z']
-    for position in 96
+    for position in 96_u32
     {
         for ref value in values
         {
@@ -794,7 +794,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         Swag.require(Utf8.lastIndexOf(text, 'z'_rune) == position)
     }
 
-    for position in 94
+    for position in 94_u32
     {
         for ref value in values
         {
@@ -833,7 +833,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         deref value = 'a'
     }
 
-    for index in 81
+    for index in 81_u32
     {
         let result = Utf8.byteIndex(ascii, index)
         Swag.require(result.index == index)
@@ -874,4 +874,15 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(Utf8.compare("\u00E9", "e\u0301", .Latin1NoCase) != 0)
     Swag.require(not Utf8.startsWith("\u0100xyz", "\u0120", .Latin1NoCase))
     Swag.require(not Utf8.endsWith("xyz\u0100", "\u0120", .Latin1NoCase))
+}
+
+// A Unicode case pair of another UTF-8 width is found from the end as it is from the start.
+#test
+{
+    const Kelvin = "a\u212Ab\u212Ac"
+    Swag.require(Utf8.indexOf(Kelvin, "KB", comparisonType: .UnicodeNoCase) == 1)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "K", .UnicodeNoCase) == 5)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "kb", .UnicodeNoCase) == 1)
+    Swag.require(Utf8.lastIndexOf("k", "\u212A", .UnicodeNoCase) == 0)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "d", .UnicodeNoCase) == Swag.U64.Max)
 }

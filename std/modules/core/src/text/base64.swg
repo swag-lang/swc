@@ -273,8 +273,8 @@ private func decodeInto(output: [..] u8, text: string, maxOutputBytes: u64)->u64
             output[outputCount]     = firstByte
             output[outputCount + 1] = secondByte
             output[outputCount + 2] = thirdByte
-            outputCount += 3
-            count       = 0
+            outputCount             += 3
+            count                   = 0
         }
     }
 
@@ -304,14 +304,14 @@ private func decodeInto(output: [..] u8, text: string, maxOutputBytes: u64)->u64
         try checkOutputLimit(outputCount, count == 2 ? 1 : 2, maxOutputBytes)
         let firstByte = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
         output[outputCount] = firstByte
-        outputCount += 1
+        outputCount         += 1
     }
 
     if count == 3
     {
         let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
         output[outputCount] = secondByte
-        outputCount += 1
+        outputCount         += 1
     }
 
     return outputCount

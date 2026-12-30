@@ -638,6 +638,40 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     Swag.require(Utf8.indexOf(response.toString(), "0\r\n\r\n") != Swag.U64.Max)
 }
 
+// An HTTP/1.0 client cannot read chunks: the end of the connection ends its streamed response.
+#test
+{
+    var server = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0},
+                                           {maxRequestsPerConnection: 2, idleTimeoutMs: 2000})
+    var client  = expect TcpStream.connect(expect server.localAddress())
+    let request = cast([..] const u8, "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
+    Swag.require(expect client.write(request) == request.count)
+    var connection = expect server.accept()
+    discard expect connection.readRequest()
+    expect connection.beginChunkedResponse(200)
+    expect connection.writeBody(cast([..] const u8, "first"))
+    expect connection.writeBody(cast([..] const u8, "second"))
+    expect connection.finishResponse()
+    requireError(try connection.writeBody(cast([..] const u8, "third")), Errors.BadParameterError)
+    connection.close()
+
+    var response: String
+    var buffer:   [512] u8
+    for
+    {
+        let count = expect client.read(buffer)
+        if count == 0
+        {
+            break
+        }
+
+        response.append(cast(string, buffer[0 until count]))
+    }
+
+    Swag.require(Utf8.indexOf(response.toString(), "Transfer-Encoding") == Swag.U64.Max)
+    Swag.require(Utf8.endsWith(response.toString(), "Connection: close\r\n\r\nfirstsecond"))
+}
+
 // Ambiguous HTTP body framing is rejected before any body bytes are consumed.
 #test
 {

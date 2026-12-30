@@ -53,7 +53,7 @@ func expectNear(actual, expected: f32)
 // The absent far boundary of an infinite projection accepts distant points and boxes.
 #test
 {
-    let view = Math.Matrix4x4.createLookAt({0, 0, 5}, {0, 0, 0}, Math.Vector3.UnitY)
+    let view       = Math.Matrix4x4.createLookAt({0, 0, 5}, {0, 0, 0}, Math.Vector3.UnitY)
     var projection = Math.Matrix4x4.createPerspective(Math.ConstF32.PiBy2, 1, 1, 10)
     projection.m[2, 2] = -1
     projection.m[3, 2] = -2
@@ -229,4 +229,37 @@ func expectNear(actual, expected: f32)
 
     expectNear(Math.smoothMin(1, 3, 0.5), 1)
     expectNear(Math.smoothMin(1, 1, 0.5), 0.875)
+}
+
+// A small rotation keeps its angle, and an axis of length one.
+#test
+{
+    for angle in [0.1_f32, 0.001, 0.0008, 0.0001, 0.000001, 6]
+    {
+        let result = Math.Quaternion.fromAxisAngle({0, 0, 1}, angle).toAxisAngle()
+        Swag.require(Math.abs(result.angle - angle) <= angle * 1e-5)
+        Swag.require(result.axis.isEqualEpsilon({0, 0, 1}))
+    }
+
+    let still = Math.Quaternion.Identity.toAxisAngle()
+    Swag.require(still.angle == 0 and still.axis == Math.Vector3.UnitX)
+}
+
+// The size of a triangle and the length of the direction do not decide whether a ray meets it.
+#test
+{
+    for size in [1000_f32, 1, 0.0005, 0.000001]
+    {
+        for speed in [1000_f32, 1, 0.001]
+        {
+            let ray = Math.Geometry.Ray3{{size * 0.25, size * 0.25, size}, {0, 0, -speed}}
+            let hit = Math.Geometry.intersectRayTriangle(ray, {0, 0, 0}, {size, 0, 0}, {0, size, 0})
+            Swag.require(hit.intersects)
+            Swag.require(Math.isEqualEpsilon(hit.barycentric.y, 0.25_f32))
+        }
+    }
+
+    let along = Math.Geometry.Ray3{{0, 0, 0}, {1, 0, 0}}
+    Swag.require(not Math.Geometry.intersectRayTriangle(along, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}).intersects)
+    Swag.require(not Math.Geometry.intersectRayTriangle(along, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}).intersects)
 }

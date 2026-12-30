@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Checks that a random program does the same thing once optimized, in the interpreter and in the
 // JIT, as its original form in the reference interpreter of the tests.
 private func checkPipeline(seed: u64, level: OptimizationLevel)->bool

@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 const Text      = 1_u32
 const Constants = 2_u32
 const Data      = 3_u32

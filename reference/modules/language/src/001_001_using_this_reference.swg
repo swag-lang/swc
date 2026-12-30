@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 This reference teaches Swag through small, executable examples. The compiler

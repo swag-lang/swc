@@ -23,7 +23,7 @@ struct ViewerHomeRow
 
 impl ViewerHomeRow
 {
-    mtd cropPainter(shape: ThumbnailShape)->maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
+    mtd cropPainter(shape: ThumbnailShape)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
     {
         if not .texture.isValid() or .fit != .Cover
         {
@@ -2020,7 +2020,7 @@ impl ViewerHome
         let names:  [2] string     = [texts.home_OpenFile, texts.cmd_Explore]
         let glyphs: [2] ThemeIcons = [.OpenFile, .ExploreFolder]
         let keys:   [2] Input.Key  = [.O, .E]
-        for i in 2
+        for i in 2_u32
         {
             let rect = .actionRect(i)
             let hot  = i == .hoveredAction

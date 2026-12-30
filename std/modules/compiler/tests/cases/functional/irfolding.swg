@@ -452,9 +452,9 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
                 {
                     var module: IrModule
                     var b        = IrWriter.start(ref module, "sign", .I8, [type])
-                    let constant = b.integer(type, mask)
+                    let constant = b.integer(type, cast #bit (s64, mask))
                     let part     = op == .Eq ? b.op(.And, type, 0, constant) : b.op(.And, type, constant, 0)
-                    b.ret(b.op(op, type, part, b.integer(type, bits)))
+                    b.ret(b.op(op, type, part, b.integer(type, cast #bit (s64, bits))))
                     optimizeModule(ref module, .Full)
                     if mask == high
                     {
@@ -488,7 +488,7 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
                 {
                     var module: IrModule
                     var b    = IrWriter.start(ref module, "low", type, [.I64])
-                    let bits = b.integer(.I64, mask)
+                    let bits = b.integer(.I64, cast #bit (s64, mask))
                     let part = b.op(op, .I64, left ? bits : 0, left ? 0 : bits)
                     b.ret(b.op(.Truncate, type, part))
                     optimizeModule(ref module, .Full)

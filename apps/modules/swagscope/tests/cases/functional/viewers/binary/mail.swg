@@ -146,7 +146,7 @@ func compoundFile(pieces: [..] Piece)->Array!{u8}
     put(bytes, 76, 4, fatSector)
 
     // The allocation table: directory, mini allocation table, mini stream and large streams.
-    for index in 128
+    for index in 128_u32
     {
         put(bytes, sectorAt(fatSector) + index * 4, 4, NoEntry)
     }

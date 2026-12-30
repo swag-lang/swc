@@ -49,12 +49,10 @@ private func buildBlur(module: *IrModule)
     var module: IrModule
     buildBlur(ref module)
     Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-    var body: X64.Body
-    body.build(ref module, 0)
-    Swag.require(body.vectorLoops.count == 1)
+    Swag.require(countVectorLoops(ref module) == 1)
 
     var from: [Row * 3] u8
-    for i in from.count
+    for i in cast(u32, from.count)
     {
         from[i] = cast #wrap (u8, (i * 0x9E37_79B9) >> 13)
     }
@@ -69,9 +67,9 @@ private func buildBlur(module: *IrModule)
         for i in count
         {
             var sum = 0_u32
-            for y in 3
+            for y in 3_u32
             {
-                for x in 3
+                for x in 3_u32
                 {
                     sum += cast(u32, from[i + y * Row + x]) * Weights[y][x]
                 }

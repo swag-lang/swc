@@ -19,22 +19,18 @@ struct NestWriter
 
 impl NestWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd number(value: u64)->u32 => .b.constant(.I64, value)
-
     // Returns the address of an element that the counters choose, or only the inner one when `isShared`.
     mtd address(isShared = false)->u32
     {
         const Strides: [4] u64 = [0, 1, 16, 34]
         const Steps:   [4] u64 = [0, 1, 1, 2]
-        var at = .b.binary(.Mul, .I64, .outer, .number(isShared ? 0 : Strides[.next(4)]))
-        at = .b.binary(.Add, .I64, at, .b.binary(.Mul, .I64, .inner, .number(Steps[.next(4)])))
-        at = .b.binary(.Shl, .I64, at, .number(X64.sizeLog2(.type)))
-        return .b.binary(.Add, .I64, .arrays[.next(3)], at)
+        var at = .b.binary(.Mul, .I64, .outer, .b.constant(.I64, isShared ? 0 : Strides[.dice.below(4)]))
+        at = .b.binary(.Add, .I64, at, .b.binary(.Mul, .I64, .inner, .b.constant(.I64, Steps[.dice.below(4)])))
+        at = .b.binary(.Shl, .I64, at, .b.constant(.I64, X64.sizeLog2(.type)))
+        return .b.binary(.Add, .I64, .arrays[.dice.below(3)], at)
     }
 
-    mtd offset()->u64 => cast(u64, .next(6) ? 0_u32 : .next(20)) << X64.sizeLog2(.type)
+    mtd offset()->u64 => cast(u64, .dice.below(6) ? 0_u32 : .dice.below(20)) << X64.sizeLog2(.type)
 
     mtd add(a, b: u32)->u32      => .b.binary(isFloat(.type) ? .AddF : .Add, .type, a, b)
     mtd multiply(a, b: u32)->u32 => .b.binary(isFloat(.type) ? .MulF : .Mul, .type, a, b)
@@ -43,20 +39,20 @@ impl NestWriter
 
     mtd statement(before: u32)
     {
-        switch .next(4)
+        switch .dice.below(4)
         {
         case 0, 1:
-            let total = .totals[.next(2)]
-            .b.copy(total, .add(total, .multiply(.load(), .next(2) ? .load() : before)))
+            let total = .totals[.dice.below(2)]
+            .b.copy(total, .add(total, .multiply(.load(), .dice.below(2) ? .load() : before)))
 
         case 2:
-            let place  = .address(isShared: .next(4) != 0)
+            let place  = .address(isShared: .dice.below(4) != 0)
             let offset = .offset()
             let old    = .b.load(.type, place, offset)
             .b.store(.type, place, .add(old, .multiply(.load(), before)), offset)
 
         default:
-            .b.store(.type, .address(), .add(.totals[.next(2)], .load()), .offset())
+            .b.store(.type, .address(), .add(.totals[.dice.below(2)], .load()), .offset())
         }
     }
 
@@ -65,7 +61,7 @@ impl NestWriter
     {
         let head = .b.newBlock()
         let done = .b.newBlock()
-        .b.copy(counter, .number(first))
+        .b.copy(counter, .b.constant(.I64, first))
         .b.jump(head)
         .b.enter(head)
         return {head, done}
@@ -73,8 +69,8 @@ impl NestWriter
 
     mtd end(counter: u32, step, limit: u64, head, done: u32)
     {
-        .b.copy(counter, .b.binary(.Add, .I64, counter, .number(step)))
-        .b.branch(.b.compare(.next(2) ? .LtU : .LtS, .I64, counter, .number(limit)), head, done)
+        .b.copy(counter, .b.binary(.Add, .I64, counter, .b.constant(.I64, step)))
+        .b.branch(.b.compare(.dice.below(2) ? .LtU : .LtS, .I64, counter, .b.constant(.I64, limit)), head, done)
         .b.enter(done)
     }
 
@@ -83,7 +79,7 @@ impl NestWriter
         const Types:     [6] IrType = [.F32, .F64, .F32, .F64, .I32, .I64]
         const Distances: [6] u32    = [0, 1, 700, 1500, 1500, 1600]
         .dice = IrDice{seed}
-        .type = Types[.next(6)]
+        .type = Types[.dice.below(6)]
         discard .b.begin("jams", .I64, [.I64, .I64, .I64, .I64])
 
         // The arrays are parts of one variable, or variables of their own.
@@ -91,8 +87,8 @@ impl NestWriter
         let slot = .b.slot((Elements + 3200) * 8)
         for i in 3_u32
         {
-            let isAlone  = .next(3) == 0
-            let distance = isAlone ? 0 : Distances[.next(6)] * i * size
+            let isAlone  = .dice.below(3) == 0
+            let distance = isAlone ? 0 : Distances[.dice.below(6)] * i * size
             .arrays[i] = .b.emit(.SlotAddress, .I64, .I64, isAlone ? .b.slot((Elements + 3200) * 8) : slot, NoValue, distance)
         }
 
@@ -102,10 +98,10 @@ impl NestWriter
             let loop = .start(i, 0)
 
             // Without a zero, no operation gives something that is not a number.
-            let mixed  = .b.binary(.And, .I64, .b.binary(.Xor, .I64, i, 0), .number(254))
-            let number = .b.binary(.Or, .I64, mixed, .number(1))
+            let mixed  = .b.binary(.And, .I64, .b.binary(.Xor, .I64, i, 0), .b.constant(.I64, 254))
+            let number = .b.binary(.Or, .I64, mixed, .b.constant(.I64, 1))
             let value  = .type == .I64 ? number : .b.emit(isFloat(.type) ? .IntToFloatS : .Truncate, .type, .type, number)
-            .b.store(.type, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .number(size))), value, 0)
+            .b.store(.type, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .b.constant(.I64, size))), value, 0)
             .end(i, 1, Elements, loop.head, loop.done)
         }
 
@@ -117,30 +113,30 @@ impl NestWriter
             .b.copy(.totals[i], .b.load(.type, .arrays[0], i * 8))
         }
 
-        let first = .next(3) ? 0_u64 : .next(5)
-        let step  = .next(4) ? 1_u64 : 2
+        let first = .dice.below(3) ? 0_u64 : .dice.below(5)
+        let step  = .dice.below(4) ? 1_u64 : 2
         let outer = .start(.outer, first)
         let scale = .load0()
-        for i in 2 where .next(16)
+        for i in 2 where .dice.below(16)
         {
-            .b.copy(.totals[i], .next(2) ? scale : .b.load(.type, .arrays[1], 24))
+            .b.copy(.totals[i], .dice.below(2) ? scale : .b.load(.type, .arrays[1], 24))
         }
 
         let inner = .start(.inner, 0)
-        for _ in 1 + .next(3) / 2
+        for _ in 1 + .dice.below(3) / 2
         {
             .statement(scale)
         }
 
-        .end(.inner, 1, 17 + .next(16), inner.head, inner.done)
-        if .next(3)
+        .end(.inner, 1, 17 + .dice.below(16), inner.head, inner.done)
+        if .dice.below(3)
         {
             // Each turn gives its total.
-            let place = .b.binary(.Add, .I64, .arrays[.next(3)], .b.binary(.Mul, .I64, .outer, .number(cast(u64, size) * (1 + .next(2)))))
-            .b.store(.type, place, .next(2) ? .totals[0] : .add(.totals[0], .totals[1]), .offset())
+            let place = .b.binary(.Add, .I64, .arrays[.dice.below(3)], .b.binary(.Mul, .I64, .outer, .b.constant(.I64, cast(u64, size) * (1 + .dice.below(2)))))
+            .b.store(.type, place, .dice.below(2) ? .totals[0] : .add(.totals[0], .totals[1]), .offset())
         }
 
-        .end(.outer, step, first + step * (9 + .next(8)), outer.head, outer.done)
+        .end(.outer, step, first + step * (9 + .dice.below(8)), outer.head, outer.done)
         var result = .outer
         for array in .arrays
         {
@@ -148,9 +144,9 @@ impl NestWriter
             let sum = .b.value(.I64)
             .b.copy(sum, result)
             let loop  = .start(i, 0)
-            let value = .b.load(size == 4 ? .I32 : .I64, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .number(size))), 0)
+            let value = .b.load(size == 4 ? .I32 : .I64, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .b.constant(.I64, size))), 0)
             let wide  = size == 4 ? .b.emit(.ExtendU, .I64, .I64, value) : value
-            .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), wide))
+            .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .b.constant(.I64, 31)), wide))
             .end(i, 1, Elements, loop.head, loop.done)
             result = sum
         }
@@ -161,7 +157,7 @@ impl NestWriter
     // Returns a number that depends on the outer loop, or not.
     mtd load0()->u32
     {
-        let place = .b.binary(.Add, .I64, .arrays[.next(3)], .b.binary(.Mul, .I64, .outer, .number(8 * cast(u64, .next(3)))))
+        let place = .b.binary(.Add, .I64, .arrays[.dice.below(3)], .b.binary(.Mul, .I64, .outer, .b.constant(.I64, 8 * cast(u64, .dice.below(3)))))
         return .b.load(.type, place, .offset())
     }
 }

@@ -23,7 +23,7 @@ private func pdfRc4(input: [..] const u8, key: [..] const u8)->Array!{u8}
     }
 
     var j: u32
-    for i in state.count
+    for i in cast(u32, state.count)
     {
         j = (j + state[i] + key[i % key.count]) & 255
         let swap = state[i]

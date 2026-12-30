@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #import("gui", location: "swag@std")
 #import("gpu", location: "swag@std")
 #import("audio", location: "swag@std")

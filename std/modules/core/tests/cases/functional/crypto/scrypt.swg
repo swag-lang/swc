@@ -33,3 +33,11 @@ using Swag
     requireError(try Crypto.scrypt("password", "salt", 3, 1, 1, 8192, output), Errors.BadParameterError)
     requireError(try Crypto.scrypt("password", "salt", 16, 1, 1, 1024, output), Errors.BadParameterError)
 }
+
+// RFC 7914 asks for a cost below 2^(16 * r): one chunk of Integerify has to name every block.
+#test
+{
+    var output: [32] u8
+    requireError(try Crypto.scrypt("password", "salt", 65_536, 1, 1, 16_777_216, output), Errors.BadParameterError)
+    expect Crypto.scrypt("password", "salt", 32_768, 1, 1, 16_777_216, output)
+}

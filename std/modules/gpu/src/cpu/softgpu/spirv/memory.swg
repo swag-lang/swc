@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -76,7 +77,7 @@ impl Decoder
 
     // Returns the offset of `stride` times the index `indexId`, or keeps the product in `dynamic` and returns zero
     // when the index is not a constant.
-    mtd addStep(dynamic: *Array!{[2] u32}, indexId, stride: u32)->u32
+    mtd addStep(dynamic: *Array!{#type [2] u32}, indexId, stride: u32)->u32
         where ends dynamic
     {
         let index = ref .ids[indexId]
@@ -92,8 +93,8 @@ impl Decoder
     // Emits an access chain: the constant part folds into the pointer, the dynamic part becomes
     // arithmetic on the pointer.
     mtd emitChain(at, len: u32) fail
-        where ends any Module.code
-        where ends any Module.sites
+        where ends .mod.code
+        where ends .mod.sites
     {
         let resId    = .word(at, 2)
         let base     = .ids[.word(at, 3)]
@@ -114,7 +115,7 @@ impl Decoder
         var isStatic = base.ptrStatic and not moves
         var w1       = base.ptrW1
         var constOff = 0_u32
-        var dynamic: Array!{[2] u32}
+        var dynamic: Array!{#type [2] u32}
 
         var pos = 4_u32
         if moves

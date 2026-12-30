@@ -8,7 +8,7 @@ func toto!{T}(a, b: ...) => 0
 func toto!{T, N: s32}(a, b: bool...) => 0
 func toto!{T, N: s32}(a, b: bool...) => 0
 
-#assert(func|mask = base | (bit)|()->s32 { return mask })
+#assert(func|mask = (base | bit)|()->s32 { return mask })
 
 func withGroupedFieldDefaults(value: struct { x, y: s32 = 0 }) {}
 

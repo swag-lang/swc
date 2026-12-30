@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Follows the promises and the ends of channels that a function has.
 //
@@ -752,7 +752,7 @@ private impl PromiseChecker
         if returnsInMemory(program, info.returnType)
         {
             .findEnds(info.returnType, 0)
-            for ref item in .offsets where isMaker(program, info)
+            for ref item in .offsets where isRuntimeFunction(program, info, "channel")
             {
                 item.maker = .at + 1
             }
@@ -1069,15 +1069,6 @@ private func isChannelEnd(program: *const Program, type: TypeId)->bool
 {
     let name = nameInRuntime(program, type)
     return name == "Sender" or name == "Receiver"
-}
-
-// Returns whether a function is `Swag.channel`, which makes both ends.
-private func isMaker(program: *const Program, info: *const FunctionInfo)->bool
-{
-    return info.symbol != 0 and
-           info.receiver == Native.Invalid and
-           moduleOf(program, info.unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == "channel"
 }
 
 // Returns the name of a level for a message.

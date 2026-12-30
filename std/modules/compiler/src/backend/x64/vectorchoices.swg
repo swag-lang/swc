@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Chooses between two values in each lane, with an extremum or an absolute value when the choice is one.
 private impl Vectorizer
 {

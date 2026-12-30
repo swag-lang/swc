@@ -687,7 +687,7 @@ private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(i
     }
 
     var low, high: Blake3WideVector
-    for chunk in 8
+    for chunk in 8_u32
     {
         let position = counter + chunk
         low[chunk]  = cast(u32, position)

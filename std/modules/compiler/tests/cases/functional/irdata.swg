@@ -43,15 +43,9 @@ func buildValues(seed: u64, values: *Array!{TestValue}, hasStray = false)->IrMod
     var b   = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])
     var sum = b.integer(.I64, 0)
 
-    #[Swag.Macro]
-    func mix(b: *IrWriter, sum: *u32, value: u32)
-    {
-        deref sum = b.op(.Add, .I64, b.op(.Mul, .I64, deref sum, b.integer(.I64, 31)), value)
-    }
-
     if hasStray
     {
-        mix(ref b, ref sum, b.op(.And, .I64, b.op(.GlobalAddress, .I64, imm: module.data.count + 100), b.integer(.I64, 0)))
+        sum = b.addTo(sum, b.op(.And, .I64, b.op(.GlobalAddress, .I64, imm: module.data.count + 100), b.integer(.I64, 0)))
     }
 
     for _ in 2
@@ -60,14 +54,14 @@ func buildValues(seed: u64, values: *Array!{TestValue}, hasStray = false)->IrMod
         {
             // A program relies on the alignment and on the distances inside of a value.
             let start = b.op(.GlobalAddress, .I64, imm: it.offset)
-            mix(ref b, ref sum, b.op(.And, .I64, start, b.integer(.I64, it.align - 1)))
-            mix(ref b, ref sum, b.op(.Sub, .I64, b.op(.GlobalAddress, .I64, imm: it.offset + it.size), start))
+            sum = b.addTo(sum, b.op(.And, .I64, start, b.integer(.I64, it.align - 1)))
+            sum = b.addTo(sum, b.op(.Sub, .I64, b.op(.GlobalAddress, .I64, imm: it.offset + it.size), start))
             for i in it.size
             {
                 if i >= 8 or not it.isLinked
                 {
                     let place = b.op(.GlobalAddress, .I64, imm: it.offset + i)
-                    mix(ref b, ref sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, place)))
+                    sum = b.addTo(sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, place)))
                     if not it.isConstant and dice.chance(5)
                     {
                         b.store(.I8, place, b.op(.Truncate, .I8, sum))
@@ -82,10 +76,10 @@ func buildValues(seed: u64, values: *Array!{TestValue}, hasStray = false)->IrMod
             let from = b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: it.offset))
             for ref other in values where it.target >= other.offset and it.target <= other.offset + other.size
             {
-                mix(ref b, ref sum, b.op(.Sub, .I64, from, b.op(.GlobalAddress, .I64, imm: other.offset)))
+                sum = b.addTo(sum, b.op(.Sub, .I64, from, b.op(.GlobalAddress, .I64, imm: other.offset)))
                 if it.target < other.offset + other.size and (not other.isLinked or it.target >= other.offset + 8)
                 {
-                    mix(ref b, ref sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, from)))
+                    sum = b.addTo(sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, from)))
                 }
             }
         }
@@ -347,7 +341,7 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         let goal = isBackward ? 4_u64 : 1030_u64
         module.data[goal] = 77
         let distance = cast(u32, (goal - #wrap (from + 4)) & 0xFFFF_FFFF)
-        for i in 4
+        for i in 4_u32
         {
             module.data[from + i] = cast(u8, distance >> cast(u32, i * 8) & 0xFF)
         }
@@ -356,7 +350,7 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         discard placeData(ref module)
         let place = module.distances[0]
         var bits  = 0_u32
-        for i in 4
+        for i in 4_u32
         {
             bits |= cast(u32, module.data[place + i]) << cast(u32, i * 8)
         }

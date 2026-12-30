@@ -791,7 +791,7 @@
              case *const S: Swag.print(n, "cptr ")
              case s32: Swag.print(n, "s32 ")
              case Z: Swag.print(n, "Z ")
-             case [..] const u8: Swag.print(n, "cs ")
+             case #type [..] const u8: Swag.print(n, "cs ")
              case S: Swag.print(n, "S ")
              default: Swag.print(n, "other ")
              } }
@@ -802,8 +802,8 @@
              f!{A}(4)
              f!{Z}(5)
              f!{maybe [..] const u8}(6)
-             f!{[..] const u8}(7)
-             f!{[..] u8}(8)
+             f!{#type [..] const u8}(7)
+             f!{#type [..] u8}(8)
              f!{S}(9)
              f!{maybe *const S}(10) }
             """

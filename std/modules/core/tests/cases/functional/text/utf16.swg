@@ -7,8 +7,8 @@ func assertUtf16(values: Array!{u16}, expected: [..] const u16)->bool => Slice.e
 
 func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
 {
-    var count      = 0_u64
-    var at = 0_u64
+    var count = 0_u64
+    var at    = 0_u64
     while at < src.count
     {
         let {c, eat} = Utf8.decodeRune(src[at to])
@@ -119,10 +119,12 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
     {
         Swag.require(Utf16.lengthZeroTerminated(zero.buffer) == 6)
     }
+
     #[Swag.Trusted("A null text is documented to have no length, so nothing is read")]
     {
         Swag.require(Utf16.lengthZeroTerminated(null) == 0)
     }
+
     Swag.require(Utf16.lengthUntilZero(zero.toSlice()) == 6)
 }
 
@@ -136,13 +138,13 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         values[i] = cast(u16, (i + 1))
     }
 
-    for count in values.count + 1
+    for count in cast(u32, values.count + 1)
     {
         let bounded = values[until count]
         Swag.require(Utf16.lengthUntilZero(bounded) == count)
     }
 
-    for terminator in values.count
+    for terminator in cast(u32, values.count)
     {
         values[terminator] = 0
         Swag.require(Utf16.lengthUntilZero(values) == terminator)

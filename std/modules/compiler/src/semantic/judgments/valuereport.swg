@@ -58,7 +58,7 @@ private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32
     found.resize(list.count)
     let guards = writeGuards(program)
     let count  = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    Driver.forEachIndex(count, count, func|program, list, guards, found, ref next|(_: u64)
+    forEachIndex(count, count, func|program, list, guards, found, ref next|(_: u64)
     {
         var analyzer: ValueAnalyzer
         analyzer.guards = guards
@@ -83,13 +83,41 @@ private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32
     })
 }
 
-// Shows where a variable takes part in the mistake just reported, unless what the source names has no name.
-private func noteAt(program: *Program, id: DiagnosticId, position: u32, name: string)
+// Returns the parameter whose value is the parameter `wanted` of a function of the module, or its first half, or null.
+func paramAt(program: *Program, function, wanted: u32)->maybe *const Parameter
+{
+    let info  = program.function(program.owners[function])
+    var index = program.module.functions[function].hasNewResult ? 1_u32 : 0
+    for i in info.paramCount
+    {
+        let param = ref program.params[info.firstParam + i]
+        if index == wanted
+        {
+            return param
+        }
+
+        index += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
+    }
+
+    return null
+}
+
+// Shows where a variable takes part in the mistake just reported.
+func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "")
 {
     let place = stopPlace(program, position)
-    if place.token != NoToken and name.count != 0
+    if place.token != NoToken
     {
         program.reportToken(place.unit, id, place.token, {"sym", name})
+    }
+}
+
+// Does the same, unless what the source names has no name.
+private func noteNamed(program: *Program, id: DiagnosticId, position: u32, name: string)
+{
+    if name.count != 0
+    {
+        noteAt(program, id, position, name)
     }
 }
 
@@ -147,12 +175,12 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
             if finding.view != NoValue
             {
-                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
+                noteNamed(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
             }
 
             if finding.move != NoValue
             {
-                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
+                noteNamed(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
             }
         }
     }

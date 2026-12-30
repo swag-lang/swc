@@ -326,20 +326,7 @@ impl KeptPieces
     // Returns the pieces of the function with this key, or nothing.
     mtd const find(key: u64, dataSize: u64)->[..] const u8
     {
-        var first = 0_u64
-        var last  = .entries.count
-        while first < last
-        {
-            let middle = (first + last) / 2
-            if .entries[middle].key < key
-            {
-                first = middle + 1
-            }
-            else
-            {
-                last = middle
-            }
-        }
+        let first = countFirst(.entries, it.key < key)
 
         if key == 0 or first == .entries.count or .entries[first].key != key
         {
@@ -414,7 +401,7 @@ impl KeptPieces
     private mtd write()
     {
         var entries: Array!{KeptPiece}
-        var lists:   Array!{[..] const u8}
+        var lists:   Array!{#type [..] const u8}
         var size = 0_u64
 
         // The entries come first, once all of them are known.
@@ -441,7 +428,7 @@ impl KeptPieces
         first.add(Swag.makeSlice(cast([*] const u8, ref head), #sizeof(KeptHead)))
         first.add(Swag.makeSlice(cast([*] const u8, list.buffer), list.count * #sizeof(KeptPiece)))
         lists[0] = first.toSlice()
-        Driver.writeCachedParts(.path, lists.toSlice())
+        writeCachedParts(.path, lists.toSlice())
     }
 }
 

@@ -245,7 +245,7 @@
     let source =
         """
             enum AB: [2] const s32 { A = [1, 2], B = [10, 20] }
-            #assert(#typeof(AB).rawType == [2] const s32)
+            #assert(#typeof(AB).rawType == #type [2] const s32)
             #main {}
             """
     expectOutput(source, "")
@@ -1128,7 +1128,7 @@
     let source =
         """
             var A: [?] s32
-            #main { Swag.print(#nameof(#typeof(A)), #typeof(A) == [?] bool, A.count, #sizeof(A)) }
+            #main { Swag.print(#nameof(#typeof(A)), #typeof(A) == #type [?] bool, A.count, #sizeof(A)) }
             """
     expectOutput(source, "[?] s32false14")
 }
@@ -1497,7 +1497,7 @@
         """
             #[Swag.Strict]
             alias R = [2] s32
-            #main { Swag.print(#stringof(#type const R), #type const R == [2] const s32) }
+            #main { Swag.print(#stringof(#type const R), #type const R == #type [2] const s32) }
             """
     expectOutput(source, "[2] const s32true")
 }
@@ -5886,7 +5886,7 @@
     let source =
         """
             #main { let t: [..] u8 = null
-             let b = Swag.makeAny(ref t, [..] u8)
+             let b = Swag.makeAny(ref t, #type [..] u8)
              let c = assume cast([..] u8, b)
              Swag.print(c.count) }
             """

@@ -365,7 +365,7 @@ private
         alias Pair = [4] u64
         const NextEight = #run lanePowers(1024, Polynomial)
         let powers = [NextEight[0], NextEight[1], NextEight[0], NextEight[1]]
-        var lanes  = Slice.loadAt!{[4] Pair}(bytes)
+        var lanes  = Slice.loadAt!{#type [4] Pair}(bytes)
         lanes[0][0] ^= cast(u64, crcReg)
 
         var offset = 128_u64

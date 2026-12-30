@@ -27,8 +27,8 @@ func checkAreasApart(columns, rows, width, height, left, above, lanes, seed: u32
 {
     let stride = cast(u64, columns) * width
     var owners: Array!{u32}
-    var meets: AtomicValue!{u32}
-    var turns: AtomicValue!{u32}
+    var meets:  AtomicValue!{u32}
+    var turns:  AtomicValue!{u32}
     owners.resize(stride * rows * height)
     var front: Threading.Wavefront
     front.init(columns, rows)
@@ -81,7 +81,11 @@ func addsBefore(columns, rows, lanes: u32)->Array!{u32}
 {
     var values: #returntype
     values.resize(cast(u64, columns) * rows * 4)
-    for ref value, i in values { deref value = cast(u32, i * 7 % 11) }
+    for ref value, i in values
+    {
+        deref value = cast(u32, i * 7 % 11)
+    }
+
     var front: Threading.Wavefront
     front.init(columns, rows)
     let areas = front.areasOf(values.toSlice(), cast(u64, columns) * 2, 2, 2, 2, 1)

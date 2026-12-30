@@ -49,27 +49,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the default no longer depends on the literal's exact representability, its cost and
   migration are recorded, and contextual/suffixed/defaulted literals have executable rules.
 
-### language.design.027 — Loop index types follow different count, range, and collection rules
-
-- Tags: #design #language
-- Evidence: a literal count is unsigned, while a count held by a variable and a range keep the type of
-  their expression: `for i in 3` gives `u32`, `for i in 0 to 2` gives `s32`, and `for i in n` with
-  an `s64` gives `s64`. The index of a collection is ordinarily `u64`, but an enum-indexed array supplies
-  its enum index type. Custom `opVisit` code defines its own bindings. The source is
-  [loop.swg](../std/modules/compiler/src/semantic/loop.swg).
-- Evidence: these are examples rather than fixed per-form types. Existing
-  [for.swg](../tests/sema/flow/for.swg) checks a runtime `s32` count, and
-  [for_elements.swg](../tests/sema/flow/for_elements.swg) checks enum-indexed arrays.
-  The reference explains the count/range distinction and includes executable assertions for it.
-- Elsewhere: Go array/slice indices are `int`, while integer-range values take the integer
-  expression's type when it has one ([Go range clauses](https://go.dev/ref/spec#For_range)).
-  Thus Go also distinguishes collection and integer iteration; the old uniformity claim was false.
-- Next: measure whether the existing count/range rules cause real migration or arithmetic
-  problems before proposing a common type. Include typed counts, large constants, enum-indexed
-  arrays, and custom iterators rather than extrapolating from three small literals.
-- Done when: a measured policy decision retains or changes these rules and compiler and
-  reference tests cover each selected boundary.
-
 ### language.design.029 — Make payload buffer nullability match the runtime contract
 
 - Tags: #design #safety #language #compiler
@@ -573,38 +552,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
-### language.design.078 — Read an array type without scanning to its closing bracket
-
-- Tags: #bug #design #language #compiler
-- Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
-  closing `]`, then guesses from the next token of the same line (`isArrayType` in
-  `std/modules/compiler/src/syntax/parser.swg`). The guess can be wrong: `[n] (4)` and `[n] * 3`
-  report `expected a type here`, which hides the real error. The same tokens on two lines are a value,
-  so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
-- Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
-  `#type`, as `#type [3] s32` already does. Places that only accept a type do not change.
-- Evidence: an array literal cannot be indexed: after `let a = [10, 20][1]`, the parser reports
-  `expected a type here` on the next line.
-- Next: count the array types in expressions with the syntax tree, mostly in `#sizeof(...)`, casts and
-  generic arguments, and list the ones where the grammar already expects a type and needs no mark.
-- Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
-  is wrong with it.
-
-### language.design.079 — Give captures a delimiter that is not an operator
-
-- Tags: #design #language #compiler
-- Evidence: in `func|a, c = x | y|(z: s32)`, `|` opens the list, computes a value and closes the list.
-  The parser decides that a `|` closes it by skipping the parentheses that follow and looking for
-  `->`, `fail`, `=>` or `{` (`isCaptureEnd`). Captures with an initial value are common:
-  about 1600 of the 4700 capture lists have one. `#code(a, b) { ... }` needs a similar scan to
-  tell its names from an expression between parentheses.
-- Proposed contract: `func[a, c = x | y](z: s32)`. Nothing else starts with `func[`, and `]` can only
-  close it, so no scan is needed. Look for a form of `#code` with names that one token can tell too.
-- Alternatives: keep `|` and ask for parentheses around a `|` operator inside the list. It costs almost
-  nothing to migrate and is enough to remove the scan.
-- Next: count the initial values that use `|`, then decide between the two forms.
-- Done when: the parser never looks past the token that follows a capture list or a `#code`.
-
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
@@ -662,15 +609,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: require an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
-### language.design.098 — `fail` after a function type binds to the inner type
-
-- Tags: #design #language
-- Evidence: in `func f()->func() fail => ref g`, `fail` belongs to the returned function, and a call of `f`
-  needs no `try`. Making `f` fallible takes `(func()) fail`.
-- Proposed contract: a function type written as a return type takes parentheses.
-- Next: count such return types in the workspaces.
-- Done when: the unparenthesized form is refused.
-
 ### language.design.099 — Decide each construct without scanning ahead
 
 - Tags: #refactor #design #language #compiler
@@ -681,7 +619,6 @@ propose language declarations where they can express facts that the compiler can
   destructuring into existing places.
 - Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
 - Done when: these two scans are gone.
-- Related: language.design.078, language.design.079.
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
@@ -724,17 +661,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
 - Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
 - Related: language.design.094.
-
-### language.design.103 — Set a value until the end of the scope
-
-- Tags: #feature #design #language
-- Evidence: saving a field, setting it and putting it back takes a local and two assignments, as in `parseHeader`
-  of [parser.swg](../std/modules/compiler/src/syntax/parser.swg). `defer` shortens it to three lines, and nothing
-  reports a restore that an early `return` skips.
-- Proposed contract: one statement sets a place and restores it on every exit of the block. A returned value is
-  computed before the restore, as with `defer`.
-- Next: count the save and restore sequences, and check how many `defer` alone already covers well.
-- Done when: the statement exists, or `defer` is retained as the one spelling.
 
 ### language.design.104 — Name several places in one clause
 

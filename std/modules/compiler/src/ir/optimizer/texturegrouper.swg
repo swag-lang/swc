@@ -42,17 +42,7 @@ impl TextureGrouper
     // Changes the order of the code of `function`, and tells whether something moved.
     mtd run(function: *IrFunction)->bool
     {
-        reset(ref .writes, function.values.count, 0)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code where traitsOf(inst.op) & .Writes and inst.dst != NoValue
-        {
-            .writes[inst.dst] += 1
-        }
-
+        countWrites(function, ref .writes)
         reset(ref .waits, function.values.count, 0)
         reset(ref .needed, function.values.count, 0)
         .group = 0

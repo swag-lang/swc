@@ -36,6 +36,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     {
         v = Simd.load(source.buffer + 1)
     }
+
     Swag.require(v[0] == 2 and v[15] == 17)
 
     var full: [16] u8
@@ -43,6 +44,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     {
         Simd.store(full.buffer, v)
     }
+
     Swag.require(full[0] == 2 and full[15] == 17)
 
     var narrow: [16] u8
@@ -50,19 +52,22 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     {
         Simd.storeLow8(narrow.buffer, v)
     }
+
     Swag.require(narrow[7] == 9 and narrow[8] == 0)
     #[Swag.Trusted("The array has sixteen bytes, and the store writes four after the eighth")]
     {
         Simd.storeLow4(narrow.buffer + 8, v)
     }
+
     Swag.require(narrow[8] == 2 and narrow[11] == 5 and narrow[12] == 0)
 
     var quads: [4] s32 = [1, 2, 3, 4]
-    var w: Simd.S32x4
+    var w:     Simd.S32x4
     #[Swag.Trusted("The array has the four numbers of one vector")]
     {
         w = Simd.load(quads.buffer)
     }
+
     Swag.require(w[3] == 4)
 }
 
@@ -101,6 +106,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     {
         gathered = Simd.gather(table.buffer, cast(Simd.U32x4, [16_u32, 3, 3, 9]))
     }
+
     Swag.require(gathered[0] == 225 and gathered[1] == -22 and gathered[2] == -22 and gathered[3] == 50)
 }
 
@@ -157,6 +163,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     {
         value = Simd.load(lanes.buffer)
     }
+
     let reversed = Simd.shuffle(value, cast(Simd.U8x16, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]))
     Swag.require(reversed[0] == 45 and reversed[15] == 0)
     let cleared = Simd.shuffle(value, cast(Simd.U8x16, [128_u8, 1, 128, 3, 128, 5, 128, 7, 128, 9, 128, 11, 128, 13, 128, 15]))
@@ -533,4 +540,16 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     Swag.require(wave64[0] == 1 and wave64[1] == 1)
     let smooth64 = Math.smoothstep(Simd.splat(0_f64), Simd.splat(10_f64), cast(Simd.F64x2, [0_f64, 5]))
     Swag.require(smooth64[0] == 0 and smooth64[1] == 0.5)
+}
+
+// Rounding never gives the upper end, which the interval excludes, nor a value below the lower one.
+#test
+{
+    let zero   = Simd.splat(0_f32)
+    let single = Math.wrap(cast(Simd.F32x4, [-1e-9_f32, 740_000, 0.25, -0.25]), zero, cast(Simd.F32x4, [1_f32, 0.3, 1, 1]))
+    Swag.require(single[0] == 0 and single[1] >= 0 and single[1] < 0.3_f32)
+    Swag.require(single[2] == 0.25_f32 and single[3] == 0.75_f32)
+
+    let double = Math.wrap(cast(Simd.F64x2, [-1e-20_f64, -0.25]), Simd.splat(0_f64), Simd.splat(1_f64))
+    Swag.require(double[0] == 0 and double[1] == 0.75_f64)
 }

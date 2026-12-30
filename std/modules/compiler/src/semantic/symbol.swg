@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Refers to a symbol of a [[Compiler.Semantic.Program]]; zero refers to none.
 alias SymbolId = u32
 

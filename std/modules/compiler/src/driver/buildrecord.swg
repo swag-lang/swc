@@ -233,18 +233,7 @@ impl BuildRecord
             return false
         }
 
-        for _ in reader.count()
-        {
-            let path  = reader.text()
-            let kind  = reader.value!{WatchedKind}()
-            let stamp = reader.value!{u64}()
-            if reader.isWrong or not isSame(path, kind, stamp)
-            {
-                return false
-            }
-        }
-
-        return not reader.isWrong
+        return reader.areWatchedSame()
     }
 
     // Writes the record of a build without an error, unless the next one has to compile again: it would hide a message

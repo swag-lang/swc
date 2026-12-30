@@ -297,7 +297,7 @@ func bitsOf(b: *IrBuilder, type: IrType, value: IrValue)
                 let index           = cast(u32, i)
                 let wanted          = interpreter.run(index, [x])
                 let result          = isFloat ? variant.callFloat(index, x, 0, 0, 0) : variant.call(index, x, 0, 0, 0)
-                let isBits          = X64.isFloat(function.values[1])
+                let isBits          = IrType.isFloat(function.values[1])
                 let asFloat: IrType = into == .I64 ? .F64 : .F32
                 Swag.require(isBits ? isSame(asFloat, result, wanted) : clip(into, result) == clip(into, wanted))
             }

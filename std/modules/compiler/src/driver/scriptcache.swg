@@ -182,15 +182,9 @@ impl ScriptCache
             return false
         }
 
-        for _ in reader.count()
+        if not reader.areWatchedSame()
         {
-            let path  = reader.text()
-            let kind  = reader.value!{WatchedKind}()
-            let stamp = reader.value!{u64}()
-            if reader.isWrong or not isSame(path, kind, stamp)
-            {
-                return false
-            }
+            return false
         }
 
         reader.readImage(image)
@@ -239,46 +233,6 @@ func choicesOf(options: *const Options)->String
     }
 
     return result
-}
-
-// Writes a file of the cache, which another process can read or write at the same time.
-func writeCached(path: string, bytes: [..] const u8)
-{
-    var parts = [bytes]
-    writeCachedParts(path, parts)
-}
-
-// Does it for bytes that are not together.
-func writeCachedParts(path: string, parts: [..] [..] const u8)
-{
-    func writeParts(path: string, parts: [..] [..] const u8) fail
-    {
-        var stream = try File.openWrite(path)
-        var at     = 0_u64
-        for part in parts
-        {
-            try stream.writeAllAt(at, part)
-            at += part.count
-        }
-    }
-
-    let directory = Path.directoryName(path) orelse ""
-    if not Directory.exists(directory)
-    {
-        catch Directory.create(directory, recurse: true)
-        {
-            return
-        }
-    }
-
-    // A lost entry is compiled again: the rename alone keeps a reader from seeing half of one.
-    var staged = File.stage(path)
-    catch writeParts(staged.path, parts)
-    {
-        return
-    }
-
-    catch staged.commit(durable: false) {}
 }
 
 // Returns the directory of the user that keeps the code of scripts, or nothing when the system names none.
@@ -560,10 +514,27 @@ impl CacheReader
         }
     }
 
+    // Reads a list of places, and returns whether each one is as it was when it had its stamp.
+    mtd areWatchedSame()->bool
+    {
+        for _ in .count()
+        {
+            let path  = .text()
+            let kind  = .value!{WatchedKind}()
+            let stamp = .value!{u64}()
+            if .isWrong or not isSame(path, kind, stamp)
+            {
+                return false
+            }
+        }
+
+        return not .isWrong
+    }
+
     mtd readImage(image: *ScriptImage)
     {
         let code = ref image.code
-        code.layout     = .value!{X64.Layout}()
+        code.layout     = .value!{#typeof(code.layout)}()
         code.stackSize  = .value!{u64}()
         code.first      = .value!{u32}()
         code.end        = .value!{u32}()

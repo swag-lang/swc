@@ -109,7 +109,7 @@ internal func convertInkRow!{T, Rgb: bool}(source: [..] const u8, target: [..] u
     var color: [3] T
     for x in pixels
     {
-        let pixel         = Slice.loadAt!{[4] T}(source, x * samples * #sizeof(T))
+        let pixel         = Slice.loadAt!{#type [4] T}(source, x * samples * #sizeof(T))
         let inks: [4] u32 = [pixel[0], pixel[1], pixel[2], pixel[3]]
         if x == 0 or inks != last
         {

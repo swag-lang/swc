@@ -52,7 +52,7 @@ func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: Orbi
 const ReleaseCloseViewBytes = 160_736_u64
 
 // Counts edges by position so that a boundary shared by two clusters is an interior edge.
-func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
+func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{#type [3] u32, u32}, edges: *HashTable!{u64, u32})
 {
     var remap: Array!{u32}
     for vertex in geometry.vertices
@@ -70,7 +70,7 @@ func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32
 
     for triangle in geometry.indices.count / 3
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let a   = remap[geometry.indices[triangle * 3 + corner]]
             let b   = remap[geometry.indices[triangle * 3 + (corner + 1) % 3]]
@@ -166,7 +166,7 @@ func indicesOf(dag: *const MeshClusterDag, cut: [..] const u32)->u64
 
 // Requires the clusters of `cut` to form the surface the original triangles form: every edge
 // shared by at most two triangles, and the open edges exactly those of `border`.
-func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, vertices: *HashTable!{[3] u32, u32}, border: *const HashTable!{u64, u32})
+func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, vertices: *HashTable!{#type [3] u32, u32}, border: *const HashTable!{u64, u32})
 {
     var edges: HashTable!{u64, u32}
     for cluster in cut
@@ -199,7 +199,7 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         shape.positions.add(Vector3{x, 0, 0})
         shape.positions.add(Vector3{x + 1, 0, 0})
         shape.positions.add(Vector3{x, 1, 0})
-        for corner in 3
+        for corner in 3_u32
         {
             let index = triangle * 3 + corner
             shape.indices.add(cast(u32, index))
@@ -266,7 +266,7 @@ func checkEdgeOwners(shape: *Primitive)
     let leaves    = (triangles + MeshPageCook.ClusterTriangles - 1) / MeshPageCook.ClusterTriangles
     let limit     = leaves * MeshPageCook.ClusterTriangles * 2
     Swag.require(shape.positions.count < limit)
-    for extra in 2
+    for extra in 2_u32
     {
         while shape.positions.count < limit + extra
         {
@@ -335,7 +335,7 @@ func checkEdgeOwners(shape: *Primitive)
         rootTriangles += cluster.indexCount / 3
     }
 
-    var owners: HashTable!{[3] u32, u32}
+    var owners: HashTable!{#type [3] u32, u32}
     var level0: Array!{u32}
     for cluster, number in dag.clusters where cluster.source == MeshPageCook.NoGroup
     {
@@ -388,7 +388,7 @@ func checkEdgeOwners(shape: *Primitive)
     Swag.require(rootTriangles * 4 < floor)
 
     // Cuts at several thresholds, near one corner and from afar, stay watertight.
-    var vertices: HashTable!{[3] u32, u32}
+    var vertices: HashTable!{#type [3] u32, u32}
     var border:   HashTable!{u64, u32}
     let finest = cutOf(ref dag, {-1, 0.2, -1}, 0)
     Swag.require(indicesOf(ref dag, finest.toSlice()) == shape.indices.count)

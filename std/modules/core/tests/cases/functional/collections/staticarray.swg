@@ -87,11 +87,11 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
 
     let readOnly: *const StaticArray!{s32, 4_u64} = ref values
     let middle = readOnly[1 until 3]
-    #assert(#typeof(middle) == [..] const s32)
+    #assert(#typeof(middle) == #type [..] const s32)
     Swag.require(Slice.equals(middle, [2, 3]))
 
     let tail = values[2 to]
-    #assert(#typeof(tail) == [..] s32)
+    #assert(#typeof(tail) == #type [..] s32)
     tail[0] = 9
     Swag.require(values[2] == 9 and middle[1] == 9)
 }
@@ -182,14 +182,17 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     {
         Swag.require(initialized[0] == 0 and initialized[1] == 0)
     }
+
     #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
     {
         initialized[0] = 1
     }
+
     #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
     {
         initialized[1] = 2
     }
+
     values.add(3)
     values.add(4)
     values.add(5)
@@ -319,6 +322,7 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     {
         appended[0].value = 3
     }
+
     values.free()
     Swag.require(values.isEmpty() and StaticArrayDropCount == 3)
 }

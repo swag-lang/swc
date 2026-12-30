@@ -65,14 +65,14 @@ func highSum()->u64
 {
     var values: [4] u64
     highOffset(ref values[0])
-    for i in 4
+    for i in 4_u32
     {
         Swag.require(values[i] == 1000000000 + i)
     }
 
     var words: [4] u32
     unsigned32(ref words[0])
-    for i in 4
+    for i in 4_u32
     {
         Swag.require(words[i] == 0xFFFFFFFB + i)
     }

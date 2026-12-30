@@ -63,7 +63,7 @@ using Core
              for i in 0_u32 until 4 { Swag.print(#stringof(#typeof(i))) }
              for i in 0 until 4 { Swag.print(#stringof(#typeof(i))) } }
             """
-    expectOutput(source, "u32u32u32u32u32u32u32u32u32u32s32s32s32s32")
+    expectOutput(source, "s32s32s32u32u32u32u32u32u32u32s32s32s32s32")
 }
 
 #test
@@ -1008,9 +1008,9 @@ using Core
     let source =
         """
             #main { let a = [[1, 2], [3, 4.5]]
-             #assert(#typeof(a) == [2][2] f32)
+             #assert(#typeof(a) == #type [2][2] f32)
              let b = [[1, 2], [3_u8, 4]]
-             #assert(#typeof(b) == [2][2] s32)
+             #assert(#typeof(b) == #type [2][2] s32)
              Swag.print(a[1][1], a[0][1], b[1][0]) }
             """
     expectOutput(source, "4.500000002.03")
@@ -1076,8 +1076,8 @@ using Core
     let source =
         """
             #main { let a = [1.5, 2.5]
-             #assert(#typeof(a) == [2] f32)
-             #assert(#typeof(a) == [2] f32)
+             #assert(#typeof(a) == #type [2] f32)
+             #assert(#typeof(a) == #type [2] f32)
              let b = 1.5
              #assert(#typeof(b) == f32) }
             """
@@ -1100,8 +1100,8 @@ using Core
     let source =
         """
             #main { let a = [2, 3]
-             #assert(#typeof([1, 2]) == [2] const s32)
-             #assert(#typeof(a) == [2] s32)
+             #assert(#typeof([1, 2]) == #type [2] const s32)
+             #assert(#typeof(a) == #type [2] s32)
              let v: [..] const s32 = [1, 2]
              #assert(#typeof(v[0]) == s32) }
             """
@@ -1150,17 +1150,17 @@ using Core
     let source =
         """
             #main { let a = [1_u8, 300]
-             #assert(#typeof(a) == [2] s32)
+             #assert(#typeof(a) == #type [2] s32)
              let b = [1_u8, 200]
-             #assert(#typeof(b) == [2] u8)
+             #assert(#typeof(b) == #type [2] u8)
              let c = [1, 200_u8, 3]
-             #assert(#typeof(c) == [3] u8)
+             #assert(#typeof(c) == #type [3] u8)
              let d = [300, 200_u8]
-             #assert(#typeof(d) == [2] s32)
+             #assert(#typeof(d) == #type [2] s32)
              let e = [1.5, 200_u8]
-             #assert(#typeof(e) == [2] f32)
+             #assert(#typeof(e) == #type [2] f32)
              let f = [-1, 200_u8]
-             #assert(#typeof(f) == [2] s32) }
+             #assert(#typeof(f) == #type [2] s32) }
             """
     expectOutput(source, "")
 }
@@ -1173,9 +1173,9 @@ using Core
              let b = 3_u16
              var x = 3_u8
              let c = [a, b]
-             #assert(#typeof(c) == [2] u16)
+             #assert(#typeof(c) == #type [2] u16)
              let d = [x, b]
-             #assert(#typeof(d) == [2] u16) }
+             #assert(#typeof(d) == #type [2] u16) }
 
             """
     expectOutput(source, "")

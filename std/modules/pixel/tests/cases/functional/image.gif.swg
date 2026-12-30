@@ -602,7 +602,7 @@ func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_
     var payload:   Array!{u8}
     var bits:      u32
     var available: u32
-    for pixel in 79 * 4 + 1
+    for pixel in cast(u32, 79 * 4 + 1)
     {
         let colorIndex = pixel == invalidOffset ? 32 : pixel & 31
         let finalCode  = pixel == 79 * 4

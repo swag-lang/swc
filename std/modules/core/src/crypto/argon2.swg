@@ -186,7 +186,7 @@ private func permuteQuadColumns(block: [..] const Argon2Quad, left, right: *cons
         joinHalves!{false}(b0, b1), joinHalves!{true}(b0, b1),
         joinHalves!{false}(c0, c1), joinHalves!{true}(c0, c1),
         joinHalves!{false}(d0, d1), joinHalves!{true}(d0, d1)]
-    for row in rows.count
+    for row in cast(u32, rows.count)
     {
         let word  = (4 * row + first) * 4
         let mixed = rows[row] ^

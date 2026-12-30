@@ -109,6 +109,16 @@ impl Linked
         .fields.add(LinkedField{part, form, offset, place, addend})
     }
 
+    // Adds `code` to the text, then the four bytes of the distance to `place`, which end its last instruction.
+    mtd addCode(code: [..] const u8, place: LinkedPlace)
+        where ends .fields
+    {
+        let text = .part(.Text)
+        text.add(code)
+        text.addLittleEndian(0_u32)
+        .add(.Text, .Distance, cast(u32, text.count - 4), place, -4)
+    }
+
     // Returns how many fields the loader writes, those that only need the place of the file, then the others.
     mtd const loadedCount(isMoving: bool)->struct { moving, named: u64 }
     {

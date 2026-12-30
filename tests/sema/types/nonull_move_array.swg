@@ -44,8 +44,8 @@ func semaNonNullMoveArrayDefaults()
     var escapeSource = SemaNonNullMoveReset{value: "explicit"}
     let escapeTarget = #move escapeSource
 
-    #assert(#typeof(initTarget) == [2] SemaNonNullMoveArrayDefault)
-    #assert(#typeof(assignTarget) == [2] SemaNonNullMoveArrayDefault)
+    #assert(#typeof(initTarget) == #type [2] SemaNonNullMoveArrayDefault)
+    #assert(#typeof(assignTarget) == #type [2] SemaNonNullMoveArrayDefault)
     #assert(#typeof(callResult) == bool)
     #assert(#typeof(escapeTarget.value) == string)
 }

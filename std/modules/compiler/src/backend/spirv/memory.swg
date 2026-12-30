@@ -821,8 +821,7 @@ private impl SpirvMemory
         view.id = words.newGlobal(.StorageBuffer, words.typeOf(.TypeRuntimeArray, [view.block]))
         words.decorate(view.id, .DescriptorSet, [resource.set])
         words.decorate(view.id, .Binding, [resource.binding])
-        .views.add(view)
-        return cast(u32, .views.count - 1)
+        return addIndexed(ref .views, view)
     }
 
     mtd constantsId()->u32

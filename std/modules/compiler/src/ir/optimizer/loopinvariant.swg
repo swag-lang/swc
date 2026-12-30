@@ -449,13 +449,10 @@ private impl LoopInvariantMover
         deref inst = IrInst{op: .And, type: inst.type, dst: inst.dst, a: isFirst ? inst.b : inst.a, b: mask, position: inst.position}
     }
 
-    mtd isZero(function: *const IrFunction, value: u32)->bool
+    mtd isZero(function: *IrFunction, value: u32)->bool
     {
-        let at = .definitions!.at[value]
-        return not .definitions.isVariable[value] and
-               at != NoValue and
-               function.code[at].op == .Const and
-               (function.code[at].imm & maskOf(function.values[value])) == 0
+        let inst = .definitions!.constantOf(function, value)
+        return inst != null and (inst.imm & maskOf(function.values[value])) == 0
     }
 
     // Returns a new value, which an instruction that leaves the loop of `block` writes and which is read once.
@@ -634,14 +631,9 @@ private impl LoopInvariantMover
             }
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, cast(u32, i), last.b)
+                deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})

@@ -662,7 +662,7 @@ func notNullSliceSuccess()->s32
     var values:     [3] s32        = [4, 5, 6]
     let maybeSlice: maybe [..] s32 = values
     let slice = unwrap maybeSlice
-    #assert(#typeof(slice) == [..] s32)
+    #assert(#typeof(slice) == #type [..] s32)
     return slice[1] + cast(s32, slice.count)
 }
 

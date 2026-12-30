@@ -101,7 +101,7 @@ private impl Decoder
             if track.isPlayable and source.path().count and not track.marks.isEmpty()
             {
                 var failure: Swag.Error
-                let sound = catch track.open(source, .pictures.originSeconds()) into failure orelse {}
+                let sound = catch track.payload.open(source, ref track.sound, .pictures.originSeconds()) into failure orelse {}
                 if failure.isEmpty()
                 {
                     isOpen = true

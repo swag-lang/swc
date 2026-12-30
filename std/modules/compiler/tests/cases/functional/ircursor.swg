@@ -1,7 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
 
-using Core
-
 #[Swag.CallingConvention(.C)]
 private alias Scan = func(*const u8)->u64
 

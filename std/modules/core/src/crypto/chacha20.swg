@@ -711,7 +711,7 @@ private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter:
 
         // Transpose each four-word group from lanes of independent blocks into
         // consecutive words, so it can be applied directly to the input.
-        for group in 4
+        for group in 4_u32
         {
             for word in 4
             {
@@ -755,7 +755,7 @@ private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter:
             }
             else
             {
-                for block in 4
+                for block in 4_u32
                 {
                     let offset = (batch * 4 + block) * ChaCha20BlockSize + group * #sizeof(Simd.U8x16)
                     let stream = swapWordBytesOnBigEndian(cast #bit (Simd.U8x16, words[block]))

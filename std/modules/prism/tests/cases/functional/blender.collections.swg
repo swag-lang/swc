@@ -88,7 +88,7 @@ using Core, Core.Math
     }
 
     Swag.require(address and offset)
-    for byte in 8
+    for byte in 8_u32
     {
         raw[offset + byte] = cast #wrap (u8, address >> (byte * 8))
     }

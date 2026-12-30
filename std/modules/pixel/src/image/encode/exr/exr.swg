@@ -46,7 +46,7 @@ func channelEntry(result: *ConcatBuffer, name: string, pixelType: u32)
 private func planeShuffle(sampleBytes, channels, channel, block: u64)->Simd.U8x16
 {
     var indices: [16] u8
-    for index in indices.count
+    for index in cast(u32, indices.count)
     {
         let pixel = index / sampleBytes
         let byte  = (pixel * channels + channel) * sampleBytes + index % sampleBytes

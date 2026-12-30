@@ -1,20 +1,10 @@
 #global private
-#global if #os == Swag.TargetOs.Windows
-
-#[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
-{
-    func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: u64, lpStartAddress: func(maybe *void)->u32, lpParameter: maybe *void, dwCreationFlags: u32, lpThreadId: maybe *u32)->maybe *void
-    func WaitForSingleObject(hHandle: maybe *void, dwMilliseconds: u32)->u32
-    func CloseHandle(hObject: maybe *void)->s32
-    func SwitchToThread()->s32
-    func Sleep(dwMilliseconds: u32)
-}
 
 // Host threads are needed here: using a Task to race first use would already start the pool.
 struct SchedulerProbe
 {
     context:      Swag.Context
-    handle:       maybe *void
+    thread:       maybe *void
     start:        Swag.AtomicFlag
     ready:        Swag.AtomicFlag
     grow:         Swag.AtomicFlag
@@ -22,21 +12,6 @@ struct SchedulerProbe
     initialCount: u32
     completed:    Swag.AtomicValue!{u32}
     invalid:      bool
-}
-
-impl SchedulerProbe
-{
-    mtd join()
-    {
-        if not .handle
-        {
-            return
-        }
-        let waited = WaitForSingleObject(.handle, 0xFFFF_FFFF)
-        let closed = CloseHandle(.handle)
-        .handle  = null
-        .invalid = .invalid or waited != 0 or closed == 0
-    }
 }
 
 func accumulateParallelProbe(values: *[4] u32)
@@ -47,6 +22,7 @@ func accumulateParallelProbe(values: *[4] u32)
     }
 }
 
+#[Swag.CallingConvention(.C)]
 func probeScheduler(param: maybe *void)->u32
 {
     let probe = cast(*SchedulerProbe, unwrap param)
@@ -60,7 +36,7 @@ func probeScheduler(param: maybe *void)->u32
 
     while not probe.start.isRaised()
     {
-        discard SwitchToThread()
+        Swag.testYield()
     }
 
     probe.scheduler = cast(u64, Swag.schedulerInstance())
@@ -71,7 +47,7 @@ func probeScheduler(param: maybe *void)->u32
     probe.ready.raise()
     while not probe.grow.isRaised()
     {
-        discard SwitchToThread()
+        Swag.testYield()
     }
 
     let requestedMaximum = probe.initialCount > 6 ? probe.initialCount : 6_u32
@@ -118,51 +94,26 @@ func checkSchedulerPublication()
         return
     }
 
-    var probes: [4] SchedulerProbe
-    defer
-    {
-        for ref probe in probes
-        {
-            probe.start.raise()
-            probe.grow.raise()
-        }
-        for ref probe in probes
-        {
-            probe.join()
-        }
-    }
-
     let allocator = Swag.getContext().allocator
-    var created   = true
+    var probes: [4] SchedulerProbe
     for ref probe in probes
     {
         probe.context.allocator        = allocator
         probe.context.defaultAllocator = allocator
-        probe.handle = CreateThread(null, 0, ref probeScheduler, probe, 0, null)
-        if not probe.handle
-        {
-            created = false
-            break
-        }
+        probe.thread = Swag.testStartThread(ref probeScheduler, probe)
     }
+
     for ref probe in probes
     {
         probe.start.raise()
     }
 
-    // Every started probe has to get ready. The launcher stops a test that hangs.
-    var ready = false
-    while created and not ready
+    // Every probe has to get ready. The launcher stops a test that hangs.
+    for ref probe in probes
     {
-        ready = true
-        for probe in probes
+        while not probe.ready.isRaised()
         {
-            ready = ready and probe.ready.isRaised()
-        }
-
-        if not ready
-        {
-            Sleep(1)
+            Swag.testSleep(1)
         }
     }
 
@@ -170,12 +121,12 @@ func checkSchedulerPublication()
     {
         probe.grow.raise()
     }
+
     for ref probe in probes
     {
-        probe.join()
+        Swag.testJoinThread(unwrap probe.thread)
     }
 
-    Swag.assert(created and ready)
     let initialCount     = probes[0].initialCount
     let requestedMaximum = initialCount > 6 ? initialCount : 6_u32
     let capacity         = Swag.schedulerInstance().capacity

@@ -2,7 +2,7 @@
 
 const SelfBytes = #include(#file)
 
-#assert(#typeof(SelfBytes) == [SelfBytes.count] u8)
+#assert(#typeof(SelfBytes) == #type [SelfBytes.count] u8)
 
 #assert(SelfBytes.count > 16)
 #assert(SelfBytes[0] == '#'_u8)

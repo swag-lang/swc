@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Scopes determine where a name is visible and when cleanup runs. Namespaces

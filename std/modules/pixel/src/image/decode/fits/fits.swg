@@ -315,7 +315,7 @@ private func decodeRaster(result: *Image, source: [..] const u8, layout: *const 
             }
             else
             {
-                for plane in 3
+                for plane in 3_u32
                 {
                     decodeDoubleSamples!{3}(target[plane * 4 to], source[plane * count * 8 to], count, layout.scale, layout.zero)
                 }

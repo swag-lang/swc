@@ -1,8 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
-using Core
-
 #[Swag.CallingConvention(.C)]
 {
     alias Unary64 = func(s64)->s64

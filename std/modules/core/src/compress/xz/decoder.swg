@@ -3,8 +3,14 @@
 
 using Core.Errors
 
-private const Magic: [6] u8 = [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]
-private const Lzma2Filter   = 0x21_u64
+private const Magic:       [6] u8 = [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]
+private const FooterMagic: [2] u8 = [0x59, 0x5A]
+private const Lzma2Filter         = 0x21_u64
+private const HeaderSize          = 12_u64
+private const FooterSize          = 12_u64
+
+// A size that a block header leaves out. A number of the format holds at most 63 bits.
+private const UnknownSize = Swag.U64.Max
 
 // Reads a variable-length integer of up to nine bytes, seven bits at a time.
 private func readVarint(buffer: [..] const u8, at: *u64)->u64 fail
@@ -113,6 +119,24 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
     }
 }
 
+// Fails unless `stored` starts with the CRC-32 of `data`, as every structure outside the blocks does.
+private func verifyStructure(data, stored: [..] const u8) fail
+{
+    if Math.readLittleEndian!{u32}(stored, 0) != Hash.Crc32.compute(data)
+    {
+        fail InvalidFormatError{"xz structure checksum does not match"}
+    }
+}
+
+// Fails unless `padding` holds only zeros.
+private func verifyPadding(padding: [..] const u8) fail
+{
+    for byte in padding where byte != 0
+    {
+        fail InvalidFormatError{"xz padding is not zero"}
+    }
+}
+
 // One filter of a block, with its properties inside the block header.
 private struct Filter
 {
@@ -120,23 +144,43 @@ private struct Filter
     properties: [..] const u8
 }
 
-// Reads the filter chain of a block header. The last one must be LZMA2, which is left out.
-private func readFilters(header: [..] const u8)->Array!{Filter} fail
+// What the header of a block states.
+private struct BlockHeader
 {
-    // The header may state the packed and the plain size of the block.
-    let flags  = cast(u32, header[1])
+    packedSize = UnknownSize     // Size of the LZMA2 data.
+    plainSize  = UnknownSize     // Size of the decoded block.
+    filters: Array!{Filter}      // The filters in front of LZMA2.
+}
+
+// The sizes of a decoded block, which the index of its stream repeats.
+private struct BlockSizes
+{
+    unpadded: u64     // Header, LZMA2 data and check, without the padding.
+    plain:    u64     // Decoded bytes.
+}
+
+// Reads a block header without its CRC-32. The last filter must be LZMA2, which is left out.
+private func readBlockHeader(header: [..] const u8)->BlockHeader fail
+{
+    let flags = cast(u32, header[1])
+    if flags & 0x3C
+    {
+        fail UnsupportedFormatError{"xz block uses unknown options"}
+    }
+
+    var result: #returntype
     var cursor = 2_u64
     if flags & 0x40
     {
-        discard try readVarint(header, ref cursor)
+        result.packedSize = try readVarint(header, ref cursor)
     }
 
     if flags & 0x80
     {
-        discard try readVarint(header, ref cursor)
+        result.plainSize = try readVarint(header, ref cursor)
     }
 
-    var filters: #returntype
+    let filters = ref result.filters
     for _ in (flags & 3) + 1
     {
         let id   = try readVarint(header, ref cursor)
@@ -155,14 +199,15 @@ private func readFilters(header: [..] const u8)->Array!{Filter} fail
         fail UnsupportedFormatError{"xz filter is not supported"}
     }
 
-    return filters
+    try verifyPadding(header[cursor to])
+    return result
 }
 
 // Returns the bytes that pad `size` to a multiple of four.
 private func paddingOf(size: u64)->u64 => (4 - size % 4) % 4
 
-// Decodes the block at the start of `buffer` into `result`, and returns the bytes it spans.
-private func decodeBlock(buffer: [..] const u8, check: u32, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+// Decodes the block at the start of `buffer` into `result`, and returns its sizes.
+private func decodeBlock(buffer: [..] const u8, check: u32, maxOutputSize: u64, result: *Array!{u8})->BlockSizes fail
 {
     let headerSize = (cast(u64, buffer[0]) + 1) * 4
     if headerSize > buffer.count
@@ -171,42 +216,96 @@ private func decodeBlock(buffer: [..] const u8, check: u32, maxOutputSize: u64, 
     }
 
     // The header ends with its own CRC-32.
-    let filters = try readFilters(buffer[until headerSize - 4])
-    let room    = maxOutputSize - Math.min(maxOutputSize, result.count)
+    let checkedSize = headerSize - 4
+    try verifyStructure(buffer[until checkedSize], buffer[checkedSize until headerSize])
+
+    let header     = try readBlockHeader(buffer[until checkedSize])
+    let room       = maxOutputSize - Math.min(maxOutputSize, result.count)
     var block: Array!{u8}
-    var at      = headerSize + try Lzma.decodeLzma2(buffer[headerSize to], room, ref block)
-    for index in filters.count
+    let packedSize = try Lzma.decodeLzma2(buffer[headerSize until], room, ref block)
+    if (header.packedSize != UnknownSize and header.packedSize != packedSize) or
+       (header.plainSize != UnknownSize and header.plainSize != block.count)
     {
-        let filter = filters[filters.count - 1 - index]
+        fail InvalidFormatError{"xz block does not have the size that its header states"}
+    }
+
+    for filter in header.filters.reversed()
+    {
         try applyFilter(filter.id, filter.properties, block.toSlice())
     }
 
-    at += paddingOf(at)
-    let size = checkSize(check)
+    let packedEnd = headerSize + packedSize
+    let at        = packedEnd + paddingOf(packedEnd)
+    let size      = checkSize(check)
     if at + size > buffer.count
     {
         fail InvalidFormatError{"xz block check is cut"}
     }
 
+    try verifyPadding(buffer[packedEnd until at])
     try verifyCheck(check, buffer[at until at + size], block.toSlice())
     result.add(block.toSlice())
-    return at + size
+    return {unpadded: packedEnd + size, plain: block.count}
+}
+
+// Reads the index at the start of `buffer`, which must list `blocks`, and returns the bytes it spans.
+private func readIndex(buffer: [..] const u8, blocks: [..] const BlockSizes)->u64 fail
+{
+    var at = 1_u64
+    if try readVarint(buffer, ref at) != blocks.count
+    {
+        fail InvalidFormatError{"xz index does not list the blocks of its stream"}
+    }
+
+    for ref block in blocks
+    {
+        if try readVarint(buffer, ref at) != block.unpadded or try readVarint(buffer, ref at) != block.plain
+        {
+            fail InvalidFormatError{"xz index does not list the blocks of its stream"}
+        }
+    }
+
+    let padded = at + paddingOf(at)
+    if padded + 4 > buffer.count
+    {
+        fail InvalidFormatError{"xz index is cut"}
+    }
+
+    try verifyPadding(buffer[at until padded])
+    try verifyStructure(buffer[until padded], buffer[padded until padded + 4])
+    return padded + 4
+}
+
+// Checks the footer at the start of `buffer`: it repeats the size of the index and the stream flags.
+private func readFooter(buffer: [..] const u8, indexSize: u64, flags: [..] const u8) fail
+{
+    if buffer.count < FooterSize
+    {
+        fail InvalidFormatError{"xz stream ends before its footer"}
+    }
+
+    try verifyStructure(buffer[4 until 10], buffer[until 4])
+    if (cast(u64, Math.readLittleEndian!{u32}(buffer, 4)) + 1) * 4 != indexSize or
+       not Slice.equals(buffer[8 until 10], flags) or
+       not Slice.equals(buffer[10 until 12], FooterMagic)
+    {
+        fail InvalidFormatError{"xz footer does not match its stream"}
+    }
 }
 
 // Decompresses the xz streams in `buffer` into an owned array.
 //
 // A block may chain the delta and branch filters (x86, PowerPC, ARM, ARM Thumb, SPARC, ARM64) in
 // front of LZMA2. CRC-32, CRC-64 and SHA-256 integrity checks are verified; other check types are
-// skipped. The LZMA2 framing is always checked.
-// Concatenated streams, with the zero padding between them, decode as one. A malformed stream
-// fails with [[Core.Errors.InvalidFormatError]], another filter with
-// [[Core.Errors.UnsupportedFormatError]], and output beyond `maxOutputSize` with
+// skipped. The headers, the index and the footer of each stream are always checked.
+// Concatenated streams, with the zero padding between them, decode as one. Bytes after the last
+// stream are ignored. A malformed stream fails with [[Core.Errors.InvalidFormatError]], another
+// filter or an unknown option with [[Core.Errors.UnsupportedFormatError]], and output beyond `maxOutputSize` with
 // [[Core.Errors.OverflowError]].
 public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fail
 {
-    const HeaderSize = 12_u64
-    const FooterSize = 12_u64
     var result: #returntype
+    var blocks: Array!{BlockSizes}
     var at      = 0_u64
     var streams = 0_u32
     while at < buffer.count
@@ -225,12 +324,23 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             break
         }
 
-        let check = cast(u32, buffer[at + 7]) & 0x0F
+        let flags = buffer[at + 6 until at + 8]
+        try verifyStructure(flags, buffer[at + 8 until at + HeaderSize])
+        if flags[0] or flags[1] & 0xF0
+        {
+            fail UnsupportedFormatError{"xz stream uses unknown options"}
+        }
+
         streams += 1
         at      += HeaderSize
+        blocks.clear()
         while at < buffer.count and buffer[at]
         {
-            at += try decodeBlock(buffer[at to], check, maxOutputSize, ref result)
+            let block = try decodeBlock(buffer[at until], flags[1], maxOutputSize, ref result)
+            blocks.add(block)
+
+            // The check is a multiple of four bytes, so padding the whole block pads its data.
+            at += block.unpadded + paddingOf(block.unpadded)
         }
 
         if at >= buffer.count
@@ -238,15 +348,10 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             fail InvalidFormatError{"xz stream ends before its index"}
         }
 
-        // The index lists the blocks, which have been read. It is only skipped, with its CRC-32.
-        at += 1
-        let records = try readVarint(buffer, ref at)
-        for _ in records * 2
-        {
-            discard try readVarint(buffer, ref at)
-        }
-
-        at += paddingOf(at) + 4 + FooterSize
+        let indexSize = try readIndex(buffer[at until], blocks.toSlice())
+        at += indexSize
+        try readFooter(buffer[at until], indexSize, flags)
+        at += FooterSize
     }
 
     if not streams

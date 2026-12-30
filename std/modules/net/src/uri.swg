@@ -26,6 +26,9 @@ struct Reference
 impl Reference
 {
     // Writes the components back with their delimiters.
+    //
+    // A path that starts with `//` without an authority is written after `/.`, which names the
+    // same target: alone, it would read back as an authority.
     mtd const toString()->String
     {
         var result: #returntype
@@ -39,6 +42,10 @@ impl Reference
         {
             result += "//"
             result += .authority
+        }
+        else if Utf8.startsWith(.path, "//")
+        {
+            result += "/."
         }
 
         result += .path

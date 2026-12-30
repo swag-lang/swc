@@ -162,8 +162,7 @@ private impl SpirvImages
         let id = words.newGlobal(.UniformConstant, words.typeOf(.TypeRuntimeArray, [type]))
         words.decorate(id, .DescriptorSet, [resource.set])
         words.decorate(id, .Binding, [resource.binding])
-        .views.add(ImageView{table: table, id: id, type: type})
-        return cast(u32, .views.count - 1)
+        return addIndexed(ref .views, ImageView{table: table, id: id, type: type})
     }
 
     mtd imageTypeOf(resource: *const IrResource)->u32

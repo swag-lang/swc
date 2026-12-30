@@ -12,7 +12,7 @@ struct Printed
     write:     maybe Output = null     // Where the text goes, a line at a time, or null to keep it in `text`
     arguments: String                  // Those of the program, each one followed by a zero
     running:   u64                     // Address of the [[Compiler.JitProgram]] whose code runs, or zero
-    memory:    Array!{[..] u8}         // Given to the allocator of the program
+    memory:    Array!{#type [..] u8}         // Given to the allocator of the program
     panic:     ProgramStop             // Panic that stopped the program
     isTesting: bool                    // A test runs, which a check that does not hold leaves running
     checks:    Array!{ProgramStop}     // Those that did not hold in this test
@@ -325,23 +325,13 @@ impl ProgramRunner
     // Finds a foreign function in its library, and returns why it cannot.
     private mtd findForeign(host: *IrHostFunction)->String
     {
-        var place = 0_u64
-        while place < .libraries.count and .libraries[place].name != host.library
+        let library = Semantic.loadLibrary(ref .libraries, host.library)
+        if not library
         {
-            place += 1
+            return Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
         }
 
-        if place == .libraries.count
-        {
-            var handle = catch NativeLibrary.load(host.library)
-            {
-                return Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
-            }
-
-            .libraries.add(Semantic.LoadedLibrary{host.library, #move handle})
-        }
-
-        host.address = .libraries[place].handle.symbol(host.name)
+        host.address = library.handle.symbol(host.name)
         if host.address == null
         {
             return Format.toString("the library '%' has no function '%'", host.library, host.name)

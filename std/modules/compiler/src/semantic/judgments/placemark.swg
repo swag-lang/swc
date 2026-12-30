@@ -341,19 +341,4 @@ func isOwnedTarget(program: *Program, owner: TypeId, field: *const Field)->bool
     }
 }
 
-func hasOwner(program: *const Program, field: *const Field)->bool
-{
-    var item = field.uses
-    while item != 0
-    {
-        let use = ref program.attributeUses[item - 1]
-        if use.known != 0 and program.names.get(use.known) == "Owns"
-        {
-            return true
-        }
-
-        item = use.previous
-    }
-
-    return false
-}
+func hasOwner(program: *const Program, field: *const Field)->bool => findUse(program, field.uses, "Owns") != null

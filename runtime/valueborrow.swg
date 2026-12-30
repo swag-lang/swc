@@ -425,6 +425,7 @@ private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bo
 func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
 {
     const Block = 1_u64 << ValueBorrowBlockShift
+
     // Even from the last byte of a block a write of Block + 1 still fits.
     if size <= Block + 1 or size <= 2 * Block and size <= 2 * Block - (cast(u64, address) & (Block - 1))
     {

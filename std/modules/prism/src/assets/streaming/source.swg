@@ -339,7 +339,7 @@ interface ISource
 struct MemorySource
 {
     mutex:     Mutex
-    resources: HashTable!{String, [..] const u8}
+    resources: HashTable!{String, #type [..] const u8}
 }
 
 impl MemorySource

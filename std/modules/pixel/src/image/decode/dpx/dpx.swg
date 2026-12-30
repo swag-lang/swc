@@ -412,7 +412,7 @@ func reorderAbgr!{T}(row: [..] u8, pixels: u64)
     for x in i until pixels
     {
         let at            = x * PixelBytes
-        let samples       = Slice.loadAt!{[4] T}(row, at)
+        let samples       = Slice.loadAt!{#type [4] T}(row, at)
         let turned: [4] T = [samples[3], samples[2], samples[1], samples[0]]
         Slice.storeAt(row, at, turned)
     }

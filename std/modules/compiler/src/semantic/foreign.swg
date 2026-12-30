@@ -106,7 +106,7 @@ private func classify(program: *const Program, type: TypeId)->Registers
 
     var result: Registers
     visit(program, type, 0, ref result)
-    for i in 2 where result.parts[i] == .Void and size > i * 8
+    for i in 2_u32 where result.parts[i] == .Void and size > i * 8
     {
         // It only holds padding.
         result.parts[i] = .F64
@@ -685,8 +685,7 @@ private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: Ir
         return cast(u32, i)
     }
 
-    hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
-    return cast(u32, hosts.count - 1)
+    return addIndexed(hosts, IrHostFunction{returnType: type, params: params, isWindows: true})
 }
 
 // Tells whether a foreign function is one of those of the system that load a library.

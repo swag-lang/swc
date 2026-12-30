@@ -47,7 +47,7 @@ struct PoolRequest
     count: u32     // Number of `parts` used
 }
 
-const RequestSize = cast(u32, #sizeof([4] u64))
+const RequestSize = cast(u32, #sizeof(#type [4] u64))
 
 // Holds a jump to code that stops the program, written after the function.
 private struct ColdJump
@@ -498,20 +498,7 @@ private impl Emitter
         .regionSlots.clear()
         .regionFirst = 1
         .regionLast  = 0
-        var low  = 0_u64
-        var high = .allocator.regions.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .allocator.regions[middle].last < block
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        let low = countFirst(.allocator.regions.toSlice(), it.last < block)
 
         if low == .allocator.regions.count or block < .allocator.regions[low].first
         {

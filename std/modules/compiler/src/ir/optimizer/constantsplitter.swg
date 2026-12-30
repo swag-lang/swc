@@ -190,7 +190,7 @@ private impl ConstantSplitter
             copied.add(cast(u32, i))
         }
 
-        Driver.forEachIndex(copied.count, names.workers, func|me, module, ref copied|(i: u64)
+        forEachIndex(copied.count, names.workers, func|me, module, ref copied|(i: u64)
         {
             me.split(module, module.variables[copied[i]], ref me.constants[copied[i]])
         })
@@ -679,22 +679,7 @@ private impl ConstantSplitter
     // Returns the place in `links` of the first address that ends after `place`.
     mtd const nextLink(place: u64)->u64
     {
-        var first = 0_u64
-        var end   = .links.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if .links[middle] + WordSize <= place
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
-
-        return first
+        return countFirst(.links.toSlice(), deref it + WordSize <= place)
     }
 
     // Replaces the copies of the constants that have parts.

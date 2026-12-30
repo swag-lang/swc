@@ -2018,8 +2018,8 @@ internal impl PacketDecoder
         for group in FrameSamples / 8
         {
             let index = 8 * group
-            let low   = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(source, index))
-            let high  = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(source, index + 4))
+            let low   = roundPcm32(Slice.loadAt!{Simd.F32x4}(source, index))
+            let high  = roundPcm32(Slice.loadAt!{Simd.F32x4}(source, index + 4))
             Slice.storeAt(destination, index, Simd.packSigned(low, high))
         }
     }
@@ -2044,9 +2044,9 @@ internal impl PacketDecoder
         for group in FrameSamples / 4
         {
             let index  = 4 * group
-            let first  = packSurroundPair(Slice.loadAt!{Simd.F32x4}(left, index), Slice.loadAt!{Simd.F32x4}(right, index))
-            let second = packSurroundPair(Slice.loadAt!{Simd.F32x4}(center, index), Slice.loadAt!{Simd.F32x4}(lfe, index))
-            let third  = packSurroundPair(Slice.loadAt!{Simd.F32x4}(surroundLeft, index), Slice.loadAt!{Simd.F32x4}(surroundRight, index))
+            let first  = packPcm16Pair(Slice.loadAt!{Simd.F32x4}(left, index), Slice.loadAt!{Simd.F32x4}(right, index))
+            let second = packPcm16Pair(Slice.loadAt!{Simd.F32x4}(center, index), Slice.loadAt!{Simd.F32x4}(lfe, index))
+            let third  = packPcm16Pair(Slice.loadAt!{Simd.F32x4}(surroundLeft, index), Slice.loadAt!{Simd.F32x4}(surroundRight, index))
             storeSurroundPcm16(destination[6 * index to], first, second, third)
         }
     }
@@ -2072,7 +2072,7 @@ internal impl PacketDecoder
                 let index = 4 * group
                 let l     = Slice.loadAt!{Simd.F32x4}(leftPcm, index)
                 let r     = Slice.loadAt!{Simd.F32x4}(rightPcm, index)
-                Slice.storeAt(destination, 2 * index, packStereoPcm16(l, r))
+                Slice.storeAt(destination, 2 * index, packPcm16Pair(l, r))
             }
 
             return
@@ -2508,7 +2508,7 @@ internal impl PacketDecoder
             for group in frames / 4
             {
                 let at = 4 * group
-                Slice.storeAt(destination, 2 * at, packStereoPcm16(Slice.loadAt!{Simd.F32x4}(work.samples[0], at), Slice.loadAt!{Simd.F32x4}(work.samples[1], at)))
+                Slice.storeAt(destination, 2 * at, packPcm16Pair(Slice.loadAt!{Simd.F32x4}(work.samples[0], at), Slice.loadAt!{Simd.F32x4}(work.samples[1], at)))
             }
 
             return
@@ -2529,45 +2529,22 @@ internal impl PacketDecoder
     mtd const packetFrames()->u64 => not .replications.isEmpty() and not .isDownsampled ? cast(u64, 2 * .frameSamples) : cast(u64, .frameSamples)
 }
 
+// Rounds samples to the nearest integers, halves away from zero, within the range of 16 bits.
+//
+// The limits apply before the conversion, which cannot represent what a damaged packet decodes to.
 #[Swag.Inline]
-internal func packStereoPcm16(left, right: Simd.F32x4)->Simd.S16x8
+internal func roundPcm32(samples: Simd.F32x4)->Simd.S32x4
 {
-    let half = Simd.splat(0.5_f32)
-    let li   = cast #bit (Simd.U32x4, Simd.truncateToS32(left + Math.copysign(half, left)))
-    let ri   = cast #bit (Simd.U32x4, Simd.truncateToS32(right + Math.copysign(half, right)))
-    let low  = cast #bit (Simd.S32x4, Simd.interleaveLow(li, ri))
-    let high = cast #bit (Simd.S32x4, Simd.interleaveHigh(li, ri))
-    return Simd.packSigned(low, high)
+    let bounded = Swag.min(Swag.max(samples, Simd.splat(-32_768.0_f32)), Simd.splat(32_767.0_f32))
+    return Simd.truncateToS32(bounded + Math.copysign(Simd.splat(0.5_f32), bounded))
 }
 
-private const PcmSafety        = #run Swag.compiler().getBuildCfg()!.safetyGuards
-private const GuardPcmOverflow = (PcmSafety & Swag.SafetyWhat.Overflow) != Swag.SafetyWhat.None
-
+// Rounds four frames of two channels, and interleaves them.
 #[Swag.Inline]
-internal func roundNonStereoPcm32(samples: Simd.F32x4)->Simd.S32x4
+internal func packPcm16Pair(left, right: Simd.F32x4)->Simd.S16x8
 {
-    let roundedLanes = Simd.truncateToS32(samples + Math.copysign(Simd.splat(0.5_f32), samples))
-    #static if GuardPcmOverflow
-    {
-        // The scalar nonstereo path checks the float-to-integer conversion.
-        // Reuse that check only when SIMD reports a possibly out-of-range lane.
-        if Simd.anyTrue(cast #bit(Simd.U32x4, roundedLanes) == Simd.splat(0x80000000_u32))
-        {
-            for lane in 4
-            {
-                discard roundPcm16(samples[lane])
-            }
-        }
-    }
-
-    return roundedLanes
-}
-
-#[Swag.Inline]
-internal func packSurroundPair(left, right: Simd.F32x4)->Simd.S16x8
-{
-    let li   = cast #bit (Simd.U32x4, roundNonStereoPcm32(left))
-    let ri   = cast #bit (Simd.U32x4, roundNonStereoPcm32(right))
+    let li   = cast #bit (Simd.U32x4, roundPcm32(left))
+    let ri   = cast #bit (Simd.U32x4, roundPcm32(right))
     let low  = cast #bit (Simd.S32x4, Simd.interleaveLow(li, ri))
     let high = cast #bit (Simd.S32x4, Simd.interleaveHigh(li, ri))
     return Simd.packSigned(low, high)
@@ -2597,8 +2574,9 @@ internal func storeSurroundPcm16(output: [..] s16, first, second, third: Simd.S1
 #[Swag.Inline]
 internal func roundPcm16(sample: f32)->s16
 {
-    let rounded = Math.trunc(sample + Math.copysign(0.5, sample))
-    return cast(s16, Math.clamp(cast(s32, rounded), -32768, 32767))
+    // A sample that is not a number fails both comparisons and takes the lower limit, as in [[roundPcm32]].
+    let bounded = sample > -32_768 ? (sample < 32_767 ? sample : 32_767) : -32_768
+    return cast(s16, bounded + Math.copysign(0.5, bounded))
 }
 
 #[Swag.Inline]
@@ -2727,12 +2705,12 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
 // Escape magnitudes consume the same unary and magnitude bits at any alignment.
 #test
 {
-    for leading in 12
+    for leading in 12_u32
     {
         let bits  = leading + 4
         let mask  = (1_u64 << bits) - 1
         let unary = (((1_u64 << leading) - 1) << 1) << bits
-        for skip in 8
+        for skip in 8_u32
         {
             for high in 2
             {
@@ -2864,7 +2842,7 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
     let width   = cast(u64, offsets[1])
     for channel in 2
     {
-        for window in 16
+        for window in 16_u32
         {
             var energy = 0_f64
             for index in width

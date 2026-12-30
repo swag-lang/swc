@@ -56,7 +56,7 @@ func acrossJoin(first, second: *Table, index: u32, redirect: bool)->u64
 #test
 {
     var table: Table
-    for i in 32
+    for i in 32_u32
     {
         let value = cast(u64, i) * 13
         table.wide[i] = 100 + i
@@ -67,7 +67,7 @@ func acrossJoin(first, second: *Table, index: u32, redirect: bool)->u64
         Swag.require(localArray(i) == cast(u64, (i + ((i + 1) & 31))) * 7)
     }
     var other: Table
-    for i in 32
+    for i in 32_u32
     {
         other.wide[i] = i * 2
         Swag.require(redirected(ref table, ref other, i) == table.wide[i] + i * 2)

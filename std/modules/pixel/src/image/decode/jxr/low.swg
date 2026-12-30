@@ -382,7 +382,7 @@ private struct TileCoding
     edge:     LowMacroblock
     diagonal: LowMacroblock
     previous: Array!{LowMacroblock}
-    masks:    Array!{[16]u32}
+    masks:    Array!{#type [16]u32}
 }
 
 private impl TileCoding

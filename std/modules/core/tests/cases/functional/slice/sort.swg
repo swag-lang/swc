@@ -283,11 +283,11 @@ struct SortGrid
 {
     for length in [12_u64, 100]
     {
-        var rows:   Core.Array!{[5] u32}
-        var bytes:  Core.Array!{[32] u8}
-        var grids:  Core.Array!{[2] [5] u64}
+        var rows:   Core.Array!{#type [5] u32}
+        var bytes:  Core.Array!{#type [32] u8}
+        var grids:  Core.Array!{#type [2] [5] u64}
         var boxed:  Core.Array!{SortRow}
-        var owners: Core.Array!{[5] Core.String}
+        var owners: Core.Array!{#type [5] Core.String}
         var named:  Core.Array!{SortNames}
         var tables: Core.Array!{SortGrid}
         for i in length
@@ -312,6 +312,7 @@ struct SortGrid
             {
                 texts[4].append("a")
             }
+
             owners.add(#move texts)
 
             var item: SortNames
@@ -320,6 +321,7 @@ struct SortGrid
             {
                 item.names[4].append("a")
             }
+
             named.add(#move item)
 
             var table: SortGrid

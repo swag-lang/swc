@@ -157,6 +157,28 @@ func fieldAt(types: *const TypeTable, place: *const SelfPlace)->u32
     return found
 }
 
+// Returns the first place of a parameter, in what it shows when it is an address.
+private func placeOfParam(program: *const Program, info: *const FunctionInfo, place: *const StrictPlace)->SelfPlace
+{
+    let types = ref program.types
+    let param = types.plainOf(program.params[info.firstParam + place.index].type)
+    return {TypeTable.isAddress(types.kindOf(param)) ? types.plainOf(types.get(param).element) : param, place.steps[0].first}
+}
+
+// Moves a place of a struct into the field that holds it, and returns this field, or null when there is none.
+private func nextField(types: *const TypeTable, place: *SelfPlace)->maybe *const Field
+{
+    let index = fieldAt(types, place)
+    if index == NoValue
+    {
+        return null
+    }
+
+    let field = ref types.fields[index]
+    deref place = {types.plainOf(field.type), place.offset - field.offset}
+    return field
+}
+
 // Returns whether a place of a parameter goes through a field that no other module can name.
 //
 // The functions of its module can move a view from one such field to another without a clause: nobody outside can write one of them, so a caller
@@ -169,23 +191,19 @@ func isHiddenPlace(program: *const Program, info: *const FunctionInfo, place: *c
         return false
     }
 
-    let param = types.plainOf(program.params[info.firstParam + place.index].type)
-    var at    = SelfPlace{TypeTable.isAddress(types.kindOf(param)) ? types.plainOf(types.get(param).element) : param, place.steps[0].first}
+    var at = placeOfParam(program, info, place)
     while types.kindOf(at.type) == .Struct
     {
-        let index = fieldAt(types, ref at)
-        if index == NoValue
+        let field = nextField(types, ref at)
+        if field == null
         {
             return false
         }
 
-        let field = ref types.fields[index]
         if not field.isPublic
         {
             return true
         }
-
-        at = {types.plainOf(field.type), at.offset - field.offset}
     }
 
     return false
@@ -251,18 +269,13 @@ private func isSameBlock(program: *const Program, info: *const FunctionInfo, pla
     }
 
     let types = ref program.types
-    let param = types.plainOf(program.params[info.firstParam + place.index].type)
-    var at    = SelfPlace{TypeTable.isAddress(types.kindOf(param)) ? types.plainOf(types.get(param).element) : param, place.steps[0].first}
+    var at    = placeOfParam(program, info, place)
     while types.kindOf(at.type) == .Struct
     {
-        let index = fieldAt(types, ref at)
-        if index == NoValue
+        if nextField(types, ref at) == null
         {
             return false
         }
-
-        let field = ref types.fields[index]
-        at = {types.plainOf(field.type), at.offset - field.offset}
     }
 
     return at.offset == 0 and types.kindOf(at.type) == .BlockPointer

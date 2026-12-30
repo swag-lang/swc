@@ -34,8 +34,8 @@ func smooth(values: [..] u32, lanes: u32)
     // A value is in its own cell, and in the one on its right, the one below or both when it is on their edge.
     for value, i in values
     {
-        let x = i % 8
-        let y = i / 8
+        let x      = i % 8
+        let y      = i / 8
         let across = x % 2 == 1 and x != 7 ? 2_u32 : 1
         let down   = y % 2 == 1 and y != 7 ? 2_u32 : 1
         Swag.require(value == across * down)

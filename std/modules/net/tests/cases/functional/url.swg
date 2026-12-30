@@ -55,7 +55,7 @@ using Core
 #test
 {
     for invalid in ["/relative", "ftp://example.com/", "https://user@example.com/",
-                    "https://[:::1]/", "http://[1:2:3:4:5:6:7:8:9]/", "http://[2001::db8::1]/",
+                    "https://[:::1]/", "http://[:::1.2.3.4]/", "http://[1::2:]/", "http://[1:2:3:4:5:6:7:8:9]/", "http://[2001::db8::1]/",
                     "http://[gg::1]/", "http://[::1", "http://[::1]junk/", "http://[::1]:/",
                     "http://[::ffff:192.0.2.999]/", "http://[::ffff:192.0.2]/",
                     "http://[::ffff:192.168.001.1]/", "http://[::ffff:192.168.1.01]/",

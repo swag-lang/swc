@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -17,6 +18,28 @@ passed as arguments, or returned from other functions—enabling functional prog
     let ptr1 = ref myFunction1
     Swag.require(myFunction1(2) == 4)
     Swag.require(ptr1(2) == 4)
+}
+
+/**
+# Returning a Function
+
+A function type written as a return type needs parentheses. In `->(func() fail)`,
+`fail` belongs to the function that comes back. In `->(func()) fail`, it belongs
+to the function that returns it.
+*/
+#test
+{
+    func read()->s32 fail => 42
+    func value()->s32 => 42
+    func getReader()->(func()->s32 fail) => ref read
+    func getValue()->(func()->s32) fail => ref value
+
+    let reader = getReader()
+    let reading = expect reader()
+    Swag.require(reading == 42)
+
+    let callback = expect getValue()
+    Swag.require(callback() == 42)
 }
 
 /**

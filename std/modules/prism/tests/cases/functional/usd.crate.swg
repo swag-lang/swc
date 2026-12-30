@@ -283,7 +283,7 @@ func requireLegacy(name: string)
     {
         let source = readFixture(name)
         Swag.require(readFailure(source.toSlice(), limits).isEmpty())
-        for step in 200
+        for step in 200_u32
         {
             // The table of sections ends the file.
             let count = source.count * step / 200

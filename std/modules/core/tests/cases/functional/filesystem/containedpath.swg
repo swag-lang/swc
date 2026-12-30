@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 #test
 {
     var result: String

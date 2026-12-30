@@ -708,7 +708,7 @@ private impl ThreadOrigins
                 if target.root == .Slot and
                    place.offset >= target.offset and
                    .depth < MaxCuts and
-                   isSplitAt(program, info) and
+                   isRuntimeFunction(program, info, "splitAt") and
                    (offset >= SliceSize or offset + size <= SliceSize)
                 {
                     .followSide(program, signatures, at, inst, offset >= SliceSize, result)
@@ -1374,15 +1374,6 @@ private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
            name == "lanesOf" and
            info.receiver == Native.Invalid and
            moduleOf(program, info.unit) == RuntimeModule
-}
-
-// Returns whether a function is `Swag.splitAt`.
-private func isSplitAt(program: *const Program, info: *const FunctionInfo)->bool
-{
-    return info.symbol != 0 and
-           info.receiver == Native.Invalid and
-           moduleOf(program, info.unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == "splitAt"
 }
 
 private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)

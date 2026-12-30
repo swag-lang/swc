@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 namespace Swag
 {
     // #########################################################
@@ -98,7 +99,7 @@ namespace Swag
     {
         public
         {
-            obj:    maybe *void     // Pointer to the associated struct instance
+            obj: maybe *void     // Pointer to the associated struct instance
             #[Swag.View]
             itable: maybe [*] const maybe [*] void     // Pointer to the table: [0] type descriptor, then method pointers
         }

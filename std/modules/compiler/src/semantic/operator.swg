@@ -1624,7 +1624,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
         // Any two pointers can be compared, but the signatures of functions must agree.
-        let isLink  = isPointerKind(leftKind) and isPointerKind(rightKind)
+        let isLink  = isAddressKind(leftKind) and isAddressKind(rightKind)
         let isAlike = isLink or left.type == right.type
         if not isAlike and
            not accepts(program, left, right.type, {}) and
@@ -1900,8 +1900,6 @@ private func orderValues(body: *Body, below: IrOp, type: IrType, first, second: 
     let isLess  = resize(body, builder.compare(below, type, first, second), .Bool, .I32)
     return Operand.value(Native.S32, builder.compute(.Sub, .I32, isMore, isLess))
 }
-
-private func isPointerKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 
 // Returns the result of a comparison from the order of its operands: -1, 0, 1, or 2 without any.
 private func foldOrder(operator: TokenKind, order: s32)->Operand
@@ -2285,7 +2283,7 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
             return body.reject(.SemaErrBoolTestLateSlot, node, {"type", name})
         }
 
-        if isPointerKind(kind) and not isInfoPointer(program, value.type)
+        if isAddressKind(kind) and not isInfoPointer(program, value.type)
         {
             return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})
         }

@@ -130,7 +130,7 @@ private impl LoadLifter
     // Tells whether nothing shows which way the branch on `condition` goes most of the time: an equality is rare.
     mtd isBalanced(function: *IrFunction, condition: u32)->bool
     {
-        let at = .definitions!.isVariable[condition] ? NoValue : .definitions.at[condition]
+        let at = .definitions!.homeOf(condition)
         return at != NoValue and function.code[at].op != .Eq and function.code[at].op != .Ne
     }
 
@@ -291,7 +291,7 @@ private impl LoadLifter
     {
         const MaxSize = 1024_u64
 
-        let from = address.op == .Copy ? .homeOf(address.a) : NoValue
+        let from = address.op == .Copy ? .definitions!.homeOf(address.a) : NoValue
         let inst = from == NoValue ? address : ref function.code[from]
         if inst.op == .GlobalAddress
         {
@@ -305,15 +305,15 @@ private impl LoadLifter
 
         for isSwapped in 2
         {
-            let base = .homeOf(isSwapped ? inst.b : inst.a)
-            let step = .homeOf(isSwapped ? inst.a : inst.b)
+            let base = .definitions!.homeOf(isSwapped ? inst.b : inst.a)
+            let step = .definitions.homeOf(isSwapped ? inst.a : inst.b)
             if base == NoValue or step == NoValue or function.code[base].op != .GlobalAddress
             {
                 continue
             }
 
             let product = ref function.code[step]
-            let factor  = product.op == .Mul or product.op == .Shl ? .homeOf(product.b) : NoValue
+            let factor  = product.op == .Mul or product.op == .Shl ? .definitions.homeOf(product.b) : NoValue
             if factor == NoValue or function.code[factor].op != .Const
             {
                 continue
@@ -327,9 +327,6 @@ private impl LoadLifter
 
         return {}
     }
-
-    // Returns the only instruction that writes `value`, or `NoValue`.
-    mtd homeOf(value: u32)->u32 => .definitions!.isVariable[value] ? NoValue : .definitions.at[value]
 
     // Describes the address `offset` of the data.
     mtd placeAt(offset: u64)->ElementPlace

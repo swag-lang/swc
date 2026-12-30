@@ -4,7 +4,7 @@ alias ExactArrayParamDigest = [16] u8
 
 func exactArrayParamSum(values: [4] s32)->s32
 {
-    #assert(#typeof(values) == [4] s32)
+    #assert(#typeof(values) == #type [4] s32)
     #assert(#nameof(#typeof(ref values)) == "[*] [4] s32")
     return values[0] + values[3]
 }
@@ -20,13 +20,13 @@ func exactArrayParamFill(digest: ExactArrayParamDigest, seed: u8)
 
 func exactGridParamRead(grid: [2, 3] s16)->s16
 {
-    #assert(#typeof(grid[0]) == [3] s16)
+    #assert(#typeof(grid[0]) == #type [3] s16)
     return grid[1, 2]
 }
 
 func exactArrayParamTail!{T}(values: [4] T)->T
 {
-    #assert(#typeof(values) == [4] T)
+    #assert(#typeof(values) == #type [4] T)
     #assert(#nameof(#typeof(ref values)) == "[*] [4] u16")
     return values[3]
 }
@@ -55,7 +55,7 @@ func exactArrayParamTail!{T}(values: [4] T)->T
 {
     let reader = func(values: [4] s32)->s32
     {
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         #assert(#nameof(#typeof(ref values)) == "[*] [4] s32")
         return values[1] + values[2]
     }

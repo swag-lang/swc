@@ -140,3 +140,12 @@ impl SourceFile
         }
     }
 }
+
+// Returns a path as the messages show it: relative to `root` when it is inside, else unchanged.
+internal func displayPath(root, path: string)->string
+    where result from path
+{
+    let prefix = root.count and root[root.count - 1] == '/' ? root.count - 1 : root.count
+    let inside = prefix != 0 and path.count > prefix + 1 and Path.equals(path[until prefix], root[until prefix])
+    return inside and Path.isDirectorySeparator(path[prefix]) ? path[prefix + 1 to] : path
+}

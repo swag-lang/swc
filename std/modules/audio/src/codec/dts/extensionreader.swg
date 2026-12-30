@@ -25,7 +25,7 @@ impl ExtensionReader
         }
 
         var word: u64
-        for index in 8
+        for index in 8_u32
         {
             word = (word << 8) | (byte + index < .data.count ? .data[byte + index] : 0)
         }

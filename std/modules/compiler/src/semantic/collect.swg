@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Adds what the sources declare to the scopes, before anything is evaluated.
 

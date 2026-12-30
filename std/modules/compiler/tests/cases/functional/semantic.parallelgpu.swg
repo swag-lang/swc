@@ -133,7 +133,7 @@
             #main
             {
                 let top = 8_u32
-                let mask = func|bits = 3 | top|()->u32 => bits
+                let mask = func|bits = (3 | top)|()->u32 => bits
                 Swag.require(mask() == 11)
                 var a: [12] u32
                 var b: [10] u32
@@ -150,6 +150,45 @@
             }
             """
     expectOutput(source, "2 7 23\n2 8 23\noverlap\nbounds\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var total = 0_u64
+                let low   = 2_u64
+                let high  = 4_u64
+
+                parallel for #cpu |ref total, step = (low | high)| (3)
+                {
+                    discard Swag.atomicAdd(ref total, step)
+                }
+
+                Swag.require(total == 18)
+                parallel for #cpu |ref total, step = low| _ in high | 3
+                {
+                    discard Swag.atomicAdd(ref total, step)
+                }
+
+                Swag.require(total == 32)
+                parallel for #cpu |ref total, step = low| (high | 3)
+                {
+                    discard Swag.atomicAdd(ref total, step)
+                }
+
+                Swag.require(total == 46)
+                parallel for #cpu |step = low, ref total| high | 3
+                {
+                    discard Swag.atomicAdd(ref total, step)
+                }
+
+                Swag.require(total == 60)
+            }
+            """
+    expectOutput(source, "")
 }
 
 #test

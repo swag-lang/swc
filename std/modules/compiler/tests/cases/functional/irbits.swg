@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Operations that count bits or exchange bytes.
 const BitOps: [4] IrOp = [.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]
 

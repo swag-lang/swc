@@ -283,16 +283,12 @@ private impl LoopGuardMover
 
     mtd emit(function: *IrFunction, op: IrOp, type: IrType, a, b: u32, position: u32)->u32
     {
-        let result = function.addValue(traitsOf(op) & .Compares ? .I8 : type)
-        .code.add(IrInst{op: op, type: type, dst: result, a: a, b: b, position: position})
-        return result
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: b, position: position})
     }
 
     mtd constant(function: *IrFunction, type: IrType, bits: u64, position: u32)->u32
     {
-        let result = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: result, a: NoValue, b: NoValue, position: position, imm: bits & maskOf(type)})
-        return result
+        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, a: NoValue, b: NoValue, position: position, imm: bits & maskOf(type)})
     }
 
     // Returns the value that holds a name before the loop. A constant can be written in the loop itself.
@@ -1023,9 +1019,8 @@ private impl LoopGuardMover
 
     func isNumber(function: *IrFunction, defs: *const Definitions, value: u32, bits: u64)->bool
     {
-        return defs.isConstant[value] and
-               not defs.isVariable[value] and
-               function.code[defs.at[value]].imm == bits
+        let inst = defs.constantOf(function, value)
+        return inst != null and inst.imm == bits
     }
 
     // Version a sliding sum of unsigned bytes. For at most eight terms,
@@ -1352,10 +1347,7 @@ private impl LoopGuardMover
 
     mtd lanes(function: *IrFunction, op: IrVector, a, b, pos: u32)->u32
     {
-        let detail = packedDetail(op, .I32, true)
-        let result = function.addValue(packedResult(detail))
-        .code.add(IrInst{op: .Packed, type: packedResult(detail), dst: result, a: a, b: b, imm: a, detail: detail, position: pos})
-        return result
+        return function.compute(ref .code, packedInst(packedDetail(op, .I32, true), a, b, pos))
     }
 
     // Before reading ahead, check the whole source range and exclude stores that could

@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 #[Swag.CallingConvention(.C)]
 alias Comparer = func(*const void, u64)->u64
 
@@ -105,7 +103,7 @@ func buildComparison(size: u64, isInside: bool)->IrModule
                     var interpreter: Interpreter
                     requireLoaded(ref interpreter, ref module)
                     var place = bytes
-                    interpreter.allowMemory(ref place, #sizeof([64] u8))
+                    interpreter.allowMemory(ref place, #sizeof(#type [64] u8))
                     Swag.require(interpreter.call(0, [cast(u64, ref place), count]).value == wanted)
                     place = bytes
                     Swag.require(cast(Comparer, program.address(0))(ref place, count) == wanted)

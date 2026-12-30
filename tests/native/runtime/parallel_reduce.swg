@@ -20,9 +20,9 @@
     var odd  = 0_s64
     parallel for |reduce all with &, reduce some with |, reduce odd with ^| index in 64
     {
-        all &= cast #wrap (u8, ~(index & 2))
+        all  &= cast #wrap (u8, ~(index & 2))
         some |= cast(u32, 1) << cast(u32, index % 32)
-        odd ^= cast(s64, index)
+        odd  ^= cast(s64, index)
     }
 
     Swag.require(all == 0xFD and some == Swag.U32.Max and odd == 0)
@@ -35,7 +35,7 @@
     var mask = 9_s16
     parallel for |reduce sum with +, reduce mask with &| 0
     {
-        sum += 1
+        sum  += 1
         mask &= 1
     }
 
@@ -122,7 +122,7 @@ func mayFail(index: u64) fail
         hi = Swag.max(hi, Swag.U32.Max)
         fail Swag.BaseError{"stop"}
     }
-    as error { Swag.require(error is Swag.BaseError) }
+        as error { Swag.require(error is Swag.BaseError) }
 
     Swag.require(lo == Swag.U32.Max and hi == 0)
 }

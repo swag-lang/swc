@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Groups that a thread takes at once.
 private const TakenTogether = 16
@@ -149,7 +149,7 @@ private impl GroupSchedule
 
     mtd judgeAll(workers: *Array!{GroupWorker})
     {
-        Driver.forEachIndex(.threads, .threads, func|me, workers|(index: u64)
+        forEachIndex(.threads, .threads, func|me, workers|(index: u64)
         {
             me.work(ref workers[index])
         })

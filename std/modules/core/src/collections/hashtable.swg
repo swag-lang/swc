@@ -541,7 +541,7 @@ impl HashTable
             }
             else
             {
-                .reserve(.capacity * 2)
+                .rehash(normalizeCapacity(.capacity * 2))
             }
         }
     }
@@ -555,10 +555,9 @@ impl HashTable
         where drops K
         where drops V
     {
-        let reqCapacity = normalizeCapacity(newCapacity)
-        if reqCapacity > .capacity
+        if newCapacity > .capacity
         {
-            .rehash(reqCapacity)
+            .rehash(normalizeCapacity(newCapacity))
         }
     }
 
@@ -985,13 +984,13 @@ impl HashTable
         if table[index].hash == HashTable.HASH_FREE
         {
             table[index].key   = #nodrop key
-            table[index].value = #nodrop val
+            table[index].value = #nodrop #move val
         }
         else
         {
             .deleted           -= 1
             table[index].key   = key
-            table[index].value = val
+            table[index].value = #move val
         }
 
         table[index].hash = hashVal

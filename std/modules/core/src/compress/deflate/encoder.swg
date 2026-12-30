@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 // @LICENCE: MIT
 // @ORIGIN: miniz, https://github.com/richgel999/miniz
 // @MODIFIED: Ported and modified for Swag.

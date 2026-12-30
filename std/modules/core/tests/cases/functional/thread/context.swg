@@ -15,6 +15,7 @@ func probeContext(thread: *const Threading.Thread)
     {
         probe = cast(*ContextProbe, unwrap thread.userParam)
     }
+
     let context = Swag.getContext()
     probe.isolated = context != probe.parent and
                      context.errorAllocator.block == null and
@@ -66,6 +67,7 @@ func probeErrors(thread: *const Threading.Thread)
     {
         probe = cast(*ErrorProbe, unwrap thread.userParam)
     }
+
     var correct = true
     for i in 20_000_u64
     {
@@ -113,6 +115,7 @@ func probeErrors(thread: *const Threading.Thread)
             Swag.setContext(previous)
         }
     }
+
     var context: Swag.Context
     context.allocator        = previous.allocator
     context.defaultAllocator = previous.defaultAllocator
@@ -123,6 +126,7 @@ func probeErrors(thread: *const Threading.Thread)
     {
         Swag.setContext(context)
     }
+
     Swag.require((catch forwardTwice(1) orelse 7) == 7)
     Swag.require((catch forwardTwice(5) orelse 7) == 3)
     #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]

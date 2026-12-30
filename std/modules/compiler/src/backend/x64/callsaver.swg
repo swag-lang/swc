@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Marks a value that lives in a register that the calls destroy, and has a copy on the stack.
 struct CallSaved
 {
@@ -195,7 +193,7 @@ impl Allocator
                 at += 1
                 deref steps += 1
                 let inst = ref body.insts[clobber.at / 4]
-                if not isCallOp(inst.op)
+                if not isCall(inst.op)
                 {
                     forbidden |= clobber.mask
                     continue
@@ -259,22 +257,7 @@ impl Allocator
     // Returns the first clobber at `position` or after it.
     private mtd const firstClobberFrom(position: u32)->u64
     {
-        var low  = 0_u64
-        var high = .clobbers.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .clobbers[middle].at < position
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low
+        return countFirst(.clobbers.toSlice(), it.at < position)
     }
 
     private mtd const registerFor(type: IrType, interval: *const Interval, forbidden: u32, abi: *const Abi)->Reg
@@ -361,7 +344,7 @@ impl Allocator
             return true
         }
 
-        for a in isCallOp(inst.op) ? cast(u32, inst.imm) : 0_u32 where .ownerOf(body.arguments[inst.b + a]) == value
+        for a in isCall(inst.op) ? cast(u32, inst.imm) : 0_u32 where .ownerOf(body.arguments[inst.b + a]) == value
         {
             return true
         }
@@ -369,6 +352,3 @@ impl Allocator
         return false
     }
 }
-
-#[Swag.Inline]
-private func isCallOp(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect

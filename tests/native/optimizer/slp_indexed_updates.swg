@@ -13,7 +13,7 @@ func indexedXor4(values: [*] u32, index: u64, mask: u32)
 #[Swag.Optimize(true), Swag.NoInline]
 func indexedXor16(values: [*] u32, index: u64, mask: u32)
 {
-    for i in 16
+    for i in 16_u32
     {
         values[index + i] ^= mask
     }
@@ -70,7 +70,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
             }
             var expected = actual
             indexedXor4(ref actual[0], offset, mask)
-            for i in 4
+            for i in 4_u32
             {
                 expected[offset + i] ^= mask
             }
@@ -92,7 +92,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
             indexedMixedWidth4(ref actual[0], offset, mask)
             expected[offset]     ^= mask
             expected[offset + 1] = (expected[offset + 1] & 0xFFFF_FF00) | 0xA7
-            for i in 3
+            for i in 3_u32
             {
                 expected[offset + i + 1] ^= mask
             }
@@ -112,7 +112,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
         }
         var expected = actual
         indexedAlias4(ref actual[0], ref actual[displacement], 2)
-        for i in 4
+        for i in 4_u32
         {
             expected[2 + i] ^= expected[displacement + i]
         }
@@ -136,12 +136,12 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
             }
             var expected = actual
             indexedXor16(ref actual[0], offset, mask)
-            for i in 16
+            for i in 16_u32
             {
                 expected[offset + i] ^= mask
             }
             indexedAddImmediate4(ref actual[0], offset)
-            for i in 4
+            for i in 4_u32
             {
                 expected[offset + i] += #wrap 3
             }
@@ -159,7 +159,7 @@ func indexedXorBlocks(values: [*] u32, count: u64, mask: u32)
     var index = 0_u64
     while index < count
     {
-        for i in 16
+        for i in 16_u32
         {
             values[index + i] ^= mask
         }
@@ -175,7 +175,7 @@ func indexedCapturedBlocks(values: [*] u32, count: u64, mask: u32)
     {
         let saved = index
         index += 16
-        for i in 16
+        for i in 16_u32
         {
             values[saved + i] ^= mask
         }
@@ -297,7 +297,7 @@ func indexedCopiedState(input: [*] u32, count: u64, seed: u32)->u32
                 state[i] = (state[i] + 1) ^ 0x10203
             }
         }
-        for i in 16
+        for i in 16_u32
         {
             values[offset + i] ^= state[i] + initial[i]
         }

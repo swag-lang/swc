@@ -188,7 +188,7 @@ impl SplineSet
             fail InvalidFormatError{"JPEG XL frame declares too many splines"}
         }
 
-        var starts: Array!{[2] s64}
+        var starts: Array!{#type [2] s64}
         var x, y:   s64
         for index in count
         {

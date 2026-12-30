@@ -153,7 +153,7 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
         first = end
     }
 
-    Driver.forEachIndex(known.count, workers, func|ref known, sources, positions|(i: u64)
+    forEachIndex(known.count, workers, func|ref known, sources, positions|(i: u64)
     {
         let it       = ref known[i]
         let source   = ref sources[it.source]
@@ -226,20 +226,7 @@ private func findUsedSources(module: *const IrModule, sources: [..] const Loweri
     {
         for ref inst in function.code where (inst.position < first or inst.position >= last) and inst.position < next
         {
-            var low  = 0_u64
-            var high = sources.count
-            while high - low > 1
-            {
-                let middle = (low + high) / 2
-                if starts[middle] <= inst.position
-                {
-                    low = middle
-                }
-                else
-                {
-                    high = middle
-                }
-            }
+            let low = Swag.max(countFirst(starts.toSlice(), deref it <= inst.position), 1) - 1
 
             result[low] = true
             first       = starts[low]
@@ -327,7 +314,7 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     program.relocate(table, first)
 
     // The number of a trap is the place of its text.
-    let texts = addTable(program, table + 8, #typeof(IrTrap).values!.count, 16)
+    let texts = reserveList(program, table + 8, #typeof(IrTrap).values!.count, 16)
     for kind in IrTrap
     {
         let place = texts + cast(u64, cast(u8, kind)) * 16
@@ -337,18 +324,4 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     }
 
     program.module.trapped = runtimeEntry(program, "__trapped")
-}
-
-// Reserves `count` records of `size` bytes, and writes their slice at `offset`.
-private func addTable(program: *Program, offset, count, size: u64)->u64
-{
-    if count == 0
-    {
-        return 0
-    }
-
-    let result = program.addData(count * size, 8)
-    program.relocate(offset, result)
-    program.writeData(offset + 8, 8, count)
-    return result
 }

@@ -238,7 +238,17 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
 
         let name     = entryName(entry)
         let fullName = Path.combine(dirName, name)
-        var info     = try File.nativeInfoAt(descriptor, name, fullName)
+        var info     = catch File.nativeInfoAt(descriptor, name, fullName) as error
+        {
+            // Another program can delete an entry between its name and its metadata.
+            if error is Errors.FileNotFoundError
+            {
+                continue
+            }
+
+            fail error
+        }
+
         result.add(#move info)
     }
 }

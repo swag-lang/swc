@@ -58,7 +58,7 @@ impl WebRenamer
         {
             if .walk.leaves
             {
-                .restore(.walk.mark)
+                restoreNames(ref .current, ref .saved, .walk.mark)
             }
             else
             {
@@ -158,27 +158,12 @@ private impl WebRenamer
         return index
     }
 
-    mtd define(variable, version: u32)
-    {
-        deref append(ref .saved) = Merge{variable, .current[variable]}
-        .current[variable]       = version
-    }
-
-    mtd restore(mark: u32)
-    {
-        while .saved.count > mark
-        {
-            let it = .saved.popBack()
-            .current[it.value] = it.next
-        }
-    }
-
     mtd visitBlock(function: *IrFunction, index, base: u32)
     {
         var merge = .placer.head[index]
         while merge != NoValue
         {
-            .define(.placer.merges[merge].value, .mergeOf[merge])
+            rename(ref .current, ref .saved, .placer.merges[merge].value, .mergeOf[merge])
             merge = .placer.merges[merge].next
         }
 
@@ -203,7 +188,7 @@ private impl WebRenamer
             if writesValue(inst) and .definitions.isVariable[inst.dst]
             {
                 let version = .addVersion(inst.dst)
-                .define(inst.dst, version)
+                rename(ref .current, ref .saved, inst.dst, version)
                 inst.dst = base + version
             }
         }

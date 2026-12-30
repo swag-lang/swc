@@ -75,7 +75,7 @@ otherwise the value cannot be moved from safely.
 
     #assert(#typeof(ptr) == *u8)
     #assert(#typeof(text) == string)
-    #assert(#typeof(slice) == [..] s32)
+    #assert(#typeof(slice) == #type [..] s32)
     #assert(#typeof(holder.ptr) == *u8)
 }
 
@@ -544,7 +544,7 @@ single element. Cast it to a multi-value pointer when pointer arithmetic is inte
 
     // The pointer is treated as a multi-value pointer
     ptr = ptr - 1
-    #assert(#typeof(ptr) == [*] s32)
+    #assert(#typeof(ptr) == #type [*] s32)
 }
 
 /**
@@ -560,7 +560,7 @@ This is particularly useful when traversing arrays or buffers via pointers.
 {
     var arr = [1, 2, 3, 4]
     let ptr = cast([*] s32, ref arr[0])
-    Swag.require(#typeof(ptr) == [*] s32)
+    Swag.require(#typeof(ptr) == #type [*] s32)
     let value1 = ptr[0]
     Swag.require(value1 == 1)
     #assert(#typeof(value1) == s32)

@@ -119,13 +119,13 @@ internal func prefilterRegion(values: [..] s64, width, height: u64)
         {
             let start = row[x * 4 + 2 to]
             var group: [16]s64
-            for blockRow in 4
+            for blockRow in 4_u32
             {
                 Slice.copy(group[blockRow * 4 until blockRow * 4 + 4], start[blockRow * width until blockRow * width + 4])
             }
 
             prefilterCenter(ref group)
-            for blockRow in 4
+            for blockRow in 4_u32
             {
                 Slice.copy(start[blockRow * width until blockRow * width + 4], group[blockRow * 4 until blockRow * 4 + 4])
             }

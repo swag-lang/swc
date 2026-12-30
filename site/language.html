@@ -886,7 +886,8 @@ indent-style = spaces</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values.count == <span class="SNum">3</span>)
     <span class="SKwd">let</span> data = values.buffer
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(data[<span class="SNum">1</span>] == <span class="SNum">20</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(data == <span class="SKwd">ref</span> values[<span class="SNum">0</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">1</span>] == <span class="SNum">20</span>)
 
     <span class="SCmt">// The same intrinsic can be evaluated by the compiler in a constant context.</span>
     <span class="SKwd">const</span> <span class="SCst">Minimum</span> = <span class="SNsp">Swag</span>.<span class="SFct">min</span>(<span class="SNum">7_</span><span class="STpe">s32</span>, <span class="SNum">3_</span><span class="STpe">s32</span>)
@@ -7003,7 +7004,8 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SCmp">#assert</span>(<span class="SCst">One</span>.x == <span class="SNum">1.0</span>)
 <span class="SCmp">#assert</span>(<span class="SCst">One</span>.y == <span class="SNum">1.0</span>)</span></div>
 <h3 id="_006_007_custom_loop_swg">Custom Loop</h3>
-<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SKwd">private</span>
+<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">StrictSafety]</span>
+<span class="SCmp">#global</span> <span class="SKwd">private</span>
 
 <span class="SKwd">struct</span> <span class="SCst">MyStruct</span> {}</span></div>
 <h3 id="_006_007_custom_loop_swg_Implementing__opCount__for_Iteration">Implementing <span class="code-inline">opCount</span> for Iteration</h3>
@@ -7027,7 +7029,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cpt == <span class="SNum">4</span>)
 }</span></div>
 <h3 id="_006_008_custom_iteration_swg">Custom Iteration</h3>
-<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SKwd">private</span>
+<div class="code-block"><span class="SCde"><span class="SCmp">#global</span> <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">StrictSafety]</span>
+<span class="SCmp">#global</span> <span class="SKwd">private</span>
 
 <span class="SKwd">struct</span> <span class="SCst">MyStruct</span>
 {
@@ -7086,6 +7089,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Opaque]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedMyStruct</span>
 {
+    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
     source: *<span class="SKwd">const</span> <span class="SCst">MyStruct</span>
 }
 
@@ -9727,7 +9731,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> type = <span class="SKwd">assume</span> <span class="SKwd">cast</span>(*<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst">TypeInfoFunc</span>, <span class="SItr">#typeof</span>(function2))     <span class="SCmt">// Reflect the function type</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(type.attributes.count == <span class="SNum">1</span>)     <span class="SCmt">// Exactly one attribute on 'function2'</span>
+    <span class="SKwd">var</span> hasCustomAttribute = <span class="SKwd">false</span>
+    <span class="SLgc">for</span> attribute <span class="SLgc">in</span> type.attributes <span class="SLgc">where</span> attribute.type == <span class="SItr">#typeof</span>(<span class="SCst">AttributeD</span>)
+    {
+        hasCustomAttribute = <span class="SKwd">true</span>
+        <span class="SLgc">break</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(hasCustomAttribute)
 }</span></div>
 <h3 id="_010_002_predefined_attributes_swg">Predefined Attributes</h3>
 <h3 id="_010_002_predefined_attributes_swg_Predefined_Attributes">Predefined Attributes</h3>
@@ -12232,7 +12243,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Macro]</span>
     <span class="SKwd">func</span> <span class="SFct">myMacro</span>(what: <span class="SItr">#code</span>-&gt;<span class="STpe">bool</span>)
     {
-        <span class="SNsp">Swag</span>.<span class="SFct">assert</span>(<span class="SCmp">#inject</span>(what))
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SCmp">#inject</span>(what))
     }
 
     <span class="SCmt">// A plain expression argument converts to code implicitly</span>

@@ -32,7 +32,6 @@ using Swag
         deref seconds = -1
     }
 
-
     let failure = Swag.catchPanic(func|ref invalid|()
     {
         discard invalid.milliseconds()
@@ -42,7 +41,7 @@ using Swag
 
 #test
 {
-    var infinite        = Time.Duration.fromSeconds(1)
+    var infinite = Time.Duration.fromSeconds(1)
     #[Swag.Trusted("Writes the seconds of a duration, one 'f64', to make a value that its functions never build")]
     {
         let infiniteSeconds = cast(*f64, ref infinite)

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Swag
+using Core
 
 // States how much a diagnostic matters.
 enum DiagnosticSeverity: u8

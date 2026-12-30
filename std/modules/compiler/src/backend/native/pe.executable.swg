@@ -60,7 +60,7 @@ private struct TableRange
 private struct ImageWriter
 {
     program:     *const Native.Program
-    bytes:       Array!{u8}
+    using file:  Native.FileBytes
     sections:    Array!{Section}
     directories: [16] TableRange
     base:        u64     // Address of the first byte of the file, unless the system chooses another
@@ -197,18 +197,6 @@ private impl ImageWriter
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Bytes and sections
-
-    mtd zeros(count: u64)
-    {
-        Memory.clear(.bytes.emplaceAddress(cast(u32, count)), count)
-    }
-
-    mtd copy(source: *const void, count: u64)
-    {
-        Memory.copy(.bytes.emplaceAddress(cast(u32, count)), source, count)
-    }
-
-    mtd align(size: u64) { .zeros((0 - #wrap .bytes.count) & (size - 1)) }
 
     mtd name(text: string)
     {

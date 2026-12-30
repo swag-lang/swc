@@ -18,7 +18,7 @@ struct InitCaptureOwner
 
 impl InitCaptureOwner
 {
-    mtd makeCallback()->func||()->s32
+    mtd makeCallback()->(func||()->s32)
     {
         return func|self = me, saved = me.value|()->s32
         {
@@ -94,6 +94,6 @@ impl InitCaptureOwner
 {
     let base = 0x10
     let bit  = 0x04
-    let cb: func||()->s32 = func|mask = base | (bit)|()->s32 { return mask }
+    let cb: func||()->s32 = func|mask = (base | bit)|()->s32 { return mask }
     Swag.require(cb() == 0x14)
 }

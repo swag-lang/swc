@@ -57,9 +57,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
             var module: IrModule
             buildNeighbors(ref module, shape, step)
             Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-            var body: X64.Body
-            body.build(ref module, 0)
-            Swag.require((body.vectorLoops.count == 1) == (shape != .Value and step == 1), name.toString())
+            Swag.require((countVectorLoops(ref module) == 1) == (shape != .Value and step == 1), name.toString())
             let program = expect JitProgram.compile(ref module)
             for count in [1_u64, 2, 7, 8, 9, 16, 33, Count - 2]
             {
@@ -67,7 +65,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                 for distance in [100_u64, 0, 1, 2, 9]
                 {
                     var bytes, wanted: [200] s32
-                    for i in 200
+                    for i in 200_u32
                     {
                         bytes[i]  = cast #wrap (s32, i * 0x9E37_79B9)
                         wanted[i] = bytes[i]
@@ -131,7 +129,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         {
             var numbers: [72] s32
             discard cast(Numbers, program.address(0))(1000, ref numbers, last)
-            for i in 72
+            for i in 72_u32
             {
                 Swag.require(numbers[i] == (i < last ? 1000 + #wrap cast(s32, i) * #wrap step : 0))
             }
@@ -289,16 +287,14 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
             b.begin(done)
             b.ret(b.op(.ExtendU, .I64, index))
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
-            Swag.require(body.vectorLoops.count == 1)
+            Swag.require(countVectorLoops(ref module) == 1)
             let program = expect JitProgram.compile(ref module)
             for count in 2_u64 until Count
             {
                 for offset in [0_u64, 1, 5, 24, 80]
                 {
                     var bytes, wanted: [160]u32
-                    for i in 160
+                    for i in 160_u32
                     {
                         bytes[i]  = cast #wrap (u32, i * 0x9E37_79B9)
                         wanted[i] = bytes[i]

@@ -140,9 +140,8 @@ private func planChanges(staged, target: string, remove: [..] const string)->Arr
             path = String.from(path[1 to])
         }
 
-        // The journal holds one name per line, and these names are its own.
-        if not Path.isContainedPath(path.toString()) or
-           Utf8.indexOf(path.toString(), '\n') != Swag.U64.Max or
+        // These names belong to the replacement itself.
+        if not isJournalPath(path.toString()) or
            path == JournalName or
            Utf8.endsWith(path.toString(), BackupSuffix)
         {
@@ -165,15 +164,19 @@ private func planChanges(staged, target: string, remove: [..] const string)->Arr
         fail BadParameterError{"the staged directory has no file"}
     }
 
+    var removed: HashSet!{String}
     for path in remove
     {
-        if not Path.isContainedPath(path)
+        if not isJournalPath(path)
         {
             fail BadParameterError{"a file to remove must be relative to the installation"}
         }
 
-        if not names.contains(lowercase(path)) and File.exists(Path.combine(target, path))
+        if not names.contains(lowercase(path)) and
+           not removed.contains(path) and
+           File.exists(Path.combine(target, path))
         {
+            removed.add(path)
             result.add({.Remove, String.from(path)})
         }
     }
@@ -189,6 +192,9 @@ private func planChanges(staged, target: string, remove: [..] const string)->Arr
 
     return result
 }
+
+// Returns whether the journal, which holds one name per line, can name the file `path` of an installation.
+private func isJournalPath(path: string)->bool => Path.isContainedPath(path) and not Utf8.contains(path, '\n'_u8)
 
 private func lowercase(path: string)->String
 {

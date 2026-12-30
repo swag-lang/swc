@@ -3,8 +3,6 @@
 // The IR defines what the checks of this program would stop: wrapping, conversions out of range, NaN.
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]
 
-using Core
-
 // Holds the result of an operation on constants, when it can be known without running the program.
 struct Folded
 {

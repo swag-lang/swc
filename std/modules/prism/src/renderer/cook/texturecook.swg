@@ -497,7 +497,7 @@ impl TextureCook
 
     func packWriter(cooked: CookedLevels, key: Cook.Key, mip0 = false)->Streaming.Pack.Writer
     {
-        var parts: Array!{[..] const u8}
+        var parts: Array!{#type [..] const u8}
         let levelCount = levelCountOf(cooked.width, cooked.height)
         let first = levelCount > 1 ? 1_u32 : 0_u32
         if mip0
@@ -724,7 +724,7 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
                 {
                     let dx     = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
                     let weight = dx * dy
-                    for channel in 3
+                    for channel in 3_u32
                     {
                         let code = pixels[col * 4 + channel]
                         if curve

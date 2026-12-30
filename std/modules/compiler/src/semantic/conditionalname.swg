@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Finds the names that a condition of the module declares, which another condition cannot ask about.
 

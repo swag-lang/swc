@@ -60,6 +60,7 @@ struct ServerConnection
     requestsServed:        u32
     requestPending:        bool
     requestKeepAlive:      bool
+    responseHasNoChunks:   bool     // The peer of a streamed response reads HTTP/1.0, which has no chunks.
 }
 
 private func reasonPhrase(status: u32)->string
@@ -391,7 +392,8 @@ impl ServerConnection
         .requestPending   = true
         .requestKeepAlive = .requestsServed < .options.maxRequestsPerConnection and
                             not framing.asksClose and
-                            (isHttp11 or framing.asksKeepAlive)
+                            (isHttp11 or (framing.asksKeepAlive and not framing.isChunked))
+        .responseHasNoChunks = not isHttp11
         return request
     }
 
@@ -431,7 +433,12 @@ impl ServerConnection
             text += Format.toString("%: %\r\n", header.name, header.value)
         }
 
-        if chunked
+        if chunked and .responseHasNoChunks
+        {
+            // Only the end of the connection can end this body.
+            .requestKeepAlive = false
+        }
+        else if chunked
         {
             text += "Transfer-Encoding: chunked\r\n"
         }
@@ -471,6 +478,9 @@ impl ServerConnection
     //
     // Chunked responses are not available for HEAD requests or status 204, 205, or 304. These
     // responses have no body on the wire; use [[Net.Http.ServerConnection.respond]] instead.
+    //
+    // HTTP/1.0 has no chunks: the body of such a request's response is sent as it is, and the
+    // connection closes after it.
     mtd beginChunkedResponse(status: u32, headers: [..] const Header = []) fail
     {
         try .writeResponseHead(status, headers, true, 0)
@@ -506,6 +516,12 @@ impl ServerConnection
             return
         }
 
+        if .responseHasNoChunks
+        {
+            try .stream.writeAll(bytes)
+            return
+        }
+
         let prefix = Format.toString("%{X}\r\n", bytes.count)
         try .write(prefix.toString())
         try .stream.writeAll(bytes)
@@ -520,7 +536,11 @@ impl ServerConnection
             fail Errors.BadParameterError{}
         }
 
-        try .write("0\r\n\r\n")
+        if not .responseHasNoChunks
+        {
+            try .write("0\r\n\r\n")
+        }
+
         .completeResponse()
     }
 

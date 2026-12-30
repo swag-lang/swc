@@ -1699,14 +1699,14 @@ private impl Interpreter
 #[Swag.Inline]
 {
     private func one(condition: bool)->u64 => condition ? 1 : 0
-    private func low32(bits: u64)->u32     => cast(u32, bits & 0xFFFF_FFFF)
+    internal func low32(bits: u64)->u32    => cast(u32, bits & 0xFFFF_FFFF)
     private func signed32(bits: u64)->s32  => cast #bit (s32, low32(bits))
     private func signed32(bits: u32)->s32  => cast #bit (s32, bits)
     private func signed64(bits: u64)->s64  => cast #bit (s64, bits)
     private func asF32(bits: u64)->f32     => cast #bit (f32, low32(bits))
     private func asF64(bits: u64)->f64     => cast #bit (f64, bits)
-    private func bitsOf(value: f32)->u64   => cast #bit (u32, value)
-    private func bitsOf(value: f64)->u64   => cast #bit (u64, value)
+    internal func bitsOf(value: f32)->u64  => cast #bit (u32, value)
+    internal func bitsOf(value: f64)->u64  => cast #bit (u64, value)
 }
 
 // Copies 8-byte words, for sizes too small to call something.

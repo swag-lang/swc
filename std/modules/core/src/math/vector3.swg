@@ -459,7 +459,7 @@ impl Vector3
     mtd const toSpherical()->struct { theta: f32, phi: f32, radius: f32 }
     {
         let radius = .length()
-        let phi    = Math.acos(boundedCosine(normalizedVector3(me).y))
+        let phi    = .angleTo(UnitY)
         let theta  = Math.atan2(.z, .x)
         return {theta: theta, phi: phi, radius: radius}
     }

@@ -30,7 +30,7 @@ impl Noted
 // Another task gives it.
 #test
 {
-    for i in 200
+    for i in 200_u32
     {
         let (giver, receiver) = Swag.promise!{u64}()
         var group: Swag.TaskGroup

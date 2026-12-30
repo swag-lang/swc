@@ -547,11 +547,11 @@ func writeAllSpans(fullName: string, spans: [..] const ([..] const u8)) fail
 {
     var stream = try openWrite(fullName)
     var batch: [WriteSpanBatchSize] WriteSpan
-    var count = 0_u64
+    var count  = 0_u64
     for bytes in spans where bytes.count
     {
         batch[count] = bytes
-        count += 1
+        count        += 1
         if count == batch.count
         {
             try stream.writeSpans(batch[until count])

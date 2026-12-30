@@ -3,6 +3,7 @@
 //! Not supported: Payload extensions, and sound whose bytes are spread over several packets.
 //! Role: This file finds the pictures and the sound of every stream of an ASF file.
 //
+#global #[Swag.StrictSafety]
 #global namespace Asf
 #global internal
 
@@ -111,6 +112,13 @@ private struct SoundMark
 }
 
 #[Swag.NoCopy]
+struct SoundObjects
+{
+    objects: ObjectAssembler
+    marks:   Array!{SoundMark}
+}
+
+#[Swag.NoCopy]
 struct SoundIndex
 {
     number:     u32     // Number of its stream.
@@ -118,8 +126,7 @@ struct SoundIndex
     name:       String
     isPlayable: bool
     obstacle:   TrackObstacle     // Why it is not, as the header tells.
-    objects:    ObjectAssembler
-    marks:      Array!{SoundMark}
+    using payload: SoundObjects
     sound:      TimedSound
 }
 
@@ -188,23 +195,27 @@ impl SoundIndex
             .sound.config = stream.config
         }
     }
+}
 
+impl SoundObjects
+{
     // Finds the packets of the codec in the objects, which need not hold a whole number of them.
-    private mtd findPackets(source: *ByteSource) fail
-        where ends .sound
-        where ends source.window
-        where source.window apart from me
+    private mtd const findPackets(source: *const ByteSource, sound: *TimedSound) fail
+        where ends sound.anchors
+        where sound.anchors apart from me, source
+        where ends sound.packets
+        where sound.packets apart from me, source
     {
-        let encoding = .sound.encoding
+        let encoding = sound.encoding
         let bits     = Audio.pcmSampleBits(encoding)
         if bits
         {
-            let frameSize = .sound.channels * bits / 8
+            let frameSize = sound.channels * bits / 8
             for mark in .marks where mark.size >= frameSize
             {
                 let frames  = mark.size / frameSize
                 let seconds = cast(f64, mark.time) / cast(f64, ClockRate)
-                .sound.add({mark.offset, frames * frameSize, frames}, seconds)
+                sound.add({mark.offset, frames * frameSize, frames}, seconds)
             }
 
             return
@@ -213,12 +224,12 @@ impl SoundIndex
         var stream = try source.openLayout(ref .objects.layout, .ReadWrite | .Delete)
         if encoding == .AacLc
         {
-            let format = try Audio.aacFormat(.sound.config.toSlice(), ref stream, [])
-            .sound.sampleRate = format.coreSampleRate
-            .sound.channels   = format.coreChannels
+            let format = try Audio.aacFormat(sound.config.toSlice(), ref stream, [])
+            sound.sampleRate = format.coreSampleRate
+            sound.channels   = format.coreChannels
             for mark in .marks
             {
-                .sound.add({mark.offset, mark.size, format.coreFrames}, cast(f64, mark.time) / cast(f64, ClockRate))
+                sound.add({mark.offset, mark.size, format.coreFrames}, cast(f64, mark.time) / cast(f64, ClockRate))
             }
 
             return
@@ -234,7 +245,7 @@ impl SoundIndex
             try stream.seek(position)
             let left  = stream.size() - position
             let bytes = try stream.peek(Math.min(left, Audio.ElementaryFrameHeaderBytes))
-            let frame = catch Audio.elementaryFrame(.sound.encoding, bytes) orelse {}
+            let frame = catch Audio.elementaryFrame(sound.encoding, bytes) orelse {}
             if not frame.byteSize or not frame.sampleFrames
             {
                 position += Math.max(frame.byteSize, 1)
@@ -248,9 +259,9 @@ impl SoundIndex
 
             if isFirst
             {
-                .sound.sampleRate  = frame.sampleRate
-                .sound.channels    = frame.channels
-                .sound.speakerMask = frame.speakerMask
+                sound.sampleRate  = frame.sampleRate
+                sound.channels    = frame.channels
+                sound.speakerMask = frame.speakerMask
                 isFirst            = false
             }
 
@@ -265,9 +276,9 @@ impl SoundIndex
                 mark += 1
             }
 
-            if frame.sampleRate == .sound.sampleRate and frame.channels == .sound.channels
+            if frame.sampleRate == sound.sampleRate and frame.channels == sound.channels
             {
-                .sound.add({position, frame.byteSize, frame.sampleFrames}, seconds)
+                sound.add({position, frame.byteSize, frame.sampleFrames}, seconds)
                 seconds += cast(f64, frame.sampleFrames) / cast(f64, frame.sampleRate)
             }
 
@@ -276,18 +287,20 @@ impl SoundIndex
     }
 
     // Opens the track, which borrows this index from then on.
-    mtd open(source: *ByteSource, origin: f64)->SoundFile fail
-        where ends .sound
-        where ends source.window
-        where source.window apart from me
+    mtd open(source: *const ByteSource, sound: *TimedSound, origin: f64)->SoundFile fail
+        where ends sound.anchors
+        where sound.anchors apart from me, source
+        where ends sound.packets
+        where sound.packets apart from me, source
+        where result from .objects.layout
     {
-        try .findPackets(source)
-        if .sound.isEmpty()
+        try .findPackets(source, sound)
+        if sound.isEmpty()
         {
             fail InvalidFormatError{"ASF sound stream has no packet"}
         }
 
-        return try .sound.open(source.path(), origin, ref .objects.layout)
+        return try sound.open(source.path(), origin, ref .objects.layout)
     }
 }
 
@@ -297,8 +310,8 @@ impl Index
     mtd readHeader(source: *ByteSource) fail
         where ends .sounds
         where ends source.window
-        where ends .header.languages
-        where ends .header.streams
+        where ends .header
+        where .header apart from source
     {
         try .header.read(source)
         if .header.isProtected

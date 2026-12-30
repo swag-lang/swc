@@ -68,7 +68,7 @@ internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level
     }
 
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
+    forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
         var optimizer: Optimizer
         optimizer.run(module, level, ref plan)
@@ -105,7 +105,7 @@ internal impl OptimizationPlan
             .places.add(KeptPlace{it.offset, it.size})
         }
 
-        Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
+        forEachIndex(2, names.workers, func|me, module, names|(i: u64)
         {
             if i == 0
             {

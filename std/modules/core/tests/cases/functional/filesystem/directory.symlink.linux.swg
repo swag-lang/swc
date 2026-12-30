@@ -26,6 +26,7 @@ using Swag
         {
             Swag.require(Linux.symlinkat(target.storage(), Linux.AT_FDCWD, link.storage()) == 0)
         }
+
         var requested = String.from(link)
         requested.append(suffix)
 
@@ -55,10 +56,12 @@ using Swag
     {
         Swag.require(Linux.symlinkat(regular.storage(), Linux.AT_FDCWD, fileLink.storage()) == 0)
     }
+
     #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
     {
         Swag.require(Linux.symlinkat(directory.storage(), Linux.AT_FDCWD, folderLink.storage()) == 0)
     }
+
     #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
     {
         Swag.require(Linux.symlinkat(missing.storage(), Linux.AT_FDCWD, missingLink.storage()) == 0)

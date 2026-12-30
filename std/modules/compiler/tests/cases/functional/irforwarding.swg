@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 enum CopyShape: u8
 {
     Read             // Only reads the copy
@@ -173,7 +171,7 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
             {
                 var interpreter: Interpreter
                 requireLoaded(ref interpreter, module)
-                interpreter.allowMemory(cast([*] const void, place), #sizeof([10] u64))
+                interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [10] u64))
                 let result = interpreter.call(1, [cast(u64, place), index])
                 Swag.require(result.isFinished())
                 return result.value

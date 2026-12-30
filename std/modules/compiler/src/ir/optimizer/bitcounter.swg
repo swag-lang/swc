@@ -464,16 +464,12 @@ private impl BitCounter
 
     mtd emit(function: *IrFunction, op: IrOp, type: IrType, a, b, place: u32)->u32
     {
-        let dst = function.addValue(type)
-        .code.add(IrInst{op: op, type: type, dst: dst, a: a, b: b, position: place})
-        return dst
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: b, position: place})
     }
 
     mtd constant(function: *IrFunction, type: IrType, bits: u64, place: u32)->u32
     {
-        let dst = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: dst, a: NoValue, b: NoValue, position: place, imm: bits})
-        return dst
+        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, a: NoValue, b: NoValue, position: place, imm: bits})
     }
 
     // Returns `value` as an integer of type `type`: it is small enough when it loses bits.

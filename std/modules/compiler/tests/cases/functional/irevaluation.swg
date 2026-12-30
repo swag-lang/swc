@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 enum PureShape: u8
 {
     Recursion          // Calls itself twice

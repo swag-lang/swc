@@ -83,7 +83,7 @@ impl BranchHoister
         while left > 0
         {
             left -= 1
-            let last = terminatorOf(function, left)
+            let last = function.terminatorOf(left)
             if last.op == .Branch and
                last.a != last.b and
                .entries[last.a] == 1 and
@@ -107,12 +107,6 @@ impl BranchHoister
 
 private impl BranchHoister
 {
-    func terminatorOf(function: *const IrFunction, block: u32)->IrInst
-    {
-        let range = function.blocks[block]
-        return function.code[range.first + range.count - 1]
-    }
-
     // The first block has one more entry: the function starts there.
     mtd countEntries(function: *const IrFunction)
     {
@@ -120,14 +114,10 @@ private impl BranchHoister
         .entries[0] = 1
         for i in cast(u32, function.blocks.count)
         {
-            let last = terminatorOf(function, i)
-            if last.op == .Jump or last.op == .Branch
+            var last = deref function.terminatorOf(i)
+            visitTargets(ref last)
             {
-                .entries[last.a] += 1
-                if last.op == .Branch
-                {
-                    .entries[last.b] += 1
-                }
+                .entries[deref target] += 1
             }
         }
     }
@@ -304,8 +294,7 @@ private impl BranchHoister
             return NoValue
         }
 
-        .shared.add(SharedWork{inst: deref inst, a: a, b: b, places: [at, NoValue], result: NoValue})
-        return cast(u32, .shared.count - 1)
+        return addIndexed(ref .shared, SharedWork{inst: deref inst, a: a, b: b, places: [at, NoValue], result: NoValue})
     }
 
     mtd findOperand(value: u32, operand: *WorkOperand)->bool

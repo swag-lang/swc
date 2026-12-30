@@ -19,34 +19,30 @@ struct ChoiceWriter
 
 impl ChoiceWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd number(value: u64)->u32 => .b.constant(.I64, value)
-
-    mtd pick()->u32 => .known[.next(cast(u32, .known.count))]
+    mtd pick()->u32 => .known[.dice.below(cast(u32, .known.count))]
 
     mtd addTotal(value: u32)
     {
-        .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
+        .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .b.constant(.I64, 31)), value))
     }
 
     // Computes a value from a record, a variable or other values.
     mtd compute(record: u32)->u32
     {
         const Ops: [7] IrOp = [.Add, .Sub, .Mul, .Xor, .And, .MulHigh, .LtU]
-        switch .next(4)
+        switch .dice.below(4)
         {
         case 0:
-            return .b.load(.I64, record, .next(4) * 8)
+            return .b.load(.I64, record, .dice.below(4) * 8)
 
         case 1:
-            return .b.unary(.ExtendU, .I64, .b.load(.I32, .slot, .next(8) * 4))
+            return .b.unary(.ExtendU, .I64, .b.load(.I32, .slot, .dice.below(8) * 4))
 
         case 2:
-            return .b.binary(.Add, .I64, .pick(), .number(.next(50)))
+            return .b.binary(.Add, .I64, .pick(), .b.constant(.I64, .dice.below(50)))
 
         default:
-            let op    = Ops[.next(7)]
+            let op    = Ops[.dice.below(7)]
             let value = op == .LtU ? .b.compare(.LtU, .I64, .pick(), .pick()) : .b.binary(op, .I64, .pick(), .pick())
             return op == .LtU ? .b.unary(.ExtendU, .I64, value) : value
         }
@@ -55,29 +51,29 @@ impl ChoiceWriter
     mtd writeWork(depth: u32, record: u32)
     {
         let count = .known.count
-        for _ in 1 + .next(6)
+        for _ in 1 + .dice.below(6)
         {
             .known.add(.compute(record))
         }
 
-        if .next(3) == 0
+        if .dice.below(3) == 0
         {
-            .b.store(.I32, .slot, .b.unary(.Truncate, .I32, .pick()), .next(8) * 4)
+            .b.store(.I32, .slot, .b.unary(.Truncate, .I32, .pick()), .dice.below(8) * 4)
         }
 
-        if depth < 3 and .next(4) != 0
+        if depth < 3 and .dice.below(4) != 0
         {
             // One of a few branches.
             let end    = .b.newBlock()
-            let choice = .b.binary(.And, .I64, .next(2) ? .pick() : .total, .number(7))
-            for i in 1 + .next(5)
+            let choice = .b.binary(.And, .I64, .dice.below(2) ? .pick() : .total, .b.constant(.I64, 7))
+            for i in 1 + .dice.below(5)
             {
                 let yes = .b.newBlock()
                 let no  = .b.newBlock()
-                .b.branch(.b.compare(.Eq, .I64, choice, .number(cast(u64, i))), yes, no)
+                .b.branch(.b.compare(.Eq, .I64, choice, .b.constant(.I64, cast(u64, i))), yes, no)
                 .b.enter(yes)
                 .writeWork(depth + 1, record)
-                switch .next(8)
+                switch .dice.below(8)
                 {
                 case 0:  .b.ret(.I64, .pick())
                 default: .b.jump(end)
@@ -86,7 +82,7 @@ impl ChoiceWriter
                 .b.enter(no)
             }
 
-            if .next(2)
+            if .dice.below(2)
             {
                 .writeWork(depth + 1, record)
             }
@@ -95,12 +91,12 @@ impl ChoiceWriter
             .b.enter(end)
         }
 
-        if depth < 3 and .next(6) == 0
+        if depth < 3 and .dice.below(6) == 0
         {
             .writeLoop(depth + 1)
         }
 
-        for _ in 1 + .next(3)
+        for _ in 1 + .dice.below(3)
         {
             .addTotal(.pick())
         }
@@ -114,17 +110,17 @@ impl ChoiceWriter
         let turn = .b.value(.I64)
         let loop = .b.newBlock()
         let done = .b.newBlock()
-        .b.copy(turn, .number(0))
+        .b.copy(turn, .b.constant(.I64, 0))
         .b.jump(loop)
         .b.enter(loop)
-        let place  = .b.binary(.Shl, .I64, .b.binary(.And, .I64, .total, .number(Records - 1)), .number(5))
+        let place  = .b.binary(.Shl, .I64, .b.binary(.And, .I64, .total, .b.constant(.I64, Records - 1)), .b.constant(.I64, 5))
         let record = .b.binary(.Add, .I64, .records, place)
         let count  = .known.count
         .known.add(turn)
         .writeWork(depth, record)
         .known.resize(count)
-        .b.copy(turn, .b.binary(.Add, .I64, turn, .number(1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, .number(2 + .next(6))), loop, done)
+        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 2 + .dice.below(6))), loop, done)
         .b.enter(done)
     }
 
@@ -135,7 +131,7 @@ impl ChoiceWriter
         .b.module.variables.add(IrVariable{Start, Records * 32 + 1, 8, true})
         for i in Records * 32
         {
-            .b.module.data[Start + i] = cast(u8, .next(i & 7 == 0 ? 256 : 3))
+            .b.module.data[Start + i] = cast(u8, .dice.below(i & 7 == 0 ? 256 : 3))
         }
 
         discard .b.begin("choices", .I64, [.I64, .I64, .I64, .I64])

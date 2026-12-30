@@ -117,7 +117,7 @@ func requireDrawn(scene: *const Scene, expected: [..] const Vector3)
         for other in drawn.count / 3
         {
             var isSame = true
-            for corner in 3
+            for corner in 3_u32
             {
                 isSame = isSame and isNear(drawn[other * 3 + corner], expected[triangle * 3 + corner], 4e-3)
             }

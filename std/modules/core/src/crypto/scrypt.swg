@@ -197,7 +197,8 @@ private func scryptRomixDispatch(block: [..] u8, costN: u32, blockR: u32)
 
 // Derives a key with scrypt (RFC 7914) and an explicit upper bound on temporary memory.
 //
-// `costN` must be a power of two greater than one; `blockR` and `parallelP` must be positive.
+// `costN` must be a power of two greater than one and lower than 2^(16 * `blockR`); `blockR` and
+// `parallelP` must be positive.
 // `maxMemoryBytes` bounds the ROMix vectors and working buffers before allocation. The output
 // may be empty. Fails with [[Core.Errors.BadParameterError]] for invalid cost parameters or when
 // the requested working set exceeds the memory bound.
@@ -206,6 +207,12 @@ func scrypt(password, salt: [..] const u8, costN, blockR, parallelP: u32, maxMem
     if costN < 2 or (costN & (costN - 1)) != 0 or not blockR or not parallelP
     {
         fail Errors.BadParameterError{"scrypt needs a power-of-two cost above one and positive r and p"}
+    }
+
+    // A larger block size allows every power of two that fits in 32 bits.
+    if blockR == 1 and costN >= 1 << 16
+    {
+        fail Errors.BadParameterError{"scrypt needs a cost below 2^(16 * r)"}
     }
 
     if cast(u64, blockR) * parallelP >= (1_u64 << 30)

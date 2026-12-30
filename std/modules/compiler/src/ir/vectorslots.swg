@@ -56,11 +56,7 @@ func spillVectorValues(source: *const IrFunction, result: *IrFunction)
 
 private impl VectorSpiller
 {
-    mtd emit(inst: IrInst)
-    {
-        .result.code.add(inst)
-        .result.code.backPtr().position = .position
-    }
+    mtd emit(inst: IrInst) { addAt(ref .result.code, inst, .position) }
 
     mtd compute(op: IrOp, a = 0_u32, b = 0_u32, imm = 0_u64)->u32
     {

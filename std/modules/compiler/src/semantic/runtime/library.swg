@@ -22,9 +22,6 @@ private const ReflectionSource: [..] const u8 = #include("../../../../../../runt
 
 private const AttributeSource: [..] const u8 = #include("../../../../../../runtime/attributes.swg")
 
-// Position of the first source that the compiler adds, after all those of a program.
-const LibraryBase = 0xC000_0000_u32
-
 // Number of sources a program can receive after its own.
 const LibrarySources = 64_u32
 

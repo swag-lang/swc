@@ -65,7 +65,7 @@ impl StrideReducer
 
         .definitions = graph.describeValues(function)
         findAddresses(function, ref .isAddress)
-        .countReads(function)
+        countReads(function, ref .reads)
         .walks.clear()
         if not .findLoops(function, graph)
         {
@@ -106,18 +106,6 @@ impl StrideReducer
 
 private impl StrideReducer
 {
-    mtd countReads(function: *IrFunction)
-    {
-        reset(ref .reads, function.values.count, 0)
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-        }
-    }
-
     // Finds the loops that multiply by a stride or use a shared record address, and tells whether there is one.
     mtd findLoops(function: *IrFunction, graph: *const FlowGraph)->bool
     {
@@ -130,7 +118,7 @@ private impl StrideReducer
                 if inst.type == .I64 and
                    (inst.op == .Mul or inst.op == .Shl) and
                    .isAddress[inst.dst] and
-                   (inst.op == .Mul ? not .constantOf(function, inst.b) : .isRecord(function, block, at))
+                   (inst.op == .Mul ? not .definitions!.numberOf(function, inst.b, 0) : .isRecord(function, block, at))
                 {
                     .hasStride[graph.loopOf[i]] = true
                 }
@@ -225,7 +213,7 @@ private impl StrideReducer
         let shift = function.code[at]
         let sum   = function.code[at + 1]
         return shift.op == .Shl and
-               .constantOf(function, shift.b) >= MinShift and
+               .definitions!.numberOf(function, shift.b, 0) >= MinShift and
                sum.op == .Add and
                sum.b == shift.dst and
                .reads[shift.dst] == 1 and
@@ -267,7 +255,7 @@ private impl StrideReducer
             return not .isShiftedOnly(function, block, at) and .readProduct(function, graph, inst, walk)
         }
 
-        walk.shift = inst.op == .Shl ? .constantOf(function, inst.b) : 0
+        walk.shift = inst.op == .Shl ? .definitions!.numberOf(function, inst.b, 0) : 0
         if not walk.shift or walk.shift > 63
         {
             return false
@@ -293,7 +281,7 @@ private impl StrideReducer
         // The stride is written once, outside of the loop.
         let loop = graph.loopOf[.definitions.block[inst.dst]]
         return not .definitions.isVariable[walk.stride] and
-               not .constantOf(function, walk.stride) and
+               not .definitions.numberOf(function, walk.stride, 0) and
                not graph.isInLoop(.definitions.block[walk.stride], loop)
     }
 
@@ -301,9 +289,8 @@ private impl StrideReducer
     mtd productBefore(function: *IrFunction, block: *const IrBlock, at: u32)->u32
     {
         let value = function.code[at].a
-        let from  = .definitions!.at[value]
-        if .definitions.isVariable[value] or
-           from == NoValue or
+        let from  = .definitions!.homeOf(value)
+        if from == NoValue or
            from < block.first or
            from >= at or
            function.code[from].op != .Mul or
@@ -328,7 +315,7 @@ private impl StrideReducer
     {
         for k in at + 1 until block.first + block.count where function.code[k].op == .Shl
         {
-            if function.code[k].a == function.code[at].dst and .constantOf(function, function.code[k].b)
+            if function.code[k].a == function.code[at].dst and .definitions!.numberOf(function, function.code[k].b, 0)
             {
                 return .productBefore(function, block, k) == at
             }
@@ -362,39 +349,11 @@ private impl StrideReducer
                 }
 
                 walk.step  = at
-                walk.count = .countOf(function, graph, inst, loop)
+                walk.count = .definitions.growthOf(function, graph, inst, loop)
             }
         }
 
         return walk.step != NoValue and walk.count != 0
-    }
-
-    // Returns the constant that `inst` adds to the counter it writes, or zero.
-    mtd countOf(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst, loop: u32)->u64
-    {
-        var sum = inst
-        if inst.op == .Copy
-        {
-            // The sum can have a name, as long as the same turn computes it.
-            let at = .definitions!.at[inst.a]
-            if .definitions.isVariable[inst.a] or
-               at == NoValue or
-               not graph.isInLoop(.definitions.block[inst.a], loop)
-            {
-                return 0
-            }
-
-            sum = ref function.code[at]
-        }
-
-        return sum.op == .Add and sum.a == inst.dst ? .constantOf(function, sum.b) : 0_u64
-    }
-
-    // Returns the constant that `value` holds, or zero.
-    mtd constantOf(function: *IrFunction, value: u32)->u64
-    {
-        let at = .definitions!.at[value]
-        return .definitions.isVariable[value] or at == NoValue or function.code[at].op != .Const ? 0_u64 : function.code[at].imm
     }
 
     // Gives the instruction at `at` the variable that `walk` describes. The ones of the loop start at `first`.

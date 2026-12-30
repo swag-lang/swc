@@ -75,7 +75,7 @@ struct Tile
     leftCoefficients:  [3, 32] u8
     abovePredicted:    Array!{u8}     // Whether the segment came from the preceding map.
     leftPredicted:     [32] u8
-    abovePalettes:     [2] Array!{[8] u16}
+    abovePalettes:     [2] Array!{#type [8] u16}
     leftPalettes:      [2, 32] [8] u16
     decoded:           [3, DecodedRows] u64     // The cells around and in the superblock, from one before it.
     readsDeltas:       bool

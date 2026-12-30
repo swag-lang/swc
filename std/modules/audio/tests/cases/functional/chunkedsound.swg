@@ -145,7 +145,7 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
     requireOrder(ref isoWave, WaveOrder)
     let structure = afterName(iso.toSlice(), "chnl") + 4
     iso[structure + 1] = 6
-    for index in 8
+    for index in 8_u32
     {
         iso[structure + 2 + index] = 0
     }
@@ -264,7 +264,7 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
     {
         var bytes = fixtureBytes(name)
         let boxes = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "moov"))
-        for index in 300
+        for index in 300_u32
         {
             let at    = (boxes + index * 2) % bytes.count
             let saved = bytes[at]

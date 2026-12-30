@@ -73,7 +73,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 #test
 {
     macroInjectClosureCapture(#code {
-        func makeCounter(start: s32)->func||()->s32
+        func makeCounter(start: s32)->(func||()->s32)
         {
             var total = start
             return func|var total|()->s32
@@ -93,7 +93,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     macroInjectCallerScopeClosureCapture()
     {
-        func makeCounter(start: s32)->func||()->s32
+        func makeCounter(start: s32)->(func||()->s32)
         {
             var total = start
             return func|var total|()->s32
@@ -113,7 +113,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     macroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var total = seed
             return func|var total|()->s32
@@ -133,7 +133,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     macroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var total = seed
             let step  = 2
@@ -154,7 +154,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     macroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var state = MacroClosureState{total: seed, step: 2}
             let bias  = 1
@@ -175,7 +175,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     macroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var state = MacroClosureState{total: seed, step: 2}
             return func|var state|()->s32

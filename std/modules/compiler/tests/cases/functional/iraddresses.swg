@@ -126,7 +126,7 @@ private func addSearch(module: *IrModule, shape: AddressShape)
             {
                 var interpreter: Interpreter
                 requireLoaded(ref interpreter, module)
-                interpreter.allowMemory(cast([*] const void, place), #sizeof([10] u64))
+                interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [10] u64))
                 let result = interpreter.call(0, [cast(u64, place), limit])
                 Swag.require(result.isFinished())
                 return result.value

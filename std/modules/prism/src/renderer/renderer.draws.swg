@@ -220,7 +220,7 @@ internal impl Renderer
             let seeds  = .gpuCulling.cutsOnGpu ? requested.clusterSeeds : null
             for mesh in .meshFirst.count - 1
             {
-                for mirror in 2
+                for mirror in 2_u32
                 {
                     let at = mesh * 2 + mirror
                     if at >= counts.count or not counts[at]

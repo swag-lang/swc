@@ -58,7 +58,7 @@ using Swag, Core, Core.Errors
     const ExpectedTicks: [3] u64 = [12_345, 13_025, 13_706]
     var samples: Array!{s16}
     var info:    CaptureBlock
-    for index in ExpectedTicks.count
+    for index in cast(u32, ExpectedTicks.count)
     {
         Swag.require(queue.pop(ref samples, ref info))
         Swag.require(info.startSample == index * 3 and
@@ -149,7 +149,7 @@ using Swag, Core, Core.Errors
     var track = expect CaptureAacTrack.create(ref queue)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
-    for index in 3
+    for index in 3_u32
     {
         Swag.require(expect track.nextPacket(ref packet, ref info))
         Swag.require(info.startSample == index * 1_024)

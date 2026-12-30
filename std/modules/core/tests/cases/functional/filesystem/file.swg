@@ -163,6 +163,7 @@ func requireWholeFileText(value: *const String, expected: string)
     {
         allocator = ref scratch
     }
+
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)
@@ -791,7 +792,7 @@ func requireWholeFileText(value: *const String, expected: string)
         deref value = cast(u8, index)
     }
 
-    var spans: Array!{[..] const u8}
+    var spans: Array!{#type [..] const u8}
     for index in bytes.count
     {
         spans.add(bytes[index until index + 1])

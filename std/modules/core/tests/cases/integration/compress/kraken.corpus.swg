@@ -10,15 +10,15 @@ using Core.Compress
     let path = Env.variable("SWAG_KRAKEN_CORPUS")
     if not path.isEmpty()
     {
-        var file = expect File.MappedFile.open(path)
+        var file   = expect File.MappedFile.open(path)
         let mapped = expect file.mapAll()
-        let bytes = mapped.bytes()
+        let bytes  = mapped.bytes()
         var at, count: u64
-        var output: Array!{u8}
+        var output:    Array!{u8}
         while at < bytes.count
         {
             Swag.require(bytes.count - at >= 40)
-            let size = Math.readLittleEndian!{u32}(bytes, at)
+            let size   = Math.readLittleEndian!{u32}(bytes, at)
             let length = Math.readLittleEndian!{u32}(bytes, at + 4)
             Swag.require(size <= bytes.count - at - 40 and length <= 262144)
             let block = bytes[at + 40 until at + 40 + size]
@@ -39,7 +39,7 @@ using Core.Compress
                 }
             }
 
-            at += 40 + size
+            at    += 40 + size
             count += 1
         }
 

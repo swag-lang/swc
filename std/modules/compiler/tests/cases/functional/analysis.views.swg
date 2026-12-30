@@ -5,25 +5,7 @@ using Core
 // Expects `body`, the content of a source, to be refused by the message `id` at a line that ends with `//!`.
 private func expectEscape(source: string, id: DiagnosticId, caller = #callerlocation)
 {
-    var file = SourceFile.fromText("t.swg", source)
-    var unit: SyntaxUnit
-    unit.parse(ref file)
-    let program = lowerSources([LoweringSource{ref file, ref unit}])
-    var count: u64
-    for ref item in unit.diagnostics.items where item.severity == .Error
-    {
-        count += 1
-        let text = file.text()
-        var end  = cast(u64, item.start)
-        while end < text.count and text[end] != '\n'
-        {
-            end += 1
-        }
-
-        Swag.require(item.id == id and text[end - 3] == '/' and text[end - 1] == '!', item.message.toString(), caller)
-    }
-
-    Swag.require(count == 1 and program.errorCount == 1, "one message is expected", caller)
+    expectMarkedErrors(source, [id], caller: caller)
 }
 
 #test
@@ -618,25 +600,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         }
         %
         """, body)
-    var file   = SourceFile.fromText("t.swg", source.toString())
-    var unit: SyntaxUnit
-    unit.parse(ref file)
-    let program = lowerSources([LoweringSource{ref file, ref unit}])
-    var count: u64
-    for ref item in unit.diagnostics.items where item.severity == .Error
-    {
-        let text = file.text()
-        var end  = cast(u64, item.start)
-        while end < text.count and text[end] != '\n'
-        {
-            end += 1
-        }
-
-        Swag.require(count < ids.count and item.id == ids[count] and text[end - 1] == '!', item.message.toString(), caller)
-        count += 1
-    }
-
-    Swag.require(count == ids.count and program.errorCount == ids.count, "a message is missing", caller)
+    expectMarkedErrors(source.toString(), ids, caller: caller)
 }
 
 // A block that was released is not used again, whatever name its address has.

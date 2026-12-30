@@ -50,7 +50,7 @@ private func prepareKodakColor(reader: *const Reader, calibration: *const KodakC
     var result: #returntype
     result.gain = {cast(f32, base * gain.x), cast(f32, base * gain.y), cast(f32, base * gain.z)}
     let expand = layout == .YcbcrCompressed and source.count != 0
-    for code in 4096
+    for code in 4096_u32
     {
         let sample = cast(f32, expand ? reader.valueAt(source, Math.min(source.count - 1, code)) : code)
         let red    = cast(f32, kodakCode(sample * result.gain.x))
@@ -274,7 +274,7 @@ private func renderKodakDisplay(source: [..] const u16, target: [..] u8)
     for channel in 3
     {
         var remain = clipped
-        for index in 8192
+        for index in 8192_u32
         {
             let bin = 8191_u32 - index
             if histogram[channel][bin] > remain

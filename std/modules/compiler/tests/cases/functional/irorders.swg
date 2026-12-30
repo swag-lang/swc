@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Comparisons of the order of two values, `(y < x) - (x < y)`, with a constant.
 
 // Writes a function that tells what `op` says of the order of its two arguments and of `limit`.

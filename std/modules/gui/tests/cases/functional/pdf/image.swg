@@ -479,7 +479,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     {
         let rowBytes = (width + 7) / 8
         var samples: [6] u8
-        for y in 2
+        for y in 2_u32
         {
             for x in width
             {
@@ -495,7 +495,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
         let content  = "q 1 0.5 0 rg 10 0 0 10 0 0 cm /Im0 Do Q"
         let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
-        for y in 2
+        for y in 2_u32
         {
             for x in width
             {
@@ -623,7 +623,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
         let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
         let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
-        for y in 2
+        for y in 2_u32
         {
             for x in width
             {
@@ -775,7 +775,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
         let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
         let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
-        for y in 2
+        for y in 2_u32
         {
             for x in targetWidth
             {

@@ -83,7 +83,8 @@ using Swag
         {
             cast(*Swag.AtomicFlag, unwrap thread.userParam).raise()
         }
-    }, ref isDone)
+    },
+                       ref isDone)
     expect writer.start()
     defer writer.wait()
 
@@ -191,7 +192,7 @@ using Swag
     Swag.require(pl.cardinalPlural(1) == .One)
     Swag.require(pl.cardinalPlural(2) == .Few)
     Swag.require(pl.cardinalPlural(5) == .Many)
-    Swag.require(pl.cardinalPlural(1.5) == .Many)
+    Swag.require(pl.cardinalPlural(1.5) == .Other)
 
     let ar = Globalization.CultureInfo.fromName("ar-EG")
     Swag.require(ar.cardinalPlural(0) == .Zero)
@@ -217,4 +218,18 @@ using Swag
     Swag.require(sv.compare("zebra", "\u00E5l", ignoreCase: true) < 0)
     Swag.require(sv.compare("\u00E5l", "\u00E4lg", ignoreCase: true) < 0)
     Swag.require(sv.compare("\u00E4lg", "\u00F6l", ignoreCase: true) < 0)
+}
+
+// An accented letter sorts with its base letter of the same case.
+#test
+{
+    let en = Globalization.CultureInfo.fromName("en-US")
+    Swag.require(en.sortKey("\u00C0\u00E0\u00DD\u00FF") == "AaYy")
+    Swag.require(en.compare("\u00C0", "B") < 0 and en.compare("\u00FDb", "yc") < 0)
+
+    let de = Globalization.CultureInfo.fromName("de-DE")
+    Swag.require(de.sortKey("\u00C4pfel") == "AEpfel")
+
+    let sv = Globalization.CultureInfo.fromName("sv-SE")
+    Swag.require(sv.compare("Zebra", "\u00C5l") < 0 and sv.compare("\u00C5l", "\u00C4l") < 0)
 }

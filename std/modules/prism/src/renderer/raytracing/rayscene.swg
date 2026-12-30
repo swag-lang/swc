@@ -246,7 +246,7 @@ impl StagedProxy
         for t in triangleCount
         {
             var box: Bounds
-            for corner in 3
+            for corner in 3_u32
             {
                 box.add(.vertices[.indices[t * 3 + corner]].position)
             }
@@ -612,7 +612,7 @@ struct RayScene
     lightWeights:       Array!{f32}
     lightShares:        Array!{Vector3}     // Power of each of `lights` per unit of its material's emission; empty when no clip changes a material.
     relit:              bool                // Whether an animated emission changed since `lightWeights` was filled.
-    lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
+    lightKeys:          Array!{#type [4] u32}     // Slot, generation, primitive and triangle count in proposal order.
     lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
     emittingArea:       f32                // Area of the current mesh-light proposals.
     sparseEmitters:     bool
@@ -910,7 +910,7 @@ impl RayScene
                 for t in triangleCount
                 {
                     var box: Bounds
-                    for corner in 3
+                    for corner in 3_u32
                     {
                         box.add(primitive.positions[primitive.indices[t * 3 + corner]])
                     }

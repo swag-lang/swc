@@ -50,7 +50,7 @@ struct LanePacker
         touched: Array!{u32}      // Values that have some
         nodes:   Array!{LaneNode}
         tried:   Array!{u64}         // Shapes that did not make a vector
-        pairs:   Array!{[2] u32}     // Results that two lanes do not pay for alone
+        pairs:   Array!{#type [2] u32}     // Results that two lanes do not pay for alone
         code:    Array!{IrInst}
         packed:  Array!{IrInst}
         outside: Array!{IrInst}       // What goes before the loop
@@ -272,25 +272,7 @@ private impl LanePacker
         .isFound = false
         reset(ref .homes, function.values.count, NoValue)
         reset(ref .taken, function.values.count, 0_u32)
-        reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-
-            if writesValue(inst)
-            {
-                .writes[inst.dst] += 1
-            }
-        }
+        countUses(function, ref .reads, ref .writes)
     }
 
     // A row's first lane can be split by checks on the indices it reads.
@@ -616,7 +598,7 @@ private impl LanePacker
 
         if .isShared(lanes)
         {
-            return .addNode(LaneNode{kind: .Shared, lanes: lanes})
+            return addIndexed(ref .nodes, LaneNode{kind: .Shared, lanes: lanes})
         }
 
         if depth < MaxDepth and .isSameWork(function, lanes)
@@ -633,16 +615,10 @@ private impl LanePacker
 
         if .isTurn(lanes)
         {
-            return .addNode(LaneNode{kind: .Turn, lanes: lanes})
+            return addIndexed(ref .nodes, LaneNode{kind: .Turn, lanes: lanes})
         }
 
-        return .addNode(LaneNode{kind: .isRow(function, lanes) ? .Row : .Apart, lanes: lanes})
-    }
-
-    mtd addNode(node: LaneNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
+        return addIndexed(ref .nodes, LaneNode{kind: .isRow(function, lanes) ? .Row : .Apart, lanes: lanes})
     }
 
     func areSame(a, b: [Lanes] u32)->bool
@@ -765,7 +741,7 @@ private impl LanePacker
             node.kind = .Same
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     // Finds the operands of each lane. Those of a sum or a product can be exchanged to agree better.
@@ -845,7 +821,7 @@ private impl LanePacker
             }
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     // Returns the constant that `value` is, wherever it is written.
@@ -1350,48 +1326,7 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, NoValue, number)
-    }
-
-    // Gives `packed` to block `number`, and puts `outside` at the end of block `before`. The other ones keep their code.
-    mtd replaceBlock(function: *IrFunction, number, before, latch: u32)
-    {
-        .code.clear()
-        .code.reserve(function.code.count + .packed.count + .outside.count)
-        var cursor = 0_u32
-        for ref block, i in function.blocks
-        {
-            let old = function.code.toSlice()[block.first until block.first + block.count]
-            block.first = cast(u32, .code.count)
-            if i == before
-            {
-                .code.add(old[until old.count - 1])
-                .code.add(.outside.toSlice())
-                .code.add(old[old.count - 1])
-            }
-            else
-            {
-                if number != latch and i >= number and i <= latch
-                {
-                    let start = cursor
-                    while .packed[cursor].op != .Branch
-                    {
-                        cursor += 1
-                    }
-
-                    cursor += 1
-                    .code.add(.packed.toSlice()[start until cursor])
-                }
-                else
-                {
-                    .code.add(i == number ? .packed.toSlice() : old)
-                }
-            }
-
-            block.count = cast(u32, .code.count) - block.first
-        }
-
-        swap(ref function.code, ref .code)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, NoValue, number)
         .countValues(function)
     }
 
@@ -1412,7 +1347,7 @@ private impl LanePacker
 
             case .Row:
                 let load = .instOf(function, node.lanes[0])
-                node.result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+                node.result = function.compute(ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
 
             case .Apart where node.isNarrow:
                 node.result = .widen(function, node.lanes, position)
@@ -1476,7 +1411,7 @@ private impl LanePacker
 
         case .Shl:
             let count = .constantOf(function, inst.b)
-            next.b      = .emit(function, IrInst{op: .Const, type: .I64, dst: NoValue, imm: count!.imm & 31, position: inst.position})
+            next.b      = function.compute(ref .packed, IrInst{op: .Const, type: .I64, dst: NoValue, imm: count!.imm & 31, position: inst.position})
             next.detail = packedDetail(.Shl, .I32, false)
 
         case .Select:
@@ -1514,7 +1449,7 @@ private impl LanePacker
             }
         }
 
-        return .emit(function, next)
+        return function.compute(ref .packed, next)
     }
 
     mtd isNegated(function: *IrFunction, node: *const LaneNode)->bool
@@ -1551,7 +1486,7 @@ private impl LanePacker
             next.detail = packedDetail(.Gt, .I32, false)
         }
 
-        return .emit(function, next)
+        return function.compute(ref .packed, next)
     }
 
     func roundedOf(inst: *const IrInst)->u8 => isRounded(inst) ? RoundedLanes : 0
@@ -1559,7 +1494,7 @@ private impl LanePacker
     // Returns a vector whose lanes all have the bits `bits`.
     mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
     {
-        return .emit(function, IrInst{op: .Const, type: .V128, dst: NoValue, imm: bits | bits << 32, position: position})
+        return function.compute(ref .packed, IrInst{op: .Const, type: .V128, dst: NoValue, imm: bits | bits << 32, position: position})
     }
 
     // Returns `value` as a lane: a float, or an integer of 32 bits.
@@ -1567,7 +1502,7 @@ private impl LanePacker
     {
         let type = function.values[value]
         return type == .F32 or type == .I32 ? value
-               : .emit(function, IrInst{op: .ExtendU, type: .I32, dst: NoValue, a: value, position: position})
+               : function.compute(ref .packed, IrInst{op: .ExtendU, type: .I32, dst: NoValue, a: value, position: position})
     }
 
     // Returns a vector whose every lane is `value`.
@@ -1580,7 +1515,7 @@ private impl LanePacker
         }
 
         let lane = .laneOf(function, value, position)
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: lane, b: lane, imm: lane, detail: packedDetail(.Splat, function.values[lane], false), position: position})
+        return function.compute(ref .packed, packedInst(packedDetail(.Splat, function.values[lane], false), lane, lane, position))
     }
 
     // Returns a vector whose lanes are `lanes`.
@@ -1592,11 +1527,11 @@ private impl LanePacker
         {
             let lane   = .laneOf(function, lanes[i], position)
             let detail = packedDetail(.Insert, function.values[lane], false, cast(u8, i))
-            result = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: lane, imm: result, detail: detail, position: position})
+            result = function.compute(ref .packed, packedInst(detail, result, lane, position))
         }
 
         // The low half again, for what reads it.
-        return isTwice and .width == Lanes ? .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
+        return isTwice and .width == Lanes ? function.compute(ref .packed, packedInst(packedDetail(.UnpackLow, .I64, false), result, result, position)) : result
     }
 
     // Returns the vector of floats that the integers of a narrow row become.
@@ -1610,12 +1545,12 @@ private impl LanePacker
         var result: u32
         if bytes == 16
         {
-            result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+            result = function.compute(ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
         }
         else
         {
             let type: IrType = bytes == 8 ? .I64 : bytes == 4 ? .I32 : .I16
-            let whole        = .emit(function, IrInst{op: .Load, type: type, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+            let whole        = function.compute(ref .packed, IrInst{op: .Load, type: type, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
             result = .change(function, whole, packedDetail(.Splat, type, false), position)
         }
 
@@ -1631,16 +1566,7 @@ private impl LanePacker
     // Returns the vector that an operation makes of `value` alone.
     mtd change(function: *IrFunction, value, detail, position: u32)->u32
     {
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: detail, position: position})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .packed.add(inst)
-        .packed.backPtr().dst = value
-        return value
+        return function.compute(ref .packed, packedInst(detail, value, value, position))
     }
 }
 
@@ -1968,7 +1894,7 @@ private impl LanePacker
         }
 
         .nodes.clear()
-        discard .addNode(LaneNode{kind: .Turn, lanes: lanes})
+        discard addIndexed(ref .nodes, LaneNode{kind: .Turn, lanes: lanes})
         if not .followTurns(function)
         {
             return Never
@@ -2213,7 +2139,7 @@ private impl LanePacker
             node.result = node.kind == .Shared ? .spread(function, node.lanes[0], position) : .gather(function, node.lanes, position)
             if node.kind == .Turn
             {
-                node.result = .emit(function, IrInst{op: .Copy, type: .V128, dst: NoValue, a: node.result, position: position})
+                node.result = function.compute(ref .packed, IrInst{op: .Copy, type: .V128, dst: NoValue, a: node.result, position: position})
             }
         }
 
@@ -2245,7 +2171,8 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, before, latch)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, before, latch)
+        .countValues(function)
     }
 
     // Takes out of the vectors what the rest of the code reads.
@@ -2277,4 +2204,48 @@ func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32, back =
     }
 
     return result != NoValue and function.terminatorOf(result).op == .Jump ? result : NoValue
+}
+
+// Gives `packed` to block `number` of `function`, or to the ones from `number` to `latch`, which each take what goes up to
+// the next branch. Puts `outside` at the end of block `before`, if any. The other ones keep their code.
+func replaceBlock(function: *IrFunction, code: *Array!{IrInst}, packed, outside: [..] const IrInst, number, before, latch: u32)
+    where ends code
+    where ends function.code
+{
+    code.clear()
+    code.reserve(function.code.count + packed.count + outside.count)
+    var cursor = 0_u32
+    for ref block, i in function.blocks
+    {
+        let old = function.code.toSlice()[block.first until block.first + block.count]
+        block.first = cast(u32, code.count)
+        if i == before
+        {
+            code.add(old[until old.count - 1])
+            code.add(outside)
+            code.add(old[old.count - 1])
+        }
+        else
+        {
+            if number != latch and i >= number and i <= latch
+            {
+                let start = cursor
+                while packed[cursor].op != .Branch
+                {
+                    cursor += 1
+                }
+
+                cursor += 1
+                code.add(packed[start until cursor])
+            }
+            else
+            {
+                code.add(i == number ? packed : old)
+            }
+        }
+
+        block.count = cast(u32, code.count) - block.first
+    }
+
+    swap(ref function.code, code)
 }

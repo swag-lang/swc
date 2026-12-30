@@ -730,7 +730,7 @@ namespace ClusterPage
             }
             else
             {
-                for field in 3
+                for field in 3_u32
                 {
                     writer.put(cast(u32, fields[local * 5 + field] - low[field]), fieldBits(layout, cast(u32, field)))
                 }

@@ -411,7 +411,7 @@ internal impl PreparedPack
         index.reserve(.indexSize)
         .appendIndex(ref index)
 
-        var spans: Array!{[..] const u8}
+        var spans: Array!{#type [..] const u8}
         spans.reserve(1 + .chunks.count * 2)
         spans.add(index.toSlice())
         var padding: [Alignment] u8

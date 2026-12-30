@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // The first walk: what each instruction does to the places that addresses lead to.
 
@@ -544,6 +544,12 @@ impl MemoryChecker
         if first == AnyOffset or size == 0 or size == WholeSize
         {
             return false
+        }
+
+        // A span without a representable end cannot identify one exact place.
+        if size > Swag.U64.Max - first
+        {
+            return true
         }
 
         let type  = .graph.regions[.graph.find(region)].type

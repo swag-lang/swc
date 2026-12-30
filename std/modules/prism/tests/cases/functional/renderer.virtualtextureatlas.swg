@@ -76,7 +76,7 @@ func exerciseTextureAtlas(gpu: IDevice, normal: bool = false)
 
     // Only the left half carries a distinct finest-level signal at u = 0.25.
     // The sample lies at the boundary between the two middle texels of a mip-one texel pair.
-    for y in 8
+    for y in 8_u32
     {
         for x in [63_u64, 64, 191, 192]
         {

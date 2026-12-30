@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Writes two loops, one in the other, that compute indices and addresses from their counters.
 //
 // The bounds are small when the function accesses memory. They are anything otherwise, for the

@@ -118,28 +118,12 @@ impl Names
 // Writes the bytes of a file from the first to the last, then its section table.
 struct Writer
 {
-    bytes:    Array!{u8}
-    sections: Array!{Section}
+    using file: Native.FileBytes
+    sections:   Array!{Section}
 }
 
 impl Writer
 {
-    mtd const size()->u64
-        where never writes => .bytes.count
-
-    // Fills with zeros up to a multiple of `size`, a power of two.
-    mtd align(size: u64) { .zeros((0 - #wrap .size()) & (size - 1)) }
-
-    mtd zeros(count: u64)
-    {
-        Memory.clear(.bytes.emplaceAddress(cast(u32, count)), count)
-    }
-
-    mtd copy(source: *const void, count: u64)
-    {
-        Memory.copy(.bytes.emplaceAddress(cast(u32, count)), source, count)
-    }
-
     mtd names(names: *const Names) { .copy(names.bytes.storage(), names.bytes.count) }
 
     // Adds `section`, which holds what follows `offset`, and returns its index.
@@ -149,8 +133,7 @@ impl Writer
         var added = section
         added.offset = offset
         added.size   = .size() - offset
-        .sections.add(added)
-        return cast(u32, .sections.count - 1)
+        return addIndexed(ref .sections, added)
     }
 
     mtd symbol(name: u32, type: SymbolType, section: u32, value, size: u64)

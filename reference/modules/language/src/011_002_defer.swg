@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -88,6 +89,29 @@ flow: a deferred 'fail' makes the scope fail, or replaces its error.
     }
 
     Swag.require(drained == 4)
+}
+
+/**
+# Temporary State
+Save the original value before changing it, then use 'defer' to restore it.
+The return expression is evaluated before the deferred assignment runs.
+Put the temporary change in a smaller 'scope' when following work needs the
+original value.
+*/
+#test
+{
+    func readTemporary(state: *s32, replacement: s32)->s32
+    {
+        let saved = deref state
+        deref state = replacement
+        defer deref state = saved
+        return deref state
+    }
+
+    var state = 3
+    let value = readTemporary(ref state, 11)
+    Swag.require(value == 11)
+    Swag.require(state == 3)
 }
 
 /**

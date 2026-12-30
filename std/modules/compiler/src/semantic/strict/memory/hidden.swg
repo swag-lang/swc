@@ -249,16 +249,20 @@ impl HiddenViews
     mtd const endsPlace(types: *const TypeTable, place, hider: *const SelfPlace)->bool =>
         .silent.contains(mixed(keyOf(types, place), keyOf(types, hider)))
 
+    private func placesAt(table: *const HashTable!{u64, Array!{SelfPlace}}, key: u64)->[..] const SelfPlace
+    {
+        let found = table.tryFind(key)
+        return found != null ? found.value.toSlice() : []
+    }
+
     mtd const placesOf(types: *const TypeTable, hider: *const SelfPlace)->[..] const SelfPlace
     {
-        let found = .places.tryFind(keyOf(types, hider))
-        return found != null ? found.value.toSlice() : []
+        return placesAt(ref .places, keyOf(types, hider))
     }
 
     mtd const hidersOf(types: *const TypeTable, place: *const SelfPlace)->[..] const SelfPlace
     {
-        let found = .hiders.tryFind(keyOf(types, place))
-        return found != null ? found.value.toSlice() : []
+        return placesAt(ref .hiders, keyOf(types, place))
     }
 
     mtd const allHiders()->[..] const SelfPlace => .all.toSlice()
@@ -422,8 +426,6 @@ private func isInPattern(program: *const Program, unit: u32, node: NodeId)->bool
 
     return false
 }
-
-internal const NoType = Swag.U32.Max     // For a view of one place that is known
 
 // Refers to a part of a region that a search still has to follow.
 struct HiddenWay

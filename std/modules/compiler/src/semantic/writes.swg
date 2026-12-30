@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Which places can have changed.
 //
 // A proof lasts until the path is assigned again or its address is taken where the proof was made:

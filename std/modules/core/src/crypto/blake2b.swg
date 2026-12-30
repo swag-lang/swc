@@ -39,12 +39,12 @@ private struct Blake2bWordSelection
 private func planBlake2bSelections()->[48] Blake2bWordSelection
 {
     var result: #returntype
-    for group in 48
+    for group in 48_u32
     {
         let round = group / 4
         let slot  = group & 3
         var indices, merge: [8] u32
-        for lane in 4
+        for lane in 4_u32
         {
             let ordered   = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
             let word      = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])
@@ -163,7 +163,8 @@ private func blake2bRounds(block: [..] const u8, state: *[4] Blake2bRow)
 // first state word, so two lengths never share a prefix. Use [[Core.Hash.Blake2b.compute]]
 // for a one-shot digest.
 #[Swag.NoCopy,
-  Swag.Opaque]
+    Swag.Opaque]
+
 public struct Blake2b
 {
     state:       [8] u64

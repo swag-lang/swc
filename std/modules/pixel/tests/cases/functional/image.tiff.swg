@@ -1387,7 +1387,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let pixels = img.pixels.storage()
     for y in 64
     {
-        for x in 64
+        for x in 64_u32
         {
             let expected = raw[cast(u64, (63 - y)) * 64 + x]
             let offset   = cast(u64, (y * 64 + x)) * 3

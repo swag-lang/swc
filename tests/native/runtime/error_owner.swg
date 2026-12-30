@@ -78,20 +78,11 @@ private func failReentrantCapture(owner: *Error) fail
 // payload's destructor is a later owner mutation and must remain retained after reset returns.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(32, context.allocator)
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(32)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var owner: Error
     reentrantReplacementDrops = 0
     reentrantCaptureEnabled   = false
@@ -119,33 +110,23 @@ private func failReentrantCapture(owner: *Error) fail
     owner.reset()
     let isEmpty = owner.isEmpty()
     let drops   = reentrantReplacementDrops
-    context.releaseErrorStorage()
+    probe.context.releaseErrorStorage()
     Swag.require(keptReplacement)
     Swag.require(keptReentrantCapture)
     Swag.require(isEmpty)
     Swag.require(drops == 4)
-    Swag.require(allocator.stats().countAlloc == baseline)
+    Swag.require(probe.allocator.stats().countAlloc == baseline)
 }
 
 // Capturing snapshots a dynamic value. Owner copies, moves and replacements retain their own
 // references, and repeated raises preserve the type without consuming the saved failure.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(32, context.allocator)
-    Swag.setContext(context)
-    defer context.releaseErrorStorage()
+    var probe: ErrorStorageProbe
+    probe.open(32)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var valid    = true
     for _ in 64
     {
@@ -173,9 +154,9 @@ private func failReentrantCapture(owner: *Error) fail
         }
         moved.reset()
         moved.reset()
-        valid = valid and allocator.stats().countAlloc == baseline
+        valid = valid and probe.allocator.stats().countAlloc == baseline
     }
-    let finalCount = allocator.stats().countAlloc
+    let finalCount = probe.allocator.stats().countAlloc
     Swag.require(valid)
     Swag.require(finalCount == baseline)
 }

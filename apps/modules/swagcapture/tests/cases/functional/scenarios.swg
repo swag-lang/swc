@@ -261,7 +261,7 @@ func scenarioDeleteCaptureFiles(path: String)
     let observers = g_Library.onDeleteFile.count()
     let item      = f.main.libWnd.view.items[0]
     let view      = f.main.editWnd.editView
-    for i in 20
+    for i in 20_u32
     {
         view.beginTextEdit(text)
         view.textLines[0].setText(i % 2 == 0 ? "After" : "Before")

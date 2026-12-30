@@ -54,7 +54,7 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
         {
             it.distance = dice.below(count)
             let distance = values[it.distance].offset - #wrap (it.offset + 12)
-            for k in 4
+            for k in 4_u32
             {
                 module.data[it.offset + 8 + k] = cast(u8, distance >> cast(u32, k * 8) & 0xFF)
             }
@@ -72,12 +72,6 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
     var b   = IrWriter.start(ref module, "main", .I64)
     var sum = b.integer(.I64, 0)
 
-    #[Swag.Macro]
-    func mix(b: *IrWriter, sum: *u32, value: u32)
-    {
-        deref sum = b.op(.Add, .I64, b.op(.Mul, .I64, deref sum, b.integer(.I64, 31)), value)
-    }
-
     for _ in 1 + dice.below(4)
     {
         // The addresses lead from one value to the next.
@@ -86,17 +80,17 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
         for _ in 6
         {
             let it = values[index]
-            mix(ref b, ref sum, b.op(.And, .I64, address, b.integer(.I64, it.size >= 64 ? 63 : 7)))
+            sum = b.addTo(sum, b.op(.And, .I64, address, b.integer(.I64, it.size >= 64 ? 63 : 7)))
             let end = b.op(.GlobalAddress, .I64, imm: it.offset + it.size)
-            mix(ref b, ref sum, b.op(.Sub, .I64, end, b.op(.GlobalAddress, .I64, imm: it.offset)))
+            sum = b.addTo(sum, b.op(.Sub, .I64, end, b.op(.GlobalAddress, .I64, imm: it.offset)))
             if it.size >= 40
             {
-                mix(ref b, ref sum, b.op(.Load, .I64, address, imm: 32))
+                sum = b.addTo(sum, b.op(.Load, .I64, address, imm: 32))
             }
 
             if it.function != NoValue
             {
-                mix(ref b, ref sum, b.call(.CallIndirect, .I64, b.op(.Load, .I64, address, imm: 16)))
+                sum = b.addTo(sum, b.call(.CallIndirect, .I64, b.op(.Load, .I64, address, imm: 16)))
             }
 
             if it.distance != NoValue and (it.target == NoValue or dice.chance(50))

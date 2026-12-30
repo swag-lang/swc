@@ -121,7 +121,7 @@ private impl PlaceKeeper
                 }
                 else if traits & .Effect and not (traits & .Ends) and inst.op != .Prefetch
                 {
-                    .close(graph, loop)
+                    graph.closeAround(ref .isClosed, loop)
                 }
             }
         }
@@ -136,7 +136,7 @@ private impl PlaceKeeper
         {
             if .sizes[i] > MaxSize
             {
-                .close(graph, i)
+                graph.closeAround(ref .isClosed, i)
             }
 
             let parent = graph.loops[i].parent
@@ -154,16 +154,6 @@ private impl PlaceKeeper
         }
 
         return true
-    }
-
-    mtd close(graph: *const FlowGraph, loop: u32)
-    {
-        var at = loop
-        while at != NoValue and not .isClosed[at]
-        {
-            .isClosed[at] = true
-            at = graph.loops[at].parent
-        }
     }
 
     // A second counter often measures a distance in bytes. When it only grows, stores through it
@@ -396,14 +386,9 @@ private impl PlaceKeeper
             }
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, cast(u32, i), last.b)
+                deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})

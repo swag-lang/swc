@@ -229,7 +229,7 @@ using Core, Core.Math
     for ref leaf, index in leaves
     {
         leaf.origin = {cast(s32, index * 2), 0}
-        for mesh in 19
+        for mesh in 19_u32
         {
             if index and (mesh + index) % 3 == 0
             {
@@ -282,7 +282,7 @@ using Core, Core.Math
     for ref leaf, group in leaves
     {
         leaf.origin = {cast(s32, group * 2), 0}
-        for mesh in 32 where not group or mesh % 4 == group
+        for mesh in 32_u32 where not group or mesh % 4 == group
         {
             let transform = Matrix4x4.createTranslation({cast(f32, mesh), cast(f32, group), 0})
             leaf.placements.add(StreamCellPlacement{cast(u32, mesh), transform})

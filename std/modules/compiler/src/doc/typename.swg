@@ -57,20 +57,20 @@ impl TypeWriter
     // Writes a type. `init` is the value whose length an array without dimension takes, or zero.
     //
     // `isConst` says that a `const` applies to it. A type constructor writes it before its operand.
-    mtd write(node: NodeId, init: NodeId = 0, isConst = false)
+    mtd write(node: NodeId, init: NodeId = 0, isConst = false, inReturnType = false)
     {
         let tree = .reader.tree
         switch tree.kindOf(node)
         {
         case .BuiltinType:
             .writeConst(isConst)
-            .result.append(.reader.textOf(node))
+            .result.append(.reader.table.textOf(.reader.file, tree.node(node).token))
 
         case .NamedType:
-            .write(tree.slot(node, 0), init, isConst)
+            .write(tree.slot(node, 0), init, isConst, inReturnType)
 
         case .Identifier, .MemberAccessExpr:
-            .writeName(node, isConst)
+            .writeName(node, isConst, inReturnType)
 
         case .GenericArgListExpr:
             .writeConst(isConst)
@@ -80,7 +80,7 @@ impl TypeWriter
             let flags = tree.node(node).flags
             .result.append(flags & NodeFlag.TypeMaybe ? "maybe " : "")
             let first = .result.length
-            .write(tree.slot(node, 0), init, isConst or flags & NodeFlag.TypeConst != 0)
+            .write(tree.slot(node, 0), init, isConst or flags & NodeFlag.TypeConst != 0, inReturnType)
 
             // An alias can already say it.
             if flags & NodeFlag.TypeMaybe and hasAt(deref .result, first, "maybe ")
@@ -89,29 +89,29 @@ impl TypeWriter
             }
 
         case .ParenExpr:
-            .write(tree.slot(node, 0), init, isConst)
+            .write(tree.slot(node, 0), init, isConst, inReturnType)
 
         case .ValuePointerType:
             .result.append("*")
-            .writeOperand(tree.slot(node, 0), isConst)
+            .writeOperand(tree.slot(node, 0), isConst, inReturnType)
 
         case .BlockPointerType:
             .result.append("[*] ")
-            .writeOperand(tree.slot(node, 0), isConst)
+            .writeOperand(tree.slot(node, 0), isConst, inReturnType)
 
         case .MoveRefType:
             .result.append("#move ")
-            .writeOperand(tree.slot(node, 0), isConst)
+            .writeOperand(tree.slot(node, 0), isConst, inReturnType)
 
         case .SliceType:
             .result.append("[..] ")
-            .writeOperand(tree.slot(node, 0), isConst)
+            .writeOperand(tree.slot(node, 0), isConst, inReturnType)
 
         case .ArrayType:
-            .writeArray(node, init, isConst)
+            .writeArray(node, init, isConst, inReturnType)
 
         case .TypedVariadicType:
-            .write(tree.slot(node, 0))
+            .write(tree.slot(node, 0), inReturnType: inReturnType)
             .result.append("...")
 
         case .VariadicType:
@@ -119,7 +119,9 @@ impl TypeWriter
 
         case .LambdaType:
             .writeConst(isConst)
+            .result.append(inReturnType ? "(" : "")
             .writeFunction(node)
+            .result.append(inReturnType ? ")" : "")
 
         case .AnonymousStructDecl:
             .writeConst(isConst)
@@ -146,7 +148,7 @@ impl TypeWriter
     }
 
     // Writes the name of a declaration, or what an alias stands for.
-    private mtd writeName(node: NodeId, isConst: bool)
+    private mtd writeName(node: NodeId, isConst, inReturnType: bool)
     {
         let table = .reader.table
         let found = table.resolve(.reader.file, .place, node)
@@ -167,7 +169,7 @@ impl TypeWriter
 
         let owner = DeclReader.of(table, decl.file)
         var inner = TypeWriter{.result, ref owner, decl.parent, true, .depth + 1}
-        inner.write(Semantic.child(owner.tree, decl.node, Slot.AliasDecl.Target), 0, isConst)
+        inner.write(Semantic.child(owner.tree, decl.node, Slot.AliasDecl.Target), 0, isConst, inReturnType)
         .isExact = .isExact and inner.isExact
     }
 
@@ -178,12 +180,12 @@ impl TypeWriter
     }
 
     // Writes what a type constructor applies to.
-    private mtd writeOperand(node: NodeId, isConst: bool)
+    private mtd writeOperand(node: NodeId, isConst, inReturnType: bool)
     {
         let isWrapped = isConst and isConstructor(.reader.tree, node)
         .writeConst(isConst)
         .result.append(isWrapped ? "(" : "")
-        .write(node)
+        .write(node, inReturnType: inReturnType and not isWrapped)
         .result.append(isWrapped ? ")" : "")
     }
 
@@ -211,6 +213,11 @@ impl TypeWriter
         if kind == .NamedArgument
         {
             .writeArgument(tree.slot(node, 0))
+        }
+        else if kind == .CompilerTypeExpr
+        {
+            .result.append("#type ")
+            .write(tree.slot(node, 0))
         }
         else if found and .reader.table.decls[found].kind == .Constant
         {
@@ -268,7 +275,7 @@ impl TypeWriter
         }
     }
 
-    private mtd writeArray(node, init: NodeId, isConst: bool)
+    private mtd writeArray(node, init: NodeId, isConst, inReturnType: bool)
     {
         let tree       = .reader.tree
         let dimensions = Semantic.childList(tree, node, Slot.ArrayType.Dimensions)
@@ -298,7 +305,7 @@ impl TypeWriter
         }
 
         .result.append(tree.kindOf(element) == .ArrayType and not isConst ? "]" : "] ")
-        .writeOperand(element, isConst)
+        .writeOperand(element, isConst, inReturnType)
     }
 
     private mtd writeFunction(node: NodeId)
@@ -326,11 +333,12 @@ impl TypeWriter
         }
 
         .result.append(")")
-        let type = Semantic.child(tree, node, Slot.LambdaType.ReturnType)
-        if type and .reader.textOf(type) != "void"
+        let type   = Semantic.child(tree, node, Slot.LambdaType.ReturnType)
+        let isVoid = tree.kindOf(type) == .BuiltinType and tree.slot(type, 0) == cast(u32, TokenKind.TypeVoid)
+        if type and not isVoid
         {
             .result.append("->")
-            .write(type)
+            .write(type, inReturnType: true)
         }
 
         .result.append(flags & NodeFlag.FuncFallible ? " fail" : "")

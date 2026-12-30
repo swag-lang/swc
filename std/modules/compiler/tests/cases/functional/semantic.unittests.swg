@@ -27,7 +27,7 @@
                 A = cast(Al, [3, 4])
                 B = [5, 6]
             }
-            #assert(#typeof(SA).rawType == [2] const s32)
+            #assert(#typeof(SA).rawType == #type [2] const s32)
             #main { }
             """
     expectOutput(source, "")

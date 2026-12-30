@@ -170,7 +170,7 @@ func ddsRoundtrip(source: Image)->Image
 {
     const Formats = [PixelFormat.RGBA16, .GrayF16, .GrayAlphaF16, .RGBAF16, .GrayF32, .GrayAlphaF32, .RGBAF32]
     const Codes   = [36_u32, 111, 112, 113, 114, 115, 116]
-    for index in Formats.count
+    for index in cast(u32, Formats.count)
     {
         let format = Formats[index]
         var source = Image.create(3, 2, format)

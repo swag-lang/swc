@@ -19,10 +19,10 @@
     Swag.require(cold.placement == .Cpu and cold.reason == .NativeCost)
     Swag.require(cold.nativeUs == 1_000.0 and cold.gpuUs == 6_100.0)
 
-    work.deviceOpen = true
+    work.deviceOpen     = true
     work.pipelineMisses = 0
-    work.uploadBytes = 0
-    work.downloadBytes = 0
+    work.uploadBytes    = 0
+    work.downloadBytes  = 0
     let resident = Swag.chooseCompute(.Auto, work, ref profile)
     Swag.require(resident.placement == .Gpu and resident.reason == .GpuCost and resident.gpuUs == 20.0)
     work.deviceBytes = 33_000_000
@@ -34,7 +34,7 @@
 #test
 {
     var profile = Swag.ComputeProfile{nativeUnitsPerMs: 100, gpuUnitsPerMs: 100, submitWaitUs: 1}
-    var work = Swag.ComputeWork{nativeUnits: 100, gpuUnits: 75, gpuLegal: true}
+    var work    = Swag.ComputeWork{nativeUnits: 100, gpuUnits: 75, gpuLegal: true}
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).placement == .Gpu)
     work.gpuUnits = 85
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).reason == .NativeCost)

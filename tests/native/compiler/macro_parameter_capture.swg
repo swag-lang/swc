@@ -47,7 +47,7 @@ func captureParallelParameter(pixelUserData: maybe *void = null)
 {
     var values: [8] u64
     captureParallelParameter(ref values)
-    for index in 8
+    for index in 8_u32
     {
         Swag.require(values[index] == index + 1)
     }

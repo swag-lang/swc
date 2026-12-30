@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // `Swag.check`, whose failure lets the test go on. The test fails when it ends.
 
 // What a failed check does, and what comes before and after each test.

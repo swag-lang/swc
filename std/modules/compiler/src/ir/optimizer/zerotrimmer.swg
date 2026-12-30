@@ -333,8 +333,11 @@ private impl ZeroTrimmer
         }
 
         let sum   = direct ? ref function.code[update] : .instOf(function, test.a, block.first, end)
-        let limit = .constantOf(function, test.b)
-        if sum == null or sum.op != .Add or .constantOf(function, sum.b) != 1 or limit > MaxTurns
+        let limit = .definitions.numberOf(function, test.b, Swag.U64.Max)
+        if sum == null or
+           sum.op != .Add or
+           .definitions.numberOf(function, sum.b, Swag.U64.Max) != 1 or
+           limit > MaxTurns
         {
             return FillCounter{}
         }
@@ -350,7 +353,7 @@ private impl ZeroTrimmer
             return FillCounter{}
         }
 
-        let first = function.code[from].op == .Copy ? .constantOf(function, function.code[from].a) : Swag.U64.Max
+        let first = function.code[from].op == .Copy ? .definitions.numberOf(function, function.code[from].a, Swag.U64.Max) : Swag.U64.Max
         if first >= limit
         {
             return FillCounter{}
@@ -512,15 +515,8 @@ private impl ZeroTrimmer
     // Returns the only instruction that writes `value`, when it is one of those from `first` until `end`.
     mtd instOf(function: *IrFunction, value, first, end: u32)->maybe *const IrInst
     {
-        let at = .definitions!.at[value]
-        return .definitions.isVariable[value] or at == NoValue or at < first or at >= end ? null : ref function.code[at]
-    }
-
-    // Returns the number that `value` always is, or the largest one.
-    mtd constantOf(function: *IrFunction, value: u32)->u64
-    {
-        let inst = .instOf(function, value, 0, cast(u32, function.code.count))
-        return inst != null and inst.op == .Const ? inst.imm : Swag.U64.Max
+        let at = .definitions!.homeOf(value)
+        return at == NoValue or at < first or at >= end ? null : ref function.code[at]
     }
 
     mtd lastWrite(function: *IrFunction, value, first, end: u32)->u32
@@ -550,7 +546,7 @@ private impl ZeroTrimmer
                 return 0
             }
 
-            let factor = inst.op == .Shl or inst.op == .Mul ? .constantOf(function, inst.b) : 0
+            let factor = inst.op == .Shl or inst.op == .Mul ? .definitions!.numberOf(function, inst.b, Swag.U64.Max) : 0
             switch inst.op
             {
             case .ExtendU, .ExtendS:           break

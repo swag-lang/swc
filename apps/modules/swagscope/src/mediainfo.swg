@@ -738,7 +738,7 @@ private func readIccU32(bytes: [..] const u8, offset: u64, value: *u32)->bool
 private func iccSignature(bytes: [..] const u8, offset: u64)->String
 {
     var result: #returntype
-    for index in 4
+    for index in 4_u32
     {
         let byte = bytes[offset + index]
         result += cast(rune, byte >= 32 and byte <= 126 ? byte : '?')

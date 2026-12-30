@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Counts the elements of arrays, slices, texts and block pointers, and reads one or some of them.
 

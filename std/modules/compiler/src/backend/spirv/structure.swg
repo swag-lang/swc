@@ -121,15 +121,9 @@ impl FlowStructure
 // Places of the blocks
 private impl FlowStructure
 {
-    mtd addNode(node: FlowNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
-    }
-
     mtd listOf(node: FlowNode)->FlowList
     {
-        let index = .addNode(node)
+        let index = addIndexed(ref .nodes, node)
         return {index, index}
     }
 
@@ -161,7 +155,7 @@ private impl FlowStructure
     {
         let target  = .targetOfLoop(.loopFrom[block])
         let isOwner = target != NoValue and .graph!.dominates(block, target) and not .isTarget(target)
-        let node    = .addNode({kind: .Loop, block: block, target: target})
+        let node    = addIndexed(ref .nodes, FlowNode{kind: .Loop, block: block, target: target})
         .frames.add(Frame{node, target, block})
         let body = .placeWithin(block, block, .Code)
         discard .frames.popBack()
@@ -209,7 +203,7 @@ private impl FlowStructure
         let count = .frames.count - base
         for i in count
         {
-            .frames[base + i].node = .addNode({kind: .Scope, block: block, target: .frames[base + i].target})
+            .frames[base + i].node = addIndexed(ref .nodes, FlowNode{kind: .Scope, block: block, target: .frames[base + i].target})
         }
 
         let after = count != 0 ? .frames.back().target : next
@@ -236,7 +230,7 @@ private impl FlowStructure
             .join(ref list, .goTo(last.a, next))
 
         case .Branch:
-            let node   = .addNode({kind: .Choice, block: block, target: next, value: last.dst})
+            let node   = addIndexed(ref .nodes, FlowNode{kind: .Choice, block: block, target: next, value: last.dst})
             let first  = .goTo(last.a, next)
             let second = .goTo(last.b, next)
             .nodes[node].first  = first.first
@@ -461,7 +455,7 @@ private impl FlowStructure
             .addDetour(loop, FlowDetour{NoValue, node.kind, node.owner, node.target, flag, constant})
         }
 
-        let exit = .addNode({kind: .Break, target: .nodes[loop].target, owner: loop, next: node.next})
+        let exit = addIndexed(ref .nodes, FlowNode{kind: .Break, target: .nodes[loop].target, owner: loop, next: node.next})
         .nodes[index] = {kind: .Assign, next: exit, value: flag, constant: constant}
     }
 
@@ -487,8 +481,8 @@ private impl FlowStructure
         while at != NoValue
         {
             let detour = .detours[at]
-            let exit   = .addNode({kind: detour.kind, target: detour.target, owner: detour.owner})
-            let choice = .addNode({kind: .Choice, block: .nodes[index].block, target: .nodes[index].target, isFlag: true, value: detour.flag, constant: detour.constant, first: exit})
+            let exit   = addIndexed(ref .nodes, FlowNode{kind: detour.kind, target: detour.target, owner: detour.owner})
+            let choice = addIndexed(ref .nodes, FlowNode{kind: .Choice, block: .nodes[index].block, target: .nodes[index].target, isFlag: true, value: detour.flag, constant: detour.constant, first: exit})
             .nodes[last].next = choice
             last = choice
             at   = detour.next
@@ -581,12 +575,12 @@ private impl FlowStructure
                 if side.flag == NoValue
                 {
                     side.flag = .newFlag()
-                    .append(ref list, .addNode({kind: .Assign, value: side.flag}))
+                    .append(ref list, addIndexed(ref .nodes, FlowNode{kind: .Assign, value: side.flag}))
                 }
 
                 .closeChoice(at, side)
                 let rest  = .closeScope(node.next, end)
-                let guard = .addNode({kind: .Choice, block: node.block, target: end.after, isFlag: true, value: side.flag, constant: 1, second: rest})
+                let guard = addIndexed(ref .nodes, FlowNode{kind: .Choice, block: node.block, target: end.after, isFlag: true, value: side.flag, constant: 1, second: rest})
                 .tellExit(guard, end)
                 .append(ref list, at)
                 .append(ref list, guard)

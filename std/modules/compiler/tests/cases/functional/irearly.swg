@@ -92,19 +92,6 @@ func addReads(module: *IrModule, shape: EarlyShape)
     Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
 }
 
-// Returns how many places in memory `block` reads.
-func countLoads(function: *const IrFunction, block: u32)->u32
-{
-    let range = function.blocks[block]
-    var count = 0_u32
-    for ref inst in function.code[range.first until range.first + range.count]
-    {
-        count += inst.op == .Load ? 1 : 0
-    }
-
-    return count
-}
-
 // What a test reads is read before the test that comes first, when nothing between them can matter.
 #test
 {

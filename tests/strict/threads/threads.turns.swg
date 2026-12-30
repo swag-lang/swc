@@ -175,7 +175,7 @@ func ownRows()
     var values: [8][16] u32
     parallel for |ref values| row in 8
     {
-        for column in 16
+        for column in 16_u32
         {
             values[row][column] = cast(u32, column)
         }

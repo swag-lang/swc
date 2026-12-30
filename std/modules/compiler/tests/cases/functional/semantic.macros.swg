@@ -510,6 +510,30 @@
 #test
 {
     let source =
+        #raw """
+            #[Swag.Macro]
+            func withValue(expr: #code(value: s32)->s32)
+            {
+                #inject(expr, value = 5)
+            }
+
+            func show(value: s32)->s32
+            {
+                Swag.print(value)
+                return value
+            }
+
+            #main
+            {
+                withValue(#code(renamed) => show(renamed * 3))
+            }
+            """
+    expectOutput(source, "15")
+}
+
+#test
+{
+    let source =
         """
             #[Swag.Macro]
             func mm(s: #code(v: s32)) { #inject(s, v = 1) }

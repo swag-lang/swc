@@ -242,10 +242,7 @@ private impl DomainGuard
 
     mtd wide(f: *IrFunction, op: IrVector, a, b: u32)->u32
     {
-        let detail = packedDetail(op, .I64, true)
-        let result = f.addValue(packedResult(detail))
-        .code.add(IrInst{op: .Packed, type: packedResult(detail), dst: result, a: a, b: b, imm: a, detail: detail, position: .base.position})
-        return result
+        return f.compute(ref .code, packedInst(packedDetail(op, .I64, true), a, b, .base.position))
     }
 
     // Test the exponent bits as integers, including for signaling NaNs.

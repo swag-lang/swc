@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // The first call visits n - 1. Its return means all smaller arguments down to the
 // base case have succeeded. Each later call only repeats one of those results.
 // Keep them in a sliding window and run the original arithmetic, including its

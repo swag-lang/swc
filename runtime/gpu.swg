@@ -296,11 +296,11 @@ enum VaryingKind: u8
 // How a fragment stage obtains a value from a graphics primitive.
 enum Interpolation: u8
 {
-    Smooth          // Perspective-correct interpolation.
-    Linear          // Interpolation in screen coordinates.
-    Sample          // Evaluation at each covered sample.
-    Flat            // Value of the provoking vertex.
-    PerPrimitive    // Value supplied for the whole primitive.
+    Smooth           // Perspective-correct interpolation.
+    Linear           // Interpolation in screen coordinates.
+    Sample           // Evaluation at each covered sample.
+    Flat             // Value of the provoking vertex.
+    PerPrimitive     // Value supplied for the whole primitive.
 }
 
 // Declares the shape of one user varying at a shader interface location.
@@ -308,12 +308,12 @@ struct Varying
 {
     public
     {
-        location:      u32             // First location the value occupies.
-        arrayLength:   u32             // Element count for an array, zero for a scalar or vector.
-        width:         u8              // Bit width of a component.
-        lanes:         u8              // Number of components in one element, one for a scalar.
-        kind:          VaryingKind     // Numeric family of one component.
-        interpolation: Interpolation   // How a fragment receives the value.
+        location:      u32               // First location the value occupies.
+        arrayLength:   u32               // Element count for an array, zero for a scalar or vector.
+        width:         u8                // Bit width of a component.
+        lanes:         u8                // Number of components in one element, one for a scalar.
+        kind:          VaryingKind       // Numeric family of one component.
+        interpolation: Interpolation     // How a fragment receives the value.
     }
 }
 
@@ -336,14 +336,14 @@ struct Resource
 {
     public
     {
-        set:              u32              // Descriptor set
-        binding:          u32              // Binding of the table
-        descriptorOffset: u32              // Byte offset of the descriptor index, or Swag.U32.Max for an indirect index
-        stride:           u32              // Bytes per buffer element, or zero for other resources
-        format:           ImageFormat      // Storage texel format, only meaningful for Image
-        kind:             ResourceKind     // Kind of the table
-        access:           Access           // Union of the possible operations
-        dimension:        ImageDimension   // Expected storage image view, Unknown for other resources
+        set:              u32                // Descriptor set
+        binding:          u32                // Binding of the table
+        descriptorOffset: u32                // Byte offset of the descriptor index, or Swag.U32.Max for an indirect index
+        stride:           u32                // Bytes per buffer element, or zero for other resources
+        format:           ImageFormat        // Storage texel format, only meaningful for Image
+        kind:             ResourceKind       // Kind of the table
+        access:           Access             // Union of the possible operations
+        dimension:        ImageDimension     // Expected storage image view, Unknown for other resources
     }
 }
 
@@ -426,6 +426,7 @@ func extent(texture: *const Texture2DArray, level: s32 = 0)->#simd [3] s32
 // Returns the number of texels in each direction of what has no mip levels.
 func extent(texture: *const Texture2DMultisampled)->#simd [2] s32
 func extent(image: *const Image2D)->#simd [2] s32
+
 // Returns the width, height and layer count of the selected view.
 func extent(image: *const Image2DArray)->#simd [3] s32
 func extent(image: *const Image3D)->#simd [3] s32

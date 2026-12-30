@@ -826,3 +826,23 @@ func checkPackedOffsetBoundaries!{width: u8}()
         writeBigU32(ref bytes, record + 12, length)
     }
 }
+
+// The three signed metrics of the horizontal header can add up to more than a line height holds.
+#test
+{
+    var bytes      = loadFontBytes("arial-regular.ttf")
+    let hheaOffset = readBigU32(ref bytes, parseTestTableRecord(ref bytes, TAG_HHEA) + 8)
+    writeBigU16(ref bytes, hheaOffset + 4, 0x7FFF)
+    writeBigU16(ref bytes, hheaOffset + 6, 0x8000)
+    writeBigU16(ref bytes, hheaOffset + 8, 0x7FFF)
+    let tall = expect Face.load(bytes.toSlice())
+    defer tall.destroy()
+    Swag.require(tall.ascender == Swag.S16.Max and tall.descender == Swag.S16.Min and tall.height == Swag.S16.Max)
+
+    writeBigU16(ref bytes, hheaOffset + 4, 0x8000)
+    writeBigU16(ref bytes, hheaOffset + 6, 0x7FFF)
+    writeBigU16(ref bytes, hheaOffset + 8, 0x8000)
+    let inverted = expect Face.load(bytes.toSlice())
+    defer inverted.destroy()
+    Swag.require(inverted.height == Swag.S16.Min)
+}

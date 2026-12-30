@@ -281,3 +281,17 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
     let invalid = Time.DateTime{2024, 2, 30, 12, 0, 0, 123}
     Swag.require(invalid.toLocal() == invalid)
 }
+
+// ISO text pads the year to the four digits that the parser requires.
+#test
+{
+    let value = Time.DateTime{987, 6, 5, 4, 3, 2, 1}
+    Swag.require(value.toString(.DateIso) == "0987-06-05")
+    Swag.require(value.toString(.DateTimeIsoHm) == "0987-06-05 04:03")
+    Swag.require(value.toString(.DateTimeIso) == "0987-06-05 04:03:02")
+    Swag.require(value.toString(.DateTimeIsoMs) == "0987-06-05 04:03:02.001")
+
+    let first  = Time.DateTime{1, 1, 1, 0, 0, 0, 0}
+    let parsed = expect Time.DateTime.parse(first.toString(.DateTimeIsoMs).toString())
+    Swag.require(parsed.value == first)
+}

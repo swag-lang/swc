@@ -407,6 +407,8 @@ Alpha is discarded during encoding, and decoded frames use
 frames, and file access errors use Swag's normal `fail` mechanism.
 */
 
+#global #[Swag.StrictSafety]
+
 #import("core")
 #import("audio")
 #import("pixel")

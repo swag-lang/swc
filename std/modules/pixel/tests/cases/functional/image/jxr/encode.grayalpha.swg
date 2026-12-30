@@ -23,7 +23,7 @@ using Swag, Core
         let result = pixelValues!{u16}(decoded.pixels.toSlice())
         for pixel in image.byteCount / 4
         {
-            for component in 3
+            for component in 3_u32
             {
                 Swag.require(result[pixel * 4 + component] == source[pixel * 2])
             }

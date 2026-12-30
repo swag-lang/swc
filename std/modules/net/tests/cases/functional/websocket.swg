@@ -13,6 +13,7 @@ struct WebSocketStatusFixture
 {
     #[Swag.View]
     late listener: *TcpListener
+    headers:       string     // Header lines added to the response, each with its CRLF.
 }
 
 // The thread of each server receives the address of the fixture that its test declares, and the test waits for the thread.
@@ -60,7 +61,7 @@ func serveWebSocketCustomStatus(thread: *const Threading.Thread)
     }
 
     let accept   = expect webSocketAccept(requestText[keyStart until keyEnd])
-    let response = Format.toString("HTTP/1.1 101 Web Socket Ready\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept:\t%\t\r\n\r\n", accept)
+    let response = Format.toString("HTTP/1.1 101 Web Socket Ready\r\nUpgrade: websocket\r\nSec-WebSocket-Accept:\t%\t\r\n%\r\n", accept, fixture.headers)
     discard expect stream.writeAll(cast([..] const u8, response))
 }
 
@@ -115,19 +116,31 @@ func serveWebSocket(thread: *const Threading.Thread)
     requireError(try webSocketValidateUpgrade(request), Errors.InvalidFormatError)
 }
 
-// The WebSocket client validates the 101 status code without requiring a fixed reason phrase.
-#test
+// Connects to a server that adds `headers` to its upgrade response, and returns whether the client accepts it.
+private func acceptsUpgradeHeaders(headers: string)->bool
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture  = WebSocketStatusFixture{listener: ref listener}
+    var fixture  = WebSocketStatusFixture{listener: ref listener, headers: headers}
     var thread: Threading.Thread
     expect thread.init(ref serveWebSocketCustomStatus, ref fixture)
     expect thread.start()
 
-    var client = expect WebSocket.connect("127.0.0.1", expect listener.localEndpoint().port, "/socket")
-    Swag.require(client.isOpen())
-    client.close()
+    var error: Swag.Error
+    discard catch WebSocket.connect("127.0.0.1", expect listener.localEndpoint().port, "/socket") into error
     thread.wait()
+    return error.isEmpty()
+}
+
+// The WebSocket client validates the 101 status code without requiring a fixed reason phrase.
+//
+// The `Connection` list may span several fields, and a server cannot choose what was not offered.
+#test
+{
+    Swag.require(acceptsUpgradeHeaders("Connection: Upgrade\r\n"))
+    Swag.require(acceptsUpgradeHeaders("Connection: keep-alive\r\nConnection: Upgrade\r\n"))
+    Swag.require(not acceptsUpgradeHeaders("Connection: keep-alive\r\n"))
+    Swag.require(not acceptsUpgradeHeaders("Connection: Upgrade\r\nSec-WebSocket-Protocol: chat\r\n"))
+    Swag.require(not acceptsUpgradeHeaders("Connection: Upgrade\r\nSec-WebSocket-Extensions: permessage-deflate\r\n"))
 }
 
 // The client and server complete an upgrade and exchange masked, fragmented, and control frames.

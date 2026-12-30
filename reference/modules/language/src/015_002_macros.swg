@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -79,7 +80,7 @@ explicit expression literal, mirroring the short function form 'func() => expr'.
     #[Swag.Macro]
     func myMacro(what: #code->bool)
     {
-        Swag.assert(#inject(what))
+        Swag.require(#inject(what))
     }
 
     // A plain expression argument converts to code implicitly

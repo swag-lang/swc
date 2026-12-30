@@ -4,8 +4,9 @@ using Swag
 
 // A list that only grows, which every thread can read while others add to it.
 //
-// An element never moves: its address stays valid until the list is dropped, so that a reader keeps it without a lock. What
-// is added cannot be changed nor removed. It suits what a program registers once, such as the decoders of a format.
+// An element never moves: its address stays valid until the list is dropped, so that a reader keeps
+// it without a lock. What is added can be neither changed nor removed. It suits what a program
+// registers once, such as the decoders of a format.
 //
 // The storage comes from `allocator`, or from the default allocator of the thread that adds. It does not come from the
 // allocator of the context, which can end before the list.
@@ -29,7 +30,7 @@ struct SharedList!{T}
     private
     {
         lock:   Mutex
-        total:  AtomicValue!{u64}                                          // Number of elements that a reader can see
+        total:  AtomicValue!{u64}     // Number of elements that a reader can see
         blocks: [SharedListBlocks] AtomicValue!{u64}     // Addresses: each block is twice as long as the one before
     }
 }

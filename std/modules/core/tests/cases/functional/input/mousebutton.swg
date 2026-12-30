@@ -23,7 +23,7 @@ func assertMouseButton(button: Input.MouseButton, index: u32)
 
 #test
 {
-    for index in Input.MouseButton.count
+    for index in cast(u32, Input.MouseButton.count)
     {
         Swag.require(cast(u64, Input.mouseButtonFromStorageIndex(index)) == index)
     }

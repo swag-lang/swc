@@ -64,7 +64,7 @@ private func aes256PasswordHash(password, salt: [..] const u8, revision: s64)->[
     {
         let repeatLength = password.count + digestLength
         let length       = repeatLength * 64
-        for i in 64
+        for i in 64_u32
         {
             let start = i * repeatLength
             Memory.copy(ref ciphertext[start], password.buffer, password.count)
@@ -76,7 +76,7 @@ private func aes256PasswordHash(password, salt: [..] const u8, revision: s64)->[
         for blockIndex in length / 16
         {
             let offset = blockIndex * 16
-            for i in 16
+            for i in 16_u32
             {
                 block[i] = ciphertext[offset + i] ^ previous[i]
             }

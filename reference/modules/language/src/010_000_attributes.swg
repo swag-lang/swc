@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Attributes attach structured metadata to declarations and to lexical scopes.

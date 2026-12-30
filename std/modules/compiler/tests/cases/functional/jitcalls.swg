@@ -68,7 +68,7 @@ const ManyTypes: [18] IrType = [
     for type, i in ManyTypes
     {
         let value = cast(u32, i)
-        if X64.isFloat(type)
+        if IrType.isFloat(type)
         {
             floats.add(type == .F64 ? value : b.emit(.FloatToFloat, .F64, .F64, value))
         }

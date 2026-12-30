@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 struct MemoryLogWriter
@@ -8,6 +9,7 @@ struct MemoryLogWriter
 
 struct OrderedLogWriter
 {
+    #[Swag.View]
     order:  *u32
     marker: u32
 }
@@ -92,9 +94,8 @@ func currentLocation(loc = #callerlocation)->Swag.SourceCodeLocation => loc
 
 #test
 {
-    let loc      = currentLocation()
-    let expected = makeExpectedShortLine("CORE", loc, "hello")
-    var writer   = MemoryLogWriter{expected: expected}
+    let loc    = currentLocation()
+    var writer = MemoryLogWriter{expected: makeExpectedShortLine("CORE", loc, "hello")}
 
     var log = Log.create()
     log.setPrefix("CORE")
@@ -109,10 +110,9 @@ func currentLocation(loc = #callerlocation)->Swag.SourceCodeLocation => loc
 
 #test
 {
-    let loc      = currentLocation()
-    let expected = makeExpectedFullLoc(loc, "world")
-    var writerA  = MemoryLogWriter{expected: expected}
-    var writerB  = MemoryLogWriter{expected: expected}
+    let loc     = currentLocation()
+    var writerA = MemoryLogWriter{expected: makeExpectedFullLoc(loc, "world")}
+    var writerB = MemoryLogWriter{expected: makeExpectedFullLoc(loc, "world")}
 
     var log = Log.create()
     log.setFlags(LogFlags.LongFileName | LogFlags.FullLoc)
@@ -132,7 +132,7 @@ func currentLocation(loc = #callerlocation)->Swag.SourceCodeLocation => loc
     expected.append(" ")
     expected.append("second")
     var removedWriter = MemoryLogWriter{expected: "never written"}
-    var writer        = MemoryLogWriter{expected: expected}
+    var writer        = MemoryLogWriter{expected: #move expected}
 
     var log = Log.create()
     log.setFlags(LogFlags.ShortFileName)

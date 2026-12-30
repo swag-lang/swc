@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 private func makeMathTestFont(cache: *FontCache)->*Font
@@ -37,17 +39,20 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     Swag.require(delimiters.paths[1].rect.height == delimiters.paths[0].rect.height)
 }
 
-private func addNodes(node: *const MathNode, result: *Array!{*const MathNode})
+private func addNodes(node: *const MathNode, nodes: *Array!{*const MathNode})
+    where nodes keeps node
+    where ends nodes.buffer
 {
-    result.add(node)
+    nodes.add(node)
     for ref child in node.children
     {
-        addNodes(child, result)
+        addNodes(child, nodes)
     }
 }
 
-// Returns every node of an expression.
+// Collects borrowed views of every node of an expression.
 private func nodesOf(expression: *const MathExpression)->Array!{*const MathNode}
+    where result from expression.root
 {
     var result: #returntype
     addNodes(ref expression.root, ref result)
@@ -416,15 +421,20 @@ private func nodesOf(expression: *const MathExpression)->Array!{*const MathNode}
         #raw "\tilde{}",
         #raw "\vec{}"]
 
-    var cache:   FontCache
+    var cache:       FontCache
     let font = makeMathTestFont(ref cache)
+    var expressions: [PathOnlyExpressions.count] MathExpression
+    for source, index in PathOnlyExpressions
+    {
+        expressions[index] = expect MathExpression.parse(source)
+    }
+
     var painter: Painter
     painter.begin()
-    for source, idx in PathOnlyExpressions
+    for ref expression, index in expressions
     {
-        var expression     = expect MathExpression.parse(source)
         let oldVertexCount = painter.vertexBuffer.count
-        painter.drawMath(0, cast(f32, idx) * 48, ref expression, font, Argb.Black)
+        painter.drawMath(0, cast(f32, index) * 48, expression, font, Argb.Black)
         Swag.require(painter.vertexBuffer.count > oldVertexCount)
     }
 

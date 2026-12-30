@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global internal
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]
 

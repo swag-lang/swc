@@ -256,11 +256,11 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false,
     let usesFactors = func|emitters|(scene: *const RayScene) => emitters ? GlobalIllumination.emitterFactorTrace(scene) : GlobalIllumination.factorTrace(scene)
     Swag.require((rays.frame.counts.x > 0) == emitters)
     Swag.require(rays.frame.hasTop() == hasTop)
-    Swag.require(rays.instances.count == 1 and usesFactors(rays))
+    Swag.require(rays.placedCount() == 1 and usesFactors(rays))
     Swag.require(rays.hasDiffuseSheets == sheets)
 
     const Tex = cast(u32, TextureSlot.BaseColor)
-    let material = rays.primitives[rays.instances[0].primitive].material
+    let material = rays.primitives[rays.placedInstance(0).primitive].material
     rays.retexture(material, Tex, 13)
     Swag.require(not usesFactors(rays))
     rays.retexture(material, Tex, 0)

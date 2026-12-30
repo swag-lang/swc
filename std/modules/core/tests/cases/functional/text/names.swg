@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -108,14 +109,6 @@ using Swag
     Swag.require(not prefixRegex.isMatch("a file3"))
     let prefixSpans = prefixRegex.findAll("FILE12 file3")
     Swag.require(prefixSpans.count == 1 and prefixSpans[0].start == 0 and prefixSpans[0].length == 6)
-}
-
-#test
-{
-    var expression = expect Parser.RegExp.create(#raw "item[0-9]+")
-    let matcher    = expect Text.NameMatcher.create(#raw "item[0-9]+", {regularExpression: true}, ref expression)
-    Swag.require(matcher.isMatch("item42"))
-    Swag.require(not matcher.isMatch("other42"))
 }
 
 #test

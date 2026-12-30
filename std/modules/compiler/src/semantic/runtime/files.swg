@@ -7,7 +7,7 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler. The files of Linux, those of Windows and those of the test command come last.
-private const RuntimeNames: [40] string = [
+private const RuntimeNames: [43] string = [
     "atomic.swg",
     "bootstrapallocator.swg",
     "commandline.swg",
@@ -22,8 +22,11 @@ private const RuntimeNames: [40] string = [
     "panictext.swg",
     "parallel.swg",
     "print.swg",
+    "processstorage.swg",
     "procpressure.swg",
+    "scheduler.policy.swg",
     "scratchallocator.swg",
+    "stringcompare.swg",
     "symbols.swg",
     "sync.swg",
     "task.swg",
@@ -49,10 +52,10 @@ private const RuntimeNames: [40] string = [
     "error.testing.swg",
     "print.testing.swg"]
 
-private const FirstLinux  = 25_u64
-private const Windows     = 31_u64
-private const FirstCommon = 32_u64     // Those of the allocator, whose code follows the one of the system
-private const FirstTest   = 35_u64
+private const FirstLinux  = 28_u64
+private const Windows     = 34_u64
+private const FirstCommon = 35_u64     // Those of the allocator, whose code follows the one of the system
+private const FirstTest   = 38_u64
 
 private const RuntimeSources: [RuntimeNames.count] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/atomic.swg")),
@@ -69,8 +72,11 @@ private const RuntimeSources: [RuntimeNames.count] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/panictext.swg")),
     #run codeOf(#include("../../../../../../runtime/parallel.swg")),
     #run codeOf(#include("../../../../../../runtime/print.swg")),
+    #run codeOf(#include("../../../../../../runtime/processstorage.swg")),
     #run codeOf(#include("../../../../../../runtime/procpressure.swg")),
+    #run codeOf(#include("../../../../../../runtime/scheduler.policy.swg")),
     #run codeOf(#include("../../../../../../runtime/scratchallocator.swg")),
+    #run codeOf(#include("../../../../../../runtime/stringcompare.swg")),
     #run codeOf(#include("../../../../../../runtime/symbols.swg")),
     #run codeOf(#include("../../../../../../runtime/sync.swg")),
     #run codeOf(#include("../../../../../../runtime/task.swg")),
@@ -272,8 +278,8 @@ private const SchedulerText = """
 struct RuntimeFiles
 {
     count:     u32
-    files:     [40] SourceFile      // Texts
-    syntaxes:  [40] SyntaxUnit      // Tokens and trees
+    files:     [RuntimeNames.count] SourceFile      // Texts
+    syntaxes:  [RuntimeNames.count] SyntaxUnit      // Tokens and trees
     names:     HashSet!{string}     // What they declare, once something asks
     isStarted: bool     // The tasks do the work, or did
     reading:   Swag.TaskGroup       // Parses the sources

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace SoftGpu
 
@@ -84,32 +85,34 @@ struct Merger
 impl Merger
 {
     // Binds the merger to a draw.
-    mtd bind(state: *const RasterState, attachments: *const Attachments)
-        where .depth keeps attachments
+    mtd bind(state: *const RasterState, colorCount: u32, depth: maybe IAttachment)
+        where .depth keeps depth
     {
         .state      = deref state
-        .colorCount = attachments.colorCount
-        .depth      = attachments.depth
-        .hasDepth   = attachments.depth != null
+        .colorCount = colorCount
+        .depth      = depth
+        .hasDepth   = depth != null
         .samples    = state.samples
-        for i in attachments.colorCount
-        {
-            let color = unwrap attachments.colors[i]
-            .colors[i]  = color
-            .classes[i] = color.formatClass()
-            let normalized = .classes[i] == .Unorm8 or .classes[i] == .Unorm10 or .classes[i] == .Srgb8
-            var constants  = state.blendConstants
-            if normalized
-            {
-                constants.x = saturate(constants.x)
-                constants.y = saturate(constants.y)
-                constants.z = saturate(constants.z)
-                constants.w = saturate(constants.w)
-            }
+    }
 
-            .normalized[i] = normalized
-            .constants[i]  = constants
+    // Binds one active color attachment and sets its blend state.
+    mtd bindColor(index: u32, color: IAttachment, state: *const RasterState)
+        where me keeps color
+    {
+        .colors[index]  = color
+        .classes[index] = color.formatClass()
+        let normalized = .classes[index] == .Unorm8 or .classes[index] == .Unorm10 or .classes[index] == .Srgb8
+        var constants  = state.blendConstants
+        if normalized
+        {
+            constants.x = saturate(constants.x)
+            constants.y = saturate(constants.y)
+            constants.z = saturate(constants.z)
+            constants.w = saturate(constants.w)
         }
+
+        .normalized[index] = normalized
+        .constants[index]  = constants
     }
 
     // Returns whether the stencil or depth test is active for this draw.

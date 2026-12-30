@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core
@@ -14,12 +16,14 @@ using Swag, Core
     const TargetHeight = 112
 
     var source = Image.create(SourceWidth, SourceHeight, .BGRA8)
+    let pixels = source.pixels.toSlice()
     for y in source.height
     {
         for x in source.width
         {
-            let level = (x + y) & 1 ? 235_u8 : 20_u8
-            let pixel = source.pixels.storage() + cast(u64, (y * source.rowStride + x * 4))
+            let level  = (x + y) & 1 ? 235_u8 : 20_u8
+            let offset = cast(u64, (y * source.rowStride + x * 4))
+            let pixel  = pixels[offset until offset + 4]
             pixel[0] = level
             pixel[1] = level
             pixel[2] = level
@@ -27,15 +31,15 @@ using Swag, Core
         }
     }
 
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
-    renderer.init()
-    var texture = renderer.addImage(source)
-    defer renderer.removeTexture(ref texture)
-    var target = renderer.createRenderTarget(TargetWidth, TargetHeight)
-    defer renderer.deleteRenderTarget(ref target)
+    var cpu: RenderCpu
 
-    var painter = Painter.create(renderer)
+    cpu.IRenderer.init()
+    var texture = cpu.IRenderer.addImage(source)
+    defer cpu.IRenderer.removeTexture(ref texture)
+    var target = cpu.IRenderer.createRenderTarget(TargetWidth, TargetHeight)
+    defer cpu.IRenderer.deleteRenderTarget(ref target)
+
+    var painter = Painter.create(ref cpu)
     painter.begin()
     painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
@@ -47,8 +51,8 @@ using Swag, Core
     painter.drawTexture({3, 2, SourceWidth * 2.7, SourceHeight * 2.7}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(ref painter)
-    let image = renderer.readRenderTarget(ref target, 0, 0, TargetWidth, TargetHeight)
+    expect painter.render()
+    let image = cpu.IRenderer.readRenderTarget(ref target, 0, 0, TargetWidth, TargetHeight)
 
     // On a checker, a row is the row above it or its exact inverse; a torn row is neither.
     for y in 3 until 88

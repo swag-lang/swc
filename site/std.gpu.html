@@ -9829,7 +9829,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">HierarchyBuilder</span> = <span class="SKwd">func</span>([..] <span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Box">Box</a></span>, *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Gpu_SoftGpu_Ray_Node">Node</a></span>}, *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>})</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Hit" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Hit</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Hit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L30">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Hit" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Hit</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Hit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L31">src</a></div>
 <p>An intersection of a ray query, a candidate or the committed one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Hit</span></span></div>
 </section>
@@ -9906,7 +9906,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_PendingNode" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.PendingNode</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_PendingNode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L86">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_PendingNode" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.PendingNode</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_PendingNode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L87">src</a></div>
 <p>A node that waits to be visited, and where the ray enters it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PendingNode</span></span></div>
 </section>
@@ -9916,7 +9916,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Primitive</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Query" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Query</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L111">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Query" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Query</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L112">src</a></div>
 <p>A ray query over a <a href="#Gpu_SoftGpu_Ray_TopLevel">Gpu.SoftGpu.Ray.TopLevel</a>, as the shaders of <span class="code-inline">GL_EXT_ray_query</span> run it.</p>
 <p><a href="#Gpu_SoftGpu_Ray_Query_proceed">Gpu.SoftGpu.Ray.Query.proceed</a> walks the scene. It commits the closest opaque triangle by itself, and stops at each candidate that the shader must judge.</p>
 <p>A triangle is hit strictly between the two ends of the ray, a box up to and including them. Two triangles that share an edge or a vertex have no gap between them, and a ray through it hits one of those around it, not two. Of two triangles at the same distance, the first one in the scene is hit. The results depend on neither the hierarchy nor the processor; the order of the candidates depends on the hierarchy.</p>
@@ -9965,7 +9965,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Ray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Ray</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L67">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Ray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Ray</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L68">src</a></div>
 <p>A ray in one space, with what the intersection tests derive from it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Ray</span></span></div>
 </section>
@@ -10010,7 +10010,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Walk" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Walk</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L93">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_SoftGpu_Ray_Walk" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ray.Walk</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L94">src</a></div>
 <p>The nodes that remain to be visited in one hierarchy, and the items of the leaf being visited.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Walk</span></span></div>
 </section>
@@ -11166,7 +11166,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_Vulkan_EntryPointError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.EntryPointError</span> <a class="api-item-permalink" href="#Gpu_Vulkan_EntryPointError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L28">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_Vulkan_EntryPointError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.EntryPointError</span> <a class="api-item-permalink" href="#Gpu_Vulkan_EntryPointError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/result.swg#L19">src</a></div>
 <p>Reports a command that a dispatch table requires but the implementation does not expose.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EntryPointError</span></span></div>
 </section>
@@ -11274,7 +11274,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_Vulkan_Loader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.Loader</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L118">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_Vulkan_Loader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.Loader</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L73">src</a></div>
 <p>Owns the system Vulkan loader and its entry points that need no instance.</p>
 <p>The loader library stays open while this value lives. Instance and device tables resolved through it borrow the library: drop them, and destroy their instances and devices, first.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -12951,7 +12951,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_Vulkan_ResultError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.ResultError</span> <a class="api-item-permalink" href="#Gpu_Vulkan_ResultError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L18">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_Vulkan_ResultError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Vulkan.ResultError</span> <a class="api-item-permalink" href="#Gpu_Vulkan_ResultError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/result.swg#L8">src</a></div>
 <p>Reports a Vulkan command that returned an error code.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ResultError</span></span></div>
 </section>
@@ -20792,7 +20792,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Gpu_SoftGpu_Ray_HitKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Ray.HitKind</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_HitKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L22">src</a></div>
+<div class="api-item api-item-enum"><span id="Gpu_SoftGpu_Ray_HitKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Ray.HitKind</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_HitKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L23">src</a></div>
 <p>What a <a href="#Gpu_SoftGpu_Ray_Hit">Gpu.SoftGpu.Ray.Hit</a> is on.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">HitKind</span>: <span class="STpe">u32</span></span></div>
 </section>
@@ -23933,52 +23933,52 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SubpixelBits</span> = <span class="SNum">8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullBack" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullBack</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullBack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullBack" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullBack</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullBack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L15">src</a></div>
 <p>Triangles that face away from the ray are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagCullBack</span>       = <span class="SNum">0x010_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullFront" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullFront</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L15">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullFront" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullFront</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L16">src</a></div>
 <p>Triangles that face the ray are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagCullFront</span>      = <span class="SNum">0x020_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullNoOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullNoOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullNoOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L17">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullNoOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullNoOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullNoOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L18">src</a></div>
 <p>Geometries that are not opaque are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagCullNoOpaque</span>   = <span class="SNum">0x080_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L16">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagCullOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagCullOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagCullOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L17">src</a></div>
 <p>Opaque geometries are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagCullOpaque</span>     = <span class="SNum">0x040_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagNoOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagNoOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagNoOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagNoOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagNoOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagNoOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L12">src</a></div>
 <p>No geometry is opaque.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagNoOpaque</span>       = <span class="SNum">0x002_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagOpaque" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagOpaque</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagOpaque" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L11">src</a></div>
 <p>Every geometry is opaque.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagOpaque</span>         = <span class="SNum">0x001_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipBoxes" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipBoxes</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipBoxes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L19">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipBoxes" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipBoxes</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipBoxes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L20">src</a></div>
 <p>Boxes are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagSkipBoxes</span>      = <span class="SNum">0x200_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipClosestHit" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipClosestHit</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipClosestHit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipClosestHit" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipClosestHit</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipClosestHit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L14">src</a></div>
 <p>No effect on a query.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagSkipClosestHit</span> = <span class="SNum">0x008_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipTriangles" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipTriangles</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipTriangles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L18">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagSkipTriangles" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagSkipTriangles</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagSkipTriangles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L19">src</a></div>
 <p>Triangles are not hit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagSkipTriangles</span>  = <span class="SNum">0x100_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagTerminateFirst" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagTerminateFirst</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagTerminateFirst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Gpu_SoftGpu_Ray_FlagTerminateFirst" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Ray.FlagTerminateFirst</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_FlagTerminateFirst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L13">src</a></div>
 <p>The first committed hit ends the traversal.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FlagTerminateFirst</span> = <span class="SNum">0x004_</span><span class="STpe">u32</span></span></div>
 </section>
@@ -25360,7 +25360,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">update</span>(boxes: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Box">Box</a></span>, builder: <span class="SCst"><a href="#Gpu_SoftGpu_Ray_HierarchyBuilder">HierarchyBuilder</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Hit_isBefore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Hit.isBefore</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Hit_isBefore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L50">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Hit_isBefore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Hit.isBefore</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Hit_isBefore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L51">src</a></div>
 <p>Reports whether the hit comes before <span class="code-inline">other</span> in the scene, which decides between two at the same distance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isBefore</span>(other: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Hit">Hit</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -25981,41 +25981,41 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">ticks</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_fromResolver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.fromResolver</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_fromResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L132">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_fromResolver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.fromResolver</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_fromResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L87">src</a></div>
 <p>Wraps an entry-point resolver which remains valid for the lifetime of the loader.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromResolver</span>(resolver: <span class="SCst"><a href="#Gpu_Vulkan_InstanceResolver">InstanceResolver</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_instanceVersion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.instanceVersion</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_instanceVersion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L183">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_instanceVersion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.instanceVersion</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_instanceVersion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L138">src</a></div>
 <p>Returns the highest instance version the loader supports, as a packed version number.</p>
 <p>A Vulkan 1.0 loader, which has no <span class="code-inline">vkEnumerateInstanceVersion</span>, answers <span class="code-inline">VK_API_VERSION_1_0</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instanceVersion</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.load</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L143">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.load</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L98">src</a></div>
 <p>Loads the system Vulkan loader, <span class="code-inline">libvulkan.so.1</span> on Linux and <span class="code-inline">vulkan-1.dll</span> on Windows.</p>
 <p>Fails when the library is missing or does not export <span class="code-inline">vkGetInstanceProcAddr</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>()-&gt;<span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadDevice</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L210">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadDevice</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L165">src</a></div>
 <p>Resolves the entry points of <span class="code-inline">device</span> directly from its driver.</p>
 <p>Calls through the returned table skip the loader trampoline. Fails when <span class="code-inline">instance</span> does not expose <span class="code-inline">vkGetDeviceProcAddr</span>, or with an <a href="#Gpu_Vulkan_EntryPointError">Gpu.Vulkan.EntryPointError</a> when a command of Vulkan 1.0 to 1.3 is missing: the device must support Vulkan 1.3.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">loadDevice</span>(instance: <span class="SCst"><a href="#Gpu_Vulkan_VkInstance">VkInstance</a></span>, device: <span class="SCst"><a href="#Gpu_Vulkan_VkDevice">VkDevice</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_DeviceTable">DeviceTable</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadFrom</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L165">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadFrom</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L120">src</a></div>
 <p>Loads a Vulkan loader from <span class="code-inline">path</span>, such as a loader shipped beside the application.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFrom</span>(path: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadInstance" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadInstance</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadInstance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L203">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_loadInstance" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.loadInstance</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_loadInstance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L158">src</a></div>
 <p>Resolves the instance and physical-device entry points of <span class="code-inline">instance</span>.</p>
 <p>Fails with an <a href="#Gpu_Vulkan_EntryPointError">Gpu.Vulkan.EntryPointError</a> when a command of Vulkan 1.0 to 1.3 is missing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">loadInstance</span>(instance: <span class="SCst"><a href="#Gpu_Vulkan_VkInstance">VkInstance</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_InstanceTable">InstanceTable</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_process" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.process</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_process" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L151">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_Loader_process" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.process</span> <a class="api-item-permalink" href="#Gpu_Vulkan_Loader_process" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L106">src</a></div>
 <p>Returns the system Vulkan loader of the process, loaded by the first call and kept until the process ends.</p>
 <p>Every device of the process resolves its tables through this one loader. Fails as <a href="#Gpu_Vulkan_Loader_load">Gpu.Vulkan.Loader.load</a> does, and the next call tries again. Safe to call from several threads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">process</span>()-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> <span class="SKwd">fail</span></span></div>
@@ -26127,50 +26127,51 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroy</span>(vkd: <span class="SCst"><a href="#Gpu_Vulkan_DeviceTable">DeviceTable</a></span>, device: <span class="SCst"><a href="#Gpu_Vulkan_VkDevice">VkDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_accepts" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.accepts</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_accepts" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L513">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_accepts" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.accepts</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_accepts" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L517">src</a></div>
 <p>Returns whether a hit generated at <span class="code-inline">t</span> is in the interval of the ray, and not behind the committed one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">accepts</span>(t: <span class="STpe">f32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.begin</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L405">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.begin</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L409">src</a></div>
 <p>Starts a query along a ray, over the instances that share a bit with <span class="code-inline">mask</span>, up to <span class="code-inline">tMax</span>.</p>
 <p>Without a scene, or with a ray that is not valid (<a href="#Gpu_SoftGpu_Ray_Query_isValidRay">Gpu.SoftGpu.Ray.Query.isValidRay</a>), it hits nothing.</p>
+<p>The query holds a view of <span class="code-inline">scene</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">begin</span>(scene: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_TopLevel">TopLevel</a></span>, flags, mask: <span class="STpe">u32</span>, origin: [<span class="SNum">3</span>] <span class="STpe">f32</span>, tMin: <span class="STpe">f32</span>, direction: [<span class="SNum">3</span>] <span class="STpe">f32</span>, tMax: <span class="STpe">f32</span>)
     <span class="SLgc">where</span> .scene keeps scene</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_confirm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.confirm</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_confirm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L493">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_confirm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.confirm</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_confirm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L497">src</a></div>
 <p>Commits the candidate triangle.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">confirm</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_generate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.generate</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_generate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L502">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_generate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.generate</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_generate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L506">src</a></div>
 <p>Commits a hit at <span class="code-inline">t</span> in the candidate box, unless it is not in what remains of the ray.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">generate</span>(t: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_instanceOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.instanceOf</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_instanceOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L516">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_instanceOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.instanceOf</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_instanceOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L520">src</a></div>
 <p>Returns the instance of a hit of this query.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instanceOf</span>(hit: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Hit">Hit</a></span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Instance">Instance</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_isValidRay" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.isValidRay</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_isValidRay" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L426">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_isValidRay" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.isValidRay</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_isValidRay" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L430">src</a></div>
 <p>Returns whether a ray has finite coordinates, a direction, and an interval that starts at zero or after and does not end before its start.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isValidRay</span>(origin: [<span class="SNum">3</span>] <span class="STpe">f32</span>, tMin: <span class="STpe">f32</span>, direction: [<span class="SNum">3</span>] <span class="STpe">f32</span>, tMax: <span class="STpe">f32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_objectRay" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.objectRay</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_objectRay" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L519">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_objectRay" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.objectRay</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_objectRay" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L523">src</a></div>
 <p>Returns the ray in the space of the instance of a hit of this query.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">objectRay</span>(hit: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Hit">Hit</a></span>)-&gt;<span class="SCst"><a href="#Gpu_SoftGpu_Ray_Ray">Ray</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_proceed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.proceed</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_proceed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L438">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_proceed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.proceed</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_proceed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L442">src</a></div>
 <p>Walks the scene until a candidate that the shader must judge, and returns false once the traversal is complete.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.All, false)]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.Overflow | .Math | .NaN, false)]</span>
 <span class="SKwd">mtd</span> <span class="SFct">proceed</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_terminate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.terminate</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_terminate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L487">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Query_terminate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Query.terminate</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Query_terminate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L491">src</a></div>
 <p>Ends the traversal: <span class="code-inline">proceed</span> returns false from now on.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">terminate</span>()</span></div>
 </section>
@@ -26226,14 +26227,14 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resolveDepth</span>(source, target: <span class="SCst"><a href="#Gpu_SoftGpu_IAttachment">IAttachment</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Ray_set" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ray.set</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray_set" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L136">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Ray_set" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ray.set</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray_set" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L138">src</a></div>
 <p>Sets the ray and derives what the tests need.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">set</span>(origin, direction: [<span class="SNum">3</span>] <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Ray_toObject" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ray.toObject</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray_toObject" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L165">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Ray_toObject" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ray.toObject</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Ray_toObject" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L167">src</a></div>
 <p>Returns the ray in the space of <span class="code-inline">instance</span>. The parameter along both is the same.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.All, false)]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.Overflow | .Math | .NaN, false)]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toObject</span>(instance: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Instance">Instance</a></span>)-&gt;<span class="SCst"><a href="#Gpu_SoftGpu_Ray_Ray">Ray</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -26568,7 +26569,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">apiVersionVariant</span>(version: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_check" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.check</span> <a class="api-item-permalink" href="#Gpu_Vulkan_check" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L54">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_check" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.check</span> <a class="api-item-permalink" href="#Gpu_Vulkan_check" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/result.swg#L45">src</a></div>
 <p>Fails with a <a href="#Gpu_Vulkan_ResultError">Gpu.Vulkan.ResultError</a> when <span class="code-inline">result</span> is an error code. Its message names <span class="code-inline">operation</span> and the code, such as <span class="code-inline">vkQueueSubmit2 returned VkResult.VK_ERROR_DEVICE_LOST</span>.</p>
 <p>Success codes, including <span class="code-inline">VK_INCOMPLETE</span>, <span class="code-inline">VK_NOT_READY</span>, <span class="code-inline">VK_TIMEOUT</span> and <span class="code-inline">VK_SUBOPTIMAL_KHR</span>, pass. Inspect the result directly where they matter.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">check</span>(result: <span class="SCst"><a href="#Gpu_Vulkan_VkResult">VkResult</a></span>, operation: <span class="STpe">string</span> = <span class="SStr">"Vulkan command"</span>) <span class="SKwd">fail</span></span></div>
@@ -26579,7 +26580,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">descriptorType</span>(kind: <span class="SCst"><a href="#namespace_Gpu_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Gpu_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Gpu_Vulkan_Shader_ResourceKind">ResourceKind</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_VkDescriptorType">VkDescriptorType</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_enumerate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.enumerate</span> <a class="api-item-permalink" href="#Gpu_Vulkan_enumerate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L66">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_enumerate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.enumerate</span> <a class="api-item-permalink" href="#Gpu_Vulkan_enumerate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L21">src</a></div>
 <p>Runs the two-call enumeration idiom of Vulkan and returns every element.</p>
 <p><span class="code-inline">query</span> receives the count and, on the second call, storage for that many elements. It is called again while it answers <span class="code-inline">VK_INCOMPLETE</span>, which happens when the set grows between calls.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> enumerate!{<span class="SCst">T</span>}(query: <span class="SKwd">func</span>||(*<span class="STpe">u32</span>, <span class="SKwd">maybe</span> [*] <span class="SCst">T</span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_VkResult">VkResult</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst">T</span>} <span class="SKwd">fail</span></span></div>
@@ -26591,7 +26592,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">makeApiVersion</span>(variant, major, minor, patch: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_requireEntryPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.requireEntryPoint</span> <a class="api-item-permalink" href="#Gpu_Vulkan_requireEntryPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L38">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_requireEntryPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.requireEntryPoint</span> <a class="api-item-permalink" href="#Gpu_Vulkan_requireEntryPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/result.swg#L29">src</a></div>
 <p>Returns <span class="code-inline">address</span>, or fails with an <a href="#Gpu_Vulkan_EntryPointError">Gpu.Vulkan.EntryPointError</a> naming <span class="code-inline">name</span> when it is null.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">requireEntryPoint</span>(address: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">void</span>, name: <span class="STpe">string</span>)-&gt;*<span class="SKwd">const</span> <span class="STpe">void</span> <span class="SKwd">fail</span>
     <span class="SLgc">where</span> result from address</span></div>
@@ -26602,7 +26603,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shaderStages</span>(stages: <span class="SCst"><a href="#namespace_Gpu_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Gpu_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Gpu_Vulkan_Shader_StageFlags">StageFlags</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_VkShaderStageFlags">VkShaderStageFlags</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_Vulkan_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.toString</span> <a class="api-item-permalink" href="#Gpu_Vulkan_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L225">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_Vulkan_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Vulkan.toString</span> <a class="api-item-permalink" href="#Gpu_Vulkan_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/api/loader.swg#L180">src</a></div>
 <p>Returns the text of a fixed-size, zero-terminated name such as <span class="code-inline">deviceName</span> or <span class="code-inline">extensionName</span>.</p>
 <p>The result borrows <span class="code-inline">name</span>. Without a zero byte, the whole array is the text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toString</span>(name: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">string</span></span></div>
@@ -27136,14 +27137,14 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">present</span>(list: *<span class="SCst"><a href="#Gpu_CommandList">CommandList</a></span>, waits: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SubmitTicket">SubmitTicket</a></span> = [])-&gt;<span class="SCst"><a href="#Gpu_SubmitTicket">SubmitTicket</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Walk_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Walk.begin</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L318">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Walk_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Walk.begin</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L320">src</a></div>
 <p>Starts at the root of a hierarchy, when the ray enters it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">begin</span>(hierarchy: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Hierarchy">Hierarchy</a></span>, ray: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Ray">Ray</a></span>, tMin, tMax: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Walk_next" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Walk.next</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk_next" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L334">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_SoftGpu_Ray_Walk_next" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Walk.next</span> <a class="api-item-permalink" href="#Gpu_SoftGpu_Ray_Walk_next" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/cpu/softgpu/ray/query.swg#L336">src</a></div>
 <p>Returns the next item of the hierarchy whose leaf the ray enters before <span class="code-inline">tMax</span>, or <span class="code-inline">Swag.U32.Max</span> when none remains.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.All, false)]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Safety">Safety</a>(.Overflow | .Math | .NaN, false)]</span>
 <span class="SKwd">mtd</span> <span class="SFct">next</span>(hierarchy: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Hierarchy">Hierarchy</a></span>, ray: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_SoftGpu_Ray_Ray">Ray</a></span>, tMin, tMax: <span class="STpe">f32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 </article>

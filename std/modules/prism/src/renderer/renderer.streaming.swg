@@ -110,7 +110,7 @@ impl Renderer
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
                    plan.headers.next < plan.headers.batch.count or
-                   plan.clusters.pending(meshes.clusterRevision)
+                   plan.clusters.pending(meshes.clusterActivity)
                 {
                     return false
                 }
@@ -525,8 +525,10 @@ private impl Renderer
                 discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
             }
 
-            .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
-            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
+            .measureDraws(world, items, frame.viewProjection, eye, scale, size)
+            let measures = .streamMeasures.toSlice()
+            .measureImageDemand(world, items, measures, frame.viewProjection, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, measures, frame.viewProjection, eye, scale, size / area, ref state.gpuCulling)
 
             if not frame.gpuCulling
             {
@@ -877,7 +879,7 @@ internal impl Renderer
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or
                                                plan.headers.next < plan.headers.batch.count or
-                                               plan.clusters.pending(meshes.clusterRevision)
+                                               plan.clusters.pending(meshes.clusterActivity)
             {
                 return true
             }
@@ -1036,7 +1038,13 @@ internal impl Renderer
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
         }
 
-        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs)
+        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs,
+                                                StreamingFrameBudget.paceOf(.frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().cpuMs : 0, .settings.resolution.targetMs))
+        if let meshes = .meshStreaming
+        {
+            meshes.pace = budget.pace
+        }
+
         let memory = profiler.beginJob("stream memory", streaming)
         if .device is VulkanDevice as device where .streamScheduler
         {

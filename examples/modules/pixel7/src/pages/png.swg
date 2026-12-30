@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 #[Swag.Propagate]
 func buildPngPage() fail
+    where waits
 {
     let source = loadSource("succulent.png")
 

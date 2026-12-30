@@ -68,19 +68,33 @@ struct StreamingFrameBudget
     startNs: u64
     frameNs: f64
     gpuNs:   f64
+    pace:    f64 = 1    // How many target frames the last frame lasted, which stretch every time slice.
 }
 
 impl StreamingFrameBudget
 {
     const GpuFrameShare = 0.15
 
+    // Longest stretch of the time slices, so that one exceptional frame does not cause another.
+    const MaxPace = 32.0_f64
+
+    // Returns how much to stretch the time slices after a frame of `lastMs`. They are shares of the
+    // target frame: kept fixed under a scene that misses it by far, they would leave streaming a
+    // few calls a second, and the scene would wait minutes for the data that makes it cheaper.
+    func paceOf(lastMs, targetMs: f64)->f64
+    {
+        let target = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
+        return Math.isFinite(lastMs) ? Math.clamp(lastMs / target, 1, MaxPace) : 1
+    }
+
     // Reserve a share of the requested frame time for asynchronous GPU streaming work.
-    func start(limited: bool, targetMs: f32)->StreamingFrameBudget
+    func start(limited: bool, targetMs: f32, pace: f64 = 1)->StreamingFrameBudget
     {
         var result: #returntype
         let frameMs = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
         result.frameNs = cast(f64, frameMs) * 1_000_000
         result.gpuNs   = result.frameNs * GpuFrameShare
+        result.pace    = pace
         if limited
         {
             result.startNs = snapshotNow()
@@ -90,7 +104,7 @@ impl StreamingFrameBudget
         return result
     }
 
-    mtd const hasRoom()->bool => not .clock.isRunning() or .clock.elapsedMicroseconds() < 3000
+    mtd const hasRoom()->bool => not .clock.isRunning() or cast(f64, .clock.elapsedMicroseconds()) < 3000 * .pace
 }
 
 impl Renderer

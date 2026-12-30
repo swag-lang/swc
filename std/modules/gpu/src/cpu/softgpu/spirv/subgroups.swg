@@ -603,8 +603,8 @@ impl Machine
             let source = ref .lanes[first + other]
             for i in rec[4] / scalarWords(kind)
             {
-                let x = readScalar(lead.mem.storage(), rec[3], kind, i)
-                let y = readScalar(source.mem.storage(), rec[3], kind, i)
+                let x = readScalar(lead.mem.toSlice(), rec[3], kind, i)
+                let y = readScalar(source.mem.toSlice(), rec[3], kind, i)
                 equal = equal and (isFloatKind(kind) ? bitsFloat(x, kind) == bitsFloat(y, kind) : x == y)
             }
 
@@ -704,7 +704,7 @@ impl Machine
             for other in SubgroupSize where (range & (1_u32 << other)) != 0
             {
                 let source = ref .lanes[first + other]
-                let value  = readScalar(source.mem.storage(), rec[3], kind, i)
+                let value  = readScalar(source.mem.toSlice(), rec[3], kind, i)
                 result  = started ? groupCombine(op, kind, result, value) : value
                 started = true
                 if mod.checked
@@ -713,7 +713,7 @@ impl Machine
                 }
             }
 
-            writeScalar(lane.mem.storage(), rec[2], kind, i, result)
+            writeScalar(lane.mem.toSlice(), rec[2], kind, i, result)
             if mod.checked
             {
                 fillUnset(lane.unset.storage() + rec[2] + i * step, step, spread(mask))

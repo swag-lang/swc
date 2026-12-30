@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace SoftGpu.Ray
 
@@ -120,6 +121,7 @@ struct Query
         candidate: Hit     // The candidate that the last `proceed` stopped at.
     }
 
+    #[Swag.View]
     scene:      maybe *const TopLevel
     mask:       u32
     done:       bool = true
@@ -161,7 +163,7 @@ impl Ray
     }
 
     // Returns the ray in the space of `instance`. The parameter along both is the same.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false)]
     mtd const toObject(instance: *const Instance)->Ray
     {
         let m = instance.toObject
@@ -186,7 +188,7 @@ impl Ray
 
     // Clips the part of the ray from `first` to `last` to a box grown by `margin`, and returns whether
     // something of it remains.
-    #[Swag.Safety(.All, false), Swag.Inline]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false), Swag.Inline]
     internal mtd const clip(box: *const Box, margin: f64, first, last: *f64)->bool
     {
         for axis in 3
@@ -218,7 +220,7 @@ impl Ray
     //
     // The box is grown by more than the rounding of the triangle test and of the change of space, so
     // that no hit is lost.
-    #[Swag.Safety(.All, false), Swag.Inline]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false), Swag.Inline]
     internal mtd const enters(box: *const Box, tMin, tMax: f32, enter: *f32)->bool
     {
         const Slack = 1e-6_f64
@@ -231,7 +233,7 @@ impl Ray
     }
 
     // Returns a corner relative to the origin, sheared so that the ray runs along the third axis.
-    #[Swag.Safety(.All, false), Swag.Inline]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false), Swag.Inline]
     internal mtd const shear(corner: [3] f32)->[3] f32
     {
         let z = corner[.z] - .origin[.z]
@@ -246,7 +248,7 @@ impl Ray
     //
     // This is the watertight test of Woop, Benthin and Wald (2013). The corners are floats, so the two
     // products of an edge are exact in 64 bits and the edge has the exact sign, opposite on both sides.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false)]
     internal mtd const crosses(primitive: *const Primitive, hit: *Hit)->bool
     {
         // Returns the side of the edge from `p` to `q` on which the ray passes, one or minus one. A ray
@@ -330,10 +332,10 @@ impl Walk
 
     // Returns the next item of the hierarchy whose leaf the ray enters before `tMax`, or
     // `Swag.U32.Max` when none remains.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false)]
     mtd next(hierarchy: *const Hierarchy, ray: *const Ray, tMin, tMax: f32)->u32
     {
-        let nodes = hierarchy.nodes.storage()
+        let nodes = hierarchy.nodes.toSlice()
         for
         {
             if .item < .itemEnd
@@ -355,7 +357,7 @@ impl Walk
                 continue
             }
 
-            let node = nodes + top.node
+            let node = ref nodes[top.node]
             if node.count
             {
                 .item    = node.first
@@ -402,6 +404,8 @@ impl Query
     //
     // Without a scene, or with a ray that is not valid ([[Gpu.SoftGpu.Ray.Query.isValidRay]]), it
     // hits nothing.
+    //
+    // The query holds a view of `scene`.
     mtd begin(scene: maybe *const TopLevel, flags, mask: u32, origin: [3] f32, tMin: f32, direction: [3] f32, tMax: f32)
         where .scene keeps scene
     {
@@ -434,7 +438,7 @@ impl Query
 
     // Walks the scene until a candidate that the shader must judge, and returns false once the
     // traversal is complete.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false)]
     mtd proceed()->bool
     {
         .candidate = {}
@@ -551,7 +555,7 @@ private impl Query
 
     // Tests an item of the instance being walked. It commits an opaque triangle, and returns whether
     // the item is a candidate for the shader.
-    #[Swag.Safety(.All, false)]
+    #[Swag.Safety(.Overflow | .Math | .NaN, false)]
     mtd meets(instance: *const Instance, level: *const BottomLevel, item: u32)->bool
     {
         let primitive = ref level.primitives[item]

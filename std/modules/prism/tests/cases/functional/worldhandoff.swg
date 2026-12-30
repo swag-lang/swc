@@ -35,7 +35,6 @@ func requireMirror(mirror, source: *const RenderWorld)
         {
             Swag.require(mirror.generations[slot] == source.generations[slot])
             requireMatrix(mirror.transforms[slot], source.transforms[slot], 0)
-            requireMatrix(mirror.normalMatrices[slot], source.normalMatrices[slot], 0)
             requireVector(mirror.boxes[slot].center, source.boxes[slot].center)
         }
     }

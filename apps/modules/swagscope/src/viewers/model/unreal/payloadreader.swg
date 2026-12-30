@@ -12,7 +12,7 @@ struct PayloadReader
     offset:      u64     // Position in the decoded bytes.
     size:        u64     // Decoded bytes.
     stored:      [..] const u8 = []
-    method:      u8      // 0 for plain bytes.
+    method:      u8     // 0 for plain bytes.
     blockSize:   u64
     starts:      Array!{u64}     // Start of each block in `stored`, then the end of the last.
     window:      Array!{u8}      // Decoded blocks, from `windowStart`.
@@ -40,7 +40,10 @@ impl PayloadReader
 
         let method = header[8]
         let stored = Math.readBigEndian!{u64}(header, 24)
-        if Math.readBigEndian!{u64}(header, 16) != expectedSize or not expectedSize or stored < 64 or stored > bytes.count
+        if Math.readBigEndian!{u64}(header, 16) != expectedSize or
+           not expectedSize or
+           stored < 64 or
+           stored > bytes.count
         {
             fail InvalidFormatError{"Invalid Unreal compressed buffer size."}
         }
@@ -120,6 +123,36 @@ impl PayloadReader
         .offset += count
     }
 
+    // Returns where the blocks stored with the bytes of the block before them stop, no further than
+    // `end`. The caller has read every byte from `start` to `offset`.
+    //
+    // Equal stored blocks decode to equal bytes: a long array that repeats one value is known from
+    // the first of its blocks, without decoding the others. Returns `offset` when nothing repeats.
+    mtd const repeatedUntil(start, end: u64)->u64
+    {
+        if .method == 0 or .offset < .blockSize
+        {
+            return .offset
+        }
+
+        let known = .offset / .blockSize - 1
+        if known * .blockSize < start
+        {
+            return .offset
+        }
+
+        let stored = .storedBlock(known)
+        var next   = known + 1
+        while (next + 1) * .blockSize <= end and Slice.equals(.storedBlock(next), stored)
+        {
+            next += 1
+        }
+
+        return Math.max(.offset, next * .blockSize)
+    }
+
+    private mtd const storedBlock(index: u64)->[..] const u8 => .stored[.starts[index] until .starts[index + 1]]
+
     // Decodes the whole payload.
     mtd readAll()->Array!{u8} fail
     {
@@ -134,6 +167,10 @@ impl PayloadReader
         try .decodeBlocks(0, .starts.count - 1, result.toSlice())
         return #move result
     }
+
+    // Returns how many bytes a scan that looks for repeated blocks reads at a time: a whole block at
+    // least, wherever the read starts.
+    mtd const scanBytes()->u64 => .method == 0 ? ReadBytes : .blockSize * 2
 
     mtd number!{T}()->T fail => Math.readLittleEndian!{T}(try .read(#sizeof(T)), 0)
 
@@ -217,7 +254,7 @@ impl PayloadReader
             let count = Math.min(Batch, end - base)
             var native: [Batch] bool
             var errors: [Batch] Swag.Error
-            let plan = {stored: stored, starts: starts[base until base + count + 1], output: output[(base - first) * size to], size: size, method: method}
+            let plan  = {stored: stored, starts: starts[base until base + count + 1], output: output[(base - first) * size to], size: size, method: method}
             parallel for |const plan, ref native, ref errors| index in count
             {
                 let at = index * plan.size

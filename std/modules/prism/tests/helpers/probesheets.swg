@@ -109,7 +109,7 @@ func requireProbeSheetTransmission(gpu: IDevice)
         }
         build.barrier(Barrier.ofBuffer(native.instanceBuffer, .AnyRead, .AccelerationInput))
         build.barrier(Barrier.ofAccelerationStructure(native.top, .AccelerationRead, .AccelerationWrite))
-        build.buildAccelerationStructure(native.top, cast(u32, native.placements.count))
+        build.buildAccelerationStructure(native.top, native.placed)
         build.barrier(Barrier.ofAccelerationStructure(native.top, .AccelerationWrite, .AccelerationRead))
         expect gpu.wait(expect submitList(gpu, ref build))
     }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -93,6 +94,7 @@ private func laneValue(function: *const IrFunction, inst: *const IrInst, values:
 // A path with an unknown branch contributes its known prefix only. Neither loops
 // nor unusually large functions can consume more than the shared work budget.
 func checkBarriers(function: *const IrFunction, size: [3] u32, result: *SpirvShader)
+    where ends result.failure
 {
     var lanes = 1_u32
     for extent in size

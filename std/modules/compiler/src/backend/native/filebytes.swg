@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Native
 
@@ -15,21 +16,28 @@ impl FileBytes
         where never writes => .bytes.count
 
     // Fills with zeros up to a multiple of `size`, a power of two.
-    mtd align(size: u64) { .zeros((0 - #wrap .size()) & (size - 1)) }
-
-    mtd zeros(count: u64)
+    mtd align(size: u64)
+        where ends .bytes
     {
-        Memory.clear(.bytes.emplaceAddress(cast(u32, count)), count)
+        .zeros((0 - #wrap .size()) & (size - 1))
     }
 
-    mtd copy(source: *const void, count: u64)
+    mtd zeros(count: u64)
+        where ends .bytes
     {
-        Memory.copy(.bytes.emplaceAddress(cast(u32, count)), source, count)
+        .bytes.resize(.bytes.count + count)
+    }
+
+    mtd append(source: [..] const u8)
+        where ends .bytes
+    {
+        .bytes.add(source)
     }
 }
 
 // Writes a text and the zero that ends it.
 func addTerminated(bytes: *Array!{u8}, text: string)
+    where ends bytes.buffer
 {
     bytes.add(cast([..] const u8, text))
     bytes.add(0_u8)
@@ -37,6 +45,7 @@ func addTerminated(bytes: *Array!{u8}, text: string)
 
 // Fills with zeros up to a multiple of `size`, a power of two.
 func alignBytes(bytes: *Array!{u8}, size: u64)
+    where ends bytes.buffer
 {
     while bytes.count & (size - 1)
     {
@@ -46,6 +55,7 @@ func alignBytes(bytes: *Array!{u8}, size: u64)
 
 // Returns the text that starts there, which a zero ends, or the end of the bytes.
 func terminatedText(bytes: [..] const u8)->string
+    where result from bytes
 {
     let end = Utf8.indexOf(bytes, 0_u8)
     return cast(string, bytes[until end == Swag.U64.Max ? bytes.count : end])

@@ -1,6 +1,9 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 func addJpgCard(card: *DecoderCard, source: Image, quality: u8) fail
+    where waits
 {
     var options: Jpg.EncodeOptions
     options.quality = quality
@@ -11,6 +14,7 @@ func addJpgCard(card: *DecoderCard, source: Image, quality: u8) fail
 
 #[Swag.Propagate]
 func buildJpgPage() fail
+    where waits
 {
     let source = loadSource("fox.jpg")
     addJpgCard(ref g_Cards[PageJpg][0], source, 100)

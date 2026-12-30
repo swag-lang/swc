@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Values computed while the program is compiled.
 
 #test

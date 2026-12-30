@@ -75,6 +75,14 @@ internal func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
     }
 
     var result: Array!{u8}
+    appendEncoded!{Finder}(ref result, buffer)
+    return result
+}
+
+internal func appendEncoded!{Finder}(result: *Array!{u8}, buffer: [..] const u8)
+    where ends result
+    where drops Finder
+{
     var literalStart = 0_u64
 
     // A match must start at least twelve bytes before the end and leave five final literals.
@@ -92,13 +100,12 @@ internal func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
                 break
             }
 
-            writeSequence(ref result, buffer[literalStart until match.at], match.distance, match.length - 4)
+            writeSequence(result, buffer[literalStart until match.at], match.distance, match.length - 4)
             literalStart = match.at + match.length
         }
     }
 
-    writeSequence(ref result, buffer[literalStart to], 0, 0)
-    return result
+    writeSequence(result, buffer[literalStart to], 0, 0)
 }
 
 // Decodes one independent LZ4 block into an owned array of exactly `outputSize` bytes.

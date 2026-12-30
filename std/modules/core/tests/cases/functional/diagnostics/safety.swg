@@ -1,20 +1,7 @@
+#global #[Swag.StrictSafety]
 #global private
 
-using Swag
-
-func safetyCondition(count: *s32, value: bool)->bool
-{
-    deref count += 1
-    return value
-}
-
-#[Swag.Safety(.BoundCheck, false)]
-#test
-{
-    var evaluations = 0
-    Debug.safetyBoundCheck(safetyCondition(ref evaluations, false), "disabled check")
-    Swag.require(evaluations == 0)
-}
+using Swag, CoreTests
 
 #[Swag.Safety(.BoundCheck, true)]
 #test

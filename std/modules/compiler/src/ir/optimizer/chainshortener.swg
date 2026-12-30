@@ -91,7 +91,8 @@ impl ChainShortener
             }
         }
 
-        return .spread(function) or isChanged
+        isChanged = .spread(function) or isChanged
+        return .joinTests(function) or isChanged
     }
 }
 
@@ -631,3 +632,129 @@ private impl ChainShortener
 }
 
 private const Several = NoValue - 1     // Home of a value that is written more than once
+
+private impl ChainShortener
+{
+    // Test two independent pairs by gathering their differing bits. One
+    // comparison of the union with zero replaces two boolean results.
+    mtd joinTests(f: *IrFunction)->bool
+    {
+        var ready = false
+        for block, index in f.blocks where block.count >= 4
+        {
+            if isSingleBlockLoop(f, block, index)
+            {
+                continue
+            }
+
+            for at in block.first + 2 until block.first + block.count - 1
+            {
+                if not isPair(f, at)
+                {
+                    continue
+                }
+
+                if not ready
+                {
+                    .describe(f)
+                    ready = true
+                }
+
+                if .ownsPair(f, at)
+                {
+                    .combineTests(f)
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // In a straight-line loop the vectorizer can use the lane masks
+    // directly. Do not trade them for a pair of full-width XORs.
+    func isSingleBlockLoop(f: *const IrFunction, block: IrBlock, index: u64)->bool
+    {
+        let term = f.code[block.first + block.count - 1]
+        return term.op == .Branch and (term.a == index or term.b == index)
+    }
+
+    func isPair(f: *const IrFunction, at: u32)->bool
+    {
+        let join = f.code[at]
+        if join.type != .I8 or (join.op != .Or and join.op != .And)
+        {
+            return false
+        }
+
+        let a  = f.code[at - 2]
+        let b  = f.code[at - 1]
+        let op = join.op == .Or ? IrOp.Ne : IrOp.Eq
+        return (a.type == .I32 or a.type == .I64) and
+               a.type == b.type and
+               a.op == op and
+               b.op == op and
+               a.a != b.a and
+               a.a != b.b and
+               a.b != b.a and
+               a.b != b.b and
+               ((join.a == a.dst and join.b == b.dst) or (join.b == a.dst and join.a == b.dst))
+    }
+
+    mtd ownsPair(f: *const IrFunction, at: u32)->bool
+    {
+        let a = f.code[at - 2]
+        let b = f.code[at - 1]
+        if .homes[a.dst] != at - 2 or .homes[b.dst] != at - 1 or .uses[a.dst] != 1 or .uses[b.dst] != 1
+        {
+            return false
+        }
+
+        // Keep comparisons against immediate operands available for
+        // predicates such as the two limits of a signed division.
+        for value in [a.a, a.b, b.a, b.b]
+        {
+            let home = .homes[value]
+            if home < f.code.count and f.code[home].op == .Const
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd combineTests(f: *IrFunction)
+    {
+        .all.clear()
+        rewriteBlocks(f, ref .all)
+        {
+            let scalar = not isSingleBlockLoop(f, deref block, index)
+            var at     = block.first
+            let end    = at + block.count
+            while at < end
+            {
+                if scalar and end - at >= 4 and isPair(f, at + 2) and .ownsPair(f, at + 2)
+                {
+                    var a    = f.code[at]
+                    var b    = f.code[at + 1]
+                    let join = f.code[at + 2]
+                    let op   = a.op
+                    a.op = .Xor
+                    b.op = .Xor
+                    let left  = f.compute(ref .all, a)
+                    let right = f.compute(ref .all, b)
+                    let bits  = f.compute(ref .all, IrInst{op: .Or, type: a.type, a: left, b: right, position: join.position})
+                    let zero  = f.constant(ref .all, a.type, 0, join.position)
+                    .all.add(IrInst{op: op, type: a.type, dst: join.dst, a: bits, b: zero, position: join.position})
+                    at += 3
+                }
+                else
+                {
+                    .all.add(f.code[at])
+                    at += 1
+                }
+            }
+        }
+    }
+}

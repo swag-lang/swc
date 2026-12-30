@@ -594,8 +594,7 @@ struct RayScene
     hierarchyDirty:     DirtyRecords     // Top-level BVH nodes the GPU does not hold yet.
     tlasNodes:          Array!{Gpu.BvhNode}
     hierarchyStarts:    Array!{u32}     // First leaf-order record below each node.
-    instances:          Array!{TracedInstance}
-    instanceBoxes:      Array!{Bounds}
+    instanceBoxes:      Array!{Bounds}     // Bounds of each dense instance, in the order of the world's slots.
     instanceOrder:      Array!{u32}     // Dense instance index of each record in leaf order.
     orderedLocations:   Array!{u32}     // Leaf-order location of each dense instance.
     instanceRevision:   u64     // Changes when the instance records or their leaf order may have changed.
@@ -607,7 +606,7 @@ struct RayScene
     placementDirtyBlocks:    Array!{u32}
     placementMaterialsHash:  u64
     placementMaterialsKnown: bool
-    ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
+    ordered:            Array!{TracedInstance}     // The instances in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
     lightShares:        Array!{Vector3}     // Power of each of `lights` per unit of its material's emission; empty when no clip changes a material.
@@ -640,7 +639,7 @@ struct RayScene
     materialsDirty:        DirtyRecords      // Entries of `materials` that `materialArray` does not hold yet.
     tlasNodeArray:         ElementArray = {concurrentRead: true}
     instanceArray:         ElementArray = {concurrentRead: true}
-    irradianceIndices:     Array!{u32}     // In the same order as `instances`, allocated for baked scenes only.
+    irradianceIndices:     Array!{u32}     // In the same order as `instanceBoxes`, allocated for baked scenes only.
     orderedIrradiance:     Array!{u32}     // In leaf order, as each ray names its instance.
     irradianceArray:       ElementArray = {concurrentRead: true}
     lightArray:            ElementArray = {concurrentRead: true}
@@ -804,7 +803,6 @@ impl RayScene
         .unwrittenIrradiance = false
         .hierarchyDirty = {}
         .instanceBoxes.clear()
-        .instances.clear()
         .orderedLocations.clear()
         .dropPlacementBlocks()
         .placementMaterialsKnown = false
@@ -1162,7 +1160,7 @@ internal impl RayScene
             }
 
             .refreshPlacementBlocks()
-            let signature = [.revision, .instances.count, .placementRowsHash, .placementMaterialsHash]
+            let signature = [.revision, .placedCount(), .placementRowsHash, .placementMaterialsHash]
             .placementHash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref signature), #sizeof(signature)))
             .placementHashGeometry = .revision
             .placementHashKnown = true
@@ -1174,9 +1172,14 @@ internal impl RayScene
     private mtd const hashPlacementBlock(block: u64)->u64
     {
         let start = block * PlacementBlockRows
-        let instances = .instances.toSlice()
-        let count = Math.min(instances.count - start, PlacementBlockRows)
-        let bytes = Swag.makeSlice(cast([*] const u8, instances.buffer + start), count * #sizeof(TracedInstance))
+        let count = Math.min(.placedCount() - start, PlacementBlockRows)
+        var rows: [PlacementBlockRows] TracedInstance
+        for row in count
+        {
+            rows[row] = deref .placedInstance(start + row)
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, ref rows), count * #sizeof(TracedInstance))
         return Hash.xxHash64(bytes, block)
     }
 
@@ -1185,7 +1188,7 @@ internal impl RayScene
     {
         if .placementBlockHashes.isEmpty()
         {
-            let count = (.instances.count + PlacementBlockRows - 1) / PlacementBlockRows
+            let count = (.placedCount() + PlacementBlockRows - 1) / PlacementBlockRows
             .placementBlockHashes.resize(count)
             .placementRowsHash = 0
             for block in count
@@ -1352,6 +1355,7 @@ internal impl RayScene
 
         .tlasNodes.clear()
         discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+        .reorderInstances()
         .orderedLocations.resize(.instanceOrder.count)
         for instance, location in .instanceOrder
         {
@@ -1361,7 +1365,7 @@ internal impl RayScene
         .hierarchyDirty.markAll()
         .placementBuildCost = 0
         .hierarchyStarts.clear()
-        if .instances.count >= MinRefitPlacements
+        if .placedCount() >= MinRefitPlacements
         {
             .hierarchyStarts.resize(.tlasNodes.count)
             for index in reversed(.tlasNodes.count)
@@ -1380,7 +1384,7 @@ internal impl RayScene
     {
         let transform = world.transforms[slot]
         // The rows of the normal matrix are the inverse's columns for the shader.
-        let inverse = world.normalMatrices[slot].m
+        let inverse = world.normalMatrix(slot).m
         let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
                                      {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
                                      {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
@@ -1409,20 +1413,30 @@ internal impl RayScene
         return instance
     }
 
-    private mtd repackOrderedInstances()
+    // Returns the number of ray instances of the world.
+    mtd const placedCount()->u64 => .instanceBoxes.count
+
+    // Returns ray instance `index`, counted in the order of the world's slots.
+    mtd const placedInstance(index: u64)->*const TracedInstance => ref .ordered[.orderedLocations[index]]
+
+    // Moves the ray instances from the leaf order that `orderedLocations` tells to that of
+    // `instanceOrder`, which a full build just wrote.
+    private mtd reorderInstances()
     {
-        .ordered.clear()
-        .ordered.reserve(Math.max(.instances.count, 1))
+        var moved: Array!{TracedInstance}
+        moved.reserve(Math.max(.instanceOrder.count, 1))
         for index in .instanceOrder
         {
-            .ordered.add(.instances[index])
+            moved.add(deref .placedInstance(index))
         }
 
-        if .ordered.isEmpty()
+        // The table of an empty world still binds one record.
+        if moved.isEmpty()
         {
-            .ordered.add(TracedInstance{})
+            moved.add(TracedInstance{})
         }
 
+        .ordered = #move moved
         .instanceDirty.markAll()
     }
 
@@ -1448,7 +1462,7 @@ internal impl RayScene
     {
         if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
            .preparedOffsets != .offsets or .placementStarts.count != world.slotCount() + 1 or .tlasNodes.isEmpty() or
-           .instances.count < MinRefitPlacements or .placementBuildCost <= 0 or not Math.isFinite(.placementBuildCost)
+           .placedCount() < MinRefitPlacements or .placementBuildCost <= 0 or not Math.isFinite(.placementBuildCost)
         {
             return false
         }
@@ -1504,7 +1518,7 @@ internal impl RayScene
             var placed = 0_u32
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where .hasGeometry(cast(u32, primitive))
             {
-                if placed == span or .instances[start + placed].primitive != primitive
+                if placed == span or .placedInstance(start + placed).primitive != primitive
                 {
                     return false
                 }
@@ -1518,16 +1532,17 @@ internal impl RayScene
             }
 
             touched += span
-            if touched > Math.min(SparseRefitLimit, .instances.count / 16)
+            if touched > Math.min(SparseRefitLimit, .placedCount() / 16)
             {
                 return false
             }
 
             if not .lightKeys.isEmpty()
             {
-                for ref instance in .instances.toSlice()[start until start + span]
+                for index in start until start + span
                 {
-                    let light = instance.lightAndPose >> 1
+                    let instance = .placedInstance(index)
+                    let light    = instance.lightAndPose >> 1
                     if light and cast(u64, light - 1) + .primitives[instance.primitive].triangleCount > .lightWeights.count
                     {
                         return false
@@ -1549,14 +1564,13 @@ internal impl RayScene
             let placement = transformOfPlacement(world, slot)
             for index in .placementStarts[slot] until .placementStarts[slot + 1]
             {
-                let previous  = ref .instances[index]
+                let previous  = .placedInstance(index)
                 let primitive = previous.primitive
                 let light     = previous.lightAndPose >> 1
                 var instance  = .instanceOfPlacement(primitive, slot, transform, ref placement)
                 instance.lightAndPose |= light << 1
                 if not Memory.bytesEqual(previous, ref instance)
                 {
-                    .instances[index] = instance
                     .markPlacementBlock(index)
                     let location = .orderedLocations[index]
                     .ordered[location] = instance
@@ -1582,13 +1596,9 @@ internal impl RayScene
 
         if movedCount
         {
-            if .updatePlacementHierarchy(true, moved[0 until movedCount])
+            if .updatePlacementHierarchy(true, moved[0 until movedCount]) and not .irradianceIndices.isEmpty()
             {
-                .repackOrderedInstances()
-                if not .irradianceIndices.isEmpty()
-                {
-                    .repackOrderedIrradiance()
-                }
+                .repackOrderedIrradiance()
             }
         }
 
@@ -1648,8 +1658,8 @@ internal impl RayScene
         // its live set or too many changed bounds take the full build path.
         var allowRefit = .preparedPlacement != 0 and not .tlasNodes.isEmpty() and .offsets == .preparedOffsets and
                          .preparedWorld == world.lifetime and .preparedInstances == world.instancesRevision and
-                         .instances.count >= MinRefitPlacements and .placementBuildCost > 0 and Math.isFinite(.placementBuildCost)
-        let refitBudget = .instances.count / 16
+                         .placedCount() >= MinRefitPlacements and .placementBuildCost > 0 and Math.isFinite(.placementBuildCost)
+        let refitBudget = .placedCount() / 16
         var movedBoxes = 0_u64
         var movedBounds: [SparseRefitLimit] u32
 
@@ -1661,10 +1671,15 @@ internal impl RayScene
         var rebuild = .tlasNodes.isEmpty()
         var changed = false
         var irradianceChanged = false
-        var repackInstances = false
+        var rewriteInstances = false
         var patchedInstances = 0_u64
-        let patchLimit = Math.max(16, .instances.count / 8)
+        let patchLimit = Math.max(16, .placedCount() / 8)
         var count = 0_u64
+        if not .placedCount()
+        {
+            .ordered.clear()
+        }
+
         .lights.clear()
         .lightWeights.clear()
         .lightShares.clear()
@@ -1760,9 +1775,10 @@ internal impl RayScene
                 }
 
                 let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
-                if count == .instances.count
+                if count == .placedCount()
                 {
-                    .instances.add(instance)
+                    .orderedLocations.add(cast(u32, .ordered.count))
+                    .ordered.add(instance)
                     .instanceBoxes.add(box)
                     rebuild = true
                     allowRefit = false
@@ -1785,18 +1801,17 @@ internal impl RayScene
                         }
                     }
 
-                    // Update sparse rows where the shaders already find them. A full rebuild or a
-                    // dense edit repacks in leaf order, with one upload of the entire table.
+                    // Update rows where the shaders already find them. A full rebuild moves them
+                    // to the new leaf order later. It and a dense edit upload the entire table.
                     let fullBuild = rebuild and not allowRefit
-                    if fullBuild or not Memory.bytesEqual(ref .instances[count], ref instance)
+                    let location  = .orderedLocations[count]
+                    if fullBuild or not Memory.bytesEqual(ref .ordered[location], ref instance)
                     {
-                        .instances[count] = instance
+                        .ordered[location] = instance
                         changed = true
-                        repackInstances = repackInstances or fullBuild or patchedInstances >= patchLimit
-                        if not repackInstances
+                        rewriteInstances = rewriteInstances or fullBuild or patchedInstances >= patchLimit
+                        if not rewriteInstances
                         {
-                            let location = .orderedLocations[count]
-                            .ordered[location] = instance
                             .instanceDirty.mark(location)
                             patchedInstances += 1
                         }
@@ -1812,19 +1827,18 @@ internal impl RayScene
             .placementStarts[world.slotCount()] = cast(u32, count)
         }
 
-        rebuild = rebuild or count != .instances.count
+        rebuild = rebuild or count != .placedCount()
         var reordered = false
         if rebuild
         {
-            .instances.resize(count)
             .instanceBoxes.resize(count)
             let sparse: [..] const u32 = movedBoxes <= movedBounds.count ? movedBounds[0 until movedBoxes] : []
             reordered = .updatePlacementHierarchy(allowRefit and count == .instanceOrder.count, sparse)
         }
 
-        if reordered or repackInstances
+        if rewriteInstances
         {
-            .repackOrderedInstances()
+            .instanceDirty.markAll()
         }
 
         if reordered or irradianceChanged

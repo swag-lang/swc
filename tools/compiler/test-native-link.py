@@ -35,10 +35,10 @@ extern "C" int foreign_cpp()
 }
 '''
 SWAG_SOURCE = '''#[Swag.Foreign("interop", link: "@ARCHIVE@", callconv: .C)]
-func foreign_c(value: s32)->s32;
+func foreign_c(value: s32)->s32
 
 #[Swag.Foreign("interop", link: "@ARCHIVE@", callconv: .C)]
-func foreign_cpp()->s32;
+func foreign_cpp()->s32
 
 #main
 {

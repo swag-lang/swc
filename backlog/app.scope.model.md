@@ -623,14 +623,25 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the import writes no temporary file. Counts are bounded by the bytes that hold them, and
   Prism's cook budget decides what is too large. The full UE5 Electric Dreams map, with 15,174
   external actors, 1,852 meshes, 1,994,278 instances and 393 images, imports without a missing
-  dependency in about 13 s from a warm disk cache. A cold import took 104 s before compressed
-  blocks were decoded in parallel, and has not been timed since. Three of its meshes,
+  dependency in about 2 s from a warm file cache, and in about 5 s when no file of the map is
+  cached, on a 20-thread laptop without the renderer. Three of its meshes,
   near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
   budget. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
-  import, and the whole map is read before first display. Workers read the actor packages and the
-  meshes they place ahead of the scene, in windows of 512 (`unreal/prefetch.swg`): warm, on a
-  20-thread laptop, the import went from 15.5 s to between 6 and 12.6 s, the spread coming from the
-  processor slowing down as it heats. In the displayed scene the process holds about 10 GB, and
+  import. A map of at least 2,048 external actors first shows the scene of its first 512, without the
+  lights and sky that later actors bring, and the complete scene replaces it once. Workers read the actor packages and the
+  meshes they place in windows of 512, one window ahead of the scene (`unreal/prefetch.swg`). A mesh
+  over the inline limit is only scanned for its counts, slots and saved box. Of the warm import,
+  listing 10,520 folders takes 0.2 s, reading the first window 0.5 s, waiting for later windows
+  0.5 s and placing the actors 0.7 s. Placing spends about 0.3 s on 368 materials and 0.17 s
+  opening 1,148 packages. Cold, opening the small actor packages
+  takes over 2 s. After the import, the scene summary takes 0.05 s, the extraction of the world
+  0.25 s, and the upload 0.3 s of processor time beside it. In Swag Scope,
+  the partial scene is displayed 0.9 to 1 s after the viewer opens from a warm file cache, and the
+  complete one after 4 to 4.5 s. With the files of the map evicted, two openings showed the partial
+  scene after 1.1 and 2.4 s and the complete one after 6.5 and 10.2 s, on a laptop shared with other
+  work. Without the partial scene, seven such openings took 4.6 to 15.9 s, 6.3 s in the median. About 0.3 s of it separates the import from the upload, 0.25 s is the
+  upload and 0.9 to 1.6 s the first frame, which costs about as much as the next ones. In the
+  displayed scene the process holds about 10 GB, and
   half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
   frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The UE5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
@@ -639,8 +650,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
-- Next: cook a mesh larger than the budget in parts, then run a scaled actor and texture corpus,
-  starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
+- Next: measure with more cold openings whether the meshes of the partial scene, which cook during
+  the import, delay the complete scene. Bring the lights and the sky of the map into the partial
+  scene, which needs a way to find their actors without opening every package. A cache of
+  mesh descriptions, keyed by path, size and modification time, would spare most of the 10 s of
+  processor time that a warm import still uses. Opening the materials and textures ahead, as the
+  meshes are, would mostly help a cold import. Reading the instance transforms ahead does not:
+  the time moves from placing to waiting. Cook a mesh larger than the budget in parts, then run a
+  scaled actor and texture corpus, starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
   first useful scene, cook publication and texture residency separately. Cancel during decode and
   cook, then reopen.
 - Done when: limits give named partial results or located refusals with no broken scene references,

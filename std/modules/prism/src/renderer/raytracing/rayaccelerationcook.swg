@@ -102,7 +102,7 @@ impl RayTracingScene
     mtd startAccelerationCookRestore(device: *VulkanDevice, scene: *const RayScene, activity: maybe *ViewActivityLog)->bool fail
     {
         let packet = #move .cook.bytes
-        if not .top.isValid() or .placements.isEmpty()
+        if not .top.isValid() or not .placed
         {
             return false
         }
@@ -167,7 +167,7 @@ impl RayTracingScene
     mtd publishAccelerationCook(device: *VulkanDevice, scene: *const RayScene, cache: *Cook.Cache) fail
     {
         .cook.save = false
-        if .placements.isEmpty() or .placements.count > FastBuildTriangleLimit
+        if not .placed or .placed > FastBuildTriangleLimit
         {
             return
         }

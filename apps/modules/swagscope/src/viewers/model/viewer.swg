@@ -606,6 +606,56 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     return result
 }
 
+// The first scene of an import, handed by the worker to the window while the import goes on.
+#[Swag.NoCopy]
+private struct FirstModel
+{
+    mutex:  Swag.Mutex
+    model:  maybe *LoadedModel
+    closed: bool     // Whether the window no longer takes a scene.
+}
+
+private impl FirstModel
+{
+    mtd publish(model: *LoadedModel)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .closed
+        {
+            Memory.delete(model)
+            return
+        }
+
+        .model = model
+    }
+
+    // Returns the scene that waits, which the caller owns.
+    mtd take()->maybe *LoadedModel
+    {
+        Sync.scopedLock(ref .mutex)
+        let model = .model
+        .model = null
+        return model
+    }
+
+    // Drops the scene that waits, and any that comes later.
+    mtd close()
+    {
+        Sync.scopedLock(ref .mutex)
+        .closed = true
+        if .model
+        {
+            Memory.delete(.model)
+            .model = null
+        }
+    }
+
+    mtd opDrop()
+    {
+        .close()
+    }
+}
+
 #[Swag.NoCopy]
 private struct LoadedModel
 {
@@ -637,6 +687,36 @@ private struct InspectionRequest
 
 private impl LoadedModel
 {
+    // Takes what the viewer shows of an opened Unreal scene.
+    mtd adopt(unreal: *Unreal.OpenedScene)
+    {
+        .scene                      = #move unreal.scene
+        .missingUnrealMeshes        = unreal.missing
+        .substituteUnrealMeshes     = unreal.substituteMeshes
+        .missingUnrealMaterials     = unreal.missingMaterials
+        .approximateUnrealMaterials = unreal.approximateMaterials
+        .unrealReport               = #move unreal.report
+        .unrealSkyAppearance        = unreal.skyAppearance
+        .unrealColorGrade           = #move unreal.colorGrade
+        .unrealFog                  = .scene.fog.density > 0
+        let meter = .scene.metering
+        if meter.enabled and meter.minEv100 == meter.maxEv100
+        {
+            .unrealFixedExposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
+        }
+    }
+
+    // Prepares what the viewer remembers of the scene once the renderer owns it.
+    mtd summarize()
+    {
+        .importedAt    = Time.monotonicTicks()
+        .summary       = Prism.SceneSummary.of(ref .scene)
+        .triangleCount = .scene.triangleCount()
+        .unrealReport.placedTriangles = .triangleCount
+        .sunlight      = directionalIlluminance(ref .scene)
+        .debug         = Memory.new!{Prism.DebugDraw.Overlay}()
+    }
+
     mtd opDrop()
     {
         Memory.delete(.debug)
@@ -714,6 +794,9 @@ struct ModelView
     arrangement:                ViewArrangement                    // How the frame is split between cameras.
     load:                       Viewer.BackgroundLoad!{LoadedModel}
     importing:                  Unreal.ImportProgress              // Written by the worker while `load` runs.
+    firstModel:                 FirstModel                         // Written by the worker while `load` runs.
+    partial:                    bool     // Whether the view has the first scene of an import that goes on.
+    partialCamera:              u64      // `cameraRevision` when the partial scene was framed.
     inspectionLoad:             Viewer.BackgroundLoad!{DebugViews}
     inspection:                 InspectionRequest                  // Read by the worker while `inspectionLoad` runs.
     inspectionFailed:           bool                               // The drawings could not be written; do not try again.
@@ -764,6 +847,7 @@ struct ModelView
     displayedCamera:            u64
     paintedFrames:              u64
     preparing:                  bool     // The imported model has yet to produce a frame.
+    sceneRequest:               u64      // Last frame requested before the scene was handed over; later ones show it.
     loadingPhase:               Viewer.LoadingPhase = .PreparingGraphics
     framesShown:                u64      // Frames that came back and were shown.
     inFlight:                   bool     // Whether a frame was asked for and has not come back yet.
@@ -884,18 +968,25 @@ impl ModelView
         result.restoreSky()
         result.load.fileName = host.fileName()
         let importing        = ref result.importing
-        result.load.start(func|view = result, importing|()->LoadedModel fail => try loadModel(view.load.fileName, importing), result)
+        let firstModel       = ref result.firstModel
+        result.load.start(func|view = result, importing, firstModel|()->LoadedModel fail => try loadModel(view.load.fileName, importing, firstModel), result)
         result.app().registerFrameEvent(result)
         return result
     }
 
-    // Keeps the host's loading indicator visible until the first frame is presented.
+    // Reports whether the complete model has yet to be presented.
     mtd const isLoading()->bool => .load.isPending() or .preparing or .failure.kind != .None
+
+    // Keeps the host's loading box over the view until it shows a frame, be it of a partial scene.
+    mtd const needsLoadingOverlay()->bool => .isLoading() and (not .framesShown or .failure.kind != .None)
+
+    // Reports whether the import has given nothing to show yet.
+    mtd const awaitsScene()->bool => .load.isPending() and not .partial
 
     // Reports the latest renderer stage even when the first frame is still unavailable.
     mtd readLoadingProgress()->Viewer.LoadingProgress
     {
-        if .load.isPending()
+        if .awaitsScene()
         {
             return {phase: .ReadingModel, detail: .importDetail()}
         }
@@ -1031,7 +1122,7 @@ impl ModelView
         }
 
         .views.show(.settings)
-        if .inspectionFailed or .inspectionLoad.started or not .views.isMissing(.settings)
+        if .load.isPending() or .inspectionFailed or .inspectionLoad.started or not .views.isMissing(.settings)
         {
             return
         }
@@ -1056,11 +1147,38 @@ impl ModelView
         .invalidate()
     }
 
-    // Hands the imported scene to the render thread and frames it.
-    private mtd showScene(model: #move LoadedModel)
+    // Shows the first scene of the import when it has just come.
+    private mtd showFirstScene()
     {
-        .cancelPointerNavigation()
+        if not .load.isPending() or not .view or .failure.kind != .None
+        {
+            return
+        }
+
+        if let first = .firstModel.take()
+        {
+            .showScene(#move deref first, partial: true)
+            Memory.delete(first)
+            .services.showDetails(me, .identity())
+            .services.loadingChanged(me)
+        }
+    }
+
+    // Hands the imported scene to the render thread and frames it.
+    //
+    // A `partial` scene comes first from an import that goes on. The complete one then replaces it
+    // under the same camera when the user has moved it meanwhile.
+    private mtd showScene(model: #move LoadedModel, partial = false)
+    {
+        let keepsCamera = .partial and .cameraRevision != .partialCamera
+        if not keepsCamera
+        {
+            .cancelPointerNavigation()
+        }
+
+        .partial                    = partial
         .preparing                  = true
+        .sceneRequest               = .requestedFrame
         .nodeCount                  = model.summary.counts.nodes
         .meshCount                  = model.summary.counts.meshes
         .triangleCount              = model.triangleCount
@@ -1079,27 +1197,42 @@ impl ModelView
         .sunlight                   = model.sunlight
         .summary                    = #move model.summary
         .waterStarted               = Time.monotonicMilliseconds()
-        .selectedCamera             = 0
         if not .summary.cameras.items.isEmpty()
         {
             .cameraPose = .summary.cameras.createPose()
         }
 
+        var framing = .camera
         if .summary.hasAuthored
         {
-            .camera = .summary.authored
+            framing = .summary.authored
         }
         else
         {
-            .camera.fit(.summary.bounds)
+            framing.fit(.summary.bounds)
         }
 
-        .initialCamera = .camera
-        .orbitPivot    = .camera.target
-        .sceneRadius   = .camera.sceneRadius
-        .debug         = model.debug
-        model.debug    = null
-        .views.attach(unwrap .debug)
+        .initialCamera = framing
+        .sceneRadius   = framing.sceneRadius
+        if keepsCamera
+        {
+            .camera.sceneRadius = framing.sceneRadius
+        }
+        else
+        {
+            .camera         = framing
+            .orbitPivot     = framing.target
+            .selectedCamera = 0
+        }
+
+        // The view goes on borrowing the drawings it got with a partial scene.
+        if not .debug
+        {
+            .debug      = model.debug
+            model.debug = null
+            .views.attach(unwrap .debug)
+        }
+
         .showInspection()
         .prepareAnimation()
 
@@ -1111,7 +1244,17 @@ impl ModelView
             .openingSky = .sceneSky
         }
 
-        view.setEnvironment(#move .openingSky, extractSun: .usesPanoramaSun())
+        if partial
+        {
+            // The complete scene may need the same sky.
+            var sky = .openingSky
+            view.setEnvironment(#move sky, extractSun: .usesPanoramaSun())
+        }
+        else
+        {
+            view.setEnvironment(#move .openingSky, extractSun: .usesPanoramaSun())
+        }
+
         let hasGrade = model.unrealColorGrade.lut.size != 0
         if hasGrade or .unrealColorGradeIntensity >= 0
         {
@@ -1125,7 +1268,8 @@ impl ModelView
         .applyArrangement()
         view.setRenderSettings(.frameSettings())
         view.setScene(#move model.scene)
-        .stale = true
+        .partialCamera = .cameraRevision
+        .stale         = true
         .invalidate()
     }
 
@@ -1210,7 +1354,7 @@ impl ModelView
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if not .view or (.inFlight and not ahead) or .load.isPending() or width < 1 or height < 1
+        if not .view or (.inFlight and not ahead) or .awaitsScene() or width < 1 or height < 1
         {
             return
         }
@@ -1263,8 +1407,9 @@ impl ModelView
 
         if .collectFrame()
         {
-            let first = .preparing
-            .preparing       = false
+            // A frame requested before the scene was handed over still shows the one before.
+            let first = .preparing and .collectedFrame > .sceneRequest
+            .preparing       = .preparing and not first
             .inFlight        = .collectedFrame != .requestedFrame
             .framesShown     += 1
             .collectedCamera = .frameCameras[.collectedFrame % .frameCameras.count]
@@ -1461,7 +1606,7 @@ impl ModelView
     mtd tickNavigation()
     {
         .applyPointerNavigation()
-        if not .hasFocus() or .load.isPending() or not .pointerNavigation.isEmpty()
+        if not .hasFocus() or .awaitsScene() or not .pointerNavigation.isEmpty()
         {
             .flyVelocity = {}
             .navigationClock.reset()
@@ -2539,6 +2684,7 @@ impl IWnd for ModelView
             return
         }
 
+        .firstModel.close()
         var model: LoadedModel
         .failure = .load.finishDiagnostic(ref model)
         if .failure.kind != .None
@@ -2561,6 +2707,7 @@ impl IWnd for ModelView
     mtd impl onFrameEvent(_: *FrameEvent)
     {
         .pollProfile()
+        .showFirstScene()
         if .view and
            (.isVisible() or .isLoading()) and
            .surface and
@@ -2613,7 +2760,7 @@ impl IWnd for ModelView
         }
 
         if evt.kind == .Pressed and
-           not .load.isPending() and
+           not .awaitsScene() and
            (evt.modifiers == .None or evt.modifiers == .Shift)
         {
             switch evt.key
@@ -2639,7 +2786,7 @@ impl IWnd for ModelView
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        if .load.isPending()
+        if .awaitsScene()
         {
             evt.accepted = false
             return
@@ -3027,19 +3174,22 @@ private func loadInspection(request: *InspectionRequest)->DebugViews fail
 }
 
 // Imports a scene and prepares its view summary on the worker.
-private func loadModel(fileName: string, importing: *Unreal.ImportProgress)->LoadedModel fail
+//
+// `first` receives the first scene of a map that is long to import.
+private func loadModel(fileName: string, importing: *Unreal.ImportProgress, first: *FirstModel)->LoadedModel fail
 {
-    var result = try importModel(fileName, importing)
-    result.importedAt    = Time.monotonicTicks()
-    result.summary       = Prism.SceneSummary.of(ref result.scene)
-    result.triangleCount = result.scene.triangleCount()
-    result.unrealReport.placedTriangles = result.triangleCount
-    result.sunlight      = directionalIlluminance(ref result.scene)
-    result.debug         = Memory.new!{Prism.DebugDraw.Overlay}()
+    var result = try importModel(fileName, importing, func|first|(opened)
+    {
+        let model = Memory.new!{LoadedModel}()
+        model.adopt(opened)
+        model.summarize()
+        first.publish(model)
+    })
+    result.summarize()
     return #move result
 }
 
-private func importModel(fileName: string, importing: maybe *Unreal.ImportProgress = null)->LoadedModel fail
+private func importModel(fileName: string, importing: maybe *Unreal.ImportProgress = null, first: maybe Unreal.FirstScene = null)->LoadedModel fail
 {
     // Keep the vertex inspection overlays immediately available on small models.
     const InlineSceneBytes = 32 * 1024 * 1024_u64
@@ -3048,21 +3198,8 @@ private func importModel(fileName: string, importing: maybe *Unreal.ImportProgre
     var result: LoadedModel
     if Unreal.EditorPackages.matches(fileName)
     {
-        var unreal = try Unreal.load(fileName, importing)
-        result.scene                      = #move unreal.scene
-        result.missingUnrealMeshes        = unreal.missing
-        result.substituteUnrealMeshes     = unreal.substituteMeshes
-        result.missingUnrealMaterials     = unreal.missingMaterials
-        result.approximateUnrealMaterials = unreal.approximateMaterials
-        result.unrealReport               = #move unreal.report
-        result.unrealSkyAppearance        = unreal.skyAppearance
-        result.unrealColorGrade           = #move unreal.colorGrade
-        result.unrealFog                  = result.scene.fog.density > 0
-        let meter = result.scene.metering
-        if meter.enabled and meter.minEv100 == meter.maxEv100
-        {
-            result.unrealFixedExposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
-        }
+        var unreal = try Unreal.load(fileName, importing, first)
+        result.adopt(ref unreal)
     }
     else
     {
@@ -3081,7 +3218,8 @@ func createViewer(host: Viewer.Host)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
         host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
         let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
-        host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading,
+        host.setLifecycle({isLoading: loading,
+                           needsLoadingOverlay: func|view|()->bool => view.needsLoadingOverlay(),
                            readLoadingProgress: func|view|()->Viewer.LoadingProgress => view.readLoadingProgress(),
                            retire: func|view|()->bool => view.retire()})
     } as e

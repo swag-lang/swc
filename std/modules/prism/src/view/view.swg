@@ -1936,11 +1936,10 @@ internal impl View
                     {
                         renderer.finishFrames()
                         output.presenting.wait()
-                        let slot  = worlds.nextSlot()
-                        let world = ref worlds.slots[slot].world
+                        let world = worlds.nextWorld(ref renderer, mirrored, ref work)
                         work.extract(ref worlds, profiler)
-                        worlds.prepare(view, ref renderer, mirrored, slot, simulationTick: ref frame.request.simulationTick)
-                        worlds.slots[slot].serial = request.serial
+                        worlds.prepare(view, ref renderer, mirrored, simulationTick: ref frame.request.simulationTick)
+                        worlds.slots[worlds.slot].serial = request.serial
                         frame.request.originRevision = world.originRevision
                         if work.asksDevice()
                         {

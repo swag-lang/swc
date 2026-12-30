@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 #[Swag.Propagate]
 func buildTiffPage() fail
+    where waits
 {
     let source = loadSource("mountain.tiff")
 

@@ -1,5 +1,5 @@
 #global namespace SoftGpu.Spirv
-#global #[Swag.StrictFloat]
+#global #[Swag.StrictFloat, Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 
@@ -87,11 +87,14 @@ func infinityBits(kind: ScalarKind)->u64
 
 // Returns the bits of component `i` of the kind `kind` at `at`, with the sign of an integer extended to 64 bits.
 #[Swag.Inline]
-func readScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->u64
+func readScalar(mem: [..] const u32, at: u32, kind: ScalarKind, i: u32)->u64
 {
     switch kind
     {
-    case .U64, .S64, .F64: return get64(mem, at + i * 2)
+    case .U64, .S64, .F64:
+        let word = at + i * 2
+        return cast(u64, mem[word]) | (cast(u64, mem[word + 1]) << 32)
+
     case .S8:  return cast #bit (u64, cast(s64, signExtend(mem[at + i], 8)))
     case .S16: return cast #bit (u64, cast(s64, signExtend(mem[at + i], 16)))
     case .S32: return cast #bit (u64, cast(s64, cast #bit (s32, mem[at + i])))
@@ -101,11 +104,13 @@ func readScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->u64
 
 // Writes the lowest bits of `value` to component `i` of the kind `kind` at `at`.
 #[Swag.Inline]
-func writeScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, value: u64)
+func writeScalar(mem: [..] u32, at: u32, kind: ScalarKind, i: u32, value: u64)
 {
     if scalarBits(kind) == 64
     {
-        set64(mem, at + i * 2, value)
+        let word      = at + i * 2
+        mem[word]     = cast(u32, value & 0xFFFF_FFFF)
+        mem[word + 1] = cast(u32, value >> 32)
     }
     else
     {
@@ -114,7 +119,7 @@ func writeScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, value: u64)
 }
 
 // Returns component `i` of the float kind `kind` at `at`, without loss.
-func readFloat(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->f64 => bitsFloat(readScalar(mem, at, kind, i), kind)
+func readFloat(mem: [..] const u32, at: u32, kind: ScalarKind, i: u32)->f64 => bitsFloat(readScalar(mem, at, kind, i), kind)
 
 // Returns whether the integral part of `value` is an integer of the kind `kind`.
 func fitsInteger(value: f64, kind: ScalarKind)->bool
@@ -168,7 +173,7 @@ func integerToFloat(value: u64, source, kind: ScalarKind)->u64
 }
 
 // Converts `lanes` components of the kind `source` at `a` to the kind `target` at `d`.
-func execConvert(mem: [*] u32, source, target: ScalarKind, d, a, lanes: u32)
+func execConvert(mem: [..] u32, source, target: ScalarKind, d, a, lanes: u32)
 {
     for i in lanes
     {

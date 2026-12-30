@@ -320,6 +320,27 @@ internal struct MeshUploadRetry
     heapRoom:   [Gpu.MaxDeviceMemoryHeaps] u64
 }
 
+// What a view shows of a draw, from [[Renderer.screenMeasure]].
+struct DrawMeasure
+{
+    scale:    f32     // Pixels one local unit covers at the nearest point of the box.
+    coverage: f32     // Share of the screen the box covers.
+    seen:     bool    // Whether the draw has a box.
+}
+
+// What the workers of [[Renderer.measureDraws]] share.
+struct DrawMeasureView
+{
+    renderer:   *const Renderer
+    world:      *const RenderWorld
+    items:      [..] const DrawItem
+    output:     [..] DrawMeasure
+    eye:        Vector3
+    depth:      Vector4
+    pixels:     f32
+    screenArea: f32
+}
+
 // One primitive of the scene the renderer streams.
 internal struct StreamedMesh
 {
@@ -381,14 +402,28 @@ internal struct StreamedMesh
     packless:         bool                             // No backing pack. Finer levels must come from the source.
     sourceGoal:       u32 = NoLevel                    // Last level requested from the source while the pack was unavailable.
     proxyBound:       f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
-    proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
+    proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident until it has.
+    traced:           bool                             // Whether the traced scene took `proxy`: it holds its own geometry, and only views need the level now.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
+    rootBytes:        u64                              // Pool bytes of the root of `clusters`, zero without one.
     cuts:             bool                             // Whether its levels are cuts of `clusters`, read from the clusters they draw: its pack holds no other.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
     clustersFailed:   bool                             // A bad cluster falls back to the classic mesh.
     clusterFailures:    u32                              // Reads of clusters that failed since one of the cluster `clusterFailed` arrived.
     clusterFailed:      u32                              // The last cluster whose read failed.
     clusterRetry:       u32                              // Plan that reads the clusters again, zero for none.
+}
+
+impl StreamedMesh
+{
+    // Finest level that has to be resident, whatever the views need. The levels down to the proxy
+    // are twice the geometry of the coarsest one: kept for good they would leave the views of a
+    // large traced scene no room.
+    mtd const base()->u32
+    {
+        let coarsest = cast(u32, .levels.count - 1)
+        return .traced ? coarsest : Math.min(.proxy, coarsest)
+    }
 }
 
 internal impl StreamedMesh
@@ -479,6 +514,7 @@ internal struct MeshStreaming
     newClusterHeaders: Array!{u32}                 // Hierarchies installed since the GPU topology was last published.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
+    pace:            f64 = 1                       // How much a slow frame stretches the time slices ([[StreamingFrameBudget.paceOf]]).
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     matchingClusterDemand: u64                    // Rows identical to a finished plan with no pending work.
     matchedClusterCapture: u32                    // Capture whose rows the current batch matches.
@@ -489,6 +525,7 @@ internal struct MeshStreaming
     retirementPlan:  u32                           // Demand batch when the scan began.
     retirementPending: bool                       // A bounded pass left older pages to service.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
+    neededBytes:     u64                           // Bytes of the levels and roots every plan keeps, besides `wholeBytes`.
     plans:           u32                           // Plans of cluster demand since the upload.
     clusterRetries:  bool                          // Whether some mesh waits to read its clusters again.
     retention:       u32 = RetainedPlans           // Plans a resident cluster no view needs stays resident.
@@ -509,6 +546,9 @@ internal impl MeshStreaming
     // The first upload can use one small batch even when its budget requests less.
     const MinUploadBytes = 128 * 1024_u64
 
+    // Most frame budgets one slow frame writes.
+    const MaxUploadPace = 4.0_f64
+
     // Marks a renderer primitive that does not stream.
     const NotStreamed = Swag.U32.Max
 
@@ -525,7 +565,7 @@ internal impl MeshStreaming
                 return true
 
             case .Levels, .Resident:
-                if not streamed.whole and streamed.resident > streamed.proxy
+                if not streamed.whole and not streamed.traced and streamed.resident > streamed.proxy
                 {
                     return true
                 }
@@ -1549,6 +1589,7 @@ internal impl MeshStreaming
         if mesh.cuts and mesh.clusters.isEmpty()
         {
             mesh.clusters    = #move header.clusters
+            mesh.rootBytes   = mesh.clusters.groups[mesh.clusters.root()].poolBytes
             .hasClusters     = true
             .clusterRevision += 1
             .newClusterHeaders.add(index)
@@ -1942,6 +1983,9 @@ internal impl MeshStreaming
         .shadowClusters.clear()
     }
 
+    // Returns a time or count limit of one frame, `amount` at the target frame rate.
+    mtd const slice(amount: u64)->u64 => cast(u64, cast(f64, amount) * .pace)
+
     // Adds `demands` to the clusters the plan to come needs.
     mtd addClusterDemand(demands: [..] const MeshClusterDemand)
         where ends .clusterDemand
@@ -2076,6 +2120,7 @@ internal impl MeshStreaming
         where ends .planScratch.steps
     {
         .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
+        .neededBytes   = .planScratch.needed
     }
 
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
@@ -2980,7 +3025,9 @@ internal impl Renderer
     //
     // The draws whose clusters the GPU's cut of `cut` asks for are measured there instead
     // ([[GpuClusterCut]]).
-    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32, cut: maybe *const GpuCulling = null)
+    //
+    // `measures` holds what [[measureDraws]] found for each of the `items`.
+    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, measures: [..] const DrawMeasure, viewProjection: Matrix4x4, eye: Vector3, pixels, weight: f32, cut: maybe *const GpuCulling = null)
     {
         let streaming = .meshStreaming
         if not streaming
@@ -2989,7 +3036,7 @@ internal impl Renderer
         }
 
         let planner = .instanceDemand.meshes ? streaming.planner : null
-        for item in items where item.primitive < streaming.byPrimitive.count
+        for item, number in items where item.primitive < streaming.byPrimitive.count
         {
             let index = item.primitive < streaming.byPrimitive.count ? streaming.byPrimitive[item.primitive] : MeshStreaming.NotStreamed
             if index == MeshStreaming.NotStreamed
@@ -2997,7 +3044,7 @@ internal impl Renderer
                 continue
             }
 
-            let view = .screenMeasure(world, item.instance, item.primitive, eye, cameraLodDepth(viewProjection), pixels, screenArea)
+            let view = measures[number]
             if not view.seen
             {
                 continue
@@ -3028,11 +3075,44 @@ internal impl Renderer
         }
     }
 
+    // Fills `streamMeasures` with the [[screenMeasure]] of each of the `items`, on the workers when
+    // there are many: a large scene draws hundreds of thousands of instances.
+    mtd measureDraws(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea: f32)
+        where ends .streamMeasures
+    {
+        const Batch = 4096_u64
+        .streamMeasures.resize(items.count)
+        let renderer = me
+        let output   = .streamMeasures.toSlice()
+        let depth    = cameraLodDepth(viewProjection)
+        func measure(renderer: *const Renderer, world: *const RenderWorld, items: [..] const DrawItem, output: [..] DrawMeasure, eye: Vector3, depth: Vector4, pixels, screenArea: f32)
+        {
+            for item, number in items
+            {
+                output[number] = renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea)
+            }
+        }
+
+        if items.count <= Batch
+        {
+            measure(renderer, world, items, output, eye, depth, pixels, screenArea)
+            return
+        }
+
+        var view = DrawMeasureView{renderer, world, items, output, eye, depth, pixels, screenArea}
+        parallel for |ref view| batch in (items.count + Batch - 1) / Batch
+        {
+            let first = batch * Batch
+            let last  = Math.min(first + Batch, view.items.count)
+            measure(view.renderer, view.world, view.items[first until last], view.output[first until last], view.eye, view.depth, view.pixels, view.screenArea)
+        }
+    }
+
     // Returns, for primitive `primitive` drawn by instance `instance`, the screen pixels one
     // local unit covers at the nearest point of its box and the share of the screen its box
     // covers, for a view where a unit at a distance of one covers `pixels`; not seen when it has
     // no box.
-    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->struct {scale: f32, coverage: f32, seen: bool}
+    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->DrawMeasure
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -3261,10 +3341,12 @@ internal impl Renderer
             gpu.center = head.center
         }
 
-        // The proxy enters the traced scene at its next update.
-        if level == streamed.proxy and streamed.proxyBound >= 0 and .rayScene.uploaded
+        // The proxy enters the traced scene at its next update. A level that a view reads again
+        // later is already there.
+        if level == streamed.proxy and streamed.proxyBound >= 0 and not streamed.traced and .rayScene.uploaded
         {
             .rayScene.stage(streamed.primitive, geometry, error, loader: loader, request: request)
+            streamed.traced = true
         }
 
         if level < gpu.levelResident
@@ -3467,8 +3549,25 @@ internal impl Renderer
     // Room for the next operation, allowing one small upload with very small budgets.
     mtd const meshUploadRoom(spent: u64)->u64
     {
-        return spent ? .meshUploadBudget - Math.min(spent, .meshUploadBudget) :
-               Math.max(.meshUploadBudget, MeshStreaming.MinUploadBytes)
+        let budget = .meshFrameUpload()
+        return spent ? budget - Math.min(spent, budget) : Math.max(budget, MeshStreaming.MinUploadBytes)
+    }
+
+    // Bytes of geometry this frame writes. A slow frame writes more, within what the staging
+    // memory of a few frames holds, or a scene that draws slowly would also load slowly.
+    mtd const meshFrameUpload()->u64
+    {
+        let pace = .meshStreaming ? Math.min(.meshStreaming.pace, MeshStreaming.MaxUploadPace) : 1
+        return cast(u64, cast(f64, .meshUploadBudget) * pace)
+    }
+
+    // What the cluster pages count as already written after `spent` bytes of levels. A level larger
+    // than the budget fills several whole frames, and a large scene has one waiting at all times:
+    // a quarter of each frame stays for the pages, which hold their staging memory until then.
+    mtd const meshPageSpent(spent: u64)->u64
+    {
+        let budget = .meshFrameUpload()
+        return Math.min(spent, budget - budget / 4)
     }
 
     // Writes a geometry now if it fits. A geometry larger than an empty frame's budget
@@ -3714,6 +3813,7 @@ internal impl Renderer
 
                 .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0)
                 streamed.proxy          = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
+                streamed.traced         = false
                 streamed.levelRevision  += 1
                 streamed.levels         = #move levels
                 streamed.recentLevels   = {}

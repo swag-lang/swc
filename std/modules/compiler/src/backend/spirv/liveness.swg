@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -17,6 +18,8 @@ impl BlockLiveness
 {
     // Finds the sets of `function`, for which `graph` is built.
     mtd build(function: *IrFunction, graph: *const FlowGraph)
+        where ends .sets
+        where ends .row
     {
         .words = (function.values.count + 63) / 64
         reset(ref .sets, .words * function.blocks.count, 0)

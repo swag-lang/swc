@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Audio, Pixel
@@ -21,22 +23,26 @@ using Swag, Core, Audio, Pixel
     var nv12: Nv12Frame
     expect nv12.convertFrom(ref image)
 
-    var video  = expect H264.Encoder.create(32, 16, keyInterval: 2)
-    let audio  = expect Aac.SilenceEncoder.create(48_000, 2)
-    var writer = expect Mp4.FragmentedWriter.createWithAudio(path,
-                                                             32,
-                                                             16,
-                                                             90_000,
-                                                             video.decoderConfig(),
-                                                             Mp4.FragmentedAudioConfig{48_000, 2,
-                                                                                       audio.decoderConfig()})
+    var video     = expect H264.Encoder.create(32, 16, keyInterval: 2)
+    let config    = video.decoderConfig()
+    let configTag = config[0]
+    let audio     = expect Aac.SilenceEncoder.create(48_000, 2)
+    var writer    = expect Mp4.FragmentedWriter.createWithAudio(path,
+                                                                32,
+                                                                16,
+                                                                90_000,
+                                                                config,
+                                                                Mp4.FragmentedAudioConfig{48_000, 2,
+                                                                                          audio.decoderConfig()})
     for index in 3_u64
     {
-        expect writer.addPacket(expect video.encode(ref nv12, index * 3_000, 3_000))
+        let packet = expect video.encode(ref nv12, index * 3_000, 3_000)
+        expect writer.addPacket(packet)
         expect writer.addAudioPacket(EncodedPacket{audio.packet(), index * 1_024,
                                                    index * 1_024, 1_024, true})
     }
 
+    Swag.require(config[0] == configTag)
     expect writer.end()
 
     let summary = expect Mp4.summarizeFragmentedRecording(path)

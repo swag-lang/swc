@@ -132,7 +132,7 @@ func reflectedLight(sample: Vector4)->u32 => cast #bit (u32, sample.w) & 0xFF_FF
 
         commands.barrier(Barrier.ofBuffer(native.instanceBuffer, .AnyRead, .AccelerationInput))
         commands.barrier(Barrier.ofAccelerationStructure(native.top, .AccelerationRead, .AccelerationWrite))
-        commands.buildAccelerationStructure(native.top, cast(u32, native.placements.count))
+        commands.buildAccelerationStructure(native.top, native.placed)
         commands.barrier(Barrier.ofAccelerationStructure(native.top, .AccelerationWrite, .AccelerationRead))
         commands.barrier(Barrier.ofTexture(samples, .ShaderRead, .ShaderWrite))
         commands.setPipeline(pipeline)

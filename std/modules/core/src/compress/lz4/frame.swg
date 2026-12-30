@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Compress.Lz4Frame
 
 using Core.Errors
@@ -15,6 +16,7 @@ private
     const StoredBlock             = 0x80000000_u32
     const BlockSizeCode           = 5_u8
     const EncodeBlockSize         = 256_u64 * 1024
+    const DecodeBatchSize         = 16_u64
     const MaxInitialDecodeReserve = 128_u64 * 1024 * 1024
 
     struct FrameDescriptor
@@ -82,7 +84,7 @@ private func encode!{Compact: bool}(buffer: [..] const u8)->Array!{u8} fail
 
     if buffer.count >= MinBlocks * EncodeBlockSize and canUseWorkers()
     {
-        try encodeParallelBlocks!{Compact}(ref result, buffer)
+        encodeParallelBlocks!{Compact}(ref result, buffer, unwrap Swag.getContext().allocator)
     }
     else
     {
@@ -129,24 +131,32 @@ private func appendBlock(result: *Array!{u8}, block, packed: [..] const u8)
     result.add(data)
 }
 
-private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [..] const u8) fail
+private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator)
     where ends result
 {
     const BatchSize = 16_u64
-    let allocator  = unwrap Swag.getContext().allocator
     let blockCount = (buffer.count - 1) / EncodeBlockSize + 1
     var first      = 0_u64
     while first < blockCount
     {
         var packed: [BatchSize] Array!{u8}
         let count = Math.min(BatchSize, blockCount - first)
-        try parallel for |ref packed, buffer, first, allocator| index in count
+        parallel for |ref packed, buffer, first, allocator| index in count
         {
             let start = (first + index) * EncodeBlockSize
             let size  = Math.min(EncodeBlockSize, buffer.count - start)
             Memory.withAllocator(allocator)
             {
-                packed[index] = #move (try encodeBlock!{Compact}(buffer[start until start + size]))
+                let block = buffer[start until start + size]
+                #static if Compact
+                {
+                    Lz4.appendEncoded!{Lz4.ChainMatchFinder}(ref packed[index], block)
+                }
+                else
+                {
+                    #assert(EncodeBlockSize == (1_u64 << 18))
+                    Lz4.appendEncoded!{LzBlockMatchFinder!{18, true}}(ref packed[index], block)
+                }
             }
         }
 
@@ -308,13 +318,20 @@ private func decodeFrame!{Output}(result: *Output, frame: [..] const u8, limit: 
        Math.min(desc.size, limit - start) / desc.blockSize >= 8 and
        Swag.workerCount() > 1
     {
-        if not Owned and not (desc.flags & ContentSize)
+        #static if Owned
         {
-            offset = try decodeParallelBlocks!{true}(result, frame, desc, limit)
+            offset = try decodeParallelBlocks!{false}(result, frame, desc, limit)
         }
         else
         {
-            offset = try decodeParallelBlocks!{false}(result, frame, desc, limit)
+            if desc.flags & ContentSize
+            {
+                offset = try decodeParallelBlocks!{false}(result, frame, desc, limit)
+            }
+            else
+            {
+                offset = try decodeStagedParallelBlocks(result, frame, desc, limit)
+            }
         }
     }
 
@@ -421,16 +438,24 @@ private func decodedBlockBound(blockSize, packedSize: u64)->u64
     return Math.min(blockSize, packedSize * 255 + 254)
 }
 
-private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame: [..] const u8, desc: FrameDescriptor, limit: u64)->u64 fail
+// Only a caller-provided output with unknown compressed block sizes needs scratch storage.
+private func decodeStagedParallelBlocks(result: *FixedOutput, frame: [..] const u8, desc: FrameDescriptor, limit: u64)->u64 fail
     where ends result
 {
-    const BatchSize       = 16_u64
+    var workspace: Array!{u8}
+    return try decodeParallelBlocks!{true}(result, frame, desc, limit, ref workspace)
+}
+
+private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame: [..] const u8, desc: FrameDescriptor, limit: u64, workspace: maybe *Array!{u8} = null)->u64 fail
+    where ends result
+    where ends workspace
+    where workspace apart from result
+{
     const MinBlocks       = 4_u64
     const MaxUnknownBytes = 16_u64 * 1024 * 1024
-    let maxBlocks  = (desc.flags & ContentSize) ? BatchSize : Math.min(BatchSize, MaxUnknownBytes / desc.blockSize)
+    let maxBlocks  = (desc.flags & ContentSize) ? DecodeBatchSize : Math.min(DecodeBatchSize, MaxUnknownBytes / desc.blockSize)
     let frameStart = result.count
     var offset     = desc.body
-    var workspace: Array!{u8}
     for
     {
         let remaining = Math.min(desc.size - (result.count - frameStart), limit - result.count)
@@ -440,7 +465,7 @@ private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame:
             break
         }
 
-        var blocks: [BatchSize] BlockPlan
+        var blocks: [DecodeBatchSize] BlockPlan
         var count     = 0_u64
         var reserved  = 0_u64
         var allStored = Staged
@@ -480,8 +505,9 @@ private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame:
         {
             if requiresStaging
             {
-                workspace.clear()
-                discard workspace.emplaceSlice(reserved)
+                let staging = unwrap workspace
+                staging.clear()
+                discard staging.emplaceSlice(reserved)
             }
             else
             {
@@ -489,47 +515,30 @@ private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame:
             }
         }
 
-        let destination = requiresStaging ? workspace.toSlice() : result.toSlice()[first until]
+        let destination = requiresStaging ? (unwrap workspace).toSlice() : result.toSlice()[first until]
 
         // The layout pass checks that each digest exists. Workers verify the bytes before decoding.
         let verifyBlocks = (desc.flags & BlockChecksum) != 0
-        try parallel for |ref blocks, destination, frame, verifyBlocks| index in count
-        {
-            let packed = blocks[index].packed
-            let source = frame[packed.start until packed.end]
-            let output = destination[blocks[index].start until blocks[index].start + blocks[index].capacity]
-            if verifyBlocks
-            {
-                discard try checkDigest(frame, packed.end, source)
-            }
-
-            if packed.field & StoredBlock
-            {
-                Slice.copy(output, source)
-                blocks[index].decoded = source.count
-            }
-            else
-            {
-                blocks[index].decoded = try Lz4.decodeBlock!{false}(output, source, 0)
-            }
-        }
+        try decodeBlockBatch(destination, frame, blocks[until count], verifyBlocks)
 
         if requiresStaging
         {
+            let stagedOutput = (unwrap workspace).toSlice()
             for block in blocks[until count]
             {
-                result.add(destination[block.start until block.start + block.decoded])
+                result.add(stagedOutput[block.start until block.start + block.decoded])
             }
         }
         else if not allStored
         {
+            let packedOutput = result.toSlice()[first until]
             // Short blocks leave gaps. Close them in order so later slots remain readable.
             var kept = 0_u64
             for block in blocks[until count]
             {
                 if kept != block.start
                 {
-                    Slice.copyOverlapping(destination[kept until kept + block.decoded], destination[block.start until block.start + block.decoded])
+                    Slice.copyOverlapping(packedOutput[kept until kept + block.decoded], packedOutput[block.start until block.start + block.decoded])
                 }
 
                 kept += block.decoded
@@ -638,4 +647,43 @@ private func checksum(bytes: [..] const u8)->u32
     hash = (hash ^ (hash >> 15)) * Prime2
     hash = (hash ^ (hash >> 13)) * Prime3
     return hash ^ (hash >> 16)
+}
+
+// Sends each block's output range to exactly one worker.
+private func decodeBlockBatch(destination: [..] u8, frame: [..] const u8, blocks: [..] BlockPlan, verifyBlocks: bool) fail
+    where lends destination
+    where lends blocks
+{
+    // The positions are prefix sums of at most DecodeBatchSize blocks of up to 4 MiB.
+    var places: [DecodeBatchSize] Swag.Rect2
+    for block, index in blocks
+    {
+        places[index] = {left: cast(u32, block.start), width: cast(u32, block.capacity), height: 1}
+    }
+
+    let parts = try Swag.rectsOf(destination, destination.count, places[until blocks.count])
+    try parallel for |blocks, const parts, frame, verifyBlocks| index in blocks.count
+    {
+        let packed = blocks[index].packed
+        let source = frame[packed.start until packed.end]
+        let tile = parts[index]
+        if verifyBlocks
+        {
+            discard try checkDigest(frame, packed.end, source)
+        }
+
+        if packed.field & StoredBlock
+        {
+            if source.count
+            {
+                Slice.copy(tile[0], source)
+            }
+
+            blocks[index].decoded = source.count
+        }
+        else
+        {
+            blocks[index].decoded = try Lz4.decodeBlock!{false}(tile[0], source, 0)
+        }
+    }
 }

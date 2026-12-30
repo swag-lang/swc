@@ -1022,7 +1022,7 @@ internal impl Renderer
     // from its box, its transform and the coordinates of its primitive, and the fraction of the
     // screen its box covers, weighted by its output area. Draws of primitives whose geometry
     // is still loading count too, so that their images load beside it.
-    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
+    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, measures: [..] const DrawMeasure, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .imageStreaming
         if not streaming
@@ -1036,7 +1036,7 @@ internal impl Renderer
             return
         }
 
-        for item in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
+        for item, number in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
             if material + 1 >= streaming.useFirst.count or streaming.useFirst[material] == streaming.useFirst[material + 1]
@@ -1046,7 +1046,7 @@ internal impl Renderer
 
             // The pixels one local unit covers at the nearest point of the box, and the share of
             // the screen the box covers.
-            let view = .screenMeasure(world, item.instance, item.primitive, eye, cameraLodDepth(viewProjection), pixels, screenArea)
+            let view = measures[number]
             if view.seen
             {
                 .addImageDemand(streaming, item.primitive, view.scale, view.coverage * weight)

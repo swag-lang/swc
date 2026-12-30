@@ -723,6 +723,41 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.meshStreaming = null
 }
 
+// The pools of the gated values stay within a share of the device, and a pool at that limit has no
+// shortage to repair: the shadow cache stays, and the frames do not count as short.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    Swag.require(GpuClusterCut.gatedPoolLimit({}) == Swag.U64.Max)
+
+    renderer.deviceMemory = {}
+    renderer.deviceMemory.heapCount = 1
+    renderer.deviceMemory.heaps[0]  = {size: 2_u64 << 30, budget: 2_u64 << 30, deviceLocal: true}
+    let limit = GpuClusterCut.gatedPoolLimit(renderer.deviceMemory)
+    Swag.require(limit == 4 * 1024 * 1024)
+
+    // Two million slots of a hundred words would take more than a third of this device.
+    let visibility = GpuClusterCut.visibilityLimit(renderer.deviceMemory)
+    Swag.require(visibility == 32 * 1024 * 1024 and GpuClusterCut.visibilityLimit({}) == Swag.U64.Max)
+    Swag.require(not GpuClusterCut.visibilityFits(0, 2_000_000, 98, visibility))
+    Swag.require(GpuClusterCut.visibilityFits(visibility, 2_000_000, 0, visibility))
+    Swag.require(GpuClusterCut.visibilityFits(visibility - 1000, 10, 100, visibility))
+    Swag.require(not GpuClusterCut.visibilityFits(visibility - 999, 10, 100, visibility))
+    Swag.require(not GpuClusterCut.visibilityFits(visibility + 1, 0, 0, visibility))
+
+    var frame = ClusterCutFrame{casterPoolWords: limit, casterPoolFull: limit * 32}
+    var header: [GpuClusterCut.HeaderWords] u32
+    header[GpuClusterCut.CasterPoolWord] = cast(u32, limit * 8)
+    renderer.readSeedFeedback(ref frame, header, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 0 and not renderer.shadows.virtual.redrawAll)
+
+    frame.casterPoolWords = limit / 2
+    renderer.readSeedFeedback(ref frame, header, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 1 and renderer.shadows.virtual.redrawAll)
+}
+
 // The culling feedback grows rooms for both kinds of view. A camera shortage leaves the
 // virtual shadow cache ready to use even when the camera and shadow views share seed room.
 #test

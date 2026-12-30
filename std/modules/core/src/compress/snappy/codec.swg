@@ -94,9 +94,24 @@ private func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
     }
 
     var result: Array!{u8}
-    writeSize(ref result, buffer.count)
-    encodeTags!{Finder}(ref result, buffer)
+    appendBlock!{Finder}(ref result, buffer)
     return result
+}
+
+// Appends one raw Snappy block of at most 64 KiB using the encoder for small blocks.
+internal func appendSmallBlock(result: *Array!{u8}, buffer: [..] const u8)
+    where ends result
+{
+    Swag.assert(buffer.count <= 64 * 1024)
+    appendBlock!{LzBlockMatchFinder!{16}}(result, buffer)
+}
+
+private func appendBlock!{Finder}(result: *Array!{u8}, buffer: [..] const u8)
+    where ends result
+    where drops Finder
+{
+    writeSize(result, buffer.count)
+    encodeTags!{Finder}(result, buffer)
 }
 
 // Compresses `buffer` into one Snappy raw block using the runtime worker pool.

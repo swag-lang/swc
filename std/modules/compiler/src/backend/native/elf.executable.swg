@@ -162,7 +162,7 @@ private impl ImageWriter
 
         .align(16)
         .constants = .size()
-        .copy(code.constants.storage(), code.constants.count * 8)
+        .append(Slice.asBytes(code.constants.toSlice()))
         discard .endLoaded(Section{name: ".rodata", type: .Program, flags: .Allocated, align: 16}, .constants)
         .writeLinked(.Constants)
         if .program.hasUnwind
@@ -174,7 +174,7 @@ private impl ImageWriter
 
         .align(PageSize)
         .text = .size()
-        .copy(code.text.storage(), code.text.count)
+        .append(code.text.toSlice())
         .section = .endLoaded(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: Native.LinkedAlign}, .text)
         .writeLinked(.Text)
         .endSegment(.Read | .Execute, .text, .size() - .text)
@@ -232,7 +232,7 @@ private impl ImageWriter
             let bytes = ref linked.parts[index]
             .align(Native.LinkedAlign)
             .linked[index] = .size()
-            .copy(bytes.storage(), bytes.count)
+            .append(bytes.toSlice())
             discard .endLoaded(Section{name: Names[index], type: .Program, flags: Flags[index], align: Native.LinkedAlign}, .linked[index])
         }
     }
@@ -307,7 +307,7 @@ private impl ImageWriter
         let code   = (text + .program.code.text.count + Native.LinkedAlign - 1) & ~(Native.LinkedAlign - 1)
         let index  = Dwarf.buildFrameIndex(ref table, start, frames, text, linked, others, code)
         Swag.assert(index.count == length)
-        .copy(index.storage(), length)
+        .append(index.toSlice())
         discard .endLoaded(Section{name: ".eh_frame_hdr", type: .Program, flags: .Allocated, align: 8}, start)
         .segments.add(Segment{.Unwind, .Read, start, length, length, 4})
 
@@ -318,12 +318,12 @@ private impl ImageWriter
         }
 
         .align(8)
-        .copy(table.bytes.storage(), table.bytes.count)
+        .append(table.bytes.toSlice())
         if linked
         {
             let part = cast(u8, Native.LinkedPart.Frames)
             .linked[part] = .size()
-            .copy(linked.parts[part].storage(), linked.parts[part].count)
+            .append(linked.parts[part].toSlice())
         }
 
         discard .endLoaded(Section{name: ".eh_frame", type: .Program, flags: .Allocated, align: 8}, frames)
@@ -591,7 +591,7 @@ private impl ImageWriter
         .addDynamic(.End, 0)
         .align(PageSize)
         .protected = .size()
-        .copy(.dynamic.storage(), .dynamic.count)
+        .append(.dynamic.toSlice())
         var strings = 0_u32
         for ref section, i in .sections where section.name == ".dynstr"
         {
@@ -641,7 +641,7 @@ private impl ImageWriter
         }
 
         .data = .size()
-        .copy(data.storage(), constantSize)
+        .append(data.toSlice()[until constantSize])
         if .isLateConstant
         {
             discard .endLoaded(Section{name: ".data.rel.ro", type: .Program, flags: .Allocated | .Writable, align: 16}, .data)
@@ -654,7 +654,7 @@ private impl ImageWriter
         }
 
         let start = .size()
-        .copy(data.storage() + constantSize, filled - constantSize)
+        .append(data.toSlice()[constantSize until filled])
         if filled > constantSize
         {
             discard .endLoaded(Section{name: ".data", type: .Program, flags: .Allocated | .Writable, align: 16}, start)

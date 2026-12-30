@@ -745,6 +745,49 @@ private impl Renderer
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
+    // Asks for the root of the hierarchy of streamed primitive `meshIndex`, where a local unit of
+    // `item`, seen through `frustum` in its own space, covers `scale` pixels. False when the
+    // primitive has no hierarchy to cut, or when its coarsest classic level is within the error
+    // and what the view sees of the root, the cheapest cut, does not save enough triangles over
+    // it ([[wantedMeshClusters]]).
+    internal mtd demandClusterRoot(item: DrawItem, meshIndex: u32, scale: f32, frustum: Frustum3)->bool
+    {
+        let streaming = unwrap .meshStreaming
+        let streamed  = ref streaming.meshes[meshIndex]
+        let dag       = ref streamed.clusters
+        let coarsest  = streamed.levels.back()
+        if not streamed.pack or
+           streamed.clustersFailed or
+           .materials[.primitives[item.primitive].material].transparent or
+           dag.groups[dag.root()].poolBytes + coarsest.bytes > .meshMemoryBudget
+        {
+            return false
+        }
+
+        let root = dag.groups[dag.root()]
+        if streaming.levelError > 0 and coarsest.error * scale <= streaming.levelError
+        {
+            var indices = 0_u64
+            for cluster in dag.childrenOf(dag.root()) where frustum.intersects({min: cluster.bounds.min, max: cluster.bounds.max})
+            {
+                indices += cluster.indexCount
+            }
+
+            if indices > cast(u64, coarsest.indexCount) * 2 / 3
+            {
+                return false
+            }
+        }
+
+        let priority = MeshClusterDag.RootPriority * streamed.priority
+        for number in root.firstChild until root.firstChild + root.childCount
+        {
+            streaming.wantCluster(meshIndex, cast(u32, number), priority)
+        }
+
+        return true
+    }
+
     // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside
     // `frustum` ([[MeshClusterDag.demand]]), its wanted cut being in `.meshClusterRefine`, and its
     // resident cut in `.meshClusterResident`.
@@ -781,6 +824,15 @@ private impl Renderer
                                         pixels: pixels,
                                         scale: largestScale(transform),
                                         error: streaming.levelError}
+
+        // The cut visits every group for each instance. Before the root is resident the demand can
+        // only lead to the root, which every instance of the primitive asks for alike. A draw still
+        // takes the cut: finer clusters can be resident without the root.
+        if not draw and not dag.isGroupResident(dag.root())
+        {
+            return .demandClusterRoot(item, meshIndex, scale, view.frustum)
+        }
+
         if not .wantedMeshClusters(item, meshIndex, view, scale)
         {
             return false
@@ -940,6 +992,18 @@ private impl Renderer
                 continue
             }
 
+            // The GPU cuts nothing without the root ([[queueClusterCut]]): while roots load, most
+            // draws of a large scene stop here, before any measure.
+            let cellFade = world.cellFades[item.instance] != 0
+            let deformed = world.isDeformed(item.instance)
+            let cutHere  = onGpu and not cellFade and not deformed
+            let dag      = ref streaming.meshes[index].clusters
+            if dag.isEmpty() or (cutHere and not .clusterTables.isResident(index, dag.root()))
+            {
+                .addMeshPageDraw(deref item)
+                continue
+            }
+
             let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
             if not view.seen
             {
@@ -947,10 +1011,8 @@ private impl Renderer
                 continue
             }
 
-            let gpu      = ref .primitives[item.primitive]
-            let cellFade = world.cellFades[item.instance] != 0
-            let deformed = world.isDeformed(item.instance)
-            if onGpu and not cellFade and not deformed
+            let gpu = ref .primitives[item.primitive]
+            if cutHere
             {
                 if .queueClusterCut(world, deref item, viewProjection, index, view.scale)
                 {
@@ -1069,7 +1131,7 @@ private impl Renderer
 
         while streaming.retiringCount and streaming.liveWanted < streaming.liveClusters.count
         {
-            if bounded and (visited >= 256 or dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+            if bounded and (visited >= streaming.slice(256) or dropped >= streaming.slice(32) or clock.elapsedMicroseconds() >= streaming.slice(500))
             {
                 break
             }

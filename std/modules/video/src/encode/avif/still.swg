@@ -1,5 +1,6 @@
 #global namespace Avif
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -24,6 +25,8 @@ const TransferCharacteristics = 13_u32     // sRGB.
 const MatrixCoefficients      = 1_u32      // BT.709.
 
 func appendObu(target: *Array!{u8}, kind: u8, payload: [..] const u8)
+    where ends target.buffer
+    where target.buffer apart from payload
 {
     target.add((kind << 3) | 2)
     var size = payload.count
@@ -173,7 +176,7 @@ alias TileWriter = TileWriterFor!{u8, 8}
 
 impl TileWriterFor
 {
-    mtd readBlock!{Color: bool}(x, y: u32, result: [*] Sample, chromaPairs: [*] u16)
+    mtd readBlock!{Color: bool}(x, y: u32, result: [..] Sample, chromaPairs: [..] u16)
     {
         for row in 8
         {
@@ -192,9 +195,9 @@ impl TileWriterFor
                 {
                     #static if #sizeof(Sample) == 2
                     {
-                        let words = cast([*] const u16, .pixels.buffer)
                         const Maximum = (1_u32 << Depth) - 1
-                        result[row * 8 + col] = cast(u16, (cast(u32, words[offset]) * Maximum + 32767) / 65535)
+                        let sample = Slice.loadAt!{u16}(.pixels, offset * #sizeof(u16))
+                        result[row * 8 + col] = cast(u16, (cast(u32, sample) * Maximum + 32767) / 65535)
                     }
                     else
                     {
@@ -207,9 +210,10 @@ impl TileWriterFor
 
     #[Swag.Inline]
     mtd writeResolvedBlock!{Color: bool, Adaptive: bool}(x, y: u32, block: *const EncodedPaletteBlockFor!{Sample})
+        where ends .writer.pending
     {
         // All neighbouring leaves are 8×8. They do not select a smaller partition.
-        .writer.writeModel!{Adaptive}(0, Partition8[0], ref .models.partitions[0][0])
+        .writer.writeModel!{Adaptive}(0, Partition8[0], ref .models.partitions[0])
         let context = cast(u32, x > 0) + cast(u32, y > 0)
         .writer.writeModel!{Adaptive}(1, SkipCdf[context], ref .models.skip[context])
         .writer.writeModel!{Adaptive}(0, DcModeCdf, ref .models.lumaMode)
@@ -254,6 +258,7 @@ impl TileWriterFor
     }
 
     mtd writeBlock!{Color: bool, Adaptive: bool, Compact: bool}(x, y: u32)
+        where ends .writer.pending
     {
         var block: EncodedPaletteBlockFor!{Sample}
         block.lumaMap[64]   = 8
@@ -293,6 +298,7 @@ impl TileWriterFor
     }
 
     mtd writePartition!{Color: bool, Adaptive: bool, Compact: bool}(x, y, size: u32)
+        where ends .writer.pending
     {
         if x >= .paddedWidth or y >= .paddedHeight
         {
@@ -310,7 +316,8 @@ impl TileWriterFor
         let columns = x + half < .paddedWidth
         let context = 2 * cast(u32, x > 0) + cast(u32, y > 0)
         let cdf     = size == 64 ? Partition64[context] : size == 32 ? Partition32[context] : Partition16[context]
-        let model   = ref .models.partitions[bitWidth(size) - 4][context]
+        let index   = (bitWidth(size) - 4) * PartitionContextCount + context
+        let model   = ref .models.partitions[index]
         if rows and columns
         {
             .writer.writeModel!{Adaptive}(3, cdf, model)

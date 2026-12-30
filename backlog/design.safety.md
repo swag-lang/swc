@@ -78,6 +78,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   traversals one view target at depth one because their element types match. A result declared
   `from pages.buffer` can legally return a view stored in a page. Distinct array roots therefore
   need an additional proof about the stored views before their targets can stay apart.
+  The refusal persists through `toSlice()` and with constant indices. Two separate fixed arrays
+  pass the same call. The dynamic case reaches the shared-region comparison before visiting
+  any of the second argument's fields. With real Core on Linux and Windows,
+  both calls keep distinct buffer regions and distinct targets for the first
+  `Page.other` field. Following this field again reaches one synthetic target
+  shared by type in `readWay` and `joinFar`. Explicit null writes and views of
+  distinct local pages still give this refusal. The graph reads these targets
+  before all origins are settled, so a provisionally empty target is insufficient
+  proof. Track direct buffer results separately from results reached by a stored
+  view, or establish which stored views are absent after the origins settle.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -869,6 +879,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
+- Evidence: Release Safe borrow-guard cleanup can leave a no-op between an aggregate result call
+  and its jump. The duplicate-escape check follows the jump across those no-ops to the verified
+  copy of the same result bytes. The ternary fixture reports the escaping view once, and its
+  companion still reports both independent local views. Release and Release Safe preserve those
+  verdicts on Linux and in Windows target checks.
 - Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
   focused cases. Move each fixture into the normal suite once its documented verdict holds, including
   view fields written as slices and strings. Rerun the extended watcher on stored closures with real `core`
@@ -891,19 +906,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 55 | |
+  | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 401 | 75 of 332 |
+  | `core` | 58 of 407 | 81 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 165 | 28 of 170 |
-  | `video` | 102 of 318 | 138 of 205 |
+  | `pixel` | 43 of 487 | 103 of 485 |
+  | `gpu` | 65 of 170 | 27 of 172 |
+  | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 516 of 559 | 356 of 402 |
+  | `compiler` | 496 of 567 | 356 of 412 |
+  | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -922,9 +938,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
   the previous output intact until the final render. The reuse fixture borrows the
   format markers from that output and verifies they still freeze the rewritten source.
-- Waiting in the compiler formatter: the option fields read and written by address
-  still need typed reflection. The public entry needs a checked output borrow
-  contract that permits reading markers from the previous output before replacing it.
+- Evidence: the formatter reads and writes its configuration through typed field references.
+  The field order is checked against the declared options at compile time. Enum cases are
+  copied from compiler metadata at compile time, and `Options.load` states that it borrows
+  the option text. The complete styles round-trip, and the dumped configuration and formatted
+  corpus keep the same bytes.
+- Evidence: the native line index reads vectors from the bounded, padded source bytes in
+  strict code. The source fixture covers a CRLF split between vectors and a final lone CR.
+  The interpreter's addition, multiplication and fused operation helpers are strict and take
+  no locks. They retain the first-NaN rule for compile-time and interpreted operations.
+- Evidence: the strict compiler accessors borrow bounded array ranges and typed syntax-tree
+  lists from the storage that owns them. An empty array range still returns without reading its
+  starting index.
+- Evidence: the compiler borrows the backing array of an item chain and checks its traversal
+  in strict code. Enum member collection and lookup are strict, including the end of lookup
+  table views when adding a member.
+- Waiting in the compiler formatter: the public entry needs a checked output borrow contract
+  that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
@@ -941,10 +971,64 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Their contracts describe retained stores, the loader and observer, waits and storage ended
   by replacing a startup report or closing the device. The concrete heap lookup borrows from
   its own table. The original slot cases still exercise `IDevice.createHeap` on both targets.
+- Evidence: the Vulkan flight log copies submission labels into a bounded local buffer before
+  replacing the entry text. It keeps the ring's capacity and truncation rules. Linux tests
+  exercise wrap, truncation and the mocked loss report. The stack copy adds work per Vulkan
+  queue submission. The native archive and loss-report locking remain in `deviceloss.swg`.
+- Evidence: Vulkan device-loss history and validation diagnostics are formatted in strict code.
+  The validation snapshot is borrowed for the call, and replacing text ends views of the report
+  buffer. Two mocked archive reports match after normalizing process, thread and tick fields.
+  Archive publication still needs a contract for assigning `.flightLog.archivePath` while a
+  `.caps.identity` view is live, an end for the old archive path, and the lock order at `reportLoss`
+  under `submitLock`.
+- Evidence: Vulkan result handling is strict. The result check accepts positive statuses
+  and reports negative codes with the operation name. The entry-point check returns the supplied
+  address or preserves the name of the missing command in the error. The loader, memory pressure
+  and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Evidence: the compiler SPIR-V writer lowers individual instructions in strict code. Shader
+  initialization and recursive control emission remain in `writer.control.swg`. The checker still
+  refuses views held by the writer passes of sibling storage and needs precise effects through
+  recursive emission. The nested-loop shader with a synthetic exit flag retains exactly the same
+  SPIR-V bytes.
+- Evidence: SoftGpu raster coverage and interpolation use bounded vector loads in strict code.
+  The remaining rasterizer retains input and quad views across clipping and shading.
+  The strict test driver stores observed quads by value without their temporary rasterizer view.
+- Evidence: SoftGpu SPIR-V scalar conversions are strict. Narrow and two-word accesses
+  use the bounds of each lane's value and definedness arrays. The other typed instruction
+  families still use the raw instruction adapters.
+- Evidence: SoftGpu ray queries traverse bounded node storage in strict code. Eight former
+  blanket safety overrides now cover only numeric checks, preserving extreme-value behavior.
+  A query borrows its scene. Restarting a query with no scene still does not let the checker
+  prove that the old scene can be released before the query is used again.
+- Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
+  diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
+  helper in native Linux Release and Release Safe and check on the Windows target.
+- Waiting in GPU tests: the queue-family mocks need typed fake handles and bounded callback
+  arrays. Their driver callback writes shared wait state, and the submitted waiter still needs
+  a contract for its captured storage.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
   first view only after successful initialization, and later calls keep the same loader.
+- Evidence: the `TweakFile` name and text lexer is strict. A dotted name borrows its original
+  token, and a decoded text value owns its string. Reflective field assignment retains its
+  existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
+  Windows semantic checks, with the same diagnostics for malformed string values.
+- Evidence: Snappy Frame chunk parsing, decoding and checksum validation use strict code.
+  The tests cover compressed and stored chunks, concatenated frames and multi-chunk inputs.
+  The parallel frame driver still needs proof of disjoint writes.
+- Evidence: slice extrema, reversal and permutation use strict code. The extrema initialize
+  the result index explicitly for elements that carry borrowed text. Mapping and reduction still
+  need result provenance for callbacks.
+- Evidence: the command argument parser builds list text and checks abbreviated numbers in
+  strict code. The typed f32 conversion validates the same plain spellings as the reflected
+  conversion. Native Release and Release Safe preserve the command fixtures and the sampled
+  numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
+- Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
+  The borrowed regular expression case still runs. It needs a contract that ends the working
+  state of the borrowed expression while preserving the address the matcher retains. Returning
+  the selected expression merges the two origins. Calling each branch directly makes the
+  mutable receiver visible and refuses the existing calls on `let` values.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -964,6 +1048,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
+- Evidence: the classic Motion JPEG MP4 writer is strict. It patches box sizes from
+  fixed-size byte arrays and keeps only frame dimensions and frame rate from the stream info.
+  The shared write helpers state the sink fields whose views can end. Three MP4-family files
+  match their baseline bytes in memory and on disk, including all three chroma modes and a
+  non-square sample aspect ratio. Nine HEIF and seven AVIF files also match through shared writes.
+- Evidence: fragmented MP4 packet copying is strict. The fragmented writer's effects are
+  tied to its file sink and private packet tables. An independent caller buffer keeps its view
+  through packet writes, presentation edits and finalization.
+- Evidence: the classic MP4 edit-list, sample-description and AC-3 fixtures are strict.
+  The reader borrows a live path, and the PCM comparison reads each sample from a bounded slice.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -993,9 +1087,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
-- Evidence: the runtime string equality entry is strict. It compares the counted inputs before
-  entering the existing byte kernels. The erased slice comparison and the raw byte kernels
-  still need checked bounds at their runtime boundary.
+- Evidence: the worker target and environment limit parser are strict and take no locks. The
+  embedded manifest includes this startup policy on both targets and in packed builds. Native
+  Release Safe fixtures exercise cold startup with one, two and three workers and the background
+  scheduler with four. The native Windows Release run at `68d6b2937e` passed all 4,730 tests,
+  including the process-storage name, scheduler policy and background work. The worker startup
+  and parking machinery still need checking. The cold-start fixture still needs the contract
+  for a captured local submitted through an indexed task array and joined before scope exit.
+- Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
+  value. The host still opens the native mapping during borrow-registry bootstrap. The
+  guarded Windows executable calls no borrow guard while forming the name, including
+  through its hidden result pointer. The original host guard setting remains required.
+- Evidence: the embedded runtime string equality entry is strict. It compares the counted inputs
+  before entering the existing byte kernels. The native fixture takes its address and calls it
+  through that function value, covering the embedded declaration alongside intrinsic calls.
+  The erased slice comparison and raw byte kernels still need checked bounds.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
@@ -1020,8 +1126,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
   a handle or a shared owner for `Voice` and `Bus`. The outstanding source and test work is in std.audio.041.
 - Files waiting on a checker rule:
-  - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
-    is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
+  - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view.
+    `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
 - Waiting files of `core`: callback contracts in `system/commands`, disjoint output parts in
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
@@ -1030,6 +1136,33 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
+- `thread/event.threaded.swg` passes an event through the erased `Thread.userParam`, and the
+  callback type does not declare `waits`. `thread/event.status-error.swg` needs the local
+  allocator's context lifetime under design.safety.032 and guarded recording of the panic hook.
+- `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
+  shared area table. Check the same non-atomic calculation at each of its lane counts.
+- `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends
+  `.stringRanges`, but the callback type of `Json.visitArray` has no such effect. Retain the
+  completed, stopped early, and duplicate-property cases while proving the callback's effects.
+- `serialization/value.selfcopy.swg` waits on an owned-copy contract. `Value.setItem` and
+  `setField` copy the supplied value before ending `.payload`, but their calls are rejected when
+  the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
+- `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
+  Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
+  read that observes the existing terminator without changing it. `text/format.borrowed.swg`
+  needs the contract that formatting reads the borrowed arguments before replacement ends them.
+- `src/diagnostics/log.swg` needs independent lifetimes for its writer list and builder buffer,
+  plus a checked Console write that balances the nested lock without changing callback order.
+- `diagnostics/safety.boundcheck-disabled.swg` deliberately disables `BoundCheck`, which strict
+  code forbids. Keep the suppression behavior exercised separately.
+- `collections/list.lifecycle.swg` needs precise lifetime effects: removing one node must
+  preserve views of the other nodes, `clear` must permit refill, and the moved-from list's
+  empty state must remain observable for its reset test.
+- `collections/arrayptr.detach.swg` still loses the transferred object's view at `detachAll`,
+  and `destroy` cannot prove that the argument is the object being released.
+  `collections/arrayptr.growth-failure.swg` still needs the contract for the test's local
+  allocator and its returned storage in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps
@@ -1079,8 +1212,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
   including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
   RGB paths are byte-identical to their unmarked baseline. The compact color planner also
-  checks its palette copies and chroma block access through slices, with the same six
-  outputs. The still encoder is the last unmarked AVIF encoding source.
+  checks its palette copies and chroma block access through slices. All eight AVIF encoder
+  sources are strict. The still writer reads bounded blocks and selects one of its existing
+  partition models by index. Seven files keep the same bitstreams, including compact RGB
+  with interior and edge partitions.
+- Evidence: the HEIF encoder writes its JPEG header before appending the payload buckets and
+  copies uncompressed rows through bounded slices. Raw output is still written in place and
+  16-bit byte swapping uses vectors. Compressed paths use initialized temporary slices.
+  Nine HEIF files and seven AVIF files retain their bytes. The sample set includes a JPEG payload
+  spanning several buckets, 16-bit samples and 4:4:4, 4:2:2 and 4:2:0 YUV. Native Release and
+  Release Safe tests pass, and the Video semantic and public clause checks pass on both targets.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.
@@ -1396,8 +1537,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 577. All three module
-  setup files are strict. Of 765 application test files, 740 remain unmarked. Scope's strict
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 570 of 579. All three module
+  setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
@@ -1415,7 +1556,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.036 — Finish strict migration of Prism
 
 - Tags: #refactor #test #safety #gpu
-- Evidence: 440 of 667 production files and all 576 test files still lack the strict annotation.
+- Evidence: 442 of 668 production files and all 579 test files still lack the strict annotation.
   The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
 - Next: track the ownership and wait contracts of the device, frame and streaming paths as their
   dependencies become strict. Convert the tests that instantiate each migrated path.
@@ -1426,7 +1567,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 108 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback

@@ -9,6 +9,10 @@ const EditorPackages = Prism.SceneFormat{name: "Unreal editor packages", extensi
 private const MaximumSceneNodes     = cast(u64, Swag.S32.Max)
 private const MaximumSceneInstances = Swag.U32.Max
 
+// Actor packages from which a map shows its first window of actors before it is complete. Those of a
+// smaller map are all placed about as soon.
+const FirstSceneActors = 4 * ActorWindow
+
 // Attachments are followed by recursion, so a damaged chain must stop before the stack does.
 private const MaximumComponentDepth = 1024_u32
 
@@ -45,9 +49,10 @@ private struct SceneReader
     instances:       u32
     galleryX:        f32
     lastAssetError:  String
-    prepared:        Array!{PreparedMesh}         // The meshes read ahead for the current window of actors.
-    preparedIndex:   HashTable!{String, u32}      // Position in `prepared` by asset name.
+    batches:         [2] ActorBatch               // The packages read ahead: one is read while the scene places the other.
+    placing:         u64 = 2                      // Position in `batches` of the one the scene places, or 2 outside of them.
     progress:        maybe *ImportProgress        // Where the import reports how far it has come.
+    first:           maybe FirstScene             // Who still waits for the first actors, or null.
 }
 
 #[Swag.EnumFlags]
@@ -107,15 +112,19 @@ private struct BlueprintMesh
     meshWithMaterials: u32 = Prism.NoMesh
 }
 
+// Takes a scene out of its argument.
+alias FirstScene = func||(*OpenedScene)
+
 // Opens the editor scene or mesh without starting any process.
 //
-// `progress` receives the advance of the import.
-func load(fileName: string, progress: maybe *ImportProgress = null)->OpenedScene fail
+// `progress` receives the advance of the import. For a map of many actors, `first` receives once,
+// on this thread, a scene of the first ones, long before the function returns the complete scene.
+func load(fileName: string, progress: maybe *ImportProgress = null, first: maybe FirstScene = null)->OpenedScene fail
 {
     let path      = try Path.absolute(fileName)
     let folder    = Path.directoryName(path) orelse "."
     let extension = Path.lowercaseExtension(path)
-    var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject"), progress: progress}
+    var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject"), progress: progress, first: first}
     if extension == ".umap"
     {
         try reader.addMap(path)
@@ -129,87 +138,93 @@ func load(fileName: string, progress: maybe *ImportProgress = null)->OpenedScene
         try reader.addProject(Path.fileNameWithoutExtension(path) orelse "")
     }
 
-    try checkCancellation()
-    reader.report(.Finishing)
-    reader.surfaces.finish(ref reader.result.scene)
-    if reader.result.scene.meshes.isEmpty() and reader.result.scene.waterSurfaces.isEmpty()
-    {
-        if not reader.lastAssetError.isEmpty()
-        {
-            fail UnsupportedFormatError{Errors.mkString(reader.lastAssetError)}
-        }
-
-        fail UnsupportedFormatError{"The Unreal package has no supported placed geometry."}
-    }
-
-    reader.result.missing                  = cast(u32, reader.unresolved.count)
-    reader.result.missingMaterials         = cast(u32, reader.materialLibrary.missingMaterials.count)
-    reader.result.approximateMaterials     = cast(u32, reader.materialLibrary.incomplete.count)
-    reader.result.report.file              = String.from(Path.fileName(path) orelse path)
-    reader.result.report.levels            = reader.mapsLoaded
-    reader.result.report.instances         = reader.instances
-    reader.result.report.inlineTextureBytes = reader.materialLibrary.textureBytes
-    reader.result.report.materialShaders    = reader.result.scene.materialShaders.count
-    reader.result.report.missingTextures    = reader.materialLibrary.missingTextures.count
-
-    for file in reader.result.scene.imageFiles where not file.path.isEmpty()
-    {
-        reader.result.report.streamedImages += 1
-        reader.result.report.streamedImageBytes += file.size
-    }
-
-    for ref mesh in reader.result.scene.meshes
-    {
-        for ref primitive in mesh.primitives
-        {
-            reader.result.report.inlineVertices   += primitive.positions.count
-            reader.result.report.streamedVertices += primitive.deferred.vertexCount
-        }
-    }
-
-    reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
-    try applySequenceCollections(ref reader.result.scene, ref reader.sequenceCollections,
-                                 reader.materialLibrary.collectionUses.toSlice(), ref reader.result.report)
-    if reader.lighting.skyLights > 1
-    {
-        removeAmbiguousSkyTracks(ref reader.result.scene, ref reader.result.report)
-    }
-    reader.result.report.finish(#move reader.materialLibrary.report)
-
-    var skyIntensity = reader.lighting.skyIntensity
-    let hasBakedSky = reader.lighting.bakedSky.isValid()
-    if skyIntensity > 0 or reader.lighting.atmosphere.present or hasBakedSky
-    {
-        try reader.lighting.addDaylight(ref reader.result.scene)
-    }
-    if reader.result.scene.environment.isValid()
-    {
-        if hasBakedSky
-        {
-            reader.result.skyAppearance.present = true
-        }
-        else if reader.lighting.atmosphere.present and not reader.lighting.sky.present
-        {
-            reader.result.skyAppearance = reader.lighting.atmosphere
-        }
-
-        if reader.result.skyAppearance.present
-        {
-            skyIntensity = Math.max(0, skyIntensity)
-        }
-    }
-
-    if skyIntensity >= 0
-    {
-        reader.result.scene.environmentIntensity = skyIntensity
-    }
-
-    reader.result.scene.generateTangents()
-    return #move reader.result
+    return try reader.finish(path)
 }
 
 private impl SceneReader
 {
+    // Resolves what depends on every actor, and takes the scene of the map or asset `path`.
+    mtd finish(path: string)->OpenedScene fail
+    {
+        try checkCancellation()
+        .report(.Finishing)
+        .surfaces.finish(ref .result.scene)
+        if .result.scene.meshes.isEmpty() and .result.scene.waterSurfaces.isEmpty()
+        {
+            if not .lastAssetError.isEmpty()
+            {
+                fail UnsupportedFormatError{Errors.mkString(.lastAssetError)}
+            }
+
+            fail UnsupportedFormatError{"The Unreal package has no supported placed geometry."}
+        }
+
+        .result.missing                  = cast(u32, .unresolved.count)
+        .result.missingMaterials         = cast(u32, .materialLibrary.missingMaterials.count)
+        .result.approximateMaterials     = cast(u32, .materialLibrary.incomplete.count)
+        .result.report.file              = String.from(Path.fileName(path) orelse path)
+        .result.report.levels            = .mapsLoaded
+        .result.report.instances         = .instances
+        .result.report.inlineTextureBytes = .materialLibrary.textureBytes
+        .result.report.materialShaders    = .result.scene.materialShaders.count
+        .result.report.missingTextures    = .materialLibrary.missingTextures.count
+
+        for file in .result.scene.imageFiles where not file.path.isEmpty()
+        {
+            .result.report.streamedImages += 1
+            .result.report.streamedImageBytes += file.size
+        }
+
+        for ref mesh in .result.scene.meshes
+        {
+            for ref primitive in mesh.primitives
+            {
+                .result.report.inlineVertices   += primitive.positions.count
+                .result.report.streamedVertices += primitive.deferred.vertexCount
+            }
+        }
+
+        .result.colorGrade = try .lighting.readColorGrade(ref .mounts, ref .result.report, .mapsLoaded > 0)
+        try applySequenceCollections(ref .result.scene, ref .sequenceCollections,
+                                     .materialLibrary.collectionUses.toSlice(), ref .result.report)
+        if .lighting.skyLights > 1
+        {
+            removeAmbiguousSkyTracks(ref .result.scene, ref .result.report)
+        }
+        .result.report.finish(#move .materialLibrary.report)
+
+        var skyIntensity = .lighting.skyIntensity
+        let hasBakedSky = .lighting.bakedSky.isValid()
+        if skyIntensity > 0 or .lighting.atmosphere.present or hasBakedSky
+        {
+            try .lighting.addDaylight(ref .result.scene)
+        }
+        if .result.scene.environment.isValid()
+        {
+            if hasBakedSky
+            {
+                .result.skyAppearance.present = true
+            }
+            else if .lighting.atmosphere.present and not .lighting.sky.present
+            {
+                .result.skyAppearance = .lighting.atmosphere
+            }
+
+            if .result.skyAppearance.present
+            {
+                skyIntensity = Math.max(0, skyIntensity)
+            }
+        }
+
+        if skyIntensity >= 0
+        {
+            .result.scene.environmentIntensity = skyIntensity
+        }
+
+        .result.scene.generateTangents()
+        return #move .result
+    }
+
     mtd addProject(project: string) fail
     {
         let startup = try projectStartupMap(ref .mounts)
@@ -427,36 +442,95 @@ private impl SceneReader
                     progress.total.store(progress.total.load() + cast(u32, files.count))
                 }
 
-                var first = 0_u64
-                while first < files.count
-                {
-                    let last = Math.min(first + ActorWindow, files.count)
-                    try .addActorFiles(files.toSlice()[first until last], rootNode, levels)
-                    first = last
-                }
+                try .addActorFiles(files.toSlice(), rootNode, levels)
             }
         }
     }
 
-    // Reads the packages of `files` and the new meshes they place on the workers, then places the
-    // actors in the order of the files.
+    // Places the actors of `files` in their order. The workers read each batch of packages, and the new
+    // meshes it places, while the scene places the batch before.
     mtd addActorFiles(files: [..] const String, rootNode: s32, levels: *Array!{MapLevel}) fail
     {
-        try checkCancellation()
-        .report(.Actors)
-        var actors: Array!{ActorPackage}
-        actors.resize(files.count)
-        for file, index in files
+        var prefetch = ActorPrefetch{mounts: .mounts, progress: .progress}
+        for asset, _ in .loaded
         {
-            actors[index].path = file
+            discard prefetch.requested.add(asset)
         }
 
-        openActors(actors.toSlice())
-        try checkCancellation()
-        .prepareMeshes(actors.toSlice())
-        defer .releasePrepared()
-        .report(.Actors)
-        for ref actor in actors
+        defer
+        {
+            .placing = 2
+            for ref batch in .batches
+            {
+                deref batch = {}
+            }
+        }
+
+        var reading: Swag.TaskGroup
+        for step in (files.count + ActorWindow - 1) / ActorWindow + 1
+        {
+            let first = step * ActorWindow
+            if first < files.count
+            {
+                let part = files[first until Math.min(first + ActorWindow, files.count)]
+                let next = ref .batches[step % 2]
+                reading.spawn(func|ref prefetch, next, part|() { prefetch.read(next, part) })
+            }
+
+            if step
+            {
+                .placing = (step - 1) % 2
+                .report(.Actors)
+                try .addActors(ref .batches[.placing], rootNode, levels)
+                if files.count >= FirstSceneActors
+                {
+                    .publishFirst()
+                }
+            }
+
+            .report(.Meshes)
+            try reading.join()
+            try checkCancellation()
+        }
+    }
+
+    // Hands over a scene of the actors placed so far, and leaves the import as it is. It holds no
+    // light or sky that a later actor brings.
+    mtd publishFirst()
+    {
+        let publish = .first
+        .first = null
+        if not publish or .result.scene.meshes.isEmpty()
+        {
+            return
+        }
+
+        catch
+        {
+            var partial = SceneReader{
+                result:              .result,
+                mounts:              .mounts,
+                materialLibrary:     .materialLibrary,
+                sequenceCollections: .sequenceCollections,
+                lighting:            .lighting,
+                surfaces:            .surfaces,
+                attachments:         .attachments,
+                unresolved:          .unresolved,
+                mapsLoaded:          .mapsLoaded,
+                instances:           .instances}
+            try partial.attachments.finish(ref partial.result.scene, ref partial.result.report)
+            var scene = try partial.finish(.mapStack[0])
+            publish(ref scene)
+        }
+        {
+            // The complete scene reports what fails.
+            return
+        }
+    }
+
+    mtd addActors(batch: *ActorBatch, rootNode: s32, levels: *Array!{MapLevel}) fail
+    {
+        for ref actor in batch.actors
         {
             .result.report.externalActors += 1
             try checkCancellation()
@@ -481,36 +555,6 @@ private impl SceneReader
                 discard progress.actors.add(1)
             }
         }
-    }
-
-    // Reads the meshes that `actors` place and that the scene does not hold yet.
-    mtd prepareMeshes(actors: [..] const ActorPackage)
-    {
-        for ref actor in actors
-        {
-            for ref mesh in actor.meshes where not .loaded.contains(mesh.asset) and not .preparedIndex.contains(mesh.asset)
-            {
-                // The scene resolves the others itself, and reports them.
-                let path = catch projectAsset(ref .mounts, mesh.asset) orelse ""
-                if not path.isEmpty() and File.exists(path)
-                {
-                    .preparedIndex[mesh.asset] = cast(u32, .prepared.count)
-                    .prepared.add({asset: mesh.asset, path: path, skeletal: mesh.skeletal})
-                }
-            }
-        }
-
-        if not .prepared.isEmpty()
-        {
-            .report(.Meshes)
-            readMeshes(.prepared.toSlice(), .progress)
-        }
-    }
-
-    mtd releasePrepared()
-    {
-        .prepared.clear()
-        .preparedIndex.clear()
     }
 
     mtd const report(stage: ImportStage)
@@ -1013,9 +1057,10 @@ private impl SceneReader
         {
             catch
             {
-                if let found = .preparedIndex.tryFind(key)
+                if .placing < .batches.count and .batches[.placing].meshIndex.contains(key)
                 {
-                    let prepared = ref .prepared[found.value]
+                    let batch    = ref .batches[.placing]
+                    let prepared = ref batch.meshes[batch.meshIndex[key]]
                     if prepared.ready and prepared.skeletal == skeletal
                     {
                         prepared.ready = false
@@ -1274,29 +1319,66 @@ func checkCancellation() fail
 // Lists the actor packages under `folder` in a stable order.
 //
 // Admission into the inline budgets depends on first use, so the order must not depend on the
-// filesystem or on the checkout.
-private func listActorFiles(folder: string)->Array!{String} fail
+// filesystem or on the checkout. A map spreads its actors over thousands of folders, so the workers
+// list those of one depth together.
+func listActorFiles(folder: string)->Array!{String} fail
 {
-    var result:  Array!{String}
-    var pending: Array!{String}
-    pending.add(String.from(folder))
-    while not pending.isEmpty()
+    struct ActorFolder
     {
-        try checkCancellation()
-        let current = pending.popBack()
-        var files   = try Directory.enumerate(current, {skipAttributes: .Hidden | .ReparsePoint})
-        files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
-        for file in files
+        path:    String
+        files:   Array!{String}
+        folders: Array!{u64}     // Subfolders, by name.
+    }
+
+    var tree: Array!{ActorFolder}
+    tree.add({path: String.from(folder)})
+    var first = 0_u64
+    while first < tree.count
+    {
+        let level = tree.toSlice()[first to]
+        var found: Array!{Array!{File.FileInfo}}
+        found.resize(level.count)
+        let entries = found.toSlice()
+        try parallel for |level, entries| index in level.count
         {
-            if file.isDirectory()
+            try checkCancellation()
+            entries[index] = try Directory.enumerate(level[index].path, {skipAttributes: .Hidden | .ReparsePoint})
+            entries[index].sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
+        }
+
+        let end = tree.count
+        for ref files, index in found
+        {
+            for ref file in files
             {
-                pending.add(file.fullName)
-            }
-            else if Path.hasExtension(file.fullName, ".uasset")
-            {
-                result.add(file.fullName)
+                if file.isDirectory()
+                {
+                    tree[first + index].folders.add(tree.count)
+                    tree.add({path: #move file.fullName})
+                }
+                else if Path.hasExtension(file.fullName, ".uasset")
+                {
+                    tree[first + index].files.add(#move file.fullName)
+                }
             }
         }
+
+        first = end
+    }
+
+    // The files of a folder come first, then its subfolders from the last to the first.
+    var result:  Array!{String}
+    var pending: Array!{u64}
+    pending.add(0)
+    while not pending.isEmpty()
+    {
+        let current = ref tree[pending.popBack()]
+        for ref file in current.files
+        {
+            result.add(#move file)
+        }
+
+        pending.add(current.folders.toSlice())
     }
 
     return #move result

@@ -135,13 +135,13 @@ private impl ImageWriter
         .beginSection(".text", .Code | .Execute | .Read)
         .text       = .address()
         .textOffset = .bytes.count
-        .copy(code.text.storage(), code.text.count)
+        .append(code.text.toSlice())
         .endSection()
 
         .beginSection(".rdata", .Data | .Read)
         .writeSlots()
         .constants = .address()
-        .copy(code.constants.storage(), code.constants.count * 8)
+        .append(Slice.asBytes(code.constants.toSlice()))
         .writeImports()
         if program.output == .SharedLibrary
         {
@@ -156,7 +156,7 @@ private impl ImageWriter
         let table = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
         .align(4)
         let infos = .address()
-        .copy(table.bytes.storage(), table.bytes.count)
+        .append(table.bytes.toSlice())
         .endSection()
         if let linked = program.linked
         {
@@ -180,7 +180,7 @@ private impl ImageWriter
             .beginSection(".rsrc", .Data | .Read)
             let start     = .address()
             let resources = buildResources(unwrap program.resources, start)
-            .copy(resources.storage(), resources.count)
+            .append(resources.toSlice())
             .setDirectory(.Resources, start, resources.count)
             .endSection()
         }
@@ -316,7 +316,7 @@ private impl ImageWriter
             table[places[i]] = name
         }
 
-        .copy(table.storage(), table.count * 8)
+        .append(Slice.asBytes(table.toSlice()))
         let slots = .sections.back().offset + .slots - .sections.back().address
         Memory.copy(.bytes.storage() + slots, table.storage(), table.count * 8)
 
@@ -462,7 +462,7 @@ private impl ImageWriter
         .linked[index]      = .address()
         .linkedPlace[index] = .bytes.count
         .linkedIndex[index] = cast(u16, .sections.count)
-        .copy(bytes.storage(), bytes.count)
+        .append(bytes.toSlice())
         .endSection()
         if part == .Constants and linked.threads != NoValue
         {
@@ -532,7 +532,7 @@ private impl ImageWriter
             let bytes = ref linked.parts[part]
             .linked[part]      = .address()
             .linkedPlace[part] = .bytes.count
-            .copy(bytes.storage(), bytes.count)
+            .append(bytes.toSlice())
         }
 
         .setDirectory(.Exceptions, start, .address() - start)
@@ -610,7 +610,7 @@ private impl ImageWriter
             .zeros((0 - #wrap constant) & (PageSize - 1))
             .data       = .address()
             .dataOffset = .bytes.count
-            .copy(data.storage(), constant)
+            .append(data.toSlice()[until constant])
             .endSection()
         }
 
@@ -624,7 +624,7 @@ private impl ImageWriter
                 .dataOffset = .bytes.count
             }
 
-            .copy(data.storage() + constant, filled - constant)
+            .append(data.toSlice()[constant until filled])
             .endSection(data.count - filled)
         }
     }

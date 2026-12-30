@@ -27,7 +27,6 @@ private const NoDeformationPayload = Swag.U32.Max
 internal struct SlotRecord
 {
     transform:      Matrix4x4
-    normalMatrix:   Matrix4x4
     box:            WorldBox
     localBox:       WorldBox
     slot:           u32
@@ -139,7 +138,7 @@ internal impl WorldChanges
     #[Swag.Inline]
     func readSlot(source: *const RenderWorld, slot: u32)->SlotRecord
     {
-        return SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
+        return SlotRecord{transform: source.transforms[slot], box: source.boxes[slot],
                           localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
                           deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                           jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
@@ -431,7 +430,6 @@ internal impl RenderWorld
         }
 
         resizeColumn(ref .transforms, count, writeNewSlots)
-        resizeColumn(ref .normalMatrices, count, writeNewSlots)
         resizeColumn(ref .boxes, count, writeNewSlots)
         .mirrored.resize(count)
         .singular.resize(count)
@@ -462,7 +460,6 @@ internal impl RenderWorld
         Swag.assert(slot < .meshes.count)
 
         .transforms[slot]     = record.transform
-        .normalMatrices[slot] = record.normalMatrix
         .boxes[slot]          = record.box
         .localBoxes[slot]     = record.localBox
         .meshes[slot]         = record.mesh

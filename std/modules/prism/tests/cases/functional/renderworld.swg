@@ -88,7 +88,7 @@ func frontPlanes()->CullPlanes
     requireVector(world.transform(child).transformPoint({1, 0, 0}), {1, 0, 0})
     requireVector(world.transform(other).transformPoint({0, 0, 0}), {0, 3, 0})
     Swag.require(world.mirrored[child.slot] and not world.mirrored[other.slot])
-    requireVector(world.normalMatrices[child.slot].transformDirection({1, 0, 0}), {-1, 0, 0})
+    requireVector(world.normalMatrix(child.slot).transformDirection({1, 0, 0}), {-1, 0, 0})
 
     let bounds = world.bounds()
     requireVector(bounds.min, scene.bounds().min)

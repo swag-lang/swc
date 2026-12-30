@@ -12,6 +12,9 @@ using Core, Core.Math
 // the slots whose previous transform may have changed: those the world changed since the last
 // update, and those it changed between the two updates before, whose previous transform has
 // since become the one they took then.
+//
+// The instances of a still world never move: the view keeps no table, whose descriptor is then
+// zero, and the shaders read the transform of the draw table instead.
 struct PreviousTransformTable
 {
     buffer:  ElementArray          // Previous transform of each slot.
@@ -38,6 +41,18 @@ impl PreviousTransformTable
         let count = world.slotCount()
         if not count
         {
+            return
+        }
+
+        if world.still
+        {
+            if .models.count
+            {
+                .release(device)
+                .models.free()
+                .recent.free()
+            }
+
             return
         }
 

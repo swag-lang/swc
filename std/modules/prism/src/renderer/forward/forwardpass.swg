@@ -128,7 +128,7 @@ impl Shading.DrawConstants
         .model       = model
         .deformation = deformation
         .wind        = wind
-        let normals = columnsOf(world.normalMatrices[slot])
+        let normals = columnsOf(world.normalMatrix(slot))
         .normals      = [normals[0], normals[1], normals[2]]
         .normals[0].w = world.singular[slot] ? 0 : 1
         .normals[1].w = world.mirrored[slot] ? -1 : 1

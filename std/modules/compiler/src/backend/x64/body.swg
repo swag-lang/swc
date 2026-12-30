@@ -290,6 +290,7 @@ struct Body
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
         blockAt:    Array!{u32}
+        current:    u32             // Block being optimized
         first:      u32             // First instruction of the block being optimized
         depth:      u32             // Number of loops around it
         tests:      Array!{u32}     // Tests of truth values, for [[repeatCompares]]
@@ -947,8 +948,23 @@ private impl Body
             {
                 if target <= i and target >= latest
                 {
+                    // A cold check can rejoin a loop just after its first test.
+                    // Another alignment there would insert padding in every turn.
+                    var rejoins = false
+                    if last.op == .Branch and target > latest and target <= .blocks[latest].loopEnd and .blocks[latest].isAligned
+                    {
+                        let test = .insts[.blocks[target - 1].end - 1]
+                        if test.op == .Branch and (test.a == target or test.b == target)
+                        {
+                            let side  = test.a == target ? test.b : test.a
+                            let other = .blocks[last.a == target ? last.b : last.a]
+                            rejoins = side > .blocks[latest].loopEnd and side <= i and
+                                      other.end > other.first and .insts[other.end - 1].op == .Trap
+                        }
+                    }
+
                     .blocks[target].isLoop    = true
-                    .blocks[target].isAligned = not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
+                    .blocks[target].isAligned = not rejoins and not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
                     .blocks[target].isShort   = .countWritten(target, cast(u32, i)) <= ShortLoop
                     .blocks[target].loopEnd   = cast(u32, i)
                     latest = target
@@ -1167,8 +1183,9 @@ private impl Body
     mtd optimizeBlock(index: u32)
     {
         let block = .blocks[index]
-        .first = block.first
-        .depth = block.depth
+        .current = index
+        .first   = block.first
+        .depth   = block.depth
         for i in block.first until block.end
         {
             let inst = ref .insts[i]
@@ -2004,6 +2021,50 @@ private impl Body
         }
     }
 
+    // A single load or store can use the loop index after a short branch rejoins.
+    // The last definition rules out a write in the intervening blocks.
+    // Every incoming edge after the address must be a forward edge from this region.
+    mtd holdsIndex(index, since: u32)->bool
+    {
+        if since > .first or .values[index].lastDef >= since
+        {
+            return false
+        }
+
+        const MaxBlocks = 6
+
+        var incoming, forward: u32
+        var i = .current
+        for _ in MaxBlocks
+        {
+            if not i
+            {
+                return false
+            }
+
+            incoming += .blocks[i].predecessors
+            i        -= 1
+            let block = .blocks[i]
+            let last  = ref .insts[block.end - 1]
+            if (last.op == .Jump or last.op == .Branch) and last.a > i and last.a <= .current
+            {
+                forward += 1
+            }
+
+            if last.op == .Branch and last.b > i and last.b <= .current
+            {
+                forward += 1
+            }
+
+            if since > block.first
+            {
+                return incoming == forward and incoming > .current - i
+            }
+        }
+
+        return false
+    }
+
     mtd flattenBase(address: *Address, isMemory: bool)->bool
     {
         if address.kind != .Value
@@ -2026,7 +2087,16 @@ private impl Body
             let inner    = .addresses[def.c]
             let disp     = address.disp + inner.disp
             let hasIndex = inner.index != NoValue
-            if not fits32(disp) or not .isAddressStable(def.c, since)
+            if not fits32(disp) or
+               not .isAddressStable(def.c, since) and
+               not (isMemory and
+                    .isFixed and
+                    .depth and
+                    uses == 1 and
+                    hasIndex and
+                    inner.kind == .Data and
+                    .values[inner.index].defs > 1 and
+                    .holdsIndex(inner.index, since))
             {
                 return false
             }

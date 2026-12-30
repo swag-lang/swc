@@ -2904,6 +2904,7 @@ private impl Vectorizer
             count = .extend(count, false)
         }
 
+        var lastTurn = count
         if .isInclusive
         {
             count = .binary(.Add, .I64, count, constant(.I64, 1))
@@ -2958,11 +2959,47 @@ private impl Vectorizer
             }
         }
 
+        // A decreasing index makes count - 1 moves before the last
+        // access. With an inclusive limit the difference already gives it.
+        var hasLastTurn = .isInclusive
         for guard in .guards
         {
-            let from  = .extend(.startOf(guard.source), guard.isSigned)
+            // A signed countdown to a nonnegative limit stays
+            // nonnegative on every access before it decrements.
+            if .isRanged and
+               .isSigned and
+               .isDown and
+               not .shift and
+               guard.step == -1 and
+               guard.source == .counter and
+               not guard.isSigned and
+               low.kind == .Constant and
+               low.bits <= 0x7FFF_FFFF
+            {
+                continue
+            }
+
+            if guard.step < 0 and not hasLastTurn
+            {
+                lastTurn    = .binary(.Sub, .I64, count, constant(.I64, 1))
+                hasLastTurn = true
+            }
+
+            let from = .extend(.startOf(guard.source), guard.isSigned)
+            if guard.step == -1 and not guard.isSigned
+            {
+                // Starting at u32(from), we can take at most from
+                // steps back without crossing zero.
+                if not .require(.LeU, .I64, lastTurn, from)
+                {
+                    return false
+                }
+
+                continue
+            }
+
             let step  = constant(.I64, cast #bit(u64, guard.step))
-            let moves = guard.step < 0 ? .binary(.Sub, .I64, count, constant(.I64, 1)) : count
+            let moves = guard.step < 0 ? lastTurn : count
             let last  = .binary(.Add, .I64, from, .binary(.Mul, .I64, moves, step))
             let edge  = guard.step < 0 ? (guard.isSigned ? -0x8000_0000_s64 : 0) : guard.isSigned ? 0x8000_0000_s64 : 0x1_0000_0000
             let bound = constant(.I64, cast #bit(u64, edge))
@@ -3440,8 +3477,14 @@ private impl Vectorizer
                     : .compute(.Truncate, .I32, .valueOf(rounds, .I64), NoValue)
         }
 
-        let grown = .binary(.Mul, type, steps, constant(type, cast #bit(u64, fact.step)))
         .body().values[value].defs += 1
+        if fact.step == -1 and steps.kind != .Constant
+        {
+            .emit(Inst{op: .Sub, type: type, dst: value, a: value, b: .valueOf(steps, type), c: NoValue})
+            return
+        }
+
+        let grown = .binary(.Mul, type, steps, constant(type, cast #bit(u64, fact.step)))
         if fact.start.kind == .Constant and grown.kind == .Constant
         {
             let end = constant(type, fact.start.bits + #wrap grown.bits)

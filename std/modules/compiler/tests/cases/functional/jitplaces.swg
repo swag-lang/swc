@@ -850,3 +850,63 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
         Swag.require(checkModule(ref module))
     }
 }
+
+// A load after two paths meet can use the loop index only if neither path changed it.
+#test
+{
+    for changes in [false, true]
+    {
+        var module: IrModule
+        module.data.resize(128)
+        for i in 64
+        {
+            module.data[i + 16] = cast(u8, i + 1)
+        }
+
+        var b     = IrWriter.start(ref module, "read", .I64, [.I64, .I64, .I64, .I64])
+        let first = b.op(.GlobalAddress, .I64, imm: 16)
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let loop  = b.addBlock()
+        let side  = b.addBlock()
+        let join  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(index, zero)
+        b.copy(total, zero)
+        b.jump(loop)
+        b.begin(loop)
+        let address = b.op(.Add, .I64, first, index)
+        b.branch(b.op(.Eq, .I64, b.op(.And, .I64, index, one), zero), side, join)
+        b.begin(side)
+        if changes
+        {
+            b.copy(index, b.op(.Add, .I64, index, one))
+        }
+        else
+        {
+            b.copy(total, b.op(.Add, .I64, total, one))
+        }
+
+        b.jump(join)
+        b.begin(join)
+        let byte = b.op(.Load, .I8, address)
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, byte)))
+        b.copy(index, b.op(.Add, .I64, index, one))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 32)), loop, done)
+        b.begin(done)
+        b.ret(total)
+        Swag.require(checkModule(ref module))
+        var body: X64.Body
+        body.isFixed = true
+        body.build(ref module, 0)
+        var indexed = false
+        for inst in body.insts where inst.op == .Load
+        {
+            indexed = indexed or body.addresses[inst.c].index != NoValue
+        }
+
+        Swag.require(indexed != changes, Format.toString("changed %", changes).toString())
+    }
+}

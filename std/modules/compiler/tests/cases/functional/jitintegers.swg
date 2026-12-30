@@ -239,3 +239,35 @@ func buildCompare(b: *IrBuilder, op: IrOp, type: IrType, form: u32, constant: ma
         }
     }
 }
+
+// The byte that chooses between zero and one can hold any nonzero
+// value. Both orders must yield a single bit, even for wide results.
+#test
+{
+    var b: IrBuilder
+    for type in Types
+    {
+        for inverted in [false, true]
+        {
+            discard b.begin("pick", type, [.I8])
+            let yes = b.constant(type, inverted ? 0 : 1)
+            let no  = b.constant(type, inverted ? 1 : 0)
+            b.ret(type, b.emit(.Select, type, type, yes, no, 0))
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for type, i in Types
+        {
+            let at = cast(u32, i) * 2
+            for x in 256_u64
+            {
+                let input = soil(.I8, x)
+                Swag.require(clip(type, variant.call(at, input, 0, 0, 0)) == (x ? 1_u64 : 0))
+                Swag.require(clip(type, variant.call(at + 1, input, 0, 0, 0)) == (x ? 0_u64 : 1))
+            }
+        }
+    }
+}

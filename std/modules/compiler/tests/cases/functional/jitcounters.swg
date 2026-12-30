@@ -258,3 +258,64 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
 
     Swag.require(into[64] == 0)
 }
+
+// Two addresses of a decreasing index use the same last iteration. The scalar
+// tail must resume at the next lower element, also for overlapping
+// buffers that require the whole loop to stay scalar.
+#test
+{
+    for inclusive in [false, true]
+    {
+        for fixedLimit in [false, true]
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "down", .I64, [.I64, .I64, .I64])
+            let index = b.value(.I32)
+            let one   = b.integer(.I32, 1)
+            let step  = b.integer(.I32, -1)
+            let width = b.integer(.I64, 4)
+            b.copy(index, b.op(.Truncate, .I32, 2))
+            let limit = fixedLimit ? one : b.op(.And, .I32, b.op(.Truncate, .I32, 2), one)
+            let loop  = b.addBlock()
+            let done  = b.addBlock()
+            b.jump(loop)
+            b.begin(loop)
+            let from = b.op(.Mul, .I64, b.op(.ExtendU, .I64, index), width)
+            let into = b.op(.Mul, .I64, b.op(.ExtendU, .I64, index), width)
+            let x    = b.op(.Load, .I32, b.op(.Add, .I64, 0, from))
+            b.store(.I32, b.op(.Add, .I64, 1, into), b.op(.Add, .I32, x, one))
+            b.copy(index, b.op(.Add, .I32, index, step))
+            b.branch(b.op(inclusive ? .LeS : .LtS, .I32, limit, index), loop, done)
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, index))
+            Swag.require(verifyModule(ref module).isValid())
+            var body: X64.Body
+            body.build(ref module, 0)
+            Swag.require(body.vectorLoops.count == 1)
+            let program = expect JitProgram.compile(ref module)
+            for count in 2_u64 until Count
+            {
+                for offset in [0_u64, 1, 5, 24, 80]
+                {
+                    var bytes, wanted: [160]u32
+                    for i in 160
+                    {
+                        bytes[i]  = cast #wrap (u32, i * 0x9E37_79B9)
+                        wanted[i] = bytes[i]
+                    }
+
+                    let last   = cast(Loop, program.address(0))(ref bytes[offset], ref bytes[0], count)
+                    var cursor = count + 1
+                    let stop   = (fixedLimit ? 1_u64 : count & 1) + (inclusive ? 0_u64 : 1)
+                    while cursor > stop
+                    {
+                        cursor         -= 1
+                        wanted[cursor] = wanted[offset + cursor] + #wrap 1
+                    }
+
+                    Swag.require(last == ((stop - #wrap 1) & 0xFFFF_FFFF) and bytes == wanted, Format.toString("count % offset %", count, offset).toString())
+                }
+            }
+        }
+    }
+}

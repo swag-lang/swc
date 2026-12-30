@@ -136,6 +136,11 @@ private impl Vectorizer
             return a
         }
 
+        if op == .Mul and imm == -1
+        {
+            return .compute(.Neg, type, .valueOf(a, type), NoValue)
+        }
+
         if op == .Mul and imm > 0 and Math.isPowerOf2(b.bits)
         {
             return .compute(.Shl, type, .valueOf(a, type), NoValue, Math.trailingZeros(b.bits))

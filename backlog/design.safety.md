@@ -932,7 +932,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 64 of 171 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 491 of 569 | 353 of 415 |
+  | `compiler` | 490 of 569 | 353 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -976,6 +976,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   allocate or clear their backing arrays declare those effects. A rebuilt compiler passes
   the 472-source corpus in Release and Release Safe. The mark table fixture also passes
   natively in Release Safe and in Windows semantic analysis.
+- Evidence: test selection in the compiler is strict. It builds the listing in a scoped string
+  before appending it to the caller's buffer, so filtering keeps the source entries live. The
+  existing listing, selection and audit tests pass in both native Linux configurations.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

@@ -16,7 +16,11 @@ interface IPageSource
     mtd pageSize(index: u64)->Math.Point fail
         where ends any Pdf.Reader.parser
 
-    // Rasterizes the given page region in points at `scale` output pixels per point. Long operations
+    // Rasterizes the page region at `scale` pixels per point.
+    //
+    // The region is in points. Rendering can wait for page data. Long operations
     // should yield to cancellation when [[Swag.isCancelled]] reports it.
     mtd renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
+        where ends any Pdf.Reader.parser
+        where waits
 }

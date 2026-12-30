@@ -65,11 +65,11 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         {
             mtd const first(other: *Node)->*const Node where result from me or other { discard other
                 return unwrap .node }
-            mtd clear() where ends .items where ends any Bag.items where ends any Pool.bag.items where ends any Node where ends tls { .count = 0 }
+            mtd clear() where ends .items where ends any Bag.items, Pool.bag.items, Node where ends tls { .count = 0 }
             mtd keep(value: *Node) where .node keeps value where locks Cache where holds me.count { .node = value }
         }
         interface Shape { mtd const name()->string where result from me }
-        func reset(pool: *Pool) where ends Kept.bag.items where ends pool.node { pool.node = null }
+        func reset(pool: *Pool) where ends Kept.bag.items, pool.node { pool.node = null }
         func movePool(goal, other: *Pool) where ends goal.bag where goal.bag.items apart from other { goal.node = other.node }
         func none(a: string)->string where result from nothing { discard a
             return "x" }

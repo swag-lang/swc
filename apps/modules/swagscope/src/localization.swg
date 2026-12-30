@@ -568,6 +568,12 @@ struct AppStrings
     lens_FileIndexDenied:          string = "NTFS access denied on %"
     help_RestartForIndex:          string = "Reopen this session with access to the NTFS file index"
     ui_IndexRestartFailed:         string = "Could not restart Swag Scope as administrator"
+    lens_ClearDriverCache:         string = "Clear Graphics Cache"
+    help_ClearDriverCache:         string = "Clear the saved graphics data that slows the opening, at the next launch"
+    ui_SlowDriverCache:            string = "The graphics cache slowed the start"     // Toast after a slow start; the size of the cache follows.
+    ui_ClearDriverCache:           string = "Clear"     // Button of that toast.
+    ui_DriverCacheScheduled:       string = "The graphics cache will be cleared at the next launch"
+    ui_DriverCacheFailed:          string = "Could not prepare the clearing of the graphics cache"
     lens_LoadingIndex:             string = "Loading the file index…"
     lens_NoIndexedMatches:         string = "No indexed files match"
     lens_NoFileIndex:              string = "No file index available"

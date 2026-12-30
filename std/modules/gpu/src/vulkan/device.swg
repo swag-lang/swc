@@ -455,6 +455,7 @@ struct VulkanDevice
     pipelineCache:     VkPipelineCache
     pipelineStore:     maybe IPipelineStore
     pipelineCacheKey:  PipelineCacheKey
+    driverCache:       DriverShaderCache     // The cache of the driver that slowed the opening.
     pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
@@ -820,6 +821,9 @@ impl VulkanDevice
         return result
     }
 
+    // Returns the shader cache of the driver that slowed the opening of this device, or an invalid value.
+    mtd const slowDriverCache()->DriverShaderCache => .driverCache
+
     // Waits for the device, then releases every resource, the device and the instance.
     func close(device: *VulkanDevice)
         where ends device
@@ -1071,6 +1075,7 @@ internal impl VulkanDevice
         }
 
         stageStart = profile?.startup("Query Vulkan instance capabilities", stageStart) orelse 0
+        let probe  = DriverCacheProbe.start()
         let status = globalTable.vkCreateInstance(ref info, null, ref .instance)
         if status == .VK_ERROR_INCOMPATIBLE_DRIVER
         {
@@ -1078,6 +1083,7 @@ internal impl VulkanDevice
         }
 
         try check(status, "vkCreateInstance")
+        .driverCache = probe.finish()
         stageStart = profile?.startup("Call vkCreateInstance", stageStart) orelse 0
         .vki       = try .loader.loadInstance(.instance)
         if .options.validation

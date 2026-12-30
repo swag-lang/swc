@@ -617,3 +617,40 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         requireSame(2412, ref source, ref module)
     }
 }
+
+// An unsigned union covers both inputs. In signed order, setting the sign
+// bit can break the comparison. XOR can clear bits in either order.
+#test
+{
+    for op in [IrOp.Or, .Xor]
+    {
+        for signed in [false, true]
+        {
+            for other in [false, true]
+            {
+                for swapped in [false, true]
+                {
+                    var source: IrModule
+                    var b      = IrWriter.start(ref source, "union", .I64, [.I64, .I64, .I64, .I64])
+                    let done   = b.addBlock()
+                    let bad    = b.addBlock()
+                    let value  = other ? b.op(.ShrU, .I64, 1, b.integer(.I64, 1)) : 1_u32
+                    let result = swapped ? b.op(op, .I64, value, 0) : b.op(op, .I64, 0, value)
+                    b.branch(b.op(signed ? .LtS : .LtU, .I64, result, 0), bad, done)
+                    b.begin(bad)
+                    b.trap(.Overflow)
+                    b.begin(done)
+                    b.ret(result)
+                    Swag.require(verifyModule(ref source).isValid())
+                    var module   = source
+                    let function = ref module.functions[0]
+                    var optimizer: Optimizer
+                    optimizer.graph.build(function)
+                    let safe = op == .Or and (not signed or other)
+                    Swag.require(optimizer.guards.run(function, ref optimizer.graph) == safe)
+                    requireSame(719, ref source, ref module)
+                }
+            }
+        }
+    }
+}

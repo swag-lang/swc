@@ -2511,6 +2511,14 @@ private impl GuardProver
             let limit = .tableBound(def, isSigned, isLeast, moment, MaxRange)
             return isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
 
+        case .Or where isLeast:
+            // Setting bits cannot lower an integer unless it changes its sign.
+            return (not isSigned or .isPositive(def.a, moment, depth)) and
+                   .proveOperand(question, def.b, isSigned, {}, moment, depth) or
+                   (not isSigned or .isPositive(def.b, moment, depth)) and
+                   .proveOperand(question, def.a, isSigned, {}, moment, depth) or
+                   .proveByRange(question, moment)
+
         case .Neg, .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
@@ -3404,7 +3412,7 @@ private impl GuardProver
 
             if isLeast
             {
-                return {}
+                return def.op == .Or ? nearest(first, second, true) : Wide{}
             }
 
             // Above the highest bit shared by the bounds, each set bit

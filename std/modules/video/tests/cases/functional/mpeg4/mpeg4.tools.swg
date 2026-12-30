@@ -197,9 +197,9 @@ const Mpeg4Cases = [
             let vector   = Mpeg4.Vector{cast(s32, position & 3) - 8, cast(s32, (position >> 2) & 3) + 4}
             var actual:  [16 * 16] u8
             var blended: [16 * 16] u8
-            Memory.set(blended.buffer, 90, blended.count)
-            Mpeg4.compensateQuarter!{Size, Rows, false}(actual.buffer, 16, ref reference, 5, 3, vector, rounding)
-            Mpeg4.compensateQuarter!{Size, Rows, true}(blended.buffer, 16, ref reference, 5, 3, vector, rounding)
+            Slice.fill(blended, 90_u8)
+            Mpeg4.compensateQuarter!{Size, Rows, false}(actual, 16, ref reference, 5, 3, vector, rounding)
+            Mpeg4.compensateQuarter!{Size, Rows, true}(blended, 16, ref reference, 5, 3, vector, rounding)
 
             // The rows first, one more than the block has, then the columns of what they give.
             var across: [17, 16] s32

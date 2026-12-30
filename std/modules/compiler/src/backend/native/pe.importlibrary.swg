@@ -54,8 +54,7 @@ private impl ArchiveWriter
         bytes.addLittleEndian(IsByName)
         for text in [symbol, .library]
         {
-            bytes.add(cast([..] const u8, text))
-            bytes.add(0_u8)
+            Native.addTerminated(ref bytes, text)
         }
 
         .members.add(#move bytes)
@@ -70,12 +69,8 @@ private impl ArchiveWriter
 
         .name("__IMPORT_DESCRIPTOR_", .stem())
         var name: Array!{u8}
-        name.add(cast([..] const u8, .library))
-        name.add(0_u8)
-        if name.count & 1
-        {
-            name.add(0_u8)
-        }
+        Native.addTerminated(ref name, .library)
+        Native.alignBytes(ref name, 2)
 
         var row: Array!{u8}
         row.resize(20)
@@ -188,8 +183,7 @@ private impl PartWriter
         {
             .symbols.addLittleEndian(0_u32)
             .symbols.addLittleEndian(cast(u32, .names.count + 4))
-            .names.add(cast([..] const u8, name))
-            .names.add(0_u8)
+            Native.addTerminated(ref .names, name)
         }
 
         .symbols.addLittleEndian(0_u32)

@@ -1598,14 +1598,7 @@ private func keyOf(library, symbol: string, ordinal: u32)->String
 // Returns the text at a place, which a zero ends.
 private func textAt(bytes: [..] const u8, offset: u64)->string
 {
-    if offset >= bytes.count
-    {
-        return ""
-    }
-
-    let rest = bytes[offset until bytes.count]
-    let end  = Utf8.indexOf(rest, 0_u8)
-    return cast(string, rest[until end == Swag.U64.Max ? rest.count : end])
+    return offset < bytes.count ? Native.terminatedText(bytes[offset until bytes.count]) : ""
 }
 
 // Returns the imports of an object that this compiler wrote.
@@ -1743,13 +1736,7 @@ private func readSections(object: *InputObject, table, count: u64) fail
             align: align ? 1_u64 << (align - 1) : DefaultAlign}
         if it.name.count > 1 and it.name[0] == '/'
         {
-            var place = 0_u64
-            for digit in cast([..] const u8, it.name) where digit >= '0' and digit <= '9'
-            {
-                place = place * 10 + (digit - '0')
-            }
-
-            it.name = textAt(bytes, object.names + place)
+            it.name = textAt(bytes, object.names + Native.numberIn(it.name))
         }
 
         if flags & LotsOfPlaces and

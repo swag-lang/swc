@@ -232,8 +232,7 @@ impl DebugWriter
         bytes.add(cast(u8, record))
         if name.count or not isNameless(record)
         {
-            bytes.add(cast([..] const u8, name))
-            bytes.add(0_u8)
+            Native.addTerminated(bytes, name)
         }
     }
 

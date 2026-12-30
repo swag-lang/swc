@@ -287,12 +287,6 @@ impl DebugWriter
         const Version  = 4_u16
         const Language = 0x000C_u16     // C99
 
-        func text(bytes: *Array!{u8}, value: string)
-        {
-            bytes.add(cast([..] const u8, value))
-            bytes.add(0_u8)
-        }
-
         let code  = ref .program.code
         let bytes = ref .result.info
         bytes.addLittleEndian(0_u32)
@@ -301,9 +295,9 @@ impl DebugWriter
         bytes.add(8_u8)
 
         bytes.add(1_u8)
-        text(bytes, "Swag compiler module")
+        Native.addTerminated(bytes, "Swag compiler module")
         bytes.addLittleEndian(Language)
-        text(bytes, .program.sources[0].file.path.toString())
+        Native.addTerminated(bytes, .program.sources[0].file.path.toString())
         .field(.Lines, 0)
         .field(.Code, 0)
         bytes.addLittleEndian(cast(u32, code.text.count))
@@ -323,7 +317,7 @@ impl DebugWriter
             }
 
             bytes.add(place.file ? 3_u8 : 2_u8)
-            text(bytes, .program.module.functions[i].name.toString())
+            Native.addTerminated(bytes, .program.module.functions[i].name.toString())
             .field(.Code, range.start)
             bytes.addLittleEndian(range.size)
             if place.file

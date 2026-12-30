@@ -894,12 +894,5 @@ private func readSymbols(object: *InputObject, section: *const InputSection) fai
 
 private func textAt(object: *const InputObject, names: *const InputSection, offset: u32)->string
 {
-    if offset >= names.size
-    {
-        return ""
-    }
-
-    let bytes = object.bytes[names.offset + offset until names.offset + names.size]
-    let end   = Utf8.indexOf(bytes, 0_u8)
-    return cast(string, bytes[until end == Swag.U64.Max ? bytes.count : end])
+    return offset < names.size ? Native.terminatedText(object.bytes[names.offset + offset until names.offset + names.size]) : ""
 }

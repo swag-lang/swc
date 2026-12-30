@@ -110,14 +110,6 @@ func pathOf(file: *const SourceFile)->String
     return path
 }
 
-private func align(bytes: *Array!{u8}, size: u64)
-{
-    while bytes.count & (size - 1)
-    {
-        bytes.add(0_u8)
-    }
-}
-
 // Returns the number of a name, as the tables of the file compute it.
 func hashOf(name: string)->u32
 {
@@ -406,7 +398,7 @@ private impl PdbWriter
         modules.addLittleEndian(0_u64)
         addText(ref modules, program.debugName)
         addText(ref modules, program.debugName)
-        align(ref modules, 4)
+        Native.alignBytes(ref modules, 4)
 
         var parts: Array!{u8}
         parts.addLittleEndian(ContribVersion)
@@ -447,7 +439,7 @@ private impl PdbWriter
             addText(ref files, path.toString())
         }
 
-        align(ref files, 4)
+        Native.alignBytes(ref files, 4)
 
         // An empty table of names, for a function of Visual Studio that this program does not use.
         var edits: Array!{u8}

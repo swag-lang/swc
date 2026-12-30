@@ -381,9 +381,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `Slice.equals` without a trusted block, and 6 of `blake3.swg` keep one: 3 read words as bytes and 3 copy to an address. In `core`,
   with every source strict, there are 113 `untrusted_operation` more, for 2,153. On messages of 20 to 120 bytes, a call
   of AES-CCM runs 48 instructions more (2.5%) and one of BLAKE3 14 (1.6%): the comparison of the counts and the bounds of each slice.
-- Hole: a function that takes a `[*] T` counts on its caller for its length, and nothing asks the caller to prove it
-  (`tests/strict/open/memory.given_count.swg`). The rule is decided: this call needs a trusted block. Its
-  cost, with every source strict, as functions to trust in addition to those that hold an untrusted operation already:
+- Evidence: a call to a `Swag.Trusted` function in a strict source needs trust when it takes
+  a block pointer. Taking its address also needs trust, including when a constant tries to
+  hold it. `tests/strict/memory/memory.given_count.swg` covers the direct call and both ways
+  of taking the address. The rule does not yet cover all legacy declarations or call types.
+  The estimate for the wider rule counts functions to trust in addition to those that already
+  hold an untrusted operation, with every source strict:
 
   | Module | Functions with one today | Calls that give a `[*] T` | Functions to trust in addition | Of these, for `Memory` only |
   |---|---|---|---|---|
@@ -393,7 +396,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `compiler` | 291 | 285 | 81 | 36 |
 
   `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` have it since 2026-12-26 (`memory.counted_bytes.swg`), under the rule of `Swag.memcpy`
-  for a constant. The other `[*] T` wait until `pixel` becomes strict. About 650 of the 873 calls of these five functions can take a slice as they
+  for a constant. Legacy declarations with block pointers still need an explicit safety boundary. About 650 of the 873 calls of these five functions can take a slice as they
   are, and 130 more when a parameter becomes one: an estimate from 24 calls read among the 515 that have a computed size. A `*void` asks nothing of the call, since most of them are handles: a function that counts bytes takes a
   `[*] void`. A `*T` becomes a `[*] T` by a written cast at 281 places: 116 in `core`, 114 in `pixel`, 24 in `gui`, 27 in the compiler.
 - Decision needed: what a view of one parameter shows is taken as perhaps the storage of another parameter that the function ends, so that
@@ -865,10 +868,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `made_after_list` moved to the normal corpus. Its positive case and both adverse
   variants pass on Linux and Windows in Release and Release Safe. The normal corpus passes
   471 sources and runs eight test bodies in both configurations on Linux.
-- Evidence: ten fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
+- Evidence: `given_count` moved to the normal corpus. The corpus passes 473 sources and
+  eight test bodies in both Linux configurations, and the 13 standard modules pass semantic
+  analysis for Linux and Windows. Pixel now supplies bounded SIMD views at the stroke calls.
+  The Windows printer backend reads the spooler strings at its native boundary before classifying
+  the port names in strict code.
+- Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
-  expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` one and
-  `given_count` one. `arena.later` and `pin.later` depend on the unfinished arena and pin rules.
+  expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.
+  `arena.later` and `pin.later` depend on the unfinished arena and pin rules.
 - Evidence: calling an opaque returned closure can end the owned content the factory
   received. The code search follows that closure through a field, another call argument and
   a nested capture. `memory.closure_returned_owner.swg` checks those effects, and preserves

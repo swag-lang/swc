@@ -277,8 +277,8 @@ internal impl ScanScratch
         return {true, low, high}
     }
 
-    #[Swag.Inline, Swag.Trusted("The callers give a row with a value for each column up to 'right', which is above 'left', which is not negative")]
-    func addCoverageSpan(coverage: [*] f32, left, right: f32)
+    #[Swag.Inline]
+    func addCoverageSpan(coverage: [..] f32, left, right: f32)
     {
         let start = cast(u64, Math.floor(left))
         let last  = cast(u64, Math.ceil(right)) - 1
@@ -293,8 +293,7 @@ internal impl ScanScratch
         let one    = Math.Simd.splat(1.0_f32)
         while last - column >= 4
         {
-            let pixels = coverage + column
-            Math.Simd.store(pixels, Math.Simd.load(pixels) + one)
+            Slice.storeAt(coverage, column, Slice.loadAt!{Math.Simd.F32x4}(coverage, column) + one)
             column += 4
         }
 
@@ -354,15 +353,15 @@ internal impl ScanScratch
 
         // For a sloped edge most of the bounding-box row has no crossings.
         // A texture mask still needs initialized zeros outside the covered interval.
-        let first = fullRow ? 0_u64 : cast(u64, Math.floor(low))
-        let end   = fullRow ? cast(u64, width) : cast(u64, Math.ceil(high))
-        let coverage = .coverage.storage()
+        let first    = fullRow ? 0_u64 : cast(u64, Math.floor(low))
+        let end      = fullRow ? cast(u64, width) : cast(u64, Math.ceil(high))
+        let coverage = .coverage.toSlice()[until cast(u64, width)]
         if first >= end
         {
-            return {coverage, 0, 0}
+            return {coverage.buffer, 0, 0}
         }
 
-        Memory.clear(coverage + first, (end - first) * #sizeof(f32))
+        Slice.clear(coverage[first until end])
         if evenOdd
         {
             // Every crossing is one directed edge, so either direction flips parity.
@@ -395,7 +394,7 @@ internal impl ScanScratch
                 }
             }
 
-            return {coverage, first, end}
+            return {coverage.buffer, first, end}
         }
 
         for ref line, index in samples
@@ -421,7 +420,7 @@ internal impl ScanScratch
             }
         }
 
-        return {coverage, first, end}
+        return {coverage.buffer, first, end}
     }
 }
 

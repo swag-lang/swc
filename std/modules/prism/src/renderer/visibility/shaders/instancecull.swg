@@ -20,7 +20,7 @@
 // A primitive whose bucket is `Seed` is cut on the GPU ([[CutSeed]]): each instance that the frustum keeps appends a seed, and raises
 // the dispatch that resolves the views of the cut to cover it. The cut then tests its clusters against the pyramid itself, so the
 // first phase seeds each instance of the frustum, and the second one none. The seeds of the gated views have the room that the frames
-// before asked for: an instance that finds none draws the finest resident classic level of its primitive.
+// before asked for. An instance that finds none selects a resident level by projected error.
 //
 // With the tree of [[Prism.InstanceTree]], each dispatch tests the children of the nodes that the one before kept, one workgroup for
 // each node, from the root to the leaves, whose children are the slots. The first dispatch has the root, once for each shadow view,
@@ -302,7 +302,9 @@ private impl InstanceCullPush
         }
     }
 
-    // Draws the finest resident classic level of a primitive for an instance that found no seed.
+    // A crowded seed buffer must not make distant instances draw near detail.
+    // Use the same projected error as the gated cluster traversal.
+    #[Swag.StrictFloat]
     mtd const appendClassic(slot, primitive, mirrored, view: u32)
     {
         let cut      = bufferAt!{u32}(.cutTable)
@@ -321,7 +323,31 @@ private impl InstanceCullPush
         let first  = gateWord + cast(u32, #sizeof(CutGate) / 4)
         var level  = gate.resident
         var offset = 0.0_f32
-        if view != 0
+        if view == 0 and frame.error > 0 and gate.extent[0] >= 0
+        {
+            let location = drawRecordLocation(.drawTable, slot)
+            let draws = bufferAt!{F32x4}(location.x)
+            var model: Columns4x4
+            for i in 4_u32
+            {
+                model[i] = draws[location.y * DrawRecordVectors + i]
+            }
+
+            let local = LodBox{[gate.center[0], gate.center[1], gate.center[2]], [gate.extent[0], gate.extent[1], gate.extent[2]]}
+            let box = placeBox(local, model)
+            let eye: F32x3 = [frame.lodEye[0], frame.lodEye[1], frame.lodEye[2]]
+            let forward: F32x4 = [frame.toClip[3], frame.toClip[7], frame.toClip[11], 0]
+            let depth = Swag.max(lodDistance(box.center - eye, box.extent, forward), 0.0001)
+            let pixels = frame.pixels * lodStretch(model[0].xyz, model[1].xyz, model[2].xyz) / depth
+            var candidate = gate.levels - 1
+            while candidate > level and recordAt!{CutLevel}(cut, first + candidate * LevelWords).error * pixels > frame.error
+            {
+                candidate -= 1
+            }
+
+            level = Swag.max(level, candidate)
+        }
+        else if view != 0
         {
             let shadow = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
             let location = drawRecordLocation(.drawTable, slot)

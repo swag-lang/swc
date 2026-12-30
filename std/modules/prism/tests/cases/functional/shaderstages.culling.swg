@@ -231,6 +231,10 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     frame.primitives = primitiveAt
     frame.buckets    = bucketAt
     frame.gatedSeeds = run.seeds
+    frame.pixels = 1
+    frame.error = 1
+    frame.lodEye = [0, 0, 1000]
+    frame.toClip[11] = -1
     func addWords!{T}(words: *Array!{u32}, value: T) => words.add(Swag.makeSlice(cast([*] const u32, cast(*const void, ref value)), #sizeof(T) / 4))
     addWords(ref cut, frame)
     for view in Views
@@ -346,6 +350,15 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     {
         let isInstanced = bucket >= CameraClassicBuckets + (Views - 1) * Levels
         classic += seeded[isInstanced ? drawsAt + bucket * DrawRoom * 7 + 1 : countsAt + bucket]
+    }
+
+    if not isShadow and classic
+    {
+        // With no camera seeds left, a distant instance still takes level two.
+        for bucket in CameraClassicBuckets where bucket % Levels != Levels - 1
+        {
+            Swag.require(seeded[countsAt + bucket] == 0)
+        }
     }
 
     if isShadow

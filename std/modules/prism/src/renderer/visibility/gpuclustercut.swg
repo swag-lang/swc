@@ -2678,7 +2678,7 @@ impl Renderer
     // instead of its clusters, the coarser of it and the finest resident one, when its wanted cut
     // draws more than two thirds of that level's indices or its run of buckets, or the pool of the
     // values of its views, has no room for its clusters (see `shaders/clustercut.swg`). An instance
-    // that finds no seed draws its finest resident level.
+    // that finds no seed chooses among resident levels by the same camera error.
     //
     // Each gate has a feedback ([[Shading.CutFeedback]]), read back after the wanted indices of the views. A bit of its masks for the
     // same level of two lights is conservative.

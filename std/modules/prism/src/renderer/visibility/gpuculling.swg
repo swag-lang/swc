@@ -348,7 +348,7 @@ struct GpuCulling
     // frame read back drew `classicCasters` seeded casters at their classic level,
     // `overflowCasters` of them for lack of room, and `classicCameras` of the camera's seeded
     // instances at their classic level, `overflowCameras` of them for lack of room;
-    // `overflowSeeds` instances found no seed and drew their finest resident classic level.
+    // `overflowSeeds` instances found no seed and selected a resident classic level.
     // `overflows` counts the frames read back that lacked room.
     casterRooms:     Array!{MeasuredRoom}
     casterPool:      MeasuredRoom

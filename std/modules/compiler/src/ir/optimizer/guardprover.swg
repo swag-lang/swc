@@ -359,6 +359,12 @@ impl GuardProver
                 return true
             }
 
+            if range.count >= 6 and function.blocks[first.b].count == 2 and
+               .checkedDifference(function, end - 5) and .testDifference(function, graph, end - 5, block)
+            {
+                return true
+            }
+
             return .checkedChoice(function, graph, end, first)
         }
 
@@ -487,6 +493,41 @@ impl GuardProver
         }
     }
 
+    // Recognizes a checked signed subtraction whose overflow calculation has no other use.
+    mtd checkedDifference(f: *IrFunction, start: u32)->bool
+    {
+        let sub   = f.code[start]
+        let left  = f.code[start + 1]
+        let right = f.code[start + 2]
+        let both  = f.code[start + 3]
+        let test  = f.code[start + 4]
+        let last  = f.code[start + 5]
+        if sub.op != .Sub or sub.type != .I32 or
+           left.op != .Xor or left.a != sub.a or left.b != sub.b or
+           right.op != .Xor or right.a != sub.a or right.b != sub.dst or
+           both.op != .And or both.a != left.dst or both.b != right.dst or
+           test.op != .LtS or test.type != .I32 or test.a != both.dst or
+           last.op != .Branch or last.dst != test.dst or
+           f.blocks[last.a].count != 1 or not isStop(f, last.a)
+        {
+            return false
+        }
+
+        let zero = .constantOf(.code[start + 4].b)
+        if not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        .countReads(f)
+        for value in [left.dst, right.dst, both.dst] where .indexReads[value] != 1 or .definitions!.isVariable[value]
+        {
+            return false
+        }
+
+        return not .definitions!.isVariable[sub.dst] and not .definitions.isVariable[test.dst]
+    }
+
     // For w - (x - k), use (w + k) - x when w is nonnegative and w + k fits.
     // If x - k is below the signed minimum, the new difference must overflow too.
     mtd combineDifferences(f: *IrFunction, graph: *FlowGraph, block, end: u32, first: IrInst)->bool
@@ -495,44 +536,19 @@ impl GuardProver
         let dec   = f.code[end - 2]
         let check = f.code[end - 1]
         let sub   = f.code[start]
-        let left  = f.code[start + 1]
-        let right = f.code[start + 2]
-        let both  = f.code[start + 3]
-        let test  = f.code[start + 4]
         let last  = f.code[start + 5]
         if graph.predecessorsOf(first.b).count != 1 or
-           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or
-           sub.op != .Sub or sub.type != .I32 or sub.b != dec.dst or
-           left.op != .Xor or left.a != sub.a or left.b != sub.b or
-           right.op != .Xor or right.a != sub.a or right.b != sub.dst or
-           both.op != .And or both.a != left.dst or both.b != right.dst or
-           test.op != .LtS or test.type != .I32 or test.a != both.dst or
-           last.op != .Branch or last.dst != test.dst or
+           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or sub.b != dec.dst or
            f.blocks[first.a].count != 1 or not isStop(f, first.a) or
-           f.blocks[last.a].count != 1 or not isStop(f, last.a)
+           not .checkedDifference(f, start)
         {
             return false
         }
 
         let step = .constantOf(.code[end - 2].b)
-        let zero = .constantOf(.code[start + 4].b)
-        if not step.isKnown or step.bits <= 0x8000_0000 or not zero.isKnown or zero.bits != 0
-        {
-            return false
-        }
-
-        .countReads(f)
-        for value in [check.dst, left.dst, right.dst, both.dst] where .indexReads[value] != 1
-        {
-            return false
-        }
-
-        for value in [dec.dst, check.dst, sub.dst, left.dst, right.dst, both.dst, test.dst] where .definitions!.isVariable[value]
-        {
-            return false
-        }
-
-        if .indexReads[dec.dst] != 3 or .longs[dec.dst].value != NoValue
+        if not step.isKnown or step.bits <= 0x8000_0000 or
+           .definitions!.isVariable[dec.dst] or .definitions!.isVariable[check.dst] or
+           .indexReads[check.dst] != 1 or .indexReads[dec.dst] != 3 or .longs[dec.dst].value != NoValue
         {
             return false
         }
@@ -562,35 +578,58 @@ impl GuardProver
         f.code.add(IrInst{op: .LtS, type: .I32, dst: check.dst, a: dec.a, b: low, position: check.position})
         f.code.add(IrInst{op: .Branch, dst: check.dst, a: first.a, b: last.a, position: first.position})
 
-        // The new left operand is nonnegative. Only a negative x can
-        // overflow, and then the wrapped result is always negative. If
-        // the next branch tests its sign, check x only on that edge.
-        let follow = f.blocks[last.b]
-        if follow.count == 2 and last.b == .code[start + 5].b and
-           graph.predecessorsOf(last.b).count == 1 and .indexReads[test.dst] == 1
-        {
-            let sign = f.code[follow.first]
-            let exit = f.code[follow.first + 1]
-            if sign.op == .LtS and sign.type == .I32 and sign.a == sub.dst and sign.b == test.b and
-               exit.op == .Branch and exit.dst == sign.dst and
-               not .definitions!.isVariable[sign.dst] and .indexReads[sign.dst] == 1
-            {
-                let negative = f.addBlock()
-                for at in start + 1 until start + 4
-                {
-                    f.code[at] = {op: .Nop, dst: NoValue}
-                }
+        discard .testDifference(f, graph, start)
+        return true
+    }
 
-                f.code[start + 4].a      = sub.dst
-                f.code[start + 5].a      = negative
-                f.code[follow.first]     = {op: .Nop, dst: NoValue}
-                f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
-                f.blocks[negative]       = {cast(u32, f.code.count), 2}
-                f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: dec.a, b: test.b, position: sign.position})
-                f.code.add(IrInst{op: .Branch, dst: sign.dst, a: cold, b: exit.a, position: exit.position})
+    // With a nonnegative left operand only a negative right operand can
+    // cause overflow. The wrapped result then has the sign bit set. If
+    // the next branch tests that bit, check for overflow only on that edge.
+    mtd testDifference(f: *IrFunction, graph: *FlowGraph, start: u32, block = NoValue)->bool
+    {
+        let sub    = f.code[start]
+        let test   = f.code[start + 4]
+        let last   = f.code[start + 5]
+        let follow = f.blocks[last.b]
+        if follow.count != 2 or last.b != .code[start + 5].b or
+           graph.predecessorsOf(last.b).count != 1 or .indexReads[test.dst] != 1
+        {
+            return false
+        }
+
+        let sign = f.code[follow.first]
+        let exit = f.code[follow.first + 1]
+        if sign.op != .LtS or sign.type != .I32 or sign.a != sub.dst or sign.b != test.b or
+           exit.op != .Branch or exit.dst != sign.dst or
+           .definitions!.isVariable[sign.dst] or .indexReads[sign.dst] != 1
+        {
+            return false
+        }
+
+        // A combined difference already has a nonnegative left operand.
+        if block != NoValue
+        {
+            .beginProof(MaxSteps)
+            let width = .rangeOf(.code[start].a, false, false, {block}, MaxRange)
+            if width.high != 0 or width.low > 0x7FFF_FFFF
+            {
+                return false
             }
         }
 
+        let negative = f.addBlock()
+        for at in start + 1 until start + 4
+        {
+            f.code[at] = {op: .Nop, dst: NoValue}
+        }
+
+        f.code[start + 4].a      = sub.dst
+        f.code[start + 5].a      = negative
+        f.code[follow.first]     = {op: .Nop, dst: NoValue}
+        f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
+        f.blocks[negative]       = {cast(u32, f.code.count), 2}
+        f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: sub.b, b: test.b, position: sign.position})
+        f.code.add(IrInst{op: .Branch, dst: sign.dst, a: last.a, b: exit.a, position: exit.position})
         return true
     }
 

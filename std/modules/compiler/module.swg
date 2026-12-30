@@ -20,6 +20,8 @@ if unit.diagnostics.hasErrors()
 ```
 */
 
+#global #[Swag.StrictSafety]
+
 #import("core")
 
 #run

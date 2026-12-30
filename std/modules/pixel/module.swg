@@ -63,6 +63,8 @@ extension selects the encoder when saving. Operations that can reject malformed
 data, fail to access a file, or fail in a backend use Swag's normal `fail` mechanism.
 */
 
+#global #[Swag.StrictSafety]
+
 #import("core")
 #import("truetype")
 #import("gpu")

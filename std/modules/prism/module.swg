@@ -269,6 +269,8 @@ report missing files, damaged packs and failed decodes through `fail` or through
 of their request; a damaged or foreign cooked result is a miss, never an error.
 */
 
+#global #[Swag.StrictSafety]
+
 #import("core")
 #import("gpu")
 #import("compiler")

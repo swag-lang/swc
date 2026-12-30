@@ -632,6 +632,48 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// Joining fields preserves the mask only if every input fits its share.
+// The high field is built a bit at a time and shifted after the last choice.
+#test
+{
+    for op in [IrOp.Or, .Xor]
+    {
+        for limit in [254_s64, 255]
+        {
+            for shift in [4_s64, 5]
+            {
+                var source: IrModule
+                var b      = IrWriter.start(ref source, "fields", .I64, [.I64, .I64, .I64, .I64])
+                let done   = b.addBlock()
+                let bad    = b.addBlock()
+                let zero   = b.integer(.I64, 0)
+                var high   = zero
+                for bit in [8_s64, 4, 2, 1]
+                {
+                    let mask = b.integer(.I64, bit)
+                    let test = b.op(.Ne, .I64, b.op(.And, .I64, 0, mask), zero)
+                    high = b.op(.Select, .I64, b.op(op, .I64, high, mask), high, test)
+                }
+
+                let low    = b.op(.And, .I64, 1, b.integer(.I64, 15))
+                let result = b.op(op, .I64, low, b.op(.Shl, .I64, high, b.integer(.I64, shift)))
+                b.branch(b.op(.LtU, .I64, b.integer(.I64, limit), result), bad, done)
+                b.begin(bad)
+                b.trap(.Overflow)
+                b.begin(done)
+                b.ret(result)
+                Swag.require(verifyModule(ref source).isValid())
+                var module   = source
+                let function = ref module.functions[0]
+                var optimizer: Optimizer
+                optimizer.graph.build(function)
+                Swag.require(optimizer.guards.run(function, ref optimizer.graph) == (limit == 255 and shift == 4))
+                requireSame(2413, ref source, ref module)
+            }
+        }
+    }
+}
+
 // An unsigned union covers both inputs. In signed order, setting the sign
 // bit can break the comparison. XOR can clear bits in either order.
 #test

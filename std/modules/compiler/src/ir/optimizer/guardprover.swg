@@ -2667,12 +2667,40 @@ private impl GuardProver
                    .proveOperand(question, def.a, isSigned, {}, moment, depth) or
                    .proveByRange(question, moment)
 
-        case .Neg, .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .Or, .Xor:
+            let mask = question.offset.low
+            return not isLeast and
+                   question.base == NoValue and
+                   question.offset.high == 0 and
+                   (mask & (mask + #wrap 1)) == 0 and
+                   .proveField(question, def.a, moment, depth) and
+                   .proveField(question, def.b, moment, depth) or
+                   .proveByRange(question, moment)
+
+        case .Neg, .Mul, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
         default:
             return false
         }
+    }
+
+    // Neither OR nor XOR can set a bit outside a mask of low bits if
+    // both fields fit. A shifted field has that many fewer bits available.
+    mtd proveField(question: Question, value: u32, moment: Moment, depth: u32)->bool
+    {
+        let def = .definitionOf(value)
+        if def and def.op == .Shl
+        {
+            let shift = .constantOf(def.b)
+            if shift.isKnown and shift.bits < sizeOf(def.type) * 8
+            {
+                let end = Wide{question.offset.low >> cast(u32, shift.bits), 0}
+                return .prove(Question{def.a, NoValue, false, false, false, end}, moment, depth - 1)
+            }
+        }
+
+        return .proveOperand(question, value, false, {}, moment, depth)
     }
 
     // Multiplication by a common unsigned factor preserves order if the larger product fits.

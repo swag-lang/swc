@@ -996,7 +996,5 @@ func lowerEntry(program: *Program, index: u32)
     }
 
     body.builder.leave(last)
-    body.builder.finish()
-    deref ref program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }

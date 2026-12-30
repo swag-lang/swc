@@ -1249,7 +1249,7 @@ impl Model
 }
 
 // Returns the columns that `text` takes when it starts at `column`.
-func textColumns(text: string, tabWidth: u32, column = 0_u32)->u32
+private func textColumns(text: string, tabWidth: u32, column = 0_u32)->u32
 {
     let width = Math.max(tabWidth, 1)
     var end   = column

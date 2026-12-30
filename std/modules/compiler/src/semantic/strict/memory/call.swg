@@ -6,7 +6,7 @@ using Core
 // What a call does to the places of its caller, as its signature says.
 
 // Tells where a callee keeps something, from the place that is said.
-enum KeptAt: u8
+private enum KeptAt: u8
 {
     Any        // Nothing says it
     Place      // In the place and what it owns
@@ -40,7 +40,7 @@ struct ShownPart
 }
 
 // Holds where an object starts in its region, and the type to read it by.
-struct ObjectStart
+private struct ObjectStart
 {
     first: u64
     type:  TypeId

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -183,6 +184,7 @@ impl DiagnosticList
 
     // Tells that the last message, a note, is in `file` rather than in the source of its error.
     mtd placeLast(file: *const SourceFile)
+        where ends .items
     {
         let item       = .items.backPtr()
         let text       = file.text()
@@ -216,12 +218,14 @@ impl DiagnosticList
 
     // Adds a place to the last message.
     mtd label(start, length: u32, text: string)
+        where ends .items
     {
         .items.backPtr().labels.add(DiagnosticLabel{start, length, text})
     }
 
     // Adds a place to the last message that is not a note.
     mtd labelError(start, length: u32, text: string)
+        where ends .items
     {
         for ref item in .items.toSlice().reversed() where item.severity != .Note
         {
@@ -232,6 +236,7 @@ impl DiagnosticList
 
     // Adds a change that corrects the last message: `text` replaces `length` bytes from its start.
     mtd edit(length: u32, text: string)
+        where ends .items
     {
         let item = .items.backPtr()
         item.edits.add(DiagnosticEdit{item.start, length, text})
@@ -246,6 +251,7 @@ impl DiagnosticList
 
     // Turns the last message, a note, into a place of the message before it.
     mtd foldLast()
+        where ends .items
     {
         let note = .items.popBack()
         .label(note.start, note.length, note.message)

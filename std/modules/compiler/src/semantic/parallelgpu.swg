@@ -276,9 +276,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
     let lane = floating ? TokenKind.TypeF32 : TokenKind.TypeU32
     for node in bindings
     {
-        if tree.kindOf(node) != .SingleVarDecl or
-           tree.node(node).flags != NodeFlag.VarLet or
-           tree.node(node).modifiers != 0
+        if not isPlainLet(tree, node)
         {
             return false
         }
@@ -1160,14 +1158,20 @@ private struct KernelValue
     literal: bool
 }
 
+// Returns whether a statement is one `let`, without anything else said of it.
+private func isPlainLet(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    return tree.kindOf(node) == .SingleVarDecl and
+           tree.node(node).flags == NodeFlag.VarLet and
+           tree.node(node).modifiers == 0
+}
+
 // Lower each initializer once, in source order, preserving its proven range alongside
 // its SSA value. A local may only reference earlier bindings from the same straight-line body.
 private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, target: NameId)->bool
 {
     let tree = body.tree()
-    if tree.kindOf(node) != .SingleVarDecl or
-       tree.node(node).flags != NodeFlag.VarLet or
-       tree.node(node).modifiers != 0
+    if not isPlainLet(tree, node)
     {
         discard refuseKernel(body, node, inputs.level != 0 ? "only simple 'let' bindings before the helper return"
                              : "only simple 'let' bindings before the final assignment")

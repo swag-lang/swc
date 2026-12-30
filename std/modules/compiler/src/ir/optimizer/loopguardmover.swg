@@ -914,9 +914,7 @@ private impl LoopGuardMover
 
         let address = code[defs.at[load.a]]
         if address.op != .Add or
-           defs.isVariable[address.a] or
-           defs.at[address.a] == NoValue or
-           not graph.dominates(defs.block[address.a], entry) or
+           not isKnownBefore(defs, graph, address.a, entry) or
            defs.at[address.b] == NoValue or
            defs.block[address.b] != header
         {
@@ -1079,9 +1077,7 @@ private impl LoopGuardMover
            not isNumber(f, defs, step.b, 1) or
            dest.op != .Add or
            dest.b != index.dst or
-           defs.isVariable[dest.a] or
-           defs.at[dest.a] == NoValue or
-           not graph.dominates(defs.block[dest.a], entry) or
+           not isKnownBefore(defs, graph, dest.a, entry) or
            end < 65 or
            end > Swag.U32.Max
         {
@@ -1244,9 +1240,7 @@ private impl LoopGuardMover
         let address = code[defs.at[load.a]]
         if address.op != .Add or
            address.type != .I64 or
-           defs.isVariable[address.a] or
-           defs.at[address.a] == NoValue or
-           not graph.dominates(defs.block[address.a], entry)
+           not isKnownBefore(defs, graph, address.a, entry)
         {
             return false
         }

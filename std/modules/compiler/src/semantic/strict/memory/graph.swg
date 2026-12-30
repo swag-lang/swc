@@ -232,7 +232,7 @@ const WholeSize = Swag.U64.Max
 const MaxWords = 1024_u32
 
 // Words of a region that a search reads one after the other.
-const FewWords = 12_u32
+private const FewWords = 12_u32
 
 // Stands for the offset of the word at the start of an outline, which shows nothing: the words of each region that has this
 // outline end with it.

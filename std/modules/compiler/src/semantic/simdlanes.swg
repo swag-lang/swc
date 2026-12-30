@@ -597,10 +597,10 @@ private func selectLanes(body: *Body, node: NodeId, list: [..] const u32, mask: 
 {
     let builder = ref body.builder
     let tests   = lanesOf(body, mask)
-    let yes     = evaluateValue(body, list[1])
-    if yes.isError() or not isVector(body.program, yes.type)
+    let yes     = requireVector(body, evaluateValue(body, list[1]), node)
+    if yes.isError()
     {
-        return yes.isError() ? yes : rejectArgument(body, yes, node)
+        return yes
     }
 
     let shape = shapeOf(body, yes.type)

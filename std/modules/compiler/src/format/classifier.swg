@@ -1276,7 +1276,7 @@ func isCloser(kind: TokenKind)->bool => kind == .SymRightParen or kind == .SymRi
 func isStorageModifier(kind: TokenKind)->bool => kind == .KwdLate or kind == .KwdTls or kind == .KwdGroupShared or kind == .KwdGlobal
 
 // Returns whether a token assigns its left operand.
-func isAssignOperator(kind: TokenKind)->bool
+private func isAssignOperator(kind: TokenKind)->bool
 {
     switch kind
     {

@@ -860,16 +860,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 30 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 62 of 396 | 76 of 327 |
+  | `core` | 62 of 396 | 77 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 73 of 161 | 29 of 168 |
+  | `gpu` | 72 of 160 | 27 of 168 |
   | `video` | 112 of 316 | 152 of 202 |
   | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 539 of 540 | 365 of 389 |
+  | `compiler` | 530 of 541 | 366 of 390 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1238,6 +1238,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
+- Evidence: on Windows, the full `gpu` test check reports two ended views after `createHeap` in
+  `cases/integration/vulkan/slots.swg`. The same diagnostics occur before and after the strict
+  soft GPU fixture migration. The two migrated files pass when checked with their module source
+  and test helpers.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

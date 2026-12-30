@@ -25,7 +25,7 @@ const StartSuffix = "#start"
 const StopSuffix  = "#stop"
 
 // Names the runtime function that finds the shared variables.
-const LinkerName = "Swag.__linkVariables"
+private const LinkerName = "Swag.__linkVariables"
 
 private struct LinkedSlot
 {

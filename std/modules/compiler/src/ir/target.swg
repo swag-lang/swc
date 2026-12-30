@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Names the machine that code is made for.

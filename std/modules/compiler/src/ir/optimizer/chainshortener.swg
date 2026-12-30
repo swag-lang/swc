@@ -274,6 +274,19 @@ private impl ChainShortener
         }
     }
 
+    // Returns whether the new code grows less than `before`. Otherwise, forgets the values after the first `count` ones.
+    mtd isSooner(function: *IrFunction, before, count: u64)->bool
+    {
+        .times.resize(function.values.count)
+        if .growthOf(function, .code.toSlice()) < before
+        {
+            return true
+        }
+
+        function.values.resize(count)
+        return false
+    }
+
     // Writes in `code` a shorter form of `block`. Returns false when there is none.
     mtd shorten(function: *IrFunction, block: IrBlock)->bool
     {
@@ -327,14 +340,7 @@ private impl ChainShortener
         }
 
         swap(ref .code, ref .added)
-        .times.resize(function.values.count)
-        if .growthOf(function, .code.toSlice()) < before
-        {
-            return true
-        }
-
-        function.values.resize(count)
-        return false
+        return .isSooner(function, before, count)
     }
 
     // The shift of h and the difference x - h can start together in h * (2^k - 1) + x.
@@ -426,13 +432,10 @@ private impl ChainShortener
             .code.add(IrInst{.Add, sum.type, no, choice.b, sum.b, sum.position})
             .code.add(IrInst{.Select, sum.type, sum.dst, yes, no, choice.position, imm: choice.imm})
             .code.add(function.code[at + 1 until block.first + block.count])
-            .times.resize(function.values.count)
-            if .growthOf(function, .code.toSlice()) < before
+            if .isSooner(function, before, count)
             {
                 return true
             }
-
-            function.values.resize(count)
         }
 
         return false

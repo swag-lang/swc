@@ -675,10 +675,10 @@ private func lowerSelect(call: *VectorCall)->Operand
 {
     // The type of the two others tells the one of the mask.
     let body = call.body
-    let yes  = evaluateValue(body, call.list[1])
-    if yes.isError() or not isVector(body.program, yes.type)
+    let yes  = requireVector(body, evaluateValue(body, call.list[1]), call.node)
+    if yes.isError()
     {
-        return yes.isError() ? yes : rejectArgument(body, yes, call.node)
+        return yes
     }
 
     let no     = call.argument(2, yes.type)

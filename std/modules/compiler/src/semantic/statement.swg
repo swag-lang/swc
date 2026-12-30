@@ -1073,7 +1073,9 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     }
 
     let inMemory = body.resultAddress != NoValue
-    let place    = Operand.place(type, body.resultAddress)
+    let target   = Operand.place(type, body.resultAddress)
+    let hasParts = inMemory and hasResultTemporaries(body)
+    let place    = hasParts ? body.addStorage(type) : target
     if inMemory and body.isAggregate(type)
     {
         body.destination       = place
@@ -1111,6 +1113,11 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 
         if not builder.isDead
         {
+            if hasParts and not value.isError()
+            {
+                discard give(body, target, own(body, place), valueNode)
+            }
+
             body.locate(node)
             builder.leave()
         }
@@ -1138,6 +1145,17 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         body.locate(node)
         builder.leave(result)
     }
+}
+
+// A return from an initializer must let its already built fields end before overwriting them.
+private func hasResultTemporaries(body: *const Body)->bool
+{
+    for ref item in body.defers where item.kind == .Temporary and not item.isCancelled and item.place.first == body.resultAddress
+    {
+        return true
+    }
+
+    return false
 }
 
 private func lowerDefer(body: *Body, node: NodeId)

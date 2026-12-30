@@ -8,10 +8,10 @@ using Core
 // in it stays as long as before. Once the function installs a context itself, the address shows that one, until it installs another.
 
 // Calls that install a context after which each one has no bit of its own in a set of [[Compiler.Semantic.MemoryChecker.installed]].
-const MaxInstalls = 63_u64
+private const MaxInstalls = 63_u64
 
 // The bit of a set for the context that the function was entered with.
-const EnteredContext = 1_u64
+private const EnteredContext = 1_u64
 
 impl MemoryChecker
 {

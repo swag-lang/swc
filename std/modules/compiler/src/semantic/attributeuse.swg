@@ -626,7 +626,7 @@ private func attributeArgument(body: *Body, node: NodeId, type: TypeId)->Operand
 }
 
 // Returns the declaration of the attribute that a type describes, or zero.
-func attributeOf(program: *const Program, type: TypeId)->SymbolId
+private func attributeOf(program: *const Program, type: TypeId)->SymbolId
 {
     let record = program.types.get(type)
     return record.flags & .Attribute ? record.strict : 0_u32

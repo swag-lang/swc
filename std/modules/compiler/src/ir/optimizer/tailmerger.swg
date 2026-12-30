@@ -492,8 +492,7 @@ private impl TailMerger
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 }
 

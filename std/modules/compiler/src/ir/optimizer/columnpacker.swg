@@ -551,8 +551,7 @@ private impl ColumnPacker
             old.copyBlock(function, ref .code, ref .blocks, i)
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Goes to the old loop when it can write what it reads, or makes few turns.

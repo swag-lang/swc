@@ -28,8 +28,8 @@ const NoLabel = Swag.U32.Max
 const CodeStart = Swag.U32.Max
 
 // Bit masks at the start of the constant pool, which `xorps` reads to negate a float.
-const NegateF32 = 0_s32
-const NegateF64 = 16_s32
+private const NegateF32 = 0_s32
+private const NegateF64 = 16_s32
 
 private struct BlockJump
 {
@@ -65,14 +65,14 @@ struct MoveList
 }
 
 // Describes the code of a short loop whose place counts.
-struct TightLoop
+private struct TightLoop
 {
     block: u32     // First block
     size:  u32     // Bytes of its code, guessed until it was written once
 }
 
 // Tells how much the code of a function uses a stack slot.
-struct SlotUse
+private struct SlotUse
 {
     slot:   u32
     size:   u32

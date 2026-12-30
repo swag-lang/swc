@@ -301,7 +301,7 @@ func guardRange(body: *Body, address, count: IrValue, unit: u64, node: NodeId)
 // Writes
 
 // Tells where the addresses of a function come from.
-struct AddressRoots
+private struct AddressRoots
 {
     roots: Array!{u32}     // For each value, the stack variable or the parameter that it is an address in, or one of the next ones
 }
@@ -685,8 +685,8 @@ private impl BorrowReview
                     continue
                 }
 
-                let last = code.code[block.first + block.count - 1]
-                for next in [last.op == .Jump or last.op == .Branch ? last.a : NoValue, last.op == .Branch ? last.b : NoValue]
+                let goals = successorsOf(ref code.code[block.first + block.count - 1])
+                for next in [goals.first, goals.second]
                 {
                     if next != NoValue and not after[next]
                     {

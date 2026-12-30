@@ -1675,6 +1675,20 @@ window samples the scene texture directly. Headless callers can request CPU read
     differed (about 30 meshes still absent versus 19). The guard stopped the
     repeat at 61 s with 652 MiB free. A previous transition still exceeded
     240 million triangles. Keep tracking CPU time and residency separately.
+  - Stop atlas invalidation when no nonpaged draw can be invalidated. On late
+    fixed samples shadow planning fell from 12.6 to 5.9 ms. Use missed target
+    intervals to adjust detail feedback and interactive texture admission.
+    Keep deterministic texture counts for fixed replay only. The Vulkan
+    prefetch cases verify zero detail reads ahead of the tails.
+  - A pending preview request supplied the old camera to the new scene. A
+    0.3 mm difference on its next request changed distance membership, kept
+    1,717,762 CPU draw records and allocated two temporal transform arrays.
+    Submit the replacement request before borrowed extraction. The full view
+    then stayed static with zero retained CPU draw records. The 65 s run
+    reached all 459 visible textures but still missed 25 meshes. After 54 s
+    median frame time was 95.5 ms, GPU 30 ms, both G-buffer phases together
+    10.4 ms and 13.5 million triangles. Peak private commit was 10.5 GiB.
+    Missing geometry and white surfaces still preclude visual acceptance.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

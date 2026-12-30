@@ -1395,6 +1395,13 @@ impl ModelView
     {
         if .borrowedView
         {
+            // Replace a pending preview request before the borrowed renderer extracts
+            // the new scene. Its camera determines distance membership on that first frame.
+            if .preparing and .sceneRequest == .requestedFrame and .inFlight
+            {
+                .requestFrame(ahead: true)
+            }
+
             discard catch .view!.drawBorrowedRequest() as error
             {
                 .inFlight  = false

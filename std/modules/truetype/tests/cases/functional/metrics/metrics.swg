@@ -74,3 +74,41 @@ private func giveTestAdvances(face: *Face)
     Swag.require(expect type1Face.getAdvanceWidth(0) == 50)
     Swag.require(expect type1Face.getAdvanceWidth(1) == 0)
 }
+
+// OS/2 can ask for its own line metrics. They also serve a face whose `hhea` states none.
+#test
+{
+    var bytes = loadFontBytes("arial-regular.ttf")
+    let os2   = cast(u64, readBigU32(ref bytes, parseTestTableRecord(ref bytes, TAG_OS2) + 8))
+    let hhea  = cast(u64, readBigU32(ref bytes, parseTestTableRecord(ref bytes, TAG_HHEA) + 8))
+    writeBigU16(ref bytes, os2, 4)
+    writeBigU16(ref bytes, os2 + 68, 1500)
+    writeBigU16(ref bytes, os2 + 70, cast #bit(u16, -500_s16))
+    writeBigU16(ref bytes, os2 + 72, 100)
+    writeBigU16(ref bytes, os2 + 74, 40_000)
+    writeBigU16(ref bytes, os2 + 76, 700)
+
+    func requireLine(bytes: [..] const u8, ascender, descender, height: s16)
+    {
+        let face = expect Face.load(bytes)
+        defer face.destroy()
+        Swag.require(face.ascender == ascender and face.descender == descender and face.height == height)
+    }
+
+    let selection = readBigU16(ref bytes, os2 + 62)
+    let ascender  = cast #bit(s16, readBigU16(ref bytes, hhea + 4))
+    let descender = cast #bit(s16, readBigU16(ref bytes, hhea + 6))
+    let lineGap   = cast #bit(s16, readBigU16(ref bytes, hhea + 8))
+    writeBigU16(ref bytes, os2 + 62, selection & ~0x80_u16)
+    requireLine(bytes.toSlice(), ascender, descender, ascender - descender + lineGap)
+    writeBigU16(ref bytes, os2 + 62, selection | 0x80_u16)
+    requireLine(bytes.toSlice(), 1500, -500, 2100)
+
+    writeBigU16(ref bytes, os2 + 62, selection & ~0x80_u16)
+    writeBigU32(ref bytes, hhea + 4, 0)
+    requireLine(bytes.toSlice(), 1500, -500, 2100)
+
+    writeBigU32(ref bytes, os2 + 68, 0)
+    writeBigU16(ref bytes, os2 + 72, 0)
+    requireLine(bytes.toSlice(), Swag.S16.Max, -700, Swag.S16.Max)
+}

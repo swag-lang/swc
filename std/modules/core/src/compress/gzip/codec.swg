@@ -268,7 +268,7 @@ private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
 {
     var trailer: [8] u8
     Math.writeLittleEndian!{u32}(trailer, 0, Hash.Crc32.compute(buffer))
-    Math.writeLittleEndian!{u32}(trailer, 4, cast(u32, buffer.count))
+    Math.writeLittleEndian!{u32}(trailer, 4, cast #wrap (u32, buffer.count))
     result.add(trailer)
 }
 

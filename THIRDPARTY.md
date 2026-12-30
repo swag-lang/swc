@@ -268,6 +268,13 @@ no source code, graphics, or fonts from that repository are redistributed.
 - `explosion.wav` and `laser.wav`: CC0-1.0, by SubspaceAudio, from
   <https://opengameart.org/content/512-sound-effects-8-bit-style>.
 
+## Adobe Glyph List
+
+- Licence: BSD-3-Clause
+- Copyright: Copyright 2002-2019 Adobe (http://www.adobe.com/).
+- Origin: <https://github.com/adobe-type-tools/agl-aglfn>
+- Used by: the characters that glyph names stand for in TrueType.
+
 ## Khronos Vulkan registry
 
 - Licence: Apache-2.0 OR MIT; used here under MIT.

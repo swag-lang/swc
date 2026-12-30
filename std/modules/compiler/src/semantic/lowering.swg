@@ -632,7 +632,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
 
 // Checks the sources of shaders as [[Compiler.lowerSources]] does, for options that leave out the analysis of the values.
 //
-// Without `parts`, the program of the caller does not hold the code that only a processor needs.
+// With [[Semantic.DeviceParts]], the program of the caller does not hold the code that only a processor needs.
 internal func lowerDevice(sources: [..] const LoweringSource, options: LoweringOptions, parts: maybe *const Semantic.ProgramParts)->LoweredProgram
 {
     Swag.assert(options.skipsValues and options.arch == .SpirV)
@@ -1031,8 +1031,8 @@ internal impl Lowering
 
         if not options.skipsValues
         {
-            let parts = unwrap program.parts
-            parts.report(program, options.workers)
+            let report = unwrap program.parts!.report
+            report(program, options.workers)
         }
 
         if program.library.contextUnit != 0

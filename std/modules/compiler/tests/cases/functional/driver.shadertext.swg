@@ -374,3 +374,27 @@ private struct ShaderWords
         last.version == Driver.ShaderVersion and last.hash == hash,
         Format.toString("the words of the shaders are not those of the version %: raise 'ShaderVersion' of 'driver/shadertext.swg', and add '{%, %}' to 'Versions'", last.version, last.version + 1, hash))
 }
+
+// A program that compiles shaders holds the runtime packed, and opens the same files.
+#test
+{
+    let plain  = Semantic.plainRuntime()
+    let packed = Semantic.packedRuntime()
+    Swag.require(packed.count == plain.count)
+    for i in plain.count
+    {
+        Swag.require(packed[i].count != 0 and packed[i] == plain[i])
+    }
+}
+
+// A shader that needs the runtime is refused in the same words as any other one.
+#test
+{
+    var text: Driver.ShaderText
+    text.load([{"a.swg", """
+#[Swag.Shader.Compute]
+func f() { Swag.getContext().flags = .Zero }
+"""}])
+    let failure = text.compile("f").failure
+    Swag.require(Utf8.startsWith(cast([..] const u8, failure.toString()), "a.swg:"), failure.toString())
+}

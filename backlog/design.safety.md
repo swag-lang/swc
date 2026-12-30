@@ -881,7 +881,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 52 | |
+  | `runtime` | 27 of 53 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 74 of 328 |
@@ -933,6 +933,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   return the terminator index, checked by the native numeric text tests. Decimal integer output
   now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
   supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
+  own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants

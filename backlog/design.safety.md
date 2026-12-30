@@ -854,7 +854,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `win32` | 0 of 26 | 0 of 9 | |
   | `core` | 62 of 396 | 79 of 326 | 1 |
   | `net` | 3 of 28 | 5 of 18 | |
-  | `truetype` | 0 of 39 | 4 of 30 | |
+  | `truetype` | 0 of 39 | 1 of 31 | |
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 138 of 481 | 1 |

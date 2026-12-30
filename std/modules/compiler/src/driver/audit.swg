@@ -3,6 +3,11 @@
 
 using Core
 
+private struct AuditFileCount
+{
+    files, strict: u32
+}
+
 // Counts what the sources of a module leave to trust, and what they already say for the strict safety rules.
 //
 // Only the syntax is read: a name decides for an attribute, and nothing is looked for in the imports.
@@ -16,6 +21,7 @@ struct SafetyAudit
     clauses:  u32     // Clauses of the signatures
     marked:   u32     // Fields with `Swag.Owns`, `Swag.View` or `Swag.Up`
     unmarked: u32     // Fields whose type is written as a pointer, without one of these
+    setup, production, tests: AuditFileCount
 }
 
 impl SafetyAudit
@@ -23,8 +29,9 @@ impl SafetyAudit
     // Writes a line for each trusted block of the sources and for each function that is dangerous to call, and adds everything to the counts.
     //
     // An allocator of a source that is not strict has a line too: nothing checks that it takes only locks above all the others.
-    mtd read(set: *SourceSet, writer: *RecordWriter)
+    mtd read(set: *SourceSet, writer: *RecordWriter, moduleDirectory: string)
     {
+        let testDirectory = Path.combine(moduleDirectory, "tests")
         var strict: Array!{bool}
         for ref unit, i in set.units
         {
@@ -36,6 +43,24 @@ impl SafetyAudit
 
             .files += 1
             let isStrict = hasFileStrictSafety(ref set.files[i], unit)
+            if moduleDirectory.count
+            {
+                // A module audit reads its setup first, including a setup supplied by --module-file.
+                let path  = set.files[i].path.toString()
+                var count = ref .production
+                if i == 0
+                {
+                    count = ref .setup
+                }
+                else if displayPath(testDirectory, path) != path
+                {
+                    count = ref .tests
+                }
+
+                count.files  += 1
+                count.strict += isStrict ? 1 : 0
+            }
+
             var allocators: Array!{NodeId}
             for ref node, number in unit.tree.nodes
             {
@@ -131,9 +156,19 @@ impl SafetyAudit
         }
     }
 
-    // Writes the line of the counts.
-    mtd const write(writer: *RecordWriter, elapsed: u64)
+    // Writes the audit summaries.
+    mtd const write(writer: *RecordWriter, elapsed: u64, isModule: bool)
     {
+        if isModule
+        {
+            writer.stage("audit files",
+                         .Ok,
+                         [Format.toString("setup %/% strict", .setup.strict, .setup.files),
+                          Format.toString("production %/% strict", .production.strict, .production.files),
+                          Format.toString("tests %/% strict", .tests.strict, .tests.files)],
+                         elapsed)
+        }
+
         writer.stage("audit",
                      .Ok,
                      [countText(.files, "file"),

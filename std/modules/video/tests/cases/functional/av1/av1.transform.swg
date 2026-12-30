@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Core.Math
@@ -40,7 +42,8 @@ func checkTransforms!{T}(probe: *Av1Probe, depth: u32)
 
             for turn in 10_u32
             {
-                probe.fill!{T}(samples.storage(), Stride * height, depth)
+                let picture = samples.toSlice()[until Stride * height]
+                probe.fill!{T}(picture.buffer, Stride * height, depth)
                 var columns = cast(u32, probe.between(1, cast(s32, codedWidth)))
                 var rows    = cast(u32, probe.between(1, cast(s32, codedHeight)))
 
@@ -69,8 +72,8 @@ func checkTransforms!{T}(probe: *Av1Probe, depth: u32)
                     }
                 }
 
-                Av1.addInverseTransform!{T}(samples.storage(), Stride, coefficients.buffer, transform, av1Case!{Av1.TransformType}((kind)), lossless, columns, rows, depth)
-                probe.addSamples!{T}(samples.storage(), Stride, Stride, height)
+                Av1.addInverseTransform!{T}(picture.buffer, Stride, coefficients.buffer, transform, av1Case!{Av1.TransformType}((kind)), lossless, columns, rows, depth)
+                probe.addSamples!{T}(picture.buffer, Stride, Stride, height)
                 for value in coefficients
                 {
                     Swag.require(value == 0)

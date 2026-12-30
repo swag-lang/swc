@@ -1087,18 +1087,18 @@ private impl TurnChecker
         {
             switch inst.op
             {
-            case .Store, .MemZero, .MemCopy, .AtomicStore, .AtomicExchange, .Vector where isInSlot(.origins.places.placeOf(inst.a), place):
+            case .Store, .MemZero, .MemCopy, .AtomicStore, .AtomicExchange, .Vector where .origins.places.placeOf(inst.a).sharesRoot(place):
                 isEmpty = .writesNothing(inst)
                 if not isEmpty
                 {
                     return false
                 }
 
-            case .Store where isInSlot(.origins.places.placeOf(inst.b), place):
+            case .Store where .origins.places.placeOf(inst.b).sharesRoot(place):
                 return false
 
             case .Call, .CallIndirect, .CallHost:
-                for k in cast(u32, inst.imm) where isInSlot(.origins.places.placeOf(code.arguments[inst.b + k]), place)
+                for k in cast(u32, inst.imm) where .origins.places.placeOf(code.arguments[inst.b + k]).sharesRoot(place)
                 {
                     return false
                 }
@@ -1149,7 +1149,7 @@ private impl TurnChecker
                     result = cast(u32, i)
                 }
 
-            case .MemCopy where isInSlot(.origins.places.placeOf(inst.a), place):
+            case .MemCopy where .origins.places.placeOf(inst.a).sharesRoot(place):
                 let source = .origins.places.placeOf(inst.b)
                 if .isEmptyAt(source)
                 {
@@ -1170,7 +1170,7 @@ private impl TurnChecker
                     return NoValue
                 }
 
-            case .Store, .MemZero, .AtomicStore, .AtomicExchange, .Vector where isInSlot(.origins.places.placeOf(inst.a), place):
+            case .Store, .MemZero, .AtomicStore, .AtomicExchange, .Vector where .origins.places.placeOf(inst.a).sharesRoot(place):
 
                 // A part that is not there on every path is null, which leads nowhere.
                 if .writesNothing(inst)
@@ -1181,12 +1181,12 @@ private impl TurnChecker
                 return NoValue
 
             case .Store, .CallIndirect, .CallHost:
-                if inst.op == .Store and isInSlot(.origins.places.placeOf(inst.b), place)
+                if inst.op == .Store and .origins.places.placeOf(inst.b).sharesRoot(place)
                 {
                     return NoValue
                 }
 
-                for k in cast(u32, inst.op == .Store ? 0 : inst.imm) where isInSlot(.origins.places.placeOf(function.code.arguments[inst.b + k]), place)
+                for k in cast(u32, inst.op == .Store ? 0 : inst.imm) where .origins.places.placeOf(function.code.arguments[inst.b + k]).sharesRoot(place)
                 {
                     return NoValue
                 }
@@ -1331,8 +1331,6 @@ private impl TurnChecker
         return false
     }
 }
-
-func isInSlot(place, slot: ThreadPlace)->bool => place.root == slot.root and place.index == slot.index
 
 private func isSmall(number: *const TurnNumber)->bool
 {

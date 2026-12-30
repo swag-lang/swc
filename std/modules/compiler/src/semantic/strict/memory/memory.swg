@@ -1405,7 +1405,7 @@ impl MemoryChecker
         let unit     = ref program.units[.info!.unit]
         let code     = ref .code!.code
         let position = at < code.count ? code[at].position : 0_u32
-        if position != 0 and position >= unit.base and position - unit.base < unit.source.count()
+        if position != 0 and unit.contains(position)
         {
             return position
         }
@@ -1414,8 +1414,7 @@ impl MemoryChecker
         var width = Swag.U32.Max
         for ref mark in .marks!.strict where mark.kind == .Scope and
                                              mark.position != 0 and
-                                             mark.position >= unit.base and
-                                             mark.position - unit.base < unit.source.count()
+                                             unit.contains(mark.position)
         {
             if mark.first <= at and at <= mark.last and mark.last - mark.first < width
             {
@@ -1431,7 +1430,7 @@ impl MemoryChecker
 // Returns whether a position of the program is in a source that the errors can name.
 private func isIn(unit: *const SourceUnit, position: u32)->bool
 {
-    return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+    return not unit.isOwn and unit.contains(position)
 }
 
 // Returns what the message says of an operation that nothing proves.

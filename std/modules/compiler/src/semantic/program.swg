@@ -31,6 +31,9 @@ impl SourceUnit
     mtd const isOfModule()->bool
         where never writes => not .isLazy and not .isOwn and (.isStrict or not .isBelow)
 
+    // Returns whether a position among the sources is that of one of its bytes.
+    mtd const contains(position: u32)->bool => position >= .base and position - .base < .source.count()
+
     // Returns the list that receives the messages.
     mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }

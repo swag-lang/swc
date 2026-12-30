@@ -206,7 +206,7 @@ impl TwinWriter
 }
 
 // Writes the step of two bodies that attract each other: `d` serves both, and a number that the lanes make together.
-func buildBodies(b: *IrBuilder, isBlocked: bool)
+func buildBodies(b: *IrBuilder, isBlocked, isFused: bool)
 {
     discard b.begin("bodies", .I64, [.I64, .I64, .I64, .I64])
     let place = b.emit(.SlotAddress, .I64, .I64, b.slot(10 * 8), NoValue, 0)
@@ -228,7 +228,9 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
         d[i] = b.binary(.SubF, .F64, b.load(.F64, place, i * 8), b.load(.F64, place, 32 + i * 8))
     }
 
-    let far  = b.emit(.MulAddF, .F64, .F64, d[1], d[1], b.binary(.MulF, .F64, d[0], d[0]))
+    let first = b.binary(.MulF, .F64, d[0], d[0])
+    let far   = isFused ? b.emit(.MulAddF, .F64, .F64, d[1], d[1], first) :
+                b.binary(.AddF, .F64, first, b.binary(.MulF, .F64, d[1], d[1]))
     let near = b.binary(.DivF, .F64, b.float64(0.5), b.binary(.AddF, .F64, far, b.float64(1)))
     for i in 2_u64
     {
@@ -262,7 +264,7 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
     for isBlocked in [false, true]
     {
         var b: IrBuilder
-        buildBodies(ref b, isBlocked)
+        buildBodies(ref b, isBlocked, true)
         var module = b.module
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref b.module))
@@ -274,6 +276,24 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
 
         Swag.require(vectors == (isBlocked ? 0_u32 : 2))
     }
+}
+
+// Both differences serve the speeds and the sum of their squares.
+// Square both in one vector before adding the lanes.
+#test
+{
+    var b: IrBuilder
+    buildBodies(ref b, false, false)
+    var module = b.module
+    optimizeModule(ref module, .Full)
+    Swag.require(checkModule(ref module, ref b.module))
+    var squares = 0_u32
+    for ref inst in module.functions[0].code where inst.op == .Packed and vectorOpOf(inst.detail) == .Mul and inst.a == inst.b
+    {
+        squares += 1
+    }
+
+    Swag.require(squares == 1, Format.toString("%", squares).toString())
 }
 
 // Each pair has the same two independent calculations. Several pairs fit in one vector loop.
@@ -297,8 +317,16 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
         y[i] = b.load(.F64, right, i * 8)
     }
 
-    for i in 2_u64 { b.store(.F64, left, b.binary(.AddF, .F64, x[i], y[i]), i * 8) }
-    for i in 2_u64 { b.store(.F64, right, b.binary(.SubF, .F64, x[i], y[i]), i * 8) }
+    for i in 2_u64
+    {
+        b.store(.F64, left, b.binary(.AddF, .F64, x[i], y[i]), i * 8)
+    }
+
+    for i in 2_u64
+    {
+        b.store(.F64, right, b.binary(.SubF, .F64, x[i], y[i]), i * 8)
+    }
+
     b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
     b.branch(b.compare(.LtU, .I64, index, 2), loop, done)
     b.enter(done)
@@ -316,7 +344,11 @@ func buildBodies(b: *IrBuilder, isBlocked: bool)
         for apart in [0_u64, 1, 2, 5, 64]
         {
             var values, wanted: [128] f64
-            for i in values.count { values[i] = cast(f64, i * i + 3) }
+            for i in values.count
+            {
+                values[i] = cast(f64, i * i + 3)
+            }
+
             wanted = values
             for i in count
             {

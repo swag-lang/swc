@@ -302,12 +302,17 @@ private func readTag(body: *Body, node: NodeId)->Operand
     return convert(body, value, type, list[1])
 }
 
+// Evaluates a text that the compiler must know.
+private func evaluateText(body: *Body, node: NodeId)->Operand
+{
+    return convert(body, evaluateConstant(body, node, Native.Invalid, 0), Native.String, node)
+}
+
 // Evaluates `#include`, the bytes of a file whose path starts at the directory of the source.
 private func includeFile(body: *Body, argument: NodeId)->Operand
 {
     let program = body.program
-    let value   = evaluateConstant(body, argument, Native.Invalid, 0)
-    let given   = convert(body, value, Native.String, argument)
+    let given   = evaluateText(body, argument)
     if given.isError()
     {
         return given
@@ -334,8 +339,7 @@ private func includeFile(body: *Body, argument: NodeId)->Operand
 
 private func hasTag(body: *Body, argument: NodeId)->Operand
 {
-    let value = evaluateConstant(body, argument, Native.Invalid, 0)
-    let text  = convert(body, value, Native.String, argument)
+    let text = evaluateText(body, argument)
     if text.isError()
     {
         return text

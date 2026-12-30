@@ -293,6 +293,11 @@ impl IrFunction
         return value
     }
 
+    // Adds to `code` a constant, and returns its value.
+    internal mtd constant(code: *Array!{IrInst}, type: IrType, bits: u64, position: u32)->IrValue
+        where ends .values
+        where ends code => .compute(code, IrInst{.Const, type, NoValue, NoValue, NoValue, position, imm: bits})
+
     // Gives back the storage that its lists do not use, once nothing is to be added for long.
     //
     // A list grows to twice its size, and an optimized function is often a small part of what was copied in it.

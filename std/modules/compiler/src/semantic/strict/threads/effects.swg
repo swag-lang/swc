@@ -1110,21 +1110,7 @@ private impl ThreadEffects
         let info = ref program.functions[callee]
         if info.kind == .Hook
         {
-            if info.hook != .Drop
-            {
-                return false
-            }
-
-            let owner = ref program.functions[function]
-            for i in owner.firstClause until owner.firstClause + owner.clauseCount where program.clauses[i].kind == .Drops
-            {
-                if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == info.receiver
-                {
-                    return true
-                }
-            }
-
-            return false
+            return info.hook == .Drop and dropsType(program, function, info.receiver)
         }
 
         var at = .items[function].firstDrop

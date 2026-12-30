@@ -400,7 +400,7 @@ private impl StoreCarrier
     {
         let first    = cast(u32, .code.count)
         let position = function.code[carrier.load].position
-        var address  = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: carrier.offset})
+        var address  = function.constant(ref .code, .I64, carrier.offset, position)
         for i in carrier.firstTerm until carrier.endTerm
         {
             let term        = .terms[i]
@@ -414,7 +414,7 @@ private impl StoreCarrier
                 value = function.compute(ref .code, function.code[definitions.at[value]])
             }
 
-            let factor = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: term.factor})
+            let factor = function.constant(ref .code, .I64, term.factor, position)
             let part   = function.compute(ref .code, IrInst{.Mul, .I64, NoValue, value, factor, position})
             address = function.compute(ref .code, IrInst{.Add, .I64, NoValue, address, part, position})
         }

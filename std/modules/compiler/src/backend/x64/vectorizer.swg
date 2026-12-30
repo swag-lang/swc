@@ -3293,8 +3293,7 @@ private impl Vectorizer
             let bytes = cast(u64, rest * .groups[load.group].step)
             let next  = cast(u32, .blocks.count + 1) | IsNew
             .beginBlock(.depth - 1)
-            let distance = .distanceTo(.accesses[overlap.store], load)
-            let shifted  = .binary(.Add, .I64, distance, constant(.I64, bytes - 1))
+            let shifted = .distanceTo(.accesses[overlap.store], load, bytes - 1)
             discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes)), ref isTrue)
             .branch(end + 1, next)
         }

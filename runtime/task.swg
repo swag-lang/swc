@@ -65,7 +65,8 @@ enum TaskPriority
 // The part of a task that does not depend on the value it produces. The scheduler's entry reaches
 // it through the node, whatever the task's result type.
 #[Swag.NoDoc,
-  Swag.NoCopy]
+    Swag.NoCopy]
+
 struct TaskState
 {
     using node:  WorkNode

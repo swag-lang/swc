@@ -66,7 +66,7 @@ impl Noted
         expect own.send(2)
     }
 
-    var sum = 0_u32
+    var sum      = 0_u32
     var isClosed = false
     while not isClosed
     {

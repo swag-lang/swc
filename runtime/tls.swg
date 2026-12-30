@@ -29,7 +29,7 @@ func __tlsAlloc()->u64
 #[Swag.Inline]
 func __tlsGetValue(id: u64)->maybe *void => __hostTlsGet(id)
 #[Swag.NeedsTrust("The slot keeps 'value', which is read back as the context of the thread"),
-  Swag.Trusted("The host only keeps the address, that the caller answers for")]
+    Swag.Trusted("The host only keeps the address, that the caller answers for")]
 func __tlsSetValue(id: u64, value: maybe *void)->bool => __hostTlsSet(id, value)
 
 // Returns the current thread's runtime context, lazily creating it on a thread the runtime has
@@ -81,6 +81,7 @@ private func __tlsCreatePtr(id: u64)->maybe *void
         {
             __bootstrapFree(cast(maybe [*] void, ptr))
         }
+
         return null
     }
 
@@ -134,6 +135,7 @@ func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: *const void)->ma
     {
         Swag.memcpy(created, init, size)
     }
+
     var isStored = false
     #[Swag.Trusted("The host keeps the block for the thread, and gives it back to '__releaseTlsVar'")]
     {
@@ -146,6 +148,7 @@ func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: *const void)->ma
         {
             __bootstrapFree(cast(maybe [*] void, created))
         }
+
         return null
     }
 

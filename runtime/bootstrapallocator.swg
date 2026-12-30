@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 // System allocation used before the normal runtime allocator can reach its thread context.
 // Each allocation owns a host-page reservation so this layer needs no process heap or C runtime.
 

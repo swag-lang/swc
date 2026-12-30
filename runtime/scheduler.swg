@@ -27,7 +27,8 @@ const MaxObservers = 64_u32
 // one address from submission until the work is observed finished. Programs use [[Swag.Task]],
 // [[Swag.TaskGroup]], or `parallel for` rather than this node directly.
 #[Swag.NoDoc,
-  Swag.DynCast]
+    Swag.DynCast]
+
 struct WorkNode
 {
     entry:      maybe func(*WorkNode)     // Runs the work. Set by the owner before submission.

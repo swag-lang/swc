@@ -63,7 +63,7 @@ using Core
              for i in 0_u32 until 4 { Swag.print(#stringof(#typeof(i))) }
              for i in 0 until 4 { Swag.print(#stringof(#typeof(i))) } }
             """
-    expectOutput(source, "u32u32u32u32u32u32u32u32u32u32s32s32s32s32")
+    expectOutput(source, "s32s32s32u32u32u32u32u32u32u32s32s32s32s32")
 }
 
 #test

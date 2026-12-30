@@ -211,6 +211,8 @@ let matchingItems = catalog.searchTag("texture")
 let missingTargets = catalog.missingTargets()
 ```
 */
+#global #[Swag.StrictSafety]
+
 #static if #os == Swag.TargetOs.Windows
 {
     #import("win32")

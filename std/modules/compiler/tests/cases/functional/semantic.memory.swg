@@ -21,7 +21,7 @@ using Core
             {
                 var bytes: [400] u8
                 Swag.memset(ref bytes[3], 0xC5, size)
-                for i in bytes.count { if bytes[i] != (i >= 3 and i < 3 + size ? 0xC5_u8 : 0) { return false } }
+                for i in cast(u32, bytes.count) { if bytes[i] != (i >= 3 and i < 3 + size ? 0xC5_u8 : 0) { return false } }
                 return true
             }
             func copy(size: u64)->bool
@@ -29,7 +29,7 @@ using Core
                 var bytes, others: [400] u8
                 for i in bytes.count { bytes[i] = cast(u8, i & 0x7F) }
                 Swag.memcpy(ref others[5], ref bytes[2], size)
-                for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, (i - 3) & 0x7F) : 0) { return false } }
+                for i in cast(u32, others.count) { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, (i - 3) & 0x7F) : 0) { return false } }
                 return true
             }
             #main
@@ -454,17 +454,17 @@ using Core
                     var bytes: [80] u8
                     Swag.memset(ref bytes[0], 7, 80)
                     clear(ref bytes[1], count)
-                    for i in bytes.count { if bytes[i] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
+                    for i in cast(u32, bytes.count) { if bytes[i] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
 
                     var zeros: [80] Zeros
                     Swag.memset(ref zeros[0], 7, #sizeof(zeros))
                     clearZeros(ref zeros[1], count)
-                    for i in zeros.count { if zeros[i].c[2] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
+                    for i in cast(u32, zeros.count) { if zeros[i].c[2] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
 
                     var others: [80] Others
                     Swag.memset(ref others[0], 7, #sizeof(others))
                     clearOthers(ref others[1], count)
-                    for i in others.count { if others[i].b != (i >= 1 and i < 1 + count ? 0x1234_u16 : 0x0707) { bad += 1 } }
+                    for i in cast(u32, others.count) { if others[i].b != (i >= 1 and i < 1 + count ? 0x1234_u16 : 0x0707) { bad += 1 } }
                 }
                 Swag.print(bad)
             }

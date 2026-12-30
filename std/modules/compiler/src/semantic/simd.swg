@@ -849,14 +849,14 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
     else
     {
         // The widest vector of words holds sixteen lanes.
-        var factor, size, mask: [16] u64
+        var factor, size, bits: [16] u64
         var hasNegative = false
         for item, i in divisors
         {
-            let by    = body.program.wideOf(item)
-            size[i]   = by.magnitude
-            factor[i] = maskOf(type) / by.magnitude
-            mask[i]   = by.toBits()
+            let by      = body.program.wideOf(item)
+            size[i]     = by.magnitude
+            factor[i]   = maskOf(type) / by.magnitude
+            bits[i]     = by.toBits()
             hasNegative = hasNegative or by.isNegative
         }
 
@@ -864,7 +864,7 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
         sizes   = code.known(sizeOf(type), size)
         if isQuotient and hasNegative
         {
-            signs = code.known(sizeOf(type), mask)
+            signs = code.known(sizeOf(type), bits)
         }
     }
 
@@ -874,8 +874,18 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
     let dividend = shape.isSigned ? code.run(.Abs, type, source) : source
     let quotient = code.multiplyHigh(type, dividend, factors, false, isUniform)
     let rest     = code.run(.Sub, type, dividend, code.multiply(type, quotient, sizes))
-    let adjust   = code.run(.Eq, type, code.run(.MinU, type, rest, sizes), sizes)
-    var result   = isQuotient ? code.run(.Sub, type, quotient, adjust) : code.run(.Sub, type, rest, code.both(adjust, sizes))
+    var result: IrValue
+    if isQuotient
+    {
+        let adjust = code.run(.Eq, type, code.run(.MinU, type, rest, sizes), sizes)
+        result = code.run(.Sub, type, quotient, adjust)
+    }
+    else
+    {
+        // Subtracting the divisor either corrects the remainder or wraps to a larger unsigned value.
+        result = code.run(.MinU, type, rest, code.run(.Sub, type, rest, sizes))
+    }
+
     if shape.isSigned
     {
         result = code.run(.ApplySign, type, result, source)

@@ -61,16 +61,13 @@ private func hasCode(program: *const Program, function: u32)->bool
 // Returns the place of the summary of a function among the uses of the attributes plus one, or zero.
 private func summaryUse(program: *Program, function: u32)->u32
 {
-    var use = program.function(function).attributes.uses
-    while use != 0
+    for use in usesFrom(program, program.function(function).attributes.uses)
     {
         let known = program.attributeUses[use - 1].known
         if known != 0 and program.names.get(known) == "BorrowSummary"
         {
             return use
         }
-
-        use = program.attributeUses[use - 1].previous
     }
 
     return 0

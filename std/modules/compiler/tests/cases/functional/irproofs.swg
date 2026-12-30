@@ -98,7 +98,7 @@ private func requireSame(seed: u64, source, module: *const IrModule)
 }
 
 // Optimizes a source, and returns its module with the function `run`.
-private func optimized(source: string, caller: Swag.SourceCodeLocation)->struct {module: IrModule, run: u32}
+private func optimized(source: string, caller: Swag.SourceCodeLocation, marksConstants = false)->struct {module: IrModule, run: u32}
 {
     let file = SourceFile.fromText("proofs.swg", source)
     var unit: SyntaxUnit
@@ -118,6 +118,11 @@ private func optimized(source: string, caller: Swag.SourceCodeLocation)->struct 
     }
 
     Swag.require(run != NoValue)
+    if marksConstants
+    {
+        markConstants(ref program.module, 1)
+    }
+
     optimizeModule(ref program.module, .Full)
     return {#move program.module, run}
 }
@@ -1696,6 +1701,35 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
 
     expectTrap(Format.toString("%\n#main { bytes[63] = 128\n Swag.print(run(64)) }", source), .Bounds, 8, 17)
     expectTrap(Format.toString("%\n#main { for i in 10 { bytes[i] = 128 }\n Swag.print(run(11)) }", source), .BadShift, 15, 34)
+}
+
+// A selector can identify one field value when the records in its arm agree.
+// A different value or an unbounded index still needs the actual load.
+#test
+{
+    const Pick = """
+        struct Entry { tag, value: s32 }
+        const Entries: [4] Entry = [{1, 29}, {2, 91}, {1, %}, {3, 73}]
+        func run(index: u64)->s32
+        {
+            if Entries[index].tag == 1
+            {
+                return Entries[index].value
+            }
+
+            return 17
+        }
+        """
+    let source  = Format.toString(Pick, 29)
+    let folded  = optimized(source, #curlocation, marksConstants: true)
+    let varied  = optimized(Format.toString(Pick, 31), #curlocation, marksConstants: true)
+    let raw     = optimized(Format.toString("#global #[Swag.Safety(.BoundCheck, false)]\n%", source), #curlocation, marksConstants: true)
+    Swag.require(countOf(ref folded.module, folded.run, .Load) == 1, printFunction(ref folded.module, folded.run).toString())
+    Swag.require(countOf(ref varied.module, varied.run, .Load) == 2)
+    Swag.require(countOf(ref raw.module, raw.run, .Load) == 2)
+    requireStops(source, 1)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(0), run(1), run(2), run(3)) }", source), "29172917")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(2)) }", Format.toString(Pick, 31)), "31")
 }
 
 // A complete rectangular fill bounds both operands of each decreasing update.

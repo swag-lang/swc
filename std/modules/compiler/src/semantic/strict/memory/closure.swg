@@ -73,16 +73,20 @@ impl MemoryChecker
     // Copies a closure with all that it captured. Returns false when there is none at this place.
     private mtd copyClosure(at: u32, target, source: MemoryPlace, callee: u32)->bool
     {
-        const Size = ClosureCaptureSize + 8
-        if .codeAt(source.region, source.first) == NoValue or source.size < Size
+        if .codeAt(source.region, source.first) == NoValue or source.size < ClosureSize
         {
             return false
         }
 
         let holder = .graph.find(target.region)
         let origin = .graph.find(source.region)
-        if callee == NoValue and target.size == Size and source.size == Size and holder != origin and
-           .isWholeLocalClosure(holder, target.first) and .isWholeLocalClosure(origin, source.first) and .isWriteOnlyClosure(holder)
+        if callee == NoValue and
+           target.size == ClosureSize and
+           source.size == ClosureSize and
+           holder != origin and
+           .isWholeLocalClosure(holder, target.first) and
+           .isWholeLocalClosure(origin, source.first) and
+           .isWriteOnlyClosure(holder)
         {
             // The flow still checks the copy's source. Nothing can read a captured address from this destination.
             return true
@@ -92,7 +96,7 @@ impl MemoryChecker
         for word in .graph.wordsOf(.graph.find(source.region))
         {
             let item = ref .graph.words[word]
-            if meets(item.offset, 8, source.first, Size)
+            if meets(item.offset, 8, source.first, ClosureSize)
             {
                 offsets.add(item.offset)
             }
@@ -174,11 +178,7 @@ impl MemoryChecker
         for ref inst in code.code
         {
             let traits = traitsOf(inst)
-            if traits & .ReadsA and inst.a == address and (inst.op != .MemCopy or inst.imm != ClosureCaptureSize + 8) or
-               traits & .ReadsB and inst.b == address or
-               traits & .ReadsImm and inst.imm == address or
-               traits & .ReadsDst and inst.dst == address or
-               traits & .ReadsList and Slice.contains(code.argumentsOf(inst), address)
+            if traits & .ReadsA and inst.a == address and (inst.op != .MemCopy or inst.imm != ClosureSize) or traits & .ReadsB and inst.b == address or traits & .ReadsImm and inst.imm == address or traits & .ReadsDst and inst.dst == address or traits & .ReadsList and Slice.contains(code.argumentsOf(inst), address)
             {
                 return false
             }
@@ -197,7 +197,7 @@ impl MemoryChecker
             if item.offset != AnyOffset and
                first != AnyOffset and
                item.offset != first and
-               meets(item.offset, 8, first, ClosureCaptureSize + 8)
+               meets(item.offset, 8, first, ClosureSize)
             {
                 targets.add(.graph.find(item.target))
             }
@@ -239,7 +239,7 @@ impl MemoryChecker
                 .codeSearch.runs.add({at, NoValue, start, first, 8, isParamCall: true})
             }
 
-            .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureCaptureSize + 8})
+            .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureSize})
             return false
         }
 
@@ -250,7 +250,7 @@ impl MemoryChecker
             let target = .codeOf(closure)
             if target == NoValue or not .graph.isKnownCode(target)
             {
-                .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
+                .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize})
                 isKnown = false
             }
 
@@ -341,7 +341,7 @@ impl MemoryChecker
         return offset != AnyOffset and
                first != AnyOffset and
                offset > first and
-               offset < first + ClosureCaptureSize + 8
+               offset < first + ClosureSize
     }
 
     // Remembers that a place has a closure, with what this one captured.
@@ -910,13 +910,13 @@ impl MemoryChecker
     // Remembers a closure that goes to a field without a mark, or to any place, with the place that it comes from.
     private mtd noteHidden(at: u32, place, goal: MemoryPlace, isAny = false)
     {
-        .hidden.add({at, {region: place.region, first: place.first, size: ClosureCaptureSize + 8}, goal, isAny})
+        .hidden.add({at, {region: place.region, first: place.first, size: ClosureSize}, goal, isAny})
     }
 
     // Remembers the closures that a copy puts in the fields without a mark of a place, whose region has this type.
     mtd noteCopied(at: u32, type: TypeId, source, goal: MemoryPlace)
     {
-        if source.size < ClosureCaptureSize + 8
+        if source.size < ClosureSize
         {
             return
         }
@@ -940,7 +940,7 @@ impl MemoryChecker
         {
             if place == AnyOffset or start == AnyOffset
             {
-                .noteHidden(at, {region: source.region, first: source.size == ClosureCaptureSize + 8 ? source.first : AnyOffset}, goal)
+                .noteHidden(at, {region: source.region, first: source.size == ClosureSize ? source.first : AnyOffset}, goal)
             }
             else if place >= start and (source.size == WholeSize or place < start + source.size)
             {
@@ -1035,7 +1035,7 @@ impl MemoryChecker
         var text: String
         if copy.goal.region != NoValue
         {
-            .climb(copy.goal.region, copy.goal.first, ClosureCaptureSize + 8, [])
+            .climb(copy.goal.region, copy.goal.first, ClosureSize, [])
             for ref root in .climbed where root.flags & .Param and root.index < info.paramCount
             {
                 let holder = .types.targetOf(.program.params[info.firstParam + root.index].type)

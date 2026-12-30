@@ -276,7 +276,7 @@ private impl PromiseChecker
         for i in info.firstCapture until info.firstCapture + info.captureCount where not program.closureCaptures[i].isAddress
         {
             let capture = ref program.closureCaptures[i]
-            .requireLevels(capture.type, capture.uses, closure.at(#sizeof(u64) + capture.offset))
+            .requireLevels(capture.type, capture.uses, closure.at(ClosureCaptureStart + capture.offset))
         }
     }
 

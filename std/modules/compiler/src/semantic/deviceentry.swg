@@ -523,16 +523,13 @@ private func shaderValue!{T}(name: string)->maybe *const T
 // Defers deciding whether to emit a CPU body until the program has installed its using declarations.
 func namesStage(program: *const Program, uses: u32)->bool
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = program.attributeUses[item - 1]
         if use.known == 0 and shaderValue!{IrStage}(program.tokenText(use.unit, lastToken(program, use.unit, use.name))) != null
         {
             return true
         }
-
-        item = use.previous
     }
 
     return false
@@ -543,10 +540,9 @@ func resolveShaders(program: *Program)
     let waiting = #move program.waitingShaders
     for index in waiting
     {
-        let uses = program.function(index).attributes.uses
-        var item = uses
+        let uses  = program.function(index).attributes.uses
         var stage = 0_u32
-        while item != 0
+        for item in usesFrom(program, uses)
         {
             if program.attributeUses[item - 1].known == 0
             {
@@ -562,8 +558,6 @@ func resolveShaders(program: *Program)
                     stage = item
                 }
             }
-
-            item = program.attributeUses[item - 1].previous
         }
 
         if stage != 0
@@ -580,16 +574,13 @@ func resolveShaders(program: *Program)
 
 private func shaderStage(program: *const Program, uses: u32)->u32
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = program.attributeUses[item - 1]
         if shaderValue!{IrStage}(deviceAttribute(program, use)) != null
         {
             return item
         }
-
-        item = use.previous
     }
 
     return 0
@@ -599,8 +590,7 @@ func hasShaderStage(program: *const Program, uses: u32)->bool => shaderStage(pro
 
 private func hasUse(program: *Program, uses: u32, name: string)->bool
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         resolveUse(program, item - 1)
         let use = program.attributeUses[item - 1]
@@ -608,8 +598,6 @@ private func hasUse(program: *Program, uses: u32, name: string)->bool
         {
             return true
         }
-
-        item = use.previous
     }
 
     return false
@@ -617,9 +605,8 @@ private func hasUse(program: *Program, uses: u32, name: string)->bool
 
 private func shaderField(program: *Program, uses: u32)->u32
 {
-    var item = uses
     var field = 0_u32
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         resolveUse(program, item - 1)
         let use = program.attributeUses[item - 1]
@@ -632,8 +619,6 @@ private func shaderField(program: *Program, uses: u32)->u32
 
             field = item
         }
-
-        item = use.previous
     }
 
     return field

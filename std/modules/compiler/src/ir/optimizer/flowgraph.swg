@@ -75,6 +75,10 @@ impl IrFunction
         return ref .code[it.first + it.count - 1]
     }
 
+    // Returns the last instruction of a block that this function has.
+    #[Swag.Inline]
+    internal mtd const lastOf(block: *const IrBlock)->*const IrInst => ref .code[block.first + block.count - 1]
+
     internal mtd const terminatorOf(block: u32)->*const IrInst
     {
         let it = .blocks[block]

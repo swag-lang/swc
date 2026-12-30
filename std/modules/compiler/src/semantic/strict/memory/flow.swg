@@ -213,7 +213,7 @@ impl MemoryChecker
         while not .flow.waiting.isEmpty()
         {
             let block = ref code.blocks[.flow.waiting.popBack()]
-            let next  = successorsOf(ref code.code[block.first + block.count - 1])
+            let next  = successorsOf(code.lastOf(block))
             for goal in [next.first, next.second] where goal != NoValue and not .flow.isAfter[goal]
             {
                 .flow.isAfter[goal] = true

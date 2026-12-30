@@ -798,9 +798,7 @@ func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId
 {
     for instance in [info.bindings, instanceAround(program, info)] where instance != 0
     {
-        let item  = ref program.instances[instance - 1]
-        let count = program.generics[item.generic].paramCount
-        for i in count where program.genericArgs[item.firstArg + i].type == type
+        for ref argument in program.argumentsOf(ref program.instances[instance - 1]) where argument.type == type
         {
             return true
         }

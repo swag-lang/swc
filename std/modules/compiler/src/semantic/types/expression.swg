@@ -317,13 +317,9 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
         // The members can be written in any order.
         var known: Array!{bool}
         known.resize(layout.memberCount)
-        for i in layout.memberCount
+        for ref member in program.types.membersOf(layout) where member.bits < layout.memberCount
         {
-            let bits = program.types.members[layout.firstMember + i].bits
-            if bits < layout.memberCount
-            {
-                known[bits] = true
-            }
+            known[member.bits] = true
         }
 
         for isFound in known

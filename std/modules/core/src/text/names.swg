@@ -65,32 +65,6 @@ public struct NameMatcher
 
 public impl NameMatcher
 {
-    // Prepares a query for repeated matching; fails when a regular expression is invalid.
-    //
-    // `expression` can reuse a compiled regular expression owned by the caller. The caller keeps it
-    // alive and unchanged until the matcher is no longer used, and compiles it with the same case
-    // behavior selected by `options`.
-    func create(query: string, options: NameMatchOptions = {}, expression: maybe *Parser.RegExp = null)->NameMatcher fail
-        where result from expression
-    {
-        var result: #returntype
-        result.query   = query
-        result.options = options
-        if options.regularExpression
-        {
-            if expression
-            {
-                result.borrowedExpression = expression
-            }
-            else
-            {
-                try result.expression.compile(query, ignoreCase: not options.matchCase)
-            }
-        }
-
-        return result
-    }
-
     // Returns whether the query has at least one non-empty match in `candidate`.
     mtd isMatch(candidate: string)->bool
         where .borrowedExpression keeps candidate

@@ -626,15 +626,12 @@ impl ThreadEffects
         let layout = ref program.types.structs[record.index]
         for ref field in program.types.fieldsOf(layout)
         {
-            var item = field.uses
-            while item != 0
+            for item in usesFrom(program, field.uses)
             {
                 if program.attributeUses[item - 1].known == .owner
                 {
                     return true
                 }
-
-                item = program.attributeUses[item - 1].previous
             }
         }
 
@@ -645,23 +642,7 @@ impl ThreadEffects
     mtd const callOf(function: u32)->ThreadCall => .items[function].call
 
     // Returns what a call of a function does.
-    mtd const of(program: *const Program, function: u32)->ThreadEffect
-    {
-        let item   = ref .items[function]
-        var isSaid = false
-        var result = .ofItself(program, function, ref isSaid)
-        if item.firstDrop != 0 and (isSaid or item.endsThem)
-        {
-            var at = item.firstDrop - 1
-            while .ends[at] != NoValue
-            {
-                result = .both(result, .ofItself(program, .ends[at], ref isSaid))
-                at     += 1
-            }
-        }
-
-        return result
-    }
+    mtd const of(program: *const Program, function: u32)->ThreadEffect => .ofApart(program, function, NoValue)
 
     // Returns what a call of `callee` does in `function`, without the end of the types that `function` says to drop: its callers add it.
     mtd const ofCall(program: *const Program, function, callee: u32)->ThreadEffect
@@ -671,20 +652,21 @@ impl ThreadEffects
             return .of(program, callee)
         }
 
-        if .isDrop(program, function, callee)
-        {
-            return {}
-        }
+        return not .isDrop(program, function, callee) ? .ofApart(program, callee, function) : {}
+    }
 
-        let item   = ref .items[callee]
+    // Returns what a call of a function does, without what the function `dropper` drops, unless it is `NoValue`.
+    private mtd const ofApart(program: *const Program, function, dropper: u32)->ThreadEffect
+    {
+        let item   = ref .items[function]
         var isSaid = false
-        var result = .ofItself(program, callee, ref isSaid)
+        var result = .ofItself(program, function, ref isSaid)
         if item.firstDrop != 0 and (isSaid or item.endsThem)
         {
             var at = item.firstDrop - 1
             while .ends[at] != NoValue
             {
-                if not .isDrop(program, function, .ends[at])
+                if dropper == NoValue or not .isDrop(program, dropper, .ends[at])
                 {
                     result = .both(result, .ofItself(program, .ends[at], ref isSaid))
                 }
@@ -1378,10 +1360,9 @@ private impl ThreadEffects
             break
         }
 
-        for i in started.captureCount where closure.root == .Slot
+        for ref capture in program.capturesOf(started) where closure.root == .Slot
         {
-            let offset  = program.closureCaptures[started.firstCapture + i].offset
-            let place   = closure.at(#sizeof(u64) + offset)
+            let place   = closure.at(ClosureCaptureStart + capture.offset)
             var isKnown = false
             var isRight = true
             for ref write in code.code where write.op == .Store or write.op == .MemCopy
@@ -1403,7 +1384,7 @@ private impl ThreadEffects
 
             if isKnown and isRight
             {
-                .many.add({body, offset})
+                .many.add({body, capture.offset})
             }
         }
     }
@@ -2272,7 +2253,7 @@ func placeInClosure(program: *const Program, info: *const FunctionInfo, places: 
         // What it captured comes after the address of its code.
         let capture   = ref program.closureCaptures[i]
         let isAddress = capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))
-        let captured  = isAddress ? places.valueIn(closure.at(#sizeof(u64) + capture.offset)) : NoValue
+        let captured  = isAddress ? places.valueIn(closure.at(ClosureCaptureStart + capture.offset)) : NoValue
         let start     = captured == NoValue ? ThreadPlace{} : places.placeOf(captured)
         if start.root == lock.root and start.index == lock.index
         {

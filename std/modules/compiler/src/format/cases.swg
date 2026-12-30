@@ -18,6 +18,7 @@ private struct Arm
 
 // Places the bodies of the cases after their label or below it.
 func arrangeCaseBodies(model: *Model)
+    where ends model.text
 {
     let style = model.options.caseBodyStyle
     if style == .Preserve

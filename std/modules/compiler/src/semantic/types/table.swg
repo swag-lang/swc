@@ -612,6 +612,9 @@ impl TypeTable
     // Returns the fields of a struct.
     mtd const fieldsOf(layout: *const StructLayout)->[..] const Field => rangeOf(ref .fields, layout.firstField, layout.fieldCount)
 
+    // Returns the values of an enum.
+    mtd const membersOf(layout: *const EnumLayout)->[..] const EnumMember => rangeOf(ref .members, layout.firstMember, layout.memberCount)
+
     // Returns the offset of the fields of a union, which come after its tag.
     private mtd const unionBase(layout: *const StructLayout)->u64
     {

@@ -895,7 +895,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 400 | 75 of 331 |
+  | `core` | 61 of 401 | 75 of 331 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -904,7 +904,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 163 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 553 | 351 of 397 |
+  | `compiler` | 514 of 557 | 354 of 400 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -915,15 +915,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the formatter passes format-off and format-on strings to the operations that read
   them. Its reusable model keeps only scalar layout settings. The comment reflow fixture
   checks that the original custom markers remain intact.
-- Waiting in the compiler formatter: the layout type still has two string fields, which are
-  empty in the model. The checker assumes they can show the reusable text buffer. Give the
-  model a scalar style representation, or prove this invariant across calls.
-  The configuration cursor is strict
-  and keeps only byte and line positions. Each entry borrows bounded names and values
-  from the caller's text. The formatter options still need typed reflection for the fields
-  read and written by address.
-  The formatter entry still reports retained model views across reparsing and an ended
-  view when tokenizing the returned text.
+- Evidence: the strict formatter model stores a record of the scalar layout choices. The
+  public options keep their existing fields and defaults. The formatter passes declare
+  which calls can grow the text buffer and end its views.
+- Evidence: the strict configuration cursor keeps only byte and line positions. Each
+  entry borrows bounded names and values from the caller's text.
+- Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
+  the previous output intact until the final render. The reuse fixture borrows the
+  format markers from that output and verifies they still freeze the rewritten source.
+- Waiting in the compiler formatter: the option fields read and written by address
+  still need typed reflection. The public entry needs a checked output borrow
+  contract that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
@@ -945,6 +947,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   descriptor of a nested `Array` and reject null, fixed arrays and other generic structs.
   Reflected mutation still needs a checked storage contract. `PriorityQueue` still needs the
   array descriptor to stay live across growth and removal of elements with borrowed fields.
+- Evidence: the `NameMatcher`, `NameTerm` and `NameFilter` constructors are strict.
+  The matcher still needs a contract for the compiled expression and the subject it borrows
+  when matching. The focused name and filter fixtures pass on Linux and in Windows semantic checks.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

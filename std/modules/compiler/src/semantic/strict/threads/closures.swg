@@ -430,9 +430,8 @@ private impl ClosureUses
 
         let index = program.owners[body]
         let info  = ref program.functions[index]
-        for i in info.captureCount
+        for ref capture in program.capturesOf(info)
         {
-            let capture = ref program.closureCaptures[info.firstCapture + i]
             // A reference of the variable, or an address of it that the closure keeps as it is.
             if (capture.isAddress or capture.isFixed and TypeTable.isAddress(program.types.kindOf(capture.type))) and
                capture.offset == target.offset - ClosureCaptureStart

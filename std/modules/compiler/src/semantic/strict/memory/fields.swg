@@ -118,11 +118,12 @@ impl StructFacts
             return Native.Invalid
         }
 
-        let instance = ref program.instances[symbol.index - 1]
-        for i in program.generics[instance.generic].paramCount
+        for ref argument in program.argumentsOf(ref program.instances[symbol.index - 1])
         {
-            let given = program.genericArgs[instance.firstArg + i].type
-            if given != Native.Invalid and .hasUp(program, given) and .holdsItself(program, item, types.plainOf(given), 0)
+            let given = argument.type
+            if given != Native.Invalid and
+               .hasUp(program, given) and
+               .holdsItself(program, item, types.plainOf(given), 0)
             {
                 return given
             }

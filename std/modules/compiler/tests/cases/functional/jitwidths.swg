@@ -389,3 +389,48 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// A checked negation must keep its original overflow site at either width.
+#test
+{
+    const Position = 137_u32
+    for type in [IrType.I32, IrType.I64]
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "negate", .I64, [type])
+        let safe = b.addBlock()
+        let stop = b.addBlock()
+        let most = maskOf(type) >> 1
+        let min  = b.integer(type, cast #bit(s64, most + 1))
+        b.branch(b.op(.Eq, type, 0, min), stop, safe)
+        b.begin(safe)
+        let negative = b.op(.Neg, type, 0)
+        b.ret(type == .I32 ? b.op(.ExtendS, .I64, negative) : negative)
+        b.begin(stop)
+        b.emit({op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow), position: Position})
+        requireValid(ref module)
+
+        let body = bodyOf(ref module)
+        var fused = false
+        for ref inst in body.insts where inst.op == .Ne and inst.form == .Overflow
+        {
+            fused = true
+        }
+
+        Swag.require(fused)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for input in [0_u64, 1, most, maskOf(type)]
+            {
+                let expected = cast #bit(u64, X64.signExtend(type, 0_u64 - #wrap input))
+                Swag.require(compiled.call(0, input, 0, 0, 0) == expected)
+                Swag.require(compiled.program.trap().reason == .None)
+            }
+
+            discard compiled.call(0, most + 1, 0, 0, 0)
+            let error = compiled.program.trap()
+            Swag.require(error.reason == .Trap and error.code == .Overflow and error.position == Position)
+        }
+    }
+}

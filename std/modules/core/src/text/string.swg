@@ -331,15 +331,19 @@ impl String
         where ends .buffer
         where never writes
     {
-        if not .buffer
+        if .buffer and .buffer != .inlineStorage()
         {
-            return
+            .releaseStorage()
         }
+    }
 
-        if .buffer != .inlineStorage()
-        {
-            Memory.free(.buffer, .capacity, .allocator)
-        }
+    // Kept out of the many places that drop a string: a call costs little beside the release.
+    #[Swag.NoInline]
+    private mtd releaseStorage()
+        where ends .buffer
+        where never writes
+    {
+        Memory.free(.buffer, .capacity, .allocator)
     }
 
     // Returns the byte at `index`.

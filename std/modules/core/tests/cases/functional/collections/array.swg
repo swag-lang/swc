@@ -252,6 +252,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
 {
     var reject: RejectArraySetAllocator
     var values: Array!{s32}
+    values.reserve(1)
     values.add(10)
 
     let oldAllocator = values.allocator

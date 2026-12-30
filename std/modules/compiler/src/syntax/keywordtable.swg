@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Recognizes a reserved word with one hash, one table load and one 16-byte comparison.
 //
 // Every reserved word fits 16 bytes, so a word is the vector of its bytes padded with zeros. The

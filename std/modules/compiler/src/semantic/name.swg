@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Finds what a bare name stands for: a variable of the function, a field of its receiver or a declaration.
 
 // Returns whether something is declared under a name that code here can use.

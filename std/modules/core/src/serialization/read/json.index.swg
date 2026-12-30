@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Serialization
 #global namespace Read
 
@@ -49,6 +50,10 @@ public impl Json
     }
 
     private mtd indexValue(nodes: *Array!{JsonNode}, address: JsonNode, depth: u32, nodeLimit: u64) fail
+        where ends .stringRanges
+        where .stringRanges apart from nodes
+        where ends nodes.buffer
+        where nodes.buffer apart from me
     {
         if nodes.count >= nodeLimit
         {
@@ -82,13 +87,17 @@ public impl Json
         }
         else
         {
-            try .skipValue(depth)
+            try .skipScalar(opening)
         }
 
         nodes[index].end = .stream.position()
     }
 
     private mtd indexChildren(nodes: *Array!{JsonNode}, parent: u64, opening: u8, depth: u32, nodeLimit: u64) fail
+        where ends .stringRanges
+        where .stringRanges apart from nodes
+        where ends nodes.buffer
+        where nodes.buffer apart from me
     {
         let object  = opening == '{'
         let closing = object ? '}'_u8 : ']'_u8

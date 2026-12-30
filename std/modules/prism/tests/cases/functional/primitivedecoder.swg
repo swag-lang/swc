@@ -112,6 +112,10 @@ impl IPrimitivePreviewDecoder for BarePrimitiveDecoder
     Swag.require(meshPreviewGrid(ref file, budget) == 12)
     Swag.require(meshPreviewGrid(ref file, budget - 1) == 11)
     Swag.require(meshPreviewBytes(ref file, meshPreviewGrid(ref file, 4096)) > 4096)
+    file.decoder.workingBytes = 8192
+    Swag.require(meshPreviewBytes(ref file, 12) == budget + 8192)
+    file.decoder.previewWorkingBytes = 1024
+    Swag.require(meshPreviewBytes(ref file, 12) == budget + 1024)
 }
 
 // Geometry in the middle of a file of another format draws what the same arrays draw in memory.

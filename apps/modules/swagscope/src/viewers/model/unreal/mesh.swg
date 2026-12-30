@@ -23,6 +23,10 @@ private struct MeshDescription
     summary:           MeshSummary
     groupPlaces:       HashTable!{u32, u64}     // Position in `summary.groups` by group.
     cornerValues:      u64      // Values of each corner attribute read so far.
+    preview:           bool
+    normalOffset:      u64
+    colorOffset:       u64
+    uvOffsets:         Array!{u64}
     scanning:          bool     // Fills `summary` and leaves the arrays in the payload.
 }
 
@@ -261,9 +265,9 @@ private func readMeshDescription(bytes: [..] const u8, version: u32, source: *Me
 }
 
 // A scan reads the positions only for their box, so it leaves them when `bounds` already holds it.
-private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null)->MeshDescription fail
+private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null, preview = false)->MeshDescription fail
 {
-    var result   = MeshDescription{scanning: scanning, summary: {bounds: bounds}}
+    var result   = MeshDescription{scanning: scanning, preview: preview, summary: {bounds: bounds}}
     var reader   = try PayloadReader.open(bytes, rawSize)
     reader.cancelled = cancelled
     let elements = try reader.count(32)
@@ -295,7 +299,15 @@ private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNa
         fail UnsupportedFormatError{"The Unreal mesh description has an unsupported layout."}
     }
 
-    if not scanning
+    if preview
+    {
+        if result.cornerValues != 0 and result.cornerValues != result.vertices.count or
+           result.triangles.count % 3 != 0 or (result.groups.count and result.groups.count != result.triangles.count / 3)
+        {
+            fail InvalidFormatError{"Incomplete Unreal mesh preview attributes."}
+        }
+    }
+    else if not scanning
     {
         try result.summarize()
     }
@@ -498,7 +510,15 @@ private impl MeshDescription
             {
                 .summary.uv += 1
                 try .noteCornerValues(size)
-                if not .scanning
+                if .preview
+                {
+                    if not size
+                    {
+                        fail InvalidFormatError{"Missing Unreal mesh coordinates."}
+                    }
+                    .uvOffsets.add(reader.offset)
+                }
+                else if not .scanning
                 {
                     var coordinates: Array!{Vector2}
                     try reader.array(ref coordinates, size)
@@ -514,7 +534,11 @@ private impl MeshDescription
             {
                 .summary.hasNormals = size != 0
                 try .noteCornerValues(size)
-                if not .scanning
+                if .preview and size
+                {
+                    .normalOffset = reader.offset
+                }
+                else if not .scanning
                 {
                     try reader.array(ref .normals, size)
                     try requireFinite(.normals.toSlice())
@@ -642,6 +666,12 @@ private impl MeshDescription
 
         if .scanning or not .summary.hasColors
         {
+            return
+        }
+
+        if .preview
+        {
+            .colorOffset = start
             return
         }
 
@@ -820,7 +850,7 @@ private impl MeshDescription
 
     // Builds the triangles of `groups`, or all of them when it is empty.
     // The preview welds corners by spatial cell before allocating the output streams.
-    mtd const part(groups: [..] const u32, side = 0_u32, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null)->Prism.Primitive fail
+    mtd const part(groups: [..] const u32, side = 0_u32, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null, selected: maybe *Array!{u64} = null)->Prism.Primitive fail
     {
         const None = Swag.U32.Max
         var result: Prism.Primitive
@@ -889,6 +919,11 @@ private impl MeshDescription
                     next.add(first[key])
                     first[key] = vertex
                     result.positions.add(point)
+                    if selected
+                    {
+                        selected.add((cast(u64, corner) << 32) | vertex)
+                    }
+
                     if not .normals.isEmpty()
                     {
                         result.normals.add(prismMeshVector(.normals[corner], 1))
@@ -1036,7 +1071,15 @@ private impl MeshSource
         let vertices = Math.min(share + share / 4 + 1024, triangles * 3)
         var ranges: Array!{Prism.GeometryRange}
         ranges.add({path: .payload.path, offset: .payload.offset, size: .payload.size})
-        return try Prism.PrimitiveFile.external(Prism.PrimitiveDecoder.create!{MeshPrimitiveDecoder}(Version, parameters.toSlice(), working),
+        var previewWorking = 0_u64
+        if .form == .Description or .form == .CountedDescription
+        {
+            // The preview reads only the attributes of the surviving corners, in source order.
+            previewWorking = working - summary.corners * (corner - 4)
+        }
+
+        let decoder = Prism.PrimitiveDecoder.create!{MeshPrimitiveDecoder}(Version, parameters.toSlice(), working, previewWorking)
+        return try Prism.PrimitiveFile.external(decoder,
                                                 #move ranges,
                                                 {texCoordSets: Math.min(summary.uv, Prism.PrimitiveDecoder.MaxTexCoordSets), hasNormals: summary.hasNormals, hasColors: summary.hasColors},
                                                 summary.bounds,
@@ -1102,7 +1145,46 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
     let kind = cast #bit(MeshForm, cast(u8, form))
     if kind == .Description or kind == .CountedDescription
     {
-        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false, cancelled: cancelled)
+        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false, cancelled: cancelled, preview: side != 0)
+        if side
+        {
+            var selected: Array!{u64}
+            var result = try description.part(groups.toSlice(), side, bounds, cancelled, ref selected)
+            Slice.sort(selected.toSlice())
+            var payload = try PayloadReader.open(ranges[0], rawSize)
+            payload.cancelled = cancelled
+            if description.normalOffset
+            {
+                try gatherCorners(ref payload, description.normalOffset, selected.toSlice(), ref result.normals)
+                try requireFinite(result.normals.toSlice())
+                for ref normal in result.normals
+                {
+                    deref normal = prismMeshVector(deref normal, 1)
+                }
+            }
+
+            if description.colorOffset
+            {
+                try gatherCorners(ref payload, description.colorOffset, selected.toSlice(), ref result.colors)
+                for color in result.colors where not Math.isFinite(color.x) or not Math.isFinite(color.y) or
+                                                 not Math.isFinite(color.z) or not Math.isFinite(color.w)
+                {
+                    fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
+                }
+            }
+
+            result.texCoordSets.resize(Math.min(description.uvOffsets.count, Prism.PrimitiveDecoder.MaxTexCoordSets))
+            for ref coordinates, channel in result.texCoordSets
+            {
+                try gatherCorners(ref payload, description.uvOffsets[channel], selected.toSlice(), coordinates)
+                for value in coordinates where not Math.isFinite(value.x) or not Math.isFinite(value.y)
+                {
+                    fail InvalidFormatError{"An Unreal mesh has non-finite texture coordinates."}
+                }
+            }
+
+            return #move result
+        }
     }
     else
     {
@@ -1122,6 +1204,24 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
     }
 
     return try description.part(groups.toSlice(), side, bounds, cancelled)
+}
+
+// The high word identifies a source corner and the low word its preview vertex.
+// Sorted reads visit compressed blocks in order and never keep a whole attribute array.
+private func gatherCorners!{T}(reader: *PayloadReader, start: u64, selected: [..] const u64, target: *Array!{T}) fail
+{
+    target.resizeUninitialized(selected.count)
+    for entry, index in selected
+    {
+        if index % 1024 == 0
+        {
+            try checkPayloadCancellation(reader.cancelled)
+        }
+
+        reader.offset = start + (entry >> 32) * #sizeof(T)
+        let bytes = try reader.read(#sizeof(T))
+        Memory.copy(ref target[entry & 0xFFFF_FFFF], bytes.buffer, #sizeof(T))
+    }
 }
 
 private func requireFinite(values: [..] const Vector3) fail

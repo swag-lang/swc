@@ -21,7 +21,8 @@ func meshPreviewBytes(file: *const PrimitiveFile, grid: u32 = 0)->u64
         let side = cast(u64, grid ? grid : previewSide(file))
         // Charge the mapped input, decoder workspace, the worst case vertex and face
         // streams, their hash tables and both copies of the geometric level series.
-        let input = Cook.addWorkingBytes(file.decoder.workingBytes, file.ranges[0].size, 1)
+        let workspace = file.decoder.previewWorkingBytes ? file.decoder.previewWorkingBytes : file.decoder.workingBytes
+        let input = Cook.addWorkingBytes(workspace, file.ranges[0].size, 1)
         let stride = #sizeof(Vertex) + (4 + 2 * file.hlodSets) * #sizeof(f32)
         let indices = 12 * #sizeof(u32)
         let vertices = file.generatesTangents() ? 12_u64 : 1_u64

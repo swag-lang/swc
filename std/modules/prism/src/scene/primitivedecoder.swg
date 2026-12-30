@@ -55,6 +55,7 @@ struct PrimitiveDecoder
     selection:    Gltf.DecoderSelection
     parameters:   Array!{u8}
     workingBytes: u64
+    previewWorkingBytes: u64     // Workspace for a preview, or zero to reserve the full decode workspace.
 }
 
 impl PrimitiveDecoder
@@ -68,11 +69,13 @@ impl PrimitiveDecoder
     // `parameters` identify the cooked geometry: change the nonzero `version` whenever the same
     // inputs produce another primitive. `workingBytes` is the memory a decode needs besides its
     // ranges and the primitive it returns, which the renderer reserves from its budget.
-    func create!{T}(version: u64, parameters: [..] const u8 = [], workingBytes: u64 = 0)->PrimitiveDecoder
+    // When [[Prism.IPrimitivePreviewDecoder]] uses a different workspace, pass its byte
+    // count as `previewWorkingBytes`. Zero reserves the full workspace for previews too.
+    func create!{T}(version: u64, parameters: [..] const u8 = [], workingBytes: u64 = 0, previewWorkingBytes: u64 = 0)->PrimitiveDecoder
     {
         #assert(Reflection.hasInterface(#typeof(T), IPrimitiveDecoder))
         Swag.assert(version != 0, "a primitive decoder needs a nonzero version")
-        var result = PrimitiveDecoder{workingBytes: workingBytes}
+        var result = PrimitiveDecoder{workingBytes: workingBytes, previewWorkingBytes: previewWorkingBytes}
         result.selection = {type: #typeof(T), version: version}
         result.parameters.add(parameters)
         return result

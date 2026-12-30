@@ -1689,6 +1689,15 @@ window samples the scene texture directly. Headless callers can request CPU read
     median frame time was 95.5 ms, GPU 30 ms, both G-buffer phases together
     10.4 ms and 13.5 million triangles. Peak private commit was 10.5 GiB.
     Missing geometry and white surfaces still preclude visual acceptance.
+  - Adapt the preview grid to available workspace. This reduced missing meshes
+    to eight in a 65 s capture. For Unreal mesh descriptions, retain attribute
+    offsets and read normals, colors and UVs only for selected corners, sorted
+    by source index. The subsequent fixed capture still lacked six meshes but
+    had all visible textures at 70 s. From 60 s onward median submission time
+    was 73.5 ms, CPU 37.8 ms, GPU 29.4 ms and G-buffer 6 ms. These are separate
+    openings with different residency. The decoder still holds positions,
+    corner indices and triangle arrays. Stream these in windows before expecting
+    the largest sources to fit. Check the remaining white and black surfaces.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

@@ -193,6 +193,11 @@ func meshPackage(raw: [..] const u8, properties: [..] const u8 = [])->Package
             for position, at in preview.positions
             {
                 let uv = preview.texCoords()[at]
+                Swag.require(preview.normals[at] == expected.normals[0])
+                if not white
+                {
+                    Swag.require(preview.colors[at] == expected.colors[0])
+                }
                 Swag.require(Math.abs(position.x - uv.x * Side) < 0.0001 and Math.abs(position.z - uv.y * Side) < 0.0001)
                 Swag.require(index == 0 ? position.x <= Side / 2 : position.x >= Side / 2)
             }

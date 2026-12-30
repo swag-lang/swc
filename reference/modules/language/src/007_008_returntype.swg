@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -123,14 +124,14 @@ struct Point
     x, y: s32
 }
 
-var origin: Point
-
-func originPtr()->*Point => ref origin
+func pointPtr(point: *Point)->*Point
+    where result from point => point
 func makePoint()->Point => {1, 2}
 
 #test
 {
-    originPtr().x = 3     // Writes 'origin' through the returned pointer.
+    var origin: Point
+    pointPtr(ref origin).x = 3     // Writes 'origin' through the returned pointer.
     Swag.require(origin.x == 3)
 
     var point = makePoint()     // Keeps the copy in storage the program can read.

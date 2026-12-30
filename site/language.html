@@ -5559,6 +5559,62 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">201</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(iterations == <span class="SNum">10</span>)
 }</span></div>
+<h3 id="_005_004_while_swg_Declaring_a_Value_with__while_let_">Declaring a Value with 'while let'</h3>
+<p>A <span class="code-inline">while</span> can declare a value with <span class="code-inline">let</span>, <span class="code-inline">var</span>, or <span class="code-inline">const</span>, with the rules of <a href="#_005_001_if_swg">an `if`</a>. The initializer is evaluated before each turn, and the loop ends once its value is null. This suits a call that gives the next item of something, or nothing when it is over.</p>
+<p>The name belongs to one turn: its value ends with the turn, also when <span class="code-inline">continue</span> or <span class="code-inline">break</span> leaves it.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">struct</span> <span class="SCst">Node</span>
+    {
+        value: <span class="STpe">s32</span>
+        <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
+        next:  <span class="SKwd">maybe</span> *<span class="SCst">Node</span>
+    }
+
+    <span class="SKwd">var</span> last  = <span class="SCst">Node</span>{<span class="SNum">3</span>, <span class="SKwd">null</span>}
+    <span class="SKwd">var</span> first = <span class="SCst">Node</span>{<span class="SNum">4</span>, <span class="SKwd">ref</span> last}
+
+    <span class="SKwd">var</span> at: <span class="SKwd">maybe</span> *<span class="SCst">Node</span> = <span class="SKwd">ref</span> first
+    <span class="SKwd">var</span> sum = <span class="SNum">0</span>
+    <span class="SLgc">while</span> <span class="SKwd">let</span> node = at
+    {
+        <span class="SCmt">// Inside the loop, `node` is not null.</span>
+        sum += node.value
+        at  = node.next
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">7</span>)
+}</span></div>
+<p>An optional <span class="code-inline">where</span> adds a condition, which ends the loop when it is false. A declaration whose value cannot be null needs one.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> left  = <span class="SNum">5</span>
+    <span class="SKwd">var</span> turns = <span class="SNum">0</span>
+    <span class="SLgc">while</span> <span class="SKwd">let</span> half = left / <span class="SNum">2</span> <span class="SLgc">where</span> half &gt; <span class="SNum">0</span>
+    {
+        left  = half
+        turns += <span class="SNum">1</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(turns == <span class="SNum">2</span>)
+}</span></div>
+<p><span class="code-inline">while value is T as name</span> goes on as long as a dynamic value holds a <span class="code-inline">T</span>, and binds it.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> first  = <span class="SNum">10</span>
+    <span class="SKwd">var</span> second = <span class="SNum">20</span>
+    <span class="SKwd">var</span> last   = <span class="SStr">"end"</span>
+    <span class="SKwd">let</span> values: [<span class="SNum">3</span>] <span class="STpe">any</span> = [first, second, last]
+    <span class="SKwd">var</span> i      = <span class="SNum">0</span>
+    <span class="SKwd">var</span> sum    = <span class="SNum">0</span>
+    <span class="SLgc">while</span> values[i] <span class="SLgc">is</span> <span class="STpe">s32</span> <span class="SLgc">as</span> number
+    {
+        sum += <span class="SKwd">deref</span> number
+        i   += <span class="SNum">1</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">30</span>)
+}</span></div>
 <h3 id="_005_005_switch_swg">Switch</h3>
 <h3 id="_005_005_switch_swg_The__switch__Statement">The <span class="code-inline">switch</span> Statement</h3>
 <p>The <span class="code-inline">switch</span> statement in Swag behaves similarly to C/C++, with one key difference: Swag <b>does not require <span class="code-inline">break</span></b> at the end of each case. Unintentional fallthroughs are prevented by default, ensuring each <span class="code-inline">case</span> is isolated unless explicitly linked with <span class="code-inline">fallthrough</span>.</p>
@@ -8571,14 +8627,14 @@ swc test -w path/to/workspace -m messages</span></div>
     x, y: <span class="STpe">s32</span>
 }
 
-<span class="SKwd">var</span> origin: <span class="SCst">Point</span>
-
-<span class="SKwd">func</span> <span class="SFct">originPtr</span>()-&gt;*<span class="SCst">Point</span> =&gt; <span class="SKwd">ref</span> origin
+<span class="SKwd">func</span> <span class="SFct">pointPtr</span>(point: *<span class="SCst">Point</span>)-&gt;*<span class="SCst">Point</span>
+    <span class="SLgc">where</span> result from point =&gt; point
 <span class="SKwd">func</span> <span class="SFct">makePoint</span>()-&gt;<span class="SCst">Point</span> =&gt; {<span class="SNum">1</span>, <span class="SNum">2</span>}
 
 <span class="SFct">#test</span>
 {
-    <span class="SFct">originPtr</span>().x = <span class="SNum">3</span>     <span class="SCmt">// Writes 'origin' through the returned pointer.</span>
+    <span class="SKwd">var</span> origin: <span class="SCst">Point</span>
+    <span class="SFct">pointPtr</span>(<span class="SKwd">ref</span> origin).x = <span class="SNum">3</span>     <span class="SCmt">// Writes 'origin' through the returned pointer.</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(origin.x == <span class="SNum">3</span>)
 
     <span class="SKwd">var</span> point = <span class="SFct">makePoint</span>()     <span class="SCmt">// Keeps the copy in storage the program can read.</span>
@@ -10794,7 +10850,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">safeCount</span>(<span class="SKwd">null</span>) == <span class="SNum">0</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">countOrCode</span>(<span class="SKwd">null</span>) == <span class="SNum">7</span>)
 
-    <span class="SKwd">let</span> required = <span class="SKwd">catch</span> <span class="SFct">loadRequiredValue</span>() <span class="SLgc">orelse</span> <span class="SKwd">ref</span> requiredValue
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> required = <span class="SKwd">catch</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">null</span>) <span class="SLgc">orelse</span> <span class="SKwd">ref</span> stored
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> required == <span class="SNum">42</span>)
 
     <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">count</span>(<span class="SKwd">null</span>)
@@ -10979,13 +11036,21 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">4</span>)
 }
 
-<span class="SKwd">var</span> requiredValue: <span class="STpe">s32</span> = <span class="SNum">42</span>
+<span class="SKwd">func</span> <span class="SFct">loadRequiredValue</span>(value: <span class="SKwd">maybe</span> *<span class="STpe">s32</span>)-&gt;*<span class="STpe">s32</span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> result from value
+{
+    <span class="SLgc">if</span> <span class="SKwd">let</span> required = value
+    {
+        <span class="SLgc">return</span> required
+    }
 
-<span class="SKwd">func</span> <span class="SFct">loadRequiredValue</span>()-&gt;*<span class="STpe">s32</span> <span class="SKwd">fail</span> =&gt; <span class="SKwd">ref</span> requiredValue
+    <span class="SKwd">fail</span> <span class="SCst">MyError</span>{base: <span class="SNsp">Swag</span>.<span class="SCst">BaseError</span>{<span class="SStr">"value cannot be null"</span>}}
+}
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> value = <span class="SKwd">expect</span> <span class="SFct">loadRequiredValue</span>()
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> value = <span class="SKwd">expect</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">ref</span> stored)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(value) == *<span class="STpe">s32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> value == <span class="SNum">42</span>)
 }
@@ -11004,27 +11069,26 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">let</span> value = <span class="SKwd">assume</span> <span class="SFct">count</span>(<span class="SStr">"swag"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">4</span>)
-    <span class="SKwd">let</span> required = <span class="SKwd">assume</span> <span class="SFct">loadRequiredValue</span>()
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> required = <span class="SKwd">assume</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">ref</span> stored)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> required == <span class="SNum">42</span>)
 }</span></div>
 <h3 id="_013_001_error_management_swg_Defer_on_Error_Paths">Defer on Error Paths</h3>
 <p>A plain <span class="code-inline">defer</span> still runs when a function exits through <span class="code-inline">fail</span>, because <span class="code-inline">fail</span> is an early return carrying an error value.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">var</span> <span class="SCst">DeferTrace</span>: <span class="STpe">s32</span> = <span class="SNum">0</span>
-
-<span class="SKwd">func</span> <span class="SFct">deferOnFail</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">deferOnFail</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>, trace: *<span class="STpe">s32</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span>
 {
-    <span class="SLgc">defer</span> <span class="SCst">DeferTrace</span> += <span class="SNum">1</span>
+    <span class="SLgc">defer</span> <span class="SKwd">deref</span> trace += <span class="SNum">1</span>
     <span class="SLgc">return</span> <span class="SKwd">try</span> <span class="SFct">count</span>(name)
 }
 
 <span class="SFct">#test</span>
 {
-    <span class="SCst">DeferTrace</span> = <span class="SNum">0</span>
+    <span class="SKwd">var</span> trace = <span class="SNum">0</span>
     <span class="SKwd">var</span> errOutcome: <span class="SNsp">Swag</span>.<span class="SCst">Error</span>
-    <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">deferOnFail</span>(<span class="SKwd">null</span>) into errOutcome
+    <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">deferOnFail</span>(<span class="SKwd">null</span>, <span class="SKwd">ref</span> trace) into errOutcome
     <span class="SKwd">let</span> err = errOutcome.<span class="SFct">value</span>()
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(err != <span class="SKwd">null</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SCst">DeferTrace</span> == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(trace == <span class="SNum">1</span>)
 }</span></div>
 <h3 id="_013_002_safety_swg">Safety</h3>
 <h3 id="_013_002_safety_swg_Runtime_Safety_Checks">Runtime Safety Checks</h3>
@@ -11823,10 +11887,10 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 <span class="SCmp">#assert</span>(<span class="SCst">SumValue</span> == <span class="SNum">20</span>)</span></div>
 <h3 id="_014_002_run_swg_The___run__Block">The <span class="code-inline">#run</span> Block</h3>
 <p><span class="code-inline">#run</span> blocks execute arbitrary logic at compile time. They are useful for initializing globals or precomputing data before runtime.</p>
-<p>When a <span class="code-inline">#run</span> block writes a global declared with its normal safe default, the compiler promotes that global to emitted initialized storage automatically. The computed bytes therefore survive into the native artifact without requiring a special initializer in source.</p>
+<p>When a <span class="code-inline">#run</span> block writes a global declared with its normal safe default, the compiler promotes that global to emitted initialized storage automatically. The computed bytes therefore survive into the native artifact without requiring a special initializer in source. The array below uses <span class="code-inline">tls</span> so each thread has its own copy.</p>
 <p>The <span class="code-inline">#run</span> blocks of one file run in the order they are written. Files have no order, so a <span class="code-inline">#run</span> block cannot change a global of its module that a <span class="code-inline">#run</span> block of another file uses. Keep those blocks in one file, or give the variable one writer.</p>
-<div class="code-block"><span class="SCde"><span class="SCmt">// Global array initialized at compile time</span>
-<span class="SKwd">var</span> <span class="SCst">G</span>: [<span class="SNum">5</span>] <span class="STpe">f32</span>
+<div class="code-block"><span class="SCde"><span class="SCmt">// Thread-local array initialized at compile time</span>
+<span class="SKwd">tls</span> <span class="SKwd">var</span> <span class="SCst">G</span>: [<span class="SNum">5</span>] <span class="STpe">f32</span>
 
 <span class="SFct">#run</span>
 {
@@ -13169,6 +13233,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Skipping Iterations with continue|_005_004_while_swg_Skipping_Iterations_with__continue_|",
 "h|Nested while Loops|_005_004_while_swg_Nested__while__Loops|",
 "h|Using while with Complex Conditions|_005_004_while_swg_Using__while__with_Complex_Conditions|",
+"h|Declaring a Value with 'while let'|_005_004_while_swg_Declaring_a_Value_with__while_let_|",
 "h|Switch|_005_005_switch_swg|",
 "h|The switch Statement|_005_005_switch_swg_The__switch__Statement|",
 "h|Multiple Values in a case|_005_005_switch_swg_Multiple_Values_in_a__case_|",

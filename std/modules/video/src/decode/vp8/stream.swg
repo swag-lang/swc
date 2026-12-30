@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Vp8
 
@@ -22,6 +23,7 @@ impl Stream
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
         where ends .packets.displayed
         where ends .packets.samples
+        where ends .packets
     {
         .width       = width
         .height      = height
@@ -52,12 +54,20 @@ impl Stream
         {
             let data = try .packets.readPacket(source, index)
             .followSize(data)
-            try .decoder.advanceFrame(data, .codedWidth, .codedHeight)
+            #[Swag.Trusted("The sample is in the source or in the payload of the track, and the decoder holds neither")]
+            {
+                try .decoder.advanceFrame(data, .codedWidth, .codedHeight)
+            }
         }
 
         let data = try .packets.readPacket(source, range.wanted)
         .followSize(data)
-        let picture = try .decoder.decodeFrame(data, .codedWidth, .codedHeight)
+        var picture: YuvPlanarView
+        #[Swag.Trusted("The sample is in the source or in the payload of the track, and the decoder holds neither")]
+        {
+            picture = try .decoder.decodeFrame(data, .codedWidth, .codedHeight)
+        }
+
         .packets.advance()
         return picture
     }
@@ -68,16 +78,42 @@ internal impl IPictureDecoder for Stream
     mtd const impl geometry()->PictureGeometry => {.width, .height}
 
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where source.window apart from me
+        where me apart from source
     {
         let view = try .decodePicture(source)
-        target.copyView(ref view)
+        #[Swag.Trusted("The view shows the planes of the decoder, and 'target' is a frame of the caller that owns its own planes")]
+        {
+            target.copyView(ref view)
+        }
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where lends target
+        where target apart from me
+        where source.window apart from me
+        where me apart from source
     {
         let view = try .decodePicture(source)
         view.convertToRgb(target)
     }
 
-    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends source.window
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
+        where source.window apart from me
+        where me apart from source
+    {
+        try decodeWidened(me, source, target)
+    }
 }

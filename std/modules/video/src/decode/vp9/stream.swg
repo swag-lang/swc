@@ -3,6 +3,7 @@
 //! Not supported: RGB.
 //! Role: This file joins stored packets to the VP9 decoder and presents its pictures by display rank.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 
@@ -181,6 +182,7 @@ impl Stream
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, config: Configuration, width, height: s32, undisplayed: [..] const SampleEntry = []) fail
         where ends .packets.displayed
         where ends .packets.samples
+        where ends .packets
     {
         try config.checkSupported()
         try DecodeOptions{}.checkImage(width, height, .RGB8)
@@ -267,6 +269,12 @@ internal impl IPictureDecoder for Stream
     mtd const impl geometry()->PictureGeometry => {.width, .height}
 
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where source.window apart from me
+        where me apart from source
+        where lends target
     {
         let surface = try .decodePicture(source)
         let color   = surface.color()
@@ -283,6 +291,14 @@ internal impl IPictureDecoder for Stream
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where lends target
+        where target apart from me
+        where source.window apart from me
+        where me apart from source
+        where lends me
     {
         let surface = try .decodePicture(source)
         let color   = surface.color()
@@ -293,12 +309,23 @@ internal impl IPictureDecoder for Stream
             return
         }
 
-        var view = surface.view(ref .converted)
-        view.matrix = .matrix(surface)
-        view.convertToRgb(target)
+        #[Swag.Trusted("The surface is a picture of the decoder, 'converted' is another field and 'target' is the image of the caller")]
+        {
+            var view = surface.view(ref .converted)
+            view.matrix = .matrix(surface)
+            view.convertToRgb(target)
+        }
     }
 
     mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends source.window
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
+        where source.window apart from me
+        where me apart from source
     {
         let surface = try .decodePicture(source)
         let color   = surface.color()

@@ -674,11 +674,11 @@ struct RayScene
 impl RayScene
 {
     // The files that a shader needs to trace rays, then to know the surfaces that they hit.
-    internal const SwagRays    = #run kept(String.join(RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
-    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, SwagMaterialData, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
+    internal const SwagRays    = #run joined([RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))])
+    internal const SwagSurface = #run joined([SwagAuthoredLighting, SwagMaterialData, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))])
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
-    internal const SwagLights = #run kept(String.join(SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))))
+    internal const SwagLights = #run joined([SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))])
 
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32

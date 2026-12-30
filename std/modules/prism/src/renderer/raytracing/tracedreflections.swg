@@ -194,7 +194,7 @@ impl TracedReflections
     // Returns the text of the trace.
     private func traceShader(mode: Shading.TraceMode)->StageSource
     {
-        let virtualFiles = (mode & .VirtualBaseColor) != .None ? Streaming.SwagVirtualTextureSampling : ""
+        let virtualFiles = (mode & .VirtualBaseColor) != .None ? Streaming.SwagVirtualTextureSampling : []
         let files        = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
                             virtualFiles, swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
         return stageOf("traceReflections", files, [cast(u64, mode | .Panes | .Shells)])

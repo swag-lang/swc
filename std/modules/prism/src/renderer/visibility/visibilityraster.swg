@@ -193,16 +193,14 @@ impl VisibilityRaster
     private const DepthSwag   = #run stageOf("copyVisibilityDepth", [SwagCommon, SwagDepthCopy, SwagVisibilityDraws, swagFile("visibilitydepth.swg", #include("shaders/visibilitydepth.swg"))])
 
     // Returns the files of the software rasterization, which reads the surfaces as the forward passes do.
-    private func rasterFiles()->string
+    private func rasterFiles()->ShaderFiles
     {
-        var result: String
-        result += SwagSurface
-        result += ClusterPagePool.SwagFile
-        result += SwagVisibilityDraws
-        result += swagFile("visibilitygeometry.swg", #include("shaders/visibilitygeometry.swg"))
-        result += swagFile("visibilityraster.swg", #include("shaders/visibilityraster.swg"))
-        result += swagFile("visibilitytail.swg", #include("shaders/visibilitytail.swg"))
-        return kept(result)
+        return joined([SwagSurface,
+                       ClusterPagePool.SwagFile,
+                       SwagVisibilityDraws,
+                       swagFile("visibilitygeometry.swg", #include("shaders/visibilitygeometry.swg")),
+                       swagFile("visibilityraster.swg", #include("shaders/visibilityraster.swg")),
+                       swagFile("visibilitytail.swg", #include("shaders/visibilitytail.swg"))])
     }
 
     // The compute passes, in the order of `pipelines`.

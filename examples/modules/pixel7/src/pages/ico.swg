@@ -1,6 +1,9 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 func addIcoCard(card: *DecoderCard, source: Image, size: s32, pixelFormat: PixelFormat, withAlpha: bool) fail
+    where waits
 {
     let resized    = source.resized(size, size, .Quadratic)
     let alphaTitle = withAlpha ? " with alpha" : ""
@@ -13,6 +16,7 @@ func addIcoCard(card: *DecoderCard, source: Image, size: s32, pixelFormat: Pixel
 
 #[Swag.Propagate]
 func buildIcoPage() fail
+    where waits
 {
     let source = loadSource("controller.ico")
     addIcoCard(ref g_Cards[PageIco][0], source, 64, .RGB8, false)

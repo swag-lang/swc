@@ -3,8 +3,24 @@
 Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen small kernels and
 fifty-seven programs, and the compile times with the same compilers. Every one is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
-Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
-result is visible.
+Each kernel prints a checksum. The timing report shows the Swag and GCC checksums side by side.
+To check the whole suite, run the following command on Linux after building the Release compiler.
+
+```sh
+python3 bench/codegen-benchmark/run.py --only verify
+```
+
+This runs each kernel once in Swag `release` and `release-safe` and with every reference compiler
+on `PATH`. It exits with an error on a build or execution failure, missing output, or any difference
+in the checksum fields. Whitespace between fields can vary. Use `--kernels nbody,rays` for a subset.
+
+The Swag sources mark intentional modular arithmetic with `#wrap`, including random number
+generation and rolling checksums. The same files run in both configurations.
+
+The matrix, complex product and spectral kernels print eight decimal places. Three simulations
+print rounded fixed-point checksums because fused multiply-add instructions can change the last
+digits. Only the final output is scaled. Divide the printed integer by 100 for `nbody`, 10 for
+`particles` and 10,000 for `rays` to recover the result in its original units.
 
 | Kernel | What it exercises |
 | --- | --- |

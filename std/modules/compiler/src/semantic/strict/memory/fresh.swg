@@ -327,7 +327,7 @@ impl MemoryChecker
             }
 
             .graph.steps += 1 + (fresh.actStart[b + 1] - fresh.actStart[b]) / 4
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
+            let next = successorsOf(code.lastOf(block))
             for goal in [next.first, next.second] where goal != NoValue
             {
                 if (fresh.now & ~fresh.entries[goal]) | (fresh.far & ~fresh.farEntries[goal])

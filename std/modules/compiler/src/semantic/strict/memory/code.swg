@@ -124,7 +124,7 @@ impl MemoryChecker
         let code = unwrap .code
         for ref block, b in code.blocks
         {
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
+            let next = successorsOf(code.lastOf(block))
             if next.first != NoValue and next.first <= b or next.second != NoValue and next.second <= b
             {
                 return true

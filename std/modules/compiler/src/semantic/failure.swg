@@ -172,7 +172,7 @@ private func leaveFailed(body: *Body, state: IrValue)
     runDefers(body, first, false, true)
     if isMaking and not builder.isDead
     {
-        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), 0)
+        closeMessages(body, mark, errorAt(body, state), 0)
     }
 
     if body.errors.count != 0
@@ -188,7 +188,7 @@ private func leaveFailed(body: *Body, state: IrValue)
 
     if body.errorAddress == NoValue
     {
-        let error = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
+        let error = errorAt(body, state)
         discard callLibrary(body, "reportError", [error], 0)
         builder.trap(.Uncaught)
         return
@@ -210,7 +210,7 @@ private func stopWithError(body: *Body, state: IrValue, node: NodeId)
     {
         discard loadProcess(program)
         let host  = Operand.value(Native.U64, hostContext(body))
-        let error = Operand.value(program.types.pointerTo(errorType(program)), state)
+        let error = errorAt(body, state)
         discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
     }
 
@@ -401,7 +401,7 @@ func lowerFail(body: *Body, node: NodeId)
     }
 
     let state = outerState(body)
-    let place = Operand.value(program.types.pointerTo(errorType(program)), state)
+    let place = errorAt(body, state)
     if isBoxed
     {
         discard callLibrary(body, "keepError", [place, value], node)
@@ -474,8 +474,7 @@ func lowerFail(body: *Body, node: NodeId)
 // Leaves with a copy of the error that a record of the runtime holds, as its function does through the context.
 func failWithRecord(body: *Body, valueNode, node: NodeId)->Operand
 {
-    let program = body.program
-    let record  = evaluateValue(body, valueNode)
+    let record = evaluateValue(body, valueNode)
     if record.isError() or not canPropagate(body)
     {
         return Operand.error()
@@ -484,7 +483,7 @@ func failWithRecord(body: *Body, valueNode, node: NodeId)->Operand
     body.failures += 1
     let error = callLibrary(body, "__errorOfRecord", [Operand.value(record.type, body.scalar(record))], node)
     let state = outerState(body)
-    discard callLibrary(body, "keepError", [Operand.value(program.types.pointerTo(errorType(program)), state), error], node)
+    discard callLibrary(body, "keepError", [errorAt(body, state), error], node)
     leaveFailed(body, state)
     return Operand.nothing()
 }
@@ -558,6 +557,9 @@ func lowerTexts(program: *Program, index: u32)
     builder.leave(program.meetsOthers ? builder.call(.Call, .I64, runtimeEntry(program, OtherNames[1]), [kind]) : builder.constant(.I64, 0))
     finishFunction(ref body, index)
 }
+
+// Returns the error in flight at an address.
+private func errorAt(body: *Body, place: IrValue)->Operand => Operand.value(body.program.types.pointerTo(errorType(body.program)), place)
 
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
 private func errorType(program: *Program)->TypeId => libraryType(program, program.hasRuntime ? "__Failure" : "Error")
@@ -713,7 +715,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     var onFailure: Array!{Deferred}
     if isMaking
     {
-        closeMessages(body, messages, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), node)
+        closeMessages(body, messages, errorAt(body, state), node)
     }
 
     let mark = openScope(body)
@@ -913,7 +915,7 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     if isMaking
     {
-        closeMessages(body, messages, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), node)
+        closeMessages(body, messages, errorAt(body, state), node)
     }
 
     let mark = openScope(body)
@@ -1081,7 +1083,7 @@ private func bindError(body: *Body, token: TokenId, state: IrValue, isOwn: bool)
 func caughtValue(body: *Body, state: IrValue)->Operand
 {
     let builder = ref body.builder
-    let owner   = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
+    let owner   = errorAt(body, state)
     discard callLibrary(body, "settleError", [owner], 0)
     let address = builder.addressAt(state, ErrorContent)
     var result  = Operand.value(Native.Any, address, builder.load(.I64, state))
@@ -1873,7 +1875,6 @@ private func holdsNull(body: *Body, value: Operand, type: TypeId, first: IrValue
 // Fails, or stops the program under `assume`, when a dynamic cast found nothing.
 func failCast(body: *Body, isFound: IrValue, node: NodeId)
 {
-    let program = body.program
     let builder = ref body.builder
     body.failures += 1
     if body.isAssuming
@@ -1890,7 +1891,7 @@ func failCast(body: *Body, isFound: IrValue, node: NodeId)
         let state  = outerState(body)
         builder.branch(isFound, passed, failed)
         builder.begin(failed)
-        discard callLibrary(body, "keepCastError", [Operand.value(program.types.pointerTo(errorType(program)), state)], node)
+        discard callLibrary(body, "keepCastError", [errorAt(body, state)], node)
         leaveFailed(body, state)
         builder.begin(passed)
     }

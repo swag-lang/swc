@@ -483,7 +483,7 @@ impl MemoryChecker
                     break
                 }
 
-                let ways = successorsOf(ref code.code[block.first + block.count - 1])
+                let ways = successorsOf(code.lastOf(block))
                 for way in [ways.first, ways.second] where way != NoValue and not seen.contains(way)
                 {
                     seen.add(way)

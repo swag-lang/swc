@@ -873,7 +873,7 @@ private func nextOf(code: *const IrFunction, block: u32, next: *[2] u32)->u32
         return 0
     }
 
-    let ways = successorsOf(ref code.code[range.first + range.count - 1])
+    let ways = successorsOf(code.lastOf(ref range))
     deref next = [ways.first, ways.second]
     return ways.count
 }
@@ -881,7 +881,7 @@ private func nextOf(code: *const IrFunction, block: u32, next: *[2] u32)->u32
 private func isReturn(code: *const IrFunction, block: u32)->bool
 {
     let range = code.blocks[block]
-    return range.count != 0 and code.code[range.first + range.count - 1].op == .Return
+    return range.count != 0 and code.lastOf(ref range).op == .Return
 }
 
 // Returns the name of a method of `Swag.AtomicValue`, or an empty text for any other function.

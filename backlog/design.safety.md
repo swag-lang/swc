@@ -902,11 +902,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 161 | 28 of 169 |
   | `video` | 105 of 316 | 142 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 549 | 350 of 396 |
+  | `compiler` | 512 of 549 | 350 of 396 |
 
 - Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
   formatter options need typed reflection for the fields now read and written by address.
-  The wrap pass still needs precise effects on the formatting model.
+  The formatter entry still reports retained model views across reparsing and an ended
+  view when tokenizing the returned text.
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
   contracts of the `open` family. Checking the close body reports the device identity
   view after deletion, and strict callers cannot prove that the open result is owned.

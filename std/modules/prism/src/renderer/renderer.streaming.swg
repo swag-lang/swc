@@ -110,7 +110,7 @@ impl Renderer
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
                    plan.headers.next < plan.headers.batch.count or
-                   plan.clusters.pending(meshes.clusterRevision)
+                   plan.clusters.pending(meshes.clusterActivity)
                 {
                     return false
                 }
@@ -877,7 +877,7 @@ internal impl Renderer
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or
                                                plan.headers.next < plan.headers.batch.count or
-                                               plan.clusters.pending(meshes.clusterRevision)
+                                               plan.clusters.pending(meshes.clusterActivity)
             {
                 return true
             }
@@ -1036,7 +1036,13 @@ internal impl Renderer
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
         }
 
-        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs)
+        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs,
+                                                StreamingFrameBudget.paceOf(.frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().cpuMs : 0, .settings.resolution.targetMs))
+        if let meshes = .meshStreaming
+        {
+            meshes.pace = budget.pace
+        }
+
         let memory = profiler.beginJob("stream memory", streaming)
         if .device is VulkanDevice as device where .streamScheduler
         {

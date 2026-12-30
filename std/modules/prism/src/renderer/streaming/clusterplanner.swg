@@ -95,7 +95,6 @@ struct ClusterPlanner
     chunks:   Array!{ClusterChunkPlan}
     poolLimit: u64
     poolCommitted: u64
-    revision: u64
     room:     u64
     budget:   u64
     used:     u64
@@ -120,10 +119,10 @@ impl ClusterPlanner
     const CapturePages      = 8192_u64
     const SmallCapturePages = 1024_u64
 
-    mtd pending(revision: u64)->bool
+    mtd pending(activity: u64)->bool
     {
         return .captureCount != 0 or
-               (.running and .revision == revision and
+               (.running and .captureActivity == activity and
                 (.work.isPending() or .drop != .order.count or .raise < .kept))
     }
 
@@ -179,7 +178,7 @@ impl ClusterPlanner
             clock.start()
         }
 
-        while .entries.count < stop and (small or (frame.hasRoom() and clock.elapsedMicroseconds() < 600))
+        while .entries.count < stop and (small or (frame.hasRoom() and clock.elapsedMicroseconds() < streaming.slice(600)))
         {
             // Check the deadline between short ranges to keep clock reads out of the hot loop.
             let first = .entries.count
@@ -346,15 +345,17 @@ impl Renderer
             return
         }
 
-        // The worker can finish after a trim, a budget edit or another geometry
-        // admission. Apply its retirements and uploads only to the same budget.
+        // The worker can finish after a trim, a budget edit or another geometry admission.
+        // Its cut still applies while the pool keeps most of the room it was made for: each
+        // upload is admitted again below. A selection of whole buffers needs the same pool.
+        // A hierarchy that arrives meanwhile (`clusterRevision`) leaves the captured ones as they are.
         let poolLimit = .clusterPoolLimit(poolBudget)
-        if planner.running and planner.revision == streaming.clusterRevision and
-           planner.room == room and planner.budget == .meshMemoryBudget and planner.used == .meshAdmissionBytes() and
-           planner.poolLimit == poolLimit and planner.poolCommitted == .clusterPages.committedBytes
+        if planner.running and planner.captureActivity == streaming.clusterActivity and
+           (room != 0 or planner.room == 0) and poolLimit >= planner.poolLimit - planner.poolLimit / 4 and
+           (planner.chunks.isEmpty() or planner.poolCommitted == .clusterPages.committedBytes)
         {
             // A stable dense cut should not stay busy recapturing the same settled pages.
-            if planner.order.isEmpty() and planner.captureActivity == streaming.clusterActivity and
+            if planner.order.isEmpty() and
                streaming.matchedClusterCapture == planner.captureSerial and
                streaming.matchingClusterDemand == planner.entries.count and
                streaming.matchingClusterDemand == streaming.clusterDemand.count
@@ -374,9 +375,9 @@ impl Renderer
                 clock.start()
             }
 
-            for _ in 32
+            for _ in streaming.slice(32)
             {
-                if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= 750
+                if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= streaming.slice(750)
                 {
                     break
                 }
@@ -393,7 +394,7 @@ impl Renderer
 
             while planner.raise < planner.kept
             {
-                if clock.elapsedMicroseconds() >= 750
+                if clock.elapsedMicroseconds() >= streaming.slice(750)
                 {
                     break
                 }
@@ -436,7 +437,7 @@ impl Renderer
         }
 
         planner.running = false
-        if planner.captureCount and (planner.revision != streaming.clusterRevision or planner.captureActivity != streaming.clusterActivity)
+        if planner.captureCount and planner.captureActivity != streaming.clusterActivity
         {
             planner.clearCapture()
         }
@@ -463,7 +464,6 @@ impl Renderer
                 planner.captureCount = planner.frozenDemand.count
             }
 
-            planner.revision        = streaming.clusterRevision
             planner.captureActivity = streaming.clusterActivity
             planner.captureDirty    = false
             planner.capturedBytes   = 0

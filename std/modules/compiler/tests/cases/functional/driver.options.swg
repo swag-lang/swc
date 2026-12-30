@@ -54,7 +54,7 @@ const Unreachable = "func a()\n{\n    return\n    Swag.assert(true)\n}\n"
     work.require("run -s --module m -d more", "error[cmd_err_invalid_file]: cannot use file 'm/module.swg': path does not exist\nexit 1\n")
 
     // The sources that the options add join those of the module.
-    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n")
+    work.add("m/module.swg", ProgramSetup)
     work.add("m/src/main.swg", "#main { Swag.print(other(), \"\\n\") }\n")
     work.require("run -s --module m -f b.swg -O=2", "3\nexit 0\n")
     Swag.require(countText(work.run("run -s --module m"), "sema_err_unknown_symbol") == 1)

@@ -43,6 +43,79 @@ func byHand(arena: *Arena)
     Swag.getContext().allocator = arena     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
+interface IOther
+{
+    mtd use()
+}
+
+impl IOther for Arena
+{
+    mtd impl use() {}
+}
+
+// A dynamic cast makes it from an object too: nothing tells which one, and the view of this object is not followed after the cast.
+func fromAnyValue()->String
+{
+    var arena: Arena
+    let value: any = arena
+    let found = assume cast(IAllocator, value)     // swc-expected-error {{strict_err_untrusted_operation}}
+    var text: String
+    Memory.withAllocator(found)
+    {
+        text = String.from("x")
+    }
+
+    return text
+}
+
+func fromAnotherInterface()->maybe IAllocator
+{
+    var arena: Arena
+    let other: IOther = arena
+    return assume cast(IAllocator, other)     // swc-expected-error {{strict_err_untrusted_operation}}
+}
+
+func fromACase()->maybe IAllocator
+{
+    var arena: Arena
+    let value: any = arena
+    switch value
+    {
+    case IAllocator as found:     // swc-expected-error {{strict_err_untrusted_operation}}
+        return found
+    default:
+        return null
+    }
+}
+
+func fromATest(value: any)->bool => value is IAllocator     // swc-expected-error {{strict_err_untrusted_operation}}
+
+// Right: another interface stays a view of the object.
+func castsToAnother()
+{
+    var arena: Arena
+    let value: any = arena
+    let other      = assume cast(IOther, value)
+    other.use()
+}
+
+// Right: the reason says what object it is.
+func trustsTheCast(value: any)->u64
+{
+    var result: u64
+    #[Swag.Trusted("Each caller gives the allocator of the program")]
+    {
+        Memory.withAllocator(assume cast(IAllocator, value))
+        {
+            var list: Array!{u32}
+            list.add(1)
+            result = list.count
+        }
+    }
+
+    return result
+}
+
 // Wrong: the list keeps it.
 struct Buffer
 {

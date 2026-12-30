@@ -329,7 +329,7 @@ private impl CheckedRows
                 continue
             }
 
-            if test.op != .LtU or
+            if (test.op != .LtU and test.op != .LtS) or
                test.type != .I32 or
                branch.op != .Branch or
                branch.dst != test.dst or
@@ -345,6 +345,17 @@ private impl CheckedRows
             if a == NoValue or b == NoValue
             {
                 return false
+            }
+
+            // The sign of an overflow expression is already the failure bit.
+            // Other signed comparisons give that bit with packed greater-than.
+            if test.op == .LtS
+            {
+                let failure = .constant(function, test.b) == 0 ? a : .packed(.Gt, b, a)
+                .signs     = .signs == NoValue ? failure : .packed(.Or, .signs, failure)
+                checkSigns = true
+                block      = branch.b
+                continue
             }
 
             if .staysAbove(function, test.a, test.b, known[until used])

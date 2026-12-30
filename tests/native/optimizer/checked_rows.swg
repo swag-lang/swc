@@ -221,3 +221,74 @@ func subtractScaled()
         Swag.require(value == -2147483647)
     }
 }
+
+var signedLeft, signedRight, signedResult: [Count] s32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func addSigned()
+{
+    for i in Count
+    {
+        signedResult[i] = signedLeft[i] + signedRight[i]
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func subtractSigned()
+{
+    for i in Count
+    {
+        signedResult[i] = signedLeft[i] - signedRight[i]
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func incrementSigned()
+{
+    for i in Count
+    {
+        signedResult[i] = signedLeft[i] + 1
+    }
+}
+
+// Exercise the sign of the overflow expression in both directions, and
+// the signed comparison used when one operand is a positive constant.
+#test
+{
+    for kind in 5
+    {
+        for stop in Count
+        {
+            for i in Count
+            {
+                signedLeft[i]   = -7
+                signedRight[i]  = 2
+                signedResult[i] = 0
+            }
+
+            signedLeft[stop]  = kind & 1 == 0 ? Swag.S32.Max : Swag.S32.Min
+            signedRight[stop] = kind == 1 or kind == 2 ? -1 : 1
+            let caught = kind < 2 ? Swag.catchPanic(func() { addSigned() }) :
+                         kind < 4 ? Swag.catchPanic(func() { subtractSigned() }) :
+                                    Swag.catchPanic(func() { incrementSigned() })
+            Swag.require(caught.raised)
+            let expected = kind < 2 ? -5 : kind < 4 ? -9 : -6
+            for i in Count
+            {
+                Swag.require(signedResult[i] == (i < stop ? expected : 0))
+            }
+        }
+    }
+
+    for i in Count
+    {
+        signedLeft[i]  = Swag.S32.Min
+        signedRight[i] = Swag.S32.Max
+    }
+
+    addSigned()
+    for value in signedResult
+    {
+        Swag.require(value == -1)
+    }
+}

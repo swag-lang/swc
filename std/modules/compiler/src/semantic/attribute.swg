@@ -279,7 +279,7 @@ func checksOf(options: SafetyOptions)->SafetyChecks
 }
 
 // Returns the bits of a value of `Swag.SafetyWhat`.
-func checksNamed(text: string, result: *SafetyChecks)->bool
+private func checksNamed(text: string, result: *SafetyChecks)->bool
 {
     switch text
     {

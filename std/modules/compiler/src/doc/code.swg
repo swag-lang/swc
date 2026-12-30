@@ -475,7 +475,7 @@ private impl CodePainter
 }
 
 // Returns the kind of a reserved word, or [[Compiler.TokenKind.Identifier]].
-func findReservedWord(word: string)->TokenKind
+private func findReservedWord(word: string)->TokenKind
 {
     if word.count > KeywordTable.MaxLength
     {

@@ -240,7 +240,7 @@ impl DataLinks
 }
 
 // Returns the offsets that the distances of the module data lead to.
-func readDistances(module: *const IrModule)->Array!{u64}
+private func readDistances(module: *const IrModule)->Array!{u64}
 {
     var result: Array!{u64}
     for offset in module.distances

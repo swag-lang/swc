@@ -1141,6 +1141,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- `collections/list.lifecycle.swg` needs precise lifetime effects: removing one node must
+  preserve views of the other nodes, `clear` must permit refill, and the moved-from list's
+  empty state must remain observable for its reset test.
+- `collections/arrayptr.detach.swg` still loses the transferred object's view at `detachAll`,
+  and `destroy` cannot prove that the argument is the object being released.
+  `collections/arrayptr.growth-failure.swg` still needs the contract for the test's local
+  allocator and its returned storage in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps

@@ -149,11 +149,6 @@ private const LastCalls   = 2_u64
 private const FinalCalls  = 3_u64
 private const ThreadCalls = 4_u64
 
-private func refuse(message: String) fail
-{
-    fail Errors.BadParameterError{Errors.mkString(message.toString())}
-}
-
 // Takes from the archives the objects that the program needs, and resolves their symbols.
 //
 // An import of the program whose library is one of the archives then refers to a slot of the linked data, or to the
@@ -474,7 +469,7 @@ private impl Linker
 
     mtd take(archives: [..] const NativeArchive) fail
     {
-        for ref it in .program.imports where isFrom(archives, it.library) and not isMade(it.symbol)
+        for ref it in .program.imports where isArchive(archives, it.library) and not isMade(it.symbol)
         {
             if not .providers.contains(it.symbol) and not .offered.contains(it.symbol)
             {
@@ -808,7 +803,7 @@ private impl Linker
     // Leaves the functions of the archives out of the imports. The others keep their order.
     mtd keepImports(archives: [..] const NativeArchive)
     {
-        for ref it in .program.imports where not isFrom(archives, it.library)
+        for ref it in .program.imports where not isArchive(archives, it.library)
         {
             let key = keyOf(it.library, it.symbol, NoValue)
             if not .imports.contains(key)
@@ -1465,7 +1460,7 @@ private impl Linker
         {
             moved.add(cast(u32, kept.count))
             slots.add(NoValue)
-            if not isFrom(archives, it.library)
+            if not isArchive(archives, it.library)
             {
                 kept.add(it)
                 continue
@@ -1526,16 +1521,6 @@ private func isDefined(symbol: *const InputSymbol)->bool
 
 // Returns whether the writer of the program makes a function itself.
 private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop or name == Native.LinkedExit
-
-private func isFrom(archives: [..] const NativeArchive, library: string)->bool
-{
-    for ref it in archives where it.name == library
-    {
-        return true
-    }
-
-    return false
-}
 
 private func isImage(bytes: [..] const u8)->bool => bytes.count > 64 and bytes[0] == 'M' and bytes[1] == 'Z'
 

@@ -781,7 +781,7 @@ private impl RowPacker
             swap(ref .packed, ref .outside)
         }
 
-        .replaceBlock(function, number, before)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, before, number)
         return true
     }
 
@@ -789,31 +789,5 @@ private impl RowPacker
     mtd isShortTurn(function: *IrFunction, row: *const Row)->bool
     {
         return .constantOf(function, .inst(function, row.lanes[0]).b) % 8 == 0
-    }
-
-    // Gives `packed` to block `number`, and puts `outside` at the end of block `before`, if any.
-    mtd replaceBlock(function: *IrFunction, number, before: u32)
-    {
-        .code.clear()
-        .code.reserve(function.code.count + .packed.count + .outside.count)
-        for ref block, i in function.blocks
-        {
-            let old = function.code.toSlice()[block.first until block.first + block.count]
-            block.first = cast(u32, .code.count)
-            if i == before
-            {
-                .code.add(old[until old.count - 1])
-                .code.add(.outside.toSlice())
-                .code.add(old[old.count - 1])
-            }
-            else
-            {
-                .code.add(i == number ? .packed.toSlice() : old)
-            }
-
-            block.count = cast(u32, .code.count) - block.first
-        }
-
-        swap(ref function.code, ref .code)
     }
 }

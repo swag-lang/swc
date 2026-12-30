@@ -100,7 +100,7 @@ impl IrFuzzer
         {
             var value = variable
             let kind  = b.current().values[variable]
-            if X64.isFloat(kind)
+            if IrType.isFloat(kind)
             {
                 let scaled = b.binary(.MulF, kind, variable, .floatConstant(kind, 1000))
                 value = b.emit(.FloatToIntS, .I64, .I64, scaled)
@@ -125,13 +125,13 @@ impl IrFuzzer
             return value
         }
 
-        if X64.isFloat(type)
+        if IrType.isFloat(type)
         {
-            let op: IrOp = X64.isFloat(from) ? .FloatToFloat : .random(2) ? .IntToFloatS : .IntToFloatU
+            let op: IrOp = IrType.isFloat(from) ? .FloatToFloat : .random(2) ? .IntToFloatS : .IntToFloatU
             return b.emit(op, type, type, value)
         }
 
-        if X64.isFloat(from)
+        if IrType.isFloat(from)
         {
             return b.emit(.random(2) ? .FloatToIntS : .FloatToIntU, type, type, value)
         }
@@ -151,7 +151,7 @@ impl IrFuzzer
 
     private mtd constant(type: IrType)->IrValue
     {
-        if X64.isFloat(type)
+        if IrType.isFloat(type)
         {
             return .floatConstant(type, cast(f64, .random(9)) * 0.75 - 2)
         }
@@ -207,7 +207,7 @@ impl IrFuzzer
 
         let b    = ref .builder
         let type = FuzzTypes[.random(6)]
-        let op   = X64.isFloat(type) ? FloatOps[.random(4)] : IntOps[.random(6)]
+        let op   = IrType.isFloat(type) ? FloatOps[.random(4)] : IntOps[.random(6)]
         let left = .pick(type)
         let test = b.compare(op, type, left, .pick(type))
         return .random(4) ? test : b.compare(.Eq, .I8, test, b.constant(.I8, 0))
@@ -218,7 +218,7 @@ impl IrFuzzer
     {
         let b     = ref .builder
         let slot  = .floats[type == .F32 ? 1 : type == .F64 ? 2 : 0]
-        let align = X64.isFloat(type) ? cast(u32, widthOf(type)) : 1
+        let align = IrType.isFloat(type) ? cast(u32, widthOf(type)) : 1
         let base  = b.emit(.SlotAddress, .I64, .I64, slot, imm: .random(8) * align)
         if not .random(3)
         {
@@ -226,7 +226,7 @@ impl IrFuzzer
         }
 
         let index  = b.binary(.And, .I64, .pick(.I64), b.constant(.I64, 15))
-        let shift  = 3_u32 - .random(X64.isFloat(type) ? 1 : 4)
+        let shift  = 3_u32 - .random(IrType.isFloat(type) ? 1 : 4)
         let scaled = .random(2) ? b.binary(.Mul, .I64, index, b.constant(.I64, 1_u64 << shift)) : b.binary(.Shl, .I64, index, b.constant(.I64, shift))
         let sum    = .random(2) ? b.binary(.Add, .I64, base, scaled) : b.binary(.Add, .I64, scaled, base)
         return .random(2) ? sum : b.binary(.Add, .I64, sum, b.constant(.I64, .random(6) * 8))

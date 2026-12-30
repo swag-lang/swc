@@ -178,11 +178,8 @@ private impl MultipleTester
     // Computes `a op number`.
     mtd compute(function: *IrFunction, op: IrOp, type: IrType, a: u32, number: u64, position: u32)->u32
     {
-        let constant = function.addValue(type)
-        let result   = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: constant, imm: number, position: position})
-        .code.add(IrInst{op: op, type: type, dst: result, a: a, b: constant, position: position})
-        return result
+        let constant = function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, imm: number, position: position})
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: constant, position: position})
     }
 }
 

@@ -168,7 +168,7 @@ private impl TestSplitter
             .newIndex[i] = cast(u32, .blocks.count)
             .blocks.add(info)
             .blocks.backPtr().first = cast(u32, .insts.count)
-            .append(info.first, isJoin ? info.end - 1 : info.end)
+            body.copyInsts(ref .insts, ref .moved, info.first, isJoin ? info.end - 1 : info.end)
             if isJoin
             {
                 .writeTests(ref .joins[next], body.insts[info.end - 1], info)
@@ -197,30 +197,9 @@ private impl TestSplitter
             deref block = .newIndex[deref block]
         }
 
-        for ref info in body.values where info.lastDef != 0
-        {
-            // A value that nothing computes any more can still name an instruction that is gone.
-            info.lastDef = info.lastDef <= .moved.count ? .moved[info.lastDef - 1] : 0
-        }
-
+        body.moveDefs(ref .moved)
         swap(ref body.insts, ref .insts)
         swap(ref body.blocks, ref .blocks)
-    }
-
-    // Copies the instructions from `first` until `end`.
-    mtd append(first, end: u32)
-    {
-        for i in first until end
-        {
-            var inst = .body().insts[i]
-            .moved[i] = cast(u32, .insts.count) + 1
-            if (inst.op == .Branch or inst.op == .Select) and (inst.flags & .Fused)
-            {
-                inst.c = .moved[inst.c] - 1
-            }
-
-            .insts.add(inst)
-        }
     }
 
     // Writes the branch on the limit, then the block that tests the bit. The instructions before are written.

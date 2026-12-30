@@ -176,21 +176,7 @@ private impl Combiner
     mtd const body()->*Body => unwrap .target
 
     // Returns the instruction of the block that computes `value` for its only use, if there is one.
-    mtd innerDef(value: u32)->maybe *Inst
-    {
-        let info = ref .body().values[value]
-        if info.uses != 1 or
-           info.defs != 1 or
-           info.lastDef <= .first or
-           info.lastDef > .at or
-           .at - info.lastDef > MaxDistance
-        {
-            return null
-        }
-
-        let def = ref .body().insts[info.lastDef - 1]
-        return def.dst == value ? def : null
-    }
+    mtd innerDef(value: u32)->maybe *Inst => .body().innerDef(value, .first, .at, MaxDistance)
 
     // Returns whether `value` is the same at the end of the tree as where instruction `since` reads it.
     mtd isSame(value, since: u32)->bool
@@ -207,8 +193,6 @@ private impl Combiner
 
         return true
     }
-
-    mtd indexOf(inst: *const Inst)->u32 => .body().values[inst.dst].lastDef - 1
 
     // Takes away an instruction whose operands are now read by the end of the tree.
     mtd erase(inst: *Inst)
@@ -236,7 +220,7 @@ private impl Combiner
            right.type != inst.type or
            left.a != right.a or
            left.imm + right.imm != 8_u64 << sizeLog2(inst.type) or
-           not .isSame(left.a, Math.min(.indexOf(left), .indexOf(right)))
+           not .isSame(left.a, Math.min(.body().indexOf(left), .body().indexOf(right)))
         {
             return false
         }
@@ -282,7 +266,7 @@ private impl Combiner
 
         // One count is what the other one lacks to make the width, or its opposite.
         let source = left.a
-        var since  = Math.min(.indexOf(left), .indexOf(right))
+        var since  = Math.min(.body().indexOf(left), .body().indexOf(right))
         for isRight in [false, true]
         {
             let turn  = isRight ? right : left
@@ -297,7 +281,7 @@ private impl Combiner
                 continue
             }
 
-            since = Math.min(since, .indexOf(rest))
+            since = Math.min(since, .body().indexOf(rest))
             let count = .countOf(turn.b, ref since)
             if .countOf(rest.op == .Neg ? rest.a : rest.b, ref since) != count or
                not .isSame(source, since) or
@@ -324,7 +308,7 @@ private impl Combiner
         return false
     }
 
-    mtd isInBlock(inst: *const Inst)->bool => .indexOf(inst) >= .first and .indexOf(inst) < .at
+    mtd isInBlock(inst: *const Inst)->bool => .body().indexOf(inst) >= .first and .body().indexOf(inst) < .at
 
     // Returns the value that has the bits of the count `value` that the machine reads, and lowers `since` to
     // the first instruction that reads it.
@@ -348,7 +332,7 @@ private impl Combiner
                 break
             }
 
-            deref since = Math.min(deref since, .indexOf(def))
+            deref since = Math.min(deref since, .body().indexOf(def))
             result      = def.a
         }
 
@@ -418,7 +402,7 @@ private impl Combiner
 
         // Both conditions must be known where the first choice is made.
         let body   = .body()
-        let at     = .indexOf(inner)
+        let at     = .body().indexOf(inner)
         let first  = inner.c
         let second = inst.c
         let value  = inner.a == base ? inner.b : inner.a
@@ -472,7 +456,7 @@ private impl Combiner
                sum.flags != .ImmB or
                sum.imm != 1 or
                sum.a != base or
-               not .isSame(base, .indexOf(sum))
+               not .isSame(base, .body().indexOf(sum))
             {
                 continue
             }
@@ -524,8 +508,8 @@ private impl Combiner
                not (traits(compare.op) & .Compare) or
                compare.flags & (.MemA | .MemB) or
                not .isCarry(compare) or
-               not .isSame(compare.a, .indexOf(compare)) or
-               not .isSame(compare.b, .indexOf(compare))
+               not .isSame(compare.a, .body().indexOf(compare)) or
+               not .isSame(compare.b, .body().indexOf(compare))
             {
                 continue
             }
@@ -533,7 +517,7 @@ private impl Combiner
             .erase(extended)
             body.values[truth].uses = 0
             compare.flags |= .Fused
-            inst.c        = .indexOf(compare)
+            inst.c        = .body().indexOf(compare)
             inst.op       = .Select
             inst.form     = .Count
             inst.flags    = .Fused
@@ -564,7 +548,10 @@ private impl Combiner
 
             var value = scaled.dst
             var shift = scaled.imm
-            if scaled.op == .Shl and shift >= 1 and shift <= 3 and .isSame(scaled.a, .indexOf(scaled))
+            if scaled.op == .Shl and
+               shift >= 1 and
+               shift <= 3 and
+               .isSame(scaled.a, .body().indexOf(scaled))
             {
                 value = scaled.a
                 .erase(scaled)
@@ -655,7 +642,7 @@ private impl Combiner
             if not def or
                def.type != inst.type or
                def.form != .None or
-               not .isSame(value, .indexOf(def))
+               not .isSame(value, .body().indexOf(def))
             {
                 continue
             }
@@ -705,7 +692,7 @@ private impl Combiner
                shift.flags != .Zero or
                not body.constantOf(shift.a, ref bits) or
                bits != 1 or
-               not .isSame(shift.b, .indexOf(shift))
+               not .isSame(shift.b, .body().indexOf(shift))
             {
                 continue
             }
@@ -742,7 +729,7 @@ private impl Combiner
            shift.flags != .ImmB or
            shift.imm % 8 != 0 or
            shift.imm + width > 8_u64 << sizeLog2(inst.type) or
-           not .isSame(shift.a, .indexOf(shift))
+           not .isSame(shift.a, .body().indexOf(shift))
         {
             return
         }
@@ -770,7 +757,7 @@ private impl Combiner
             return false
         }
 
-        let since   = .indexOf(load)
+        let since   = .body().indexOf(load)
         var address = body.addresses[load.c]
         for i in since + 1 until .at
         {
@@ -815,7 +802,7 @@ private impl Combiner
                def.op != .NegF or
                def.form != .None or
                def.flags != .Zero or
-               not .isSame(def.a, .indexOf(def))
+               not .isSame(def.a, .body().indexOf(def))
             {
                 continue
             }
@@ -838,7 +825,7 @@ private impl Combiner
            def.op == .NegF and
            def.form == .None and
            def.flags == .Zero and
-           .isSame(def.a, .indexOf(def))
+           .isSame(def.a, .body().indexOf(def))
         {
             inst.b     = def.a
             inst.flags |= .Swapped
@@ -867,8 +854,8 @@ private impl Combiner
                bits.form != .None or
                bits.flags != .Zero or
                .body().values[bits.a].type != inst.type or
-               not .isSame(bits.a, .indexOf(bits)) or
-               not .isSame(sign, .indexOf(both))
+               not .isSame(bits.a, .body().indexOf(bits)) or
+               not .isSame(sign, .body().indexOf(both))
             {
                 continue
             }
@@ -890,7 +877,7 @@ private impl Combiner
                def.type != inst.type or
                def.flags != .Zero or
                inst.a == inst.b or
-               not .isSame(def.a, .indexOf(def))
+               not .isSame(def.a, .body().indexOf(def))
             {
                 continue
             }
@@ -918,7 +905,7 @@ private impl Combiner
             return
         }
 
-        if .indexOf(first) > .indexOf(second)
+        if .body().indexOf(first) > .body().indexOf(second)
         {
             swap(ref first, ref second)
         }
@@ -946,7 +933,7 @@ private impl Combiner
 
         let y  = isFirst ? head.b : head.a
         let z  = shared == tail.a ? tail.b : tail.a
-        let at = .indexOf(head)
+        let at = .body().indexOf(head)
         if not .isSame(shared, at) or not .isSame(y, at) or y == z
         {
             return
@@ -1102,7 +1089,7 @@ private impl Combiner
                 return false
             }
 
-            .parts.add(LoadPart{.indexOf(def), shift})
+            .parts.add(LoadPart{.body().indexOf(def), shift})
             return true
         }
 

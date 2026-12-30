@@ -482,14 +482,7 @@ impl GuardProver
     {
         if .indexReads.isEmpty()
         {
-            reset(ref .indexReads, function.values.count, 0)
-            for ref inst in function.code
-            {
-                visitReads(function, inst)
-                {
-                    .indexReads[deref operand] += 1
-                }
-            }
+            countReads(function, ref .indexReads)
         }
     }
 
@@ -1318,11 +1311,7 @@ private impl GuardProver
         {
             if .walk.leaves
             {
-                while .saved.count > .walk.mark
-                {
-                    let it = .saved.popBack()
-                    .current[it.value] = it.next
-                }
+                restoreNames(ref .current, ref .saved, .walk.mark)
 
                 continue
             }
@@ -1332,7 +1321,7 @@ private impl GuardProver
             var merge = .placer.head[index]
             while merge != NoValue
             {
-                .define(.placer.merges[merge].value, .mergeNames[merge])
+                rename(ref .current, ref .saved, .placer.merges[merge].value, .mergeNames[merge])
                 merge = .placer.merges[merge].next
             }
 
@@ -1357,7 +1346,7 @@ private impl GuardProver
                 {
                     let name = cast(u32, .names.count)
                     deref append(ref .names) = Name{at, index, inst.dst, function.values[inst.dst]}
-                    .define(inst.dst, name)
+                    rename(ref .current, ref .saved, inst.dst, name)
                     inst.dst = name
                 }
             }
@@ -1373,12 +1362,6 @@ private impl GuardProver
                 .feed(index, next.second)
             }
         }
-    }
-
-    mtd define(variable, name: u32)
-    {
-        deref append(ref .saved) = Merge{variable, .current[variable]}
-        .current[variable]       = name
     }
 
     // Gives the names at the end of `block` to the merges of `target`.

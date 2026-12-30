@@ -289,7 +289,7 @@ func buildArchive(name: string, object: [..] const u8, symbols: [..] const strin
     return Native.writeArchive(name, [member], ref names, format)
 }
 
-private func refuse(message: String) fail
+internal func refuse(message: String) fail
 {
     fail Errors.BadParameterError{Errors.mkString(message.toString())}
 }
@@ -317,7 +317,7 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
         if count > (options.format == .Pe ? 0_u32 : 2) or
            (count > 0 and function.values[0] != .I32) or
            (count > 1 and function.values[1] != .I64) or
-           X64.isFloat(function.returnType)
+           IrType.isFloat(function.returnType)
         {
             try refuse(Format.toString("the entry function `%` does not have the signature of an entry", function.name))
         }
@@ -456,8 +456,8 @@ private func collectSystemCalls(module: *const IrModule, options: NativeOptions)
             try refuse(Format.toString("the host function `%` is a system call, which Windows programs cannot make", host.name))
         }
 
-        var isValid = host.params.count <= MaxParameters and not X64.isFloat(host.returnType)
-        for type in host.params where X64.isFloat(type)
+        var isValid = host.params.count <= MaxParameters and not IrType.isFloat(host.returnType)
+        for type in host.params where IrType.isFloat(type)
         {
             isValid = false
         }
@@ -486,7 +486,8 @@ private func isSameLibrary(first, second: string)->bool
     return Latin1.compare(stem(first), stem(second), ignoreCase: true) == 0
 }
 
-private func isArchive(archives: [..] const NativeArchive, library: string)->bool
+// Tells whether `library` names one of the archives to link with.
+internal func isArchive(archives: [..] const NativeArchive, library: string)->bool
 {
     for ref it in archives where it.name == library
     {

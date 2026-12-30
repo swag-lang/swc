@@ -244,8 +244,7 @@ impl IrFunction
     mtd addSlot(size, align: u32)->u32
         where ends .slots
     {
-        .slots.add(IrSlot{size, align})
-        return cast(u32, .slots.count - 1)
+        return addIndexed(ref .slots, IrSlot{size, align})
     }
 
     // Reserves a block, to be referred to before it is filled.
@@ -267,7 +266,7 @@ impl IrFunction
         where ends .values
         where ends code
     {
-        let value = .addValue(inst.type)
+        let value = .addValue(traitsOf(inst.op) & .Compares ? .I8 : inst.type)
         let added = append(code)
         deref added = inst
         added.dst   = value

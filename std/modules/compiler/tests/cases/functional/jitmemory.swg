@@ -29,7 +29,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
             b.store(type, shared, again)
             let last = b.load(type, shared)
             b.store(type, into, last, 0xFFFF_FFFF_FFFF_FFF0)
-            if X64.isFloat(type)
+            if IrType.isFloat(type)
             {
                 let bits: IrType = type == .F64 ? .I64 : .I32
                 b.ret(bits, b.emit(.BitCast, bits, bits, last))

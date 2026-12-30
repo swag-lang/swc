@@ -867,6 +867,7 @@ private impl LoopJammer
     mtd rebuild(function: *IrFunction)
     {
         const Added = 3_u32
+        let old = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: Added}
 
         let isAll = .turns % Copies == 0
         reset(ref .shared, function.values.count, NoValue)
@@ -877,44 +878,17 @@ private impl LoopJammer
         {
             if i == .head
             {
-                .writeLoop(function, i, isAll)
+                .writeLoop(function, ref old, i, isAll)
             }
 
-            let old   = function.blocks[i]
-            let first = cast(u32, .code.count)
-            .code.add(function.code[old.first until old.first + old.count])
-            .blocks.add(IrBlock{first, old.count})
-            for ref inst in .code[first until .code.count] where .next != NoValue and i != .tail
-            {
-                visitReads(function, inst)
-                {
-                    deref operand = deref operand == .next ? .counter : deref operand
-                }
-            }
-
-            let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
-            {
-                last.a = .targetOf(i, last.a, Added)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(i, last.b, Added)
-            }
+            old.copyBlock(function, ref .code, ref .blocks, i)
         }
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
     }
 
-    // Returns the new index of `target`, a block that the old block `from` goes to.
-    mtd targetOf(from, target, added: u32)->u32
-    {
-        return target < .head or (target == .head and from != .tail) ? target : target + added
-    }
-
-    mtd writeLoop(function: *IrFunction, place: u32, isAll: bool)
+    mtd writeLoop(function: *IrFunction, old: *const OldLoop, place: u32, isAll: bool)
     {
         // Before the loop inside.
         var first = cast(u32, .code.count)
@@ -952,7 +926,7 @@ private impl LoopJammer
         let limit = .constant(function, type, .start + .step * (.turns / Copies * Copies))
         let truth = function.addValue(.I8)
         .code.add(IrInst{op: function.code[.test].op, type: type, dst: truth, a: .counter, b: limit, position: .position})
-        let done = isAll ? .targetOf(.tail, .exit, 3) : place + 3
+        let done = isAll ? old.targetOf(.tail, .exit) : place + 3
         .code.add(IrInst{op: .Branch, dst: truth, a: place, b: done, position: .position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }

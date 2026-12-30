@@ -438,7 +438,7 @@ private impl ColumnPacker
 
         if lanes[0] == lanes[1] and lanes[0] == lanes[2] and lanes[0] == lanes[3]
         {
-            return .addNode(ColumnNode{kind: .Shared, lanes: lanes})
+            return addIndexed(ref .nodes, ColumnNode{kind: .Shared, lanes: lanes})
         }
 
         for value in lanes where .at[value] == NoValue or value == .counter
@@ -491,7 +491,7 @@ private impl ColumnPacker
             return NoValue
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     mtd operandsOf(function: *IrFunction, lanes: [Lanes] u32, operand: u32)->[Lanes] u32
@@ -520,16 +520,10 @@ private impl ColumnPacker
 
         if fixed == Lanes
         {
-            return .addNode(ColumnNode{kind: .Column, lanes: lanes})
+            return addIndexed(ref .nodes, ColumnNode{kind: .Column, lanes: lanes})
         }
 
-        return isRow ? .addNode(ColumnNode{kind: .Row, lanes: lanes}) : NoValue
-    }
-
-    mtd addNode(node: ColumnNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
+        return isRow ? addIndexed(ref .nodes, ColumnNode{kind: .Row, lanes: lanes}) : NoValue
     }
 }
 
@@ -540,6 +534,7 @@ private impl ColumnPacker
     mtd rebuild(function: *IrFunction)
     {
         const Added = 3_u32
+        let old = OldLoop{head: .block, tail: .block, counter: .counter, next: .next, added: Added}
 
         reset(ref .names, function.values.count, NoValue)
         .code.clear()
@@ -553,38 +548,11 @@ private impl ColumnPacker
                 .writeLoop(function, i + 2, .exit > i ? .exit + Added : .exit)
             }
 
-            let old   = function.blocks[i]
-            let first = cast(u32, .code.count)
-            .code.add(function.code[old.first until old.first + old.count])
-            .blocks.add(IrBlock{first, old.count})
-            for ref inst in .code[first until .code.count] where .next != NoValue and i != .block
-            {
-                visitReads(function, inst)
-                {
-                    deref operand = deref operand == .next ? .counter : deref operand
-                }
-            }
-
-            let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
-            {
-                last.a = .targetOf(i, last.a, Added)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(i, last.b, Added)
-            }
+            old.copyBlock(function, ref .code, ref .blocks, i)
         }
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
-    }
-
-    // Returns the new index of `target`, a block that the old block `from` goes to.
-    mtd targetOf(from, target, added: u32)->u32
-    {
-        return target < .block or (target == .block and from != .block) ? target : target + added
     }
 
     // Goes to the old loop when it can write what it reads, or makes few turns.
@@ -609,8 +577,8 @@ private impl ColumnPacker
         {
             let before = .compute(function, .LeU, .add(function, base.value, base.high), .add(function, start, low))
             let after  = .compute(function, .LeU, .add(function, end, high), .add(function, base.value, base.low))
-            let apart  = .emit(function, IrInst{op: .Or, type: .I8, dst: NoValue, a: before, b: after, position: .position})
-            truth = .emit(function, IrInst{op: .And, type: .I8, dst: NoValue, a: truth, b: apart, position: .position})
+            let apart  = function.compute(ref .code, IrInst{op: .Or, type: .I8, dst: NoValue, a: before, b: after, position: .position})
+            truth = function.compute(ref .code, IrInst{op: .And, type: .I8, dst: NoValue, a: truth, b: apart, position: .position})
         }
 
         .code.add(IrInst{op: .Branch, dst: truth, a: place + 1, b: old, position: .position})
@@ -637,7 +605,7 @@ private impl ColumnPacker
             inst.b = .addressAt(function, inst.b, counter)
         }
 
-        return .emit(function, inst)
+        return function.compute(ref .code, inst)
     }
 
     // Loads the columns and spreads the numbers that the loop does not change.
@@ -666,14 +634,14 @@ private impl ColumnPacker
 
             if isRow
             {
-                node.result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: .position})
+                node.result = function.compute(ref .code, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: .position})
                 continue
             }
 
             for k in Lanes
             {
                 var inst = function.code[.at[node.lanes[k]]]
-                let lane = .emit(function, inst)
+                let lane = function.compute(ref .code, inst)
                 if k == 0
                 {
                     node.result = .spread(function, lane)
@@ -681,7 +649,7 @@ private impl ColumnPacker
                 }
 
                 let detail = packedDetail(.Insert, .F32, false, cast(u8, k))
-                node.result = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: node.result, b: lane, imm: node.result, detail: detail, position: .position})
+                node.result = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: node.result, b: lane, imm: node.result, detail: detail, position: .position})
             }
         }
 
@@ -740,7 +708,7 @@ private impl ColumnPacker
 
             case .Row:
                 let load = function.code[.at[node.lanes[0]]]
-                node.result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: .nameOf(function, load.a), imm: load.imm, position: load.position})
+                node.result = function.compute(ref .code, IrInst{op: .Load, type: .V128, dst: NoValue, a: .nameOf(function, load.a), imm: load.imm, position: load.position})
 
             case .Column:
                 break
@@ -772,7 +740,7 @@ private impl ColumnPacker
                     next.detail = packedDetail(.MulAdd, .F32, false)
                 }
 
-                node.result = .emit(function, next)
+                node.result = function.compute(ref .code, next)
             }
         }
 
@@ -786,7 +754,7 @@ private impl ColumnPacker
     // Returns a vector whose four lanes are `value`.
     mtd spread(function: *IrFunction, value: u32)->u32
     {
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: packedDetail(.Splat, .F32, false), position: .position})
+        return function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: packedDetail(.Splat, .F32, false), position: .position})
     }
 
     // Returns the name of `value` in the new loop.
@@ -805,18 +773,9 @@ private impl ColumnPacker
         return .names[value]
     }
 
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(traitsOf(inst.op) & .Compares ? .I8 : inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
-    }
-
     mtd compute(function: *IrFunction, op: IrOp, a, b: u32)->u32
     {
-        return .emit(function, IrInst{op: op, type: .I64, dst: NoValue, a: a, b: b, position: .position})
+        return function.compute(ref .code, IrInst{op: op, type: .I64, dst: NoValue, a: a, b: b, position: .position})
     }
 
     mtd add(function: *IrFunction, value: u32, distance: u64)->u32
@@ -826,7 +785,7 @@ private impl ColumnPacker
             return value
         }
 
-        let bits = .emit(function, IrInst{op: .Const, type: .I64, dst: NoValue, imm: distance, position: .position})
+        let bits = function.compute(ref .code, IrInst{op: .Const, type: .I64, dst: NoValue, imm: distance, position: .position})
         return .compute(function, .Add, value, bits)
     }
 }

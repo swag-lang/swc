@@ -283,16 +283,12 @@ private impl LoopGuardMover
 
     mtd emit(function: *IrFunction, op: IrOp, type: IrType, a, b: u32, position: u32)->u32
     {
-        let result = function.addValue(traitsOf(op) & .Compares ? .I8 : type)
-        .code.add(IrInst{op: op, type: type, dst: result, a: a, b: b, position: position})
-        return result
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: b, position: position})
     }
 
     mtd constant(function: *IrFunction, type: IrType, bits: u64, position: u32)->u32
     {
-        let result = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: result, a: NoValue, b: NoValue, position: position, imm: bits & maskOf(type)})
-        return result
+        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, a: NoValue, b: NoValue, position: position, imm: bits & maskOf(type)})
     }
 
     // Returns the value that holds a name before the loop. A constant can be written in the loop itself.

@@ -352,7 +352,7 @@ private impl TotalPacker
 
         if isShared
         {
-            return .addNode(TotalNode{kind: .Shared, lanes: lanes})
+            return addIndexed(ref .nodes, TotalNode{kind: .Shared, lanes: lanes})
         }
 
         if isOnce and .isSameWork(function, lanes, count)
@@ -367,7 +367,7 @@ private impl TotalPacker
             .nodes.resize(nodes)
         }
 
-        return .addNode(TotalNode{kind: .Apart, lanes: lanes})
+        return addIndexed(ref .nodes, TotalNode{kind: .Apart, lanes: lanes})
     }
 
     mtd addWork(function: *IrFunction, lanes: [MostLanes] u32, count, depth: u32)->u32
@@ -407,7 +407,7 @@ private impl TotalPacker
             }
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     mtd findTotals(total: u32)->u32
@@ -418,12 +418,6 @@ private impl TotalPacker
         }
 
         return NoValue
-    }
-
-    mtd addNode(node: TotalNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
     }
 }
 

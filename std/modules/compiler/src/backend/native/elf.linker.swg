@@ -100,11 +100,6 @@ private const KindSection = 3_u8
 private const KindThread  = 6_u8
 private const KindChoice  = 10_u8     // A function that returns the function to call
 
-private func refuse(message: String) fail
-{
-    fail Errors.BadParameterError{Errors.mkString(message.toString())}
-}
-
 // Takes from the archives the objects that the program needs, and resolves their symbols.
 //
 // An import of the program whose library is one of the archives then refers to a slot of the linked data. What the
@@ -245,7 +240,7 @@ private impl Linker
 
     mtd take(archives: [..] const NativeArchive) fail
     {
-        for ref it in .program.imports where isFrom(archives, it.library) and not isMade(it.symbol)
+        for ref it in .program.imports where isArchive(archives, it.library) and not isMade(it.symbol)
         {
             let provider = .providers.tryFind(it.symbol)
             if not provider
@@ -386,7 +381,7 @@ private impl Linker
     // Leaves the functions of the archives out of the imports. The others keep their order.
     mtd keepImports(archives: [..] const NativeArchive)
     {
-        for ref it in .program.imports where not isFrom(archives, it.library)
+        for ref it in .program.imports where not isArchive(archives, it.library)
         {
             .imports.add(it.symbol, cast(u32, .imports.count))
         }
@@ -816,7 +811,7 @@ private impl Linker
         {
             moved.add(cast(u32, kept.count))
             slots.add(NoValue)
-            if not isFrom(archives, it.library)
+            if not isArchive(archives, it.library)
             {
                 kept.add(it)
                 continue
@@ -855,16 +850,6 @@ private impl Linker
 }
 
 private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop
-
-private func isFrom(archives: [..] const NativeArchive, library: string)->bool
-{
-    for ref it in archives where it.name == library
-    {
-        return true
-    }
-
-    return false
-}
 
 private func readSections(object: *InputObject) fail
 {

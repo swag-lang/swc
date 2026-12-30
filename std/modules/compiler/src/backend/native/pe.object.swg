@@ -60,14 +60,14 @@ private struct ObjectSection
 
 private struct ObjectWriter
 {
-    program:  *const Native.Program
-    bytes:    Array!{u8}
-    sections: Array!{ObjectSection}
-    symbols:  Array!{u8}
-    names:    Array!{u8}     // The long names, after the four bytes of their size
-    count:    u32            // Number of symbols
-    symbolAt: u32            // Section of the debug information, or zero
-    known:    Array!{SymbolField}     // Addresses that it needs
+    program:    *const Native.Program
+    using file: Native.FileBytes
+    sections:   Array!{ObjectSection}
+    symbols:    Array!{u8}
+    names:      Array!{u8}     // The long names, after the four bytes of their size
+    count:      u32            // Number of symbols
+    symbolAt:   u32            // Section of the debug information, or zero
+    known:      Array!{SymbolField}     // Addresses that it needs
 }
 
 // Names the symbol of a section, which has the number of the section.
@@ -255,19 +255,9 @@ private impl ObjectWriter
         .add(".debug$T", DebugFlags, bytes.storage(), bytes.count)
     }
 
-    mtd zeros(count: u64)
-    {
-        Memory.clear(.bytes.emplaceAddress(cast(u32, count)), count)
-    }
-
-    mtd copy(source: *const void, count: u64)
-    {
-        Memory.copy(.bytes.emplaceAddress(cast(u32, count)), source, count)
-    }
-
     mtd add(name: string, flags: ObjectFlags, source: *const void, count: u64)
     {
-        .zeros((0 - #wrap .bytes.count) & 15)
+        .align(16)
         .sections.add(ObjectSection{name: name, flags: flags, offset: count ? .bytes.count : 0, size: count})
         .copy(source, count)
     }

@@ -304,8 +304,7 @@ private impl BranchHoister
             return NoValue
         }
 
-        .shared.add(SharedWork{inst: deref inst, a: a, b: b, places: [at, NoValue], result: NoValue})
-        return cast(u32, .shared.count - 1)
+        return addIndexed(ref .shared, SharedWork{inst: deref inst, a: a, b: b, places: [at, NoValue], result: NoValue})
     }
 
     mtd findOperand(value: u32, operand: *WorkOperand)->bool

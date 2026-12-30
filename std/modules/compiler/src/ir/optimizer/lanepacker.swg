@@ -598,7 +598,7 @@ private impl LanePacker
 
         if .isShared(lanes)
         {
-            return .addNode(LaneNode{kind: .Shared, lanes: lanes})
+            return addIndexed(ref .nodes, LaneNode{kind: .Shared, lanes: lanes})
         }
 
         if depth < MaxDepth and .isSameWork(function, lanes)
@@ -615,16 +615,10 @@ private impl LanePacker
 
         if .isTurn(lanes)
         {
-            return .addNode(LaneNode{kind: .Turn, lanes: lanes})
+            return addIndexed(ref .nodes, LaneNode{kind: .Turn, lanes: lanes})
         }
 
-        return .addNode(LaneNode{kind: .isRow(function, lanes) ? .Row : .Apart, lanes: lanes})
-    }
-
-    mtd addNode(node: LaneNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
+        return addIndexed(ref .nodes, LaneNode{kind: .isRow(function, lanes) ? .Row : .Apart, lanes: lanes})
     }
 
     func areSame(a, b: [Lanes] u32)->bool
@@ -747,7 +741,7 @@ private impl LanePacker
             node.kind = .Same
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     // Finds the operands of each lane. Those of a sum or a product can be exchanged to agree better.
@@ -827,7 +821,7 @@ private impl LanePacker
             }
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     // Returns the constant that `value` is, wherever it is written.
@@ -1332,48 +1326,7 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, NoValue, number)
-    }
-
-    // Gives `packed` to block `number`, and puts `outside` at the end of block `before`. The other ones keep their code.
-    mtd replaceBlock(function: *IrFunction, number, before, latch: u32)
-    {
-        .code.clear()
-        .code.reserve(function.code.count + .packed.count + .outside.count)
-        var cursor = 0_u32
-        for ref block, i in function.blocks
-        {
-            let old = function.code.toSlice()[block.first until block.first + block.count]
-            block.first = cast(u32, .code.count)
-            if i == before
-            {
-                .code.add(old[until old.count - 1])
-                .code.add(.outside.toSlice())
-                .code.add(old[old.count - 1])
-            }
-            else
-            {
-                if number != latch and i >= number and i <= latch
-                {
-                    let start = cursor
-                    while .packed[cursor].op != .Branch
-                    {
-                        cursor += 1
-                    }
-
-                    cursor += 1
-                    .code.add(.packed.toSlice()[start until cursor])
-                }
-                else
-                {
-                    .code.add(i == number ? .packed.toSlice() : old)
-                }
-            }
-
-            block.count = cast(u32, .code.count) - block.first
-        }
-
-        swap(ref function.code, ref .code)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, NoValue, number)
         .countValues(function)
     }
 
@@ -1941,7 +1894,7 @@ private impl LanePacker
         }
 
         .nodes.clear()
-        discard .addNode(LaneNode{kind: .Turn, lanes: lanes})
+        discard addIndexed(ref .nodes, LaneNode{kind: .Turn, lanes: lanes})
         if not .followTurns(function)
         {
             return Never
@@ -2218,7 +2171,8 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, before, latch)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, before, latch)
+        .countValues(function)
     }
 
     // Takes out of the vectors what the rest of the code reads.
@@ -2250,4 +2204,48 @@ func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32, back =
     }
 
     return result != NoValue and function.terminatorOf(result).op == .Jump ? result : NoValue
+}
+
+// Gives `packed` to block `number` of `function`, or to the ones from `number` to `latch`, which each take what goes up to
+// the next branch. Puts `outside` at the end of block `before`, if any. The other ones keep their code.
+func replaceBlock(function: *IrFunction, code: *Array!{IrInst}, packed, outside: [..] const IrInst, number, before, latch: u32)
+    where ends code
+    where ends function.code
+{
+    code.clear()
+    code.reserve(function.code.count + packed.count + outside.count)
+    var cursor = 0_u32
+    for ref block, i in function.blocks
+    {
+        let old = function.code.toSlice()[block.first until block.first + block.count]
+        block.first = cast(u32, code.count)
+        if i == before
+        {
+            code.add(old[until old.count - 1])
+            code.add(outside)
+            code.add(old[old.count - 1])
+        }
+        else
+        {
+            if number != latch and i >= number and i <= latch
+            {
+                let start = cursor
+                while packed[cursor].op != .Branch
+                {
+                    cursor += 1
+                }
+
+                cursor += 1
+                code.add(packed[start until cursor])
+            }
+            else
+            {
+                code.add(i == number ? packed : old)
+            }
+        }
+
+        block.count = cast(u32, code.count) - block.first
+    }
+
+    swap(ref function.code, code)
 }

@@ -557,16 +557,6 @@ private impl BranchFlattener
         }
     }
 
-    mtd const isInTurn(block: u32)->bool
-    {
-        for it in .blocks where it == block
-        {
-            return true
-        }
-
-        return false
-    }
-
     // Puts the turn in the first block of the loop.
     mtd rebuild(function: *IrFunction)
     {
@@ -578,7 +568,7 @@ private impl BranchFlattener
             {
                 .all.add(.code.toSlice())
             }
-            else if .isInTurn(cast(u32, i))
+            else if .blocks.contains(cast(u32, i))
             {
                 // Nothing leads here any more.
                 .all.add(IrInst{op: .Jump, dst: NoValue, a: .blocks[0]})

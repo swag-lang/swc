@@ -195,7 +195,7 @@ impl Allocator
                 at += 1
                 deref steps += 1
                 let inst = ref body.insts[clobber.at / 4]
-                if not isCallOp(inst.op)
+                if not isCall(inst.op)
                 {
                     forbidden |= clobber.mask
                     continue
@@ -361,7 +361,7 @@ impl Allocator
             return true
         }
 
-        for a in isCallOp(inst.op) ? cast(u32, inst.imm) : 0_u32 where .ownerOf(body.arguments[inst.b + a]) == value
+        for a in isCall(inst.op) ? cast(u32, inst.imm) : 0_u32 where .ownerOf(body.arguments[inst.b + a]) == value
         {
             return true
         }
@@ -369,6 +369,3 @@ impl Allocator
         return false
     }
 }
-
-#[Swag.Inline]
-private func isCallOp(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect

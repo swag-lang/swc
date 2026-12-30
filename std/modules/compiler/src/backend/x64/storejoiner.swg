@@ -250,18 +250,8 @@ private impl StoreJoiner
     // Returns the only instruction that computes `value`, when nothing else reads it and it is in the block, before `at`.
     mtd innerDef(value, at: u32)->maybe *Inst
     {
-        let info = ref .body().values[value]
-        if info.uses != 1 or
-           info.defs != 1 or
-           info.lastDef <= .first or
-           info.lastDef > at or
-           at - info.lastDef > MaxJoinRegion
-        {
-            return null
-        }
-
-        let def = ref .body().insts[info.lastDef - 1]
-        return def.dst == value and def.form == .None ? def : null
+        let def = .body().innerDef(value, .first, at, MaxJoinRegion)
+        return def and def.form == .None ? def : null
     }
 
     // Finds how to compute at once what instructions before `at` read, one for each part. Returns a node, or `NoValue`.

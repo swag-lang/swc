@@ -754,8 +754,7 @@ impl SummaryWriter
     // Adds what an argument points to.
     private mtd addArgument(param: u32)->u32
     {
-        .regions.add(SummaryRegion{parent: NoValue, index: param})
-        return cast(u32, .regions.count) - 1
+        return addIndexed(ref .regions, SummaryRegion{parent: NoValue, index: param})
     }
 
     // Adds what an argument points to, or what the address found there does.

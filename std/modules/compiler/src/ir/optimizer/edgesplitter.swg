@@ -508,16 +508,12 @@ private impl EdgeSplitter
 
     mtd number(function: *IrFunction, type: IrType, bits: s64)->u32
     {
-        let result = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: result, position: .position, imm: cast #bit(u64, bits) & maskOf(type)})
-        return result
+        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, position: .position, imm: cast #bit(u64, bits) & maskOf(type)})
     }
 
     mtd emit(function: *IrFunction, op: IrOp, type: IrType, a, b: u32)->u32
     {
-        let result = function.addValue(op == .Add ? type : .I8)
-        .code.add(IrInst{op: op, type: type, dst: result, a: a, b: b, position: .position})
-        return result
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: b, position: .position})
     }
 
     // Ends the current block with `last`.

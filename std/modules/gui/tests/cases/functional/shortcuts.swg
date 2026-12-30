@@ -132,7 +132,7 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     catch host.app.updateShortcuts(draft) as err
     {
         // Reuse whatever the refusal released before reading the message.
-        let filler = Format.toString("%%", wanted, wanted)
+        let filler = Format.toString("%{#0}%{#0}", wanted)
         refused = Errors.message(err) == wanted and filler != wanted
     }
 

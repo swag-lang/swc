@@ -4,19 +4,114 @@
 
 using Swag
 
-// Raises a compiler error when `fmt` does not have exactly one placeholder per value.
+// Checks this formatter's argument use when its format and argument count are known.
+//
+// Apply to a function whose last two parameters are a string and an untyped variadic pack.
+// The format follows the placeholder rules of [[Core.Format.toString]].
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr CheckedArguments()
+
+// Describes the first problem with the arguments of a format string.
+enum ArgumentUseKind: u8
+{
+    Valid
+    MalformedIndex
+    MissingArgument
+    UnusedArgument
+}
+
+// An argument check and the zero-based index of a missing or unused argument.
+struct ArgumentUse
+{
+    public
+    {
+        kind:  ArgumentUseKind
+        index: u64
+    }
+}
+
+// Checks that every placeholder selects a supplied argument and every supplied argument is used.
+//
+// Escaped percents consume no argument. Indexed placeholders may reorder or reuse arguments
+// without advancing the sequential position.
+func checkArguments(fmt: string, count: u64)->ArgumentUse
+{
+    var used:  u64
+    var extra: HashSet!{u64}
+    var next:  u64
+    var at     = 0_u64
+    var amount = 0_u64
+    while at < fmt.count
+    {
+        if fmt[at] != '%'_u8
+        {
+            at += 1
+            continue
+        }
+
+        let part = readPlaceholder(fmt, at, ref next)
+        at       = part.end
+        if part.isEscaped
+        {
+            continue
+        }
+
+        if part.hasBadIndex
+        {
+            return {.MalformedIndex, 0}
+        }
+
+        let index = part.index
+        if index >= count
+        {
+            return {.MissingArgument, index}
+        }
+
+        if index < 64
+        {
+            let bit = 1_u64 << index
+            amount += (used & bit) == 0 ? 1 : 0
+            used   |= bit
+        }
+        else if not extra.contains(index)
+        {
+            extra.add(index)
+            amount += 1
+        }
+    }
+
+    if amount == count
+    {
+        return {}
+    }
+
+    for index in count
+    {
+        if index < 64 ? (used & (1_u64 << index)) == 0 : not extra.contains(index)
+        {
+            return {.UnusedArgument, index}
+        }
+    }
+
+    return {}
+}
+
+// Raises a compiler error when a format selects a missing argument or leaves an argument unused.
 //
 // `fct` names the formatting function in the message, which points at `values`.
 func checkFormat(fct: string, fmt: string, values: ...)
 {
-    let placeholderCount = countPercent(fmt)
-    if placeholderCount != values.count
+    let use = checkArguments(fmt, cast(u64, values.count))
+    switch use.kind
     {
-        let message = toString("bad number of arguments to [[%]] ([[%]] requested, [[%]] provided)",
-                               fct,
-                               placeholderCount,
-                               values.count)
-        Swag.compilerError(message, #location(values))
+    case .MalformedIndex:
+        Swag.compilerError(toString("format for '%' needs a valid index after '#'", fct), #location(values))
+    case .MissingArgument:
+        Swag.compilerError(toString("format for '%' needs argument at index %", fct, use.index), #location(values))
+    case .UnusedArgument:
+        Swag.compilerError(toString("format for '%' leaves argument at index % unused", fct, use.index), #location(values))
+    case .Valid:
+        break
     }
 }
 
@@ -51,6 +146,7 @@ func countPercent(fmt: string)->u32
 //
 // Formatting completes before the destination changes, so `fmt` and `values` may borrow it.
 // The destination keeps its allocator and contains a null-terminated string, including when empty.
+#[CheckedArguments]
 func replaceString(dest: *String, fmt: string, values: ...)
     where ends dest
 {
@@ -70,6 +166,9 @@ func replaceString(dest: *String, fmt: string, values: ...)
 
 // Returns a new [[Core.String]] holding `fmt` with each '%' placeholder replaced by the next value.
 //
+// Direct calls with a compile-time format and a known argument count check that every
+// supplied argument is used and every selected index has a value.
+//
 // Each '%' stands for the next value of `values`, and '%%' writes a single '%'.
 // ```swag
 // let x = Format.toString("my life is %", myLife)
@@ -86,6 +185,7 @@ func replaceString(dest: *String, fmt: string, values: ...)
 // ```
 // - See [[Core.StrConv.ConvertFormatInt.setFormat]] for the integer format options.
 // - See [[Core.StrConv.ConvertFormatFloat.setFormat]] for the floating-point format options.
+#[CheckedArguments]
 func toString(fmt: string, values: ...)->String
 {
     var buf: ConcatBuffer
@@ -93,7 +193,88 @@ func toString(fmt: string, values: ...)->String
     return buf.toString()
 }
 
+private struct Placeholder
+{
+    end:         u64
+    index:       u64
+    options:     maybe string
+    isEscaped:   bool
+    hasBadIndex: bool
+}
+
+// Reads one percent and its optional conversion specifier.
+private func readPlaceholder(fmt: string, mark: u64, next: *u64)->Placeholder
+    where result from fmt
+{
+    var part = Placeholder{end: mark + 1}
+    if part.end < fmt.count and fmt[part.end] == '%'_u8
+    {
+        part.isEscaped = true
+        part.end      += 1
+        return part
+    }
+
+    if part.end < fmt.count and fmt[part.end] == '{'_u8
+    {
+        part.end += 1
+        let first = part.end
+        while part.end < fmt.count and fmt[part.end] != '}'_u8
+        {
+            part.end += 1
+        }
+
+        part.options = fmt[first until part.end]
+        if part.end == fmt.count and first < part.end and fmt[first] == '#'_u8
+        {
+            part.hasBadIndex = true
+            return part
+        }
+
+        if part.end < fmt.count
+        {
+            part.end += 1
+        }
+    }
+
+    let options = part.options
+    if options == null or options.count == 0 or options[0] != '#'_u8
+    {
+        part.index = deref next
+        deref next += 1
+        return part
+    }
+
+    let index = options[1 to]
+    let parsed = catch StrConv.parseU64(index)
+    {
+        part.hasBadIndex = true
+        return part
+    }
+
+    if parsed.ovf or parsed.value > Swag.U32.Max
+    {
+        part.hasBadIndex = true
+        return part
+    }
+
+    part.index   = parsed.value
+    part.options = null
+    if parsed.eat < index.count
+    {
+        if index[parsed.eat] != ':'_u8
+        {
+            part.hasBadIndex = true
+            return part
+        }
+
+        part.options = index[parsed.eat + 1 to]
+    }
+
+    return part
+}
+
 // Appends `fmt` formatted with `values` to `buf`, following the rules of [[Core.Format.toString]].
+#[CheckedArguments]
 func append(buf: *ConcatBuffer, fmt: string, values: ...)
     where ends buf.firstBucket
     where buf.firstBucket apart from fmt, values
@@ -102,8 +283,8 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
 
     var literalStart  = 0_u64
     var cursor        = 0_u64
-    var nextArgument  = 0_u32
-    let argumentCount = values.count
+    var nextArgument  = 0_u64
+    let argumentCount = cast(u64, values.count)
 
     let defaultFormat: StrConv.ConvertFormat
 
@@ -115,68 +296,19 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
             continue
         }
 
-        // Add the text before the mark, and start again after it.
         buf.addBytes(fmt[literalStart until cursor])
-        literalStart = cursor + 1
-        cursor       = literalStart
-
-        // An escaped percent consumes no argument. This view has no guaranteed terminator;
-        // check the end before reading beyond a percent or a format delimiter.
-        if cursor < byteCount and fmt[cursor] == '%'_u8
+        let part     = readPlaceholder(fmt, cursor, ref nextArgument)
+        cursor       = part.end
+        literalStart = cursor
+        if part.isEscaped
         {
             buf.addNative('%'_u8)
-            cursor       += 1
-            literalStart += 1
             continue
         }
 
-        // Optional string format, like '%{whatever}'
-        var formatOptions: maybe string
-        if cursor < byteCount and fmt[cursor] == '{'_u8
-        {
-            cursor += 1
-            let optionStart = cursor
-            while cursor < byteCount and fmt[cursor] != '}'_u8
-            {
-                cursor += 1
-            }
-
-            formatOptions = fmt[optionStart until cursor]
-            if cursor < byteCount
-            {
-                cursor += 1
-            }
-
-            literalStart = cursor
-        }
-
-        // '#' starts an explicit 0-based argument index, so a translation can reorder
-        // its arguments. It targets one placeholder only and leaves the running
-        // position of the plain '%' placeholders untouched.
-        var argumentIndex = nextArgument
-        if formatOptions != null and formatOptions.count and formatOptions[0] == '#'_u8
-        {
-            let indexSpec = formatOptions[1 to]
-            let {value: parsedIndex, eat: consumedBytes, ovf} = expect StrConv.parseU64(indexSpec)
-            Swag.assert(consumedBytes != 0, "missing argument index after '#'")
-            Swag.assert(not ovf and parsedIndex <= Swag.U32.Max, "format argument index is out of range")
-            argumentIndex = cast(u32, parsedIndex)
-
-            // An optional conversion format follows ':'.
-            formatOptions = null
-            if consumedBytes < indexSpec.count and indexSpec[consumedBytes] == ':'_u8
-            {
-                formatOptions = indexSpec[consumedBytes + 1 to]
-            }
-        }
-        else
-        {
-            nextArgument += 1
-        }
-
-        // Convert the selected argument with this placeholder's options.
-        Swag.assert(argumentIndex < argumentCount, "not enough 'format' parameters")
-        StrConv.convertAny(buf, values[argumentIndex], defaultFormat, formatOptions)
+        Swag.require(not part.hasBadIndex, "format needs a valid index after '#'")
+        Swag.require(part.index < argumentCount, "format selects a missing argument")
+        StrConv.convertAny(buf, values[part.index], defaultFormat, part.options)
     }
 
     // Add the remaining text.

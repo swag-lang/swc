@@ -30,7 +30,7 @@ func repeatFixture(name: string, tail: [..] const u8 = [])->LongFile
     }
 
     bytes.add(tail)
-    let fileName = Format.toString("video-long-%%", Guid128.random(), Path.extension(name) orelse "")
+    let fileName = Format.toString("video-long-%{#0}%{#1}", Guid128.random(), Path.extension(name) orelse "")
     result.path = Path.combine(Env.getSpecialDirectory(.Temp), fileName)
     expect File.writeAllBytes(result.path, bytes.toSlice())
     return result
@@ -199,7 +199,7 @@ func secondOfTone()->Array!{u8}
 // Writes `bytes` where a test finds a long file.
 func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
 {
-    let fileName = Format.toString("video-long-%%", Guid128.random(), extension)
+    let fileName = Format.toString("video-long-%{#0}%{#1}", Guid128.random(), extension)
     let path     = Path.combine(Env.getSpecialDirectory(.Temp), fileName)
     expect File.writeAllBytes(path, bytes)
     return {path, 1}

@@ -194,6 +194,25 @@ struct ShortestFloatCase
     Swag.require(isExactString(mixed, "a FF b"))
 }
 
+// Indexed placeholders can refer to an argument beyond the first machine word.
+#test
+{
+    var fmt: String
+    for _ in 64
+    {
+        fmt.append("% ")
+    }
+
+    fmt.append("%{#64} %{#64}")
+    Swag.require(Format.checkArguments(fmt.toString(), 65).kind == .Valid)
+
+    let unused = Format.checkArguments(fmt.toString(), 66)
+    Swag.require(unused.kind == .UnusedArgument and unused.index == 65)
+
+    let missing = Format.checkArguments(fmt.toString(), 64)
+    Swag.require(missing.kind == .MissingArgument and missing.index == 64)
+}
+
 // 'byteSize' scales through the 1024-based units and keeps three significant digits.
 #test
 {

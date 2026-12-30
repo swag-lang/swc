@@ -939,13 +939,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 109 |
+  | `audio` | 7 of 141 | 22 of 110 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 492 | 98 of 487 |
-  | `gpu` | 64 of 172 | 26 of 173 |
+  | `gpu` | 64 of 173 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 487 of 569 | 353 of 415 |
+  | `compiler` | 486 of 570 | 356 of 418 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -980,6 +980,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict. Debug source lookup takes a bounded slice of the selected line rows and returns a
   view of the program line map. The native-program, Linux debug, and view-analysis selections
   pass 33 native cases in each Release configuration. The Windows target checks 22 cases.
+- Evidence: documentation comment extraction and constant evaluation are strict. Comment
+  extraction declares that its output lines keep views of the original source text. The 49
+  documentation and driver cases pass natively in each Release configuration and check for
+  Windows.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
@@ -1088,6 +1092,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   configurations. The benchmark matches 624 output words and the retired instruction counts.
   Paired timings also varied in the untouched path, so the run does not establish a throughput
   change. Execution and atomic adapters still need their own migration.
+- Evidence: SoftGpu image and quad definedness checks use bounded instruction records and
+  lane masks. The 267 native tests retain their order and results in both Release configurations.
+  Semantic analysis checks 407 Linux and 406 Windows cases. The benchmark reproduces the
+  image samples and instruction counts. Timing also varied in the untouched path.
 - Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
@@ -1175,6 +1183,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
   on Linux and check on Windows in Release and Release Safe.
+- Evidence: 13 direct Vorbis cases use named path owners and bounded reference PCM samples.
+  The existing seek and restart playback case still exercises the no-sound engine. All 14
+  cases pass natively on Linux and check for Windows in Release and Release Safe.
+- Waiting in Audio: the clause audit attributes the update callback's effects to `Thread.init`,
+  even when a check-only variant removes `Thread.start`. Init only keeps the callback in its
+  owner. Start publishes it to the native thread, where it can close voices. The engine startup
+  contracts still carry that effect while the two steps share a checker model.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -1654,7 +1669,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 579. All three module
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 565 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
@@ -1663,7 +1678,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
   reading API tests pass natively in both Release configurations and check for Windows. The
-  Linux Release application also builds.
+  Linux Release application also builds. The encoding probes, reading-column layout, and
+  failure descriptions also pass strict checking. The 33 reading, encoding and diagnostic cases
+  pass natively in both Release configurations and check for Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

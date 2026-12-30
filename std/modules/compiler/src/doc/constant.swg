@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Doc
 
@@ -22,6 +23,7 @@ private struct Constant
 // Reads the constants that a reader of the source could compute: numbers, targets, and what combines them.
 private struct ConstantReader
 {
+    #[Swag.View]
     table: *const ScopeTable
     depth: u32
 }

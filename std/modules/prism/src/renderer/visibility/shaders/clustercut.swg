@@ -728,16 +728,22 @@ private impl ClusterCutPush
             return hasRoom
         }
 
-        // The gated views have a part of the pool. The rest holds every view of the other primitives.
+        // The gated views have a part of the pool, and the views of the other primitives the rest, which may not hold them all: these then take
+        // words of the gated ones, so that both check the end of the pool.
         let isGated = seeding.gates[1] != CutNone
         if isGated and Swag.Shader.atomicAdd(ref .work().gatedPool, words) + words > frame.gatedPool
         {
             return false
         }
 
-        let taken = Swag.Shader.atomicAdd(ref .work().pool, words)
-        view.values = frame.pool + taken
-        return isGated or taken + words <= frame.poolWords
+        let taken   = Swag.Shader.atomicAdd(ref .work().pool, words)
+        let hasRoom = taken + words <= frame.poolWords
+        if hasRoom
+        {
+            view.values = frame.pool + taken
+        }
+
+        return hasRoom
     }
 
     // Measures a gated view against its gate, and writes to its record the classic level that it draws in place of its clusters, and the

@@ -69,8 +69,8 @@ private struct GroupBuild
 //
 // Level zero cuts the triangles, in Morton order, into clusters of `ClusterTriangles`. Each pass
 // then groups adjacent clusters of the current frontier, merges each group, simplifies it to
-// about half with only the outer boundary of the group locked, and cuts the result into new
-// clusters. Positions shared between groups never move, so any cut of the hierarchy where each
+// about half with only the outer boundary of the group locked, moving the borders of what
+// is many small pieces, and cuts the result into new clusters. Positions shared between groups never move, so any cut of the hierarchy where each
 // group shows either its children or its products is watertight. The frontier stops when no
 // group reduces; its clusters become the children of the root group.
 namespace MeshPageCook
@@ -462,7 +462,15 @@ namespace MeshPageCook
         var simplifier = unique
                          ? MeshSimplifier.createUnique(positions.toSlice(), view.indices, locked.toSlice())
                          : weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
-        discard simplifier.reduce(indices.count / 6 * 3, maxError)
+        let target = indices.count / 6 * 3
+        if not simplifier.reduce(target, maxError) and simplifier.isAggregate()
+        {
+            // Leaves and grass are pieces that are all border: moving it, then dropping the smallest
+            // pieces, is all that reduces them.
+            simplifier.relax()
+            discard simplifier.reduce(target, maxError)
+        }
+
         let reduced = simplifier.triangles()
         if not reduced.count or cast(f32, reduced.count) > cast(f32, indices.count) * MeshCook.LevelShare
         {

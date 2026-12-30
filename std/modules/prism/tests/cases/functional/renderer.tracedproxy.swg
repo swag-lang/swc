@@ -39,8 +39,9 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
 
 // The traced scene takes the coarsest level whose error is below the bound, level zero when
 // none is, and the coarsest when nothing is traced. The memory plan holds every level from the
-// proxy to the coarsest whatever the budget and the view, and streams them right after the
-// coarsest one; the finer levels compete for what is left, as before.
+// proxy to the coarsest whatever the view, while the proxies stay within their share of the budget,
+// and streams them right after the coarsest one; the finer levels compete for what is left. Past
+// that share the proxy becomes coarser, for good.
 #test
 {
     let bytes: [4] u64 = [800, 400, 200, 100]
@@ -62,20 +63,16 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     let traced = ref streaming.meshes[0]
     let near   = ref streaming.meshes[1]
 
-    // Unseen, the traced primitive keeps its proxy under any budget.
-    streaming.plan(0)
-    Swag.require(traced.target == 1 and near.target == 3, "the proxy is not a fixed cost of the plan")
-
-    // 700 bytes for the proxy and its coarser levels, 100 for the other coarsest level: what is
-    // left goes to the finer levels the screen needs.
-    streaming.plan(1000)
-    Swag.require(traced.target == 1 and near.target == 2)
+    // Unseen, the traced primitive keeps its proxy: 700 bytes with its coarser levels, and 100 for
+    // the other coarsest level. What is left goes to the finer levels the screen needs.
+    streaming.plan(1400)
+    Swag.require(traced.target == 1 and near.target == 1, "the proxy is not a fixed cost of the plan")
 
     // Every level of the traced primitive resident and unseen: its level zero goes first, the
     // proxy never.
     traced.resident = 0
-    streaming.plan(1000)
-    Swag.require(traced.target == 1 and near.target == 2, "the plan evicted a proxy level")
+    streaming.plan(1400)
+    Swag.require(traced.target == 1 and near.target == 1, "the plan evicted a proxy level")
     streaming.plan(Swag.U64.Max)
     Swag.require(traced.target == 0 and near.target == 0)
 
@@ -94,6 +91,13 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(streaming.levelPriority(traced, 1) == coarse - MeshStreaming.ProxyLag)
     Swag.require(streaming.levelPriority(traced, 0) < coarse - MeshStreaming.ProxyLag)
     Swag.require(streaming.stats().proxyBytes == 600)
+
+    // 800 bytes past the coarsest levels leave 400 to the proxies: the proxy of 600 becomes the one
+    // of 200, and stays so once there is room again.
+    streaming.plan(1000)
+    Swag.require(traced.proxy == 2 and streaming.stats().proxyBytes == 200, "a proxy past the share did not become coarser")
+    streaming.plan(Swag.U64.Max)
+    Swag.require(traced.proxy == 2)
 }
 
 // A withdrawn proxy keeps its storage until its worker ends, without joining the worker.

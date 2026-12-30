@@ -750,6 +750,9 @@ private impl Renderer
     // primitive has no hierarchy to cut, or when its coarsest classic level is within the error
     // and what the view sees of the root, the cheapest cut, does not save enough triangles over
     // it ([[wantedMeshClusters]]).
+    //
+    // A frame that cuts on the GPU asks for the root even then: once it is resident, the GPU culls
+    // every instance of the primitive and its casters, which the CPU otherwise lists one by one.
     internal mtd demandClusterRoot(item: DrawItem, meshIndex: u32, scale: f32, frustum: Frustum3)->bool
     {
         let streaming = unwrap .meshStreaming
@@ -764,7 +767,8 @@ private impl Renderer
             return false
         }
 
-        let root = dag.groups[dag.root()]
+        let root  = dag.groups[dag.root()]
+        var saves = true
         if streaming.levelError > 0 and coarsest.error * scale <= streaming.levelError
         {
             var indices = 0_u64
@@ -773,7 +777,8 @@ private impl Renderer
                 indices += cluster.indexCount
             }
 
-            if indices > cast(u64, coarsest.indexCount) * 2 / 3
+            saves = indices <= cast(u64, coarsest.indexCount) * 2 / 3
+            if not saves and not (.settings.gpuCulling and .poolsClusterPages())
             {
                 return false
             }
@@ -785,7 +790,7 @@ private impl Renderer
             streaming.wantCluster(meshIndex, cast(u32, number), priority)
         }
 
-        return true
+        return saves
     }
 
     // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside

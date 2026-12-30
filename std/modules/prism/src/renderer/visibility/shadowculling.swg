@@ -60,7 +60,8 @@ struct ShadowCasterSlots
 // every view.
 //
 // A streamed primitive uploaded with its whole geometry is drawn from a bucket too until its first
-// level arrives: a large scene places millions of them before its meshes are cooked.
+// level arrives: a large scene places millions of them before its meshes are cooked. One that has
+// no geometry at all yet is listed by neither processor.
 //
 // The streamed primitives whose camera views the instance culling seeds ([[ClusterSeeding]]) are
 // culled here too, and seed the cut of their casters in each view the pass culls (std.prism.098):
@@ -75,6 +76,7 @@ struct ShadowCulling
     primitives: Array!{bool}     // Whether the GPU draws each primitive in the shadow views, or seeds the cut of its casters.
     meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
     whole:      Array!{bool}     // Whether each primitive casts its whole geometry while its first level streams ([[Renderer.castsWhole]]).
+    empty:      Array!{bool}     // Whether each primitive has nothing to cast until its first level arrives ([[Renderer.castsNothing]]).
     seeds:      Array!{ShadowSeedPipelines}
     source:     u64              // Revision of the camera's culling lists, zero for none.
     revision:   u64              // Changes when the lists do.
@@ -158,7 +160,8 @@ impl ShadowCulling
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             // Fixed streamed prototypes still contribute classic caster demand on the CPU.
             let whole = primitive < .whole.count and .whole[primitive]
-            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or whole or seeded) and lit)
+            let empty = primitive < .empty.count and .empty[primitive]
+            .primitives.add(empty or (((eligible and not renderer.cullsFixedStream(primitive)) or whole or seeded) and lit))
         }
 
         for mesh in renderer.meshFirst.count - 1
@@ -187,6 +190,7 @@ impl ShadowCulling
         .buckets.clear()
         .ordinals.clear()
         .whole.clear()
+        .empty.clear()
         .seeds.clear()
         .source   = 0
         .cpuSlots = {}
@@ -273,14 +277,18 @@ impl Renderer
             culling.seeds[primitive] = next
         }
 
-        // A level that arrives takes the primitive out of the buckets of whole geometry.
+        // A level that arrives takes the primitive out of the buckets of whole geometry, or gives
+        // it something to cast.
         changed = changed or culling.whole.count != .primitives.count
         culling.whole.resize(.primitives.count)
+        culling.empty.resize(.primitives.count)
         for primitive in .primitives.count
         {
             let whole = .castsWhole(primitive)
-            changed = changed or whole != culling.whole[primitive]
+            let empty = .castsNothing(primitive)
+            changed = changed or whole != culling.whole[primitive] or empty != culling.empty[primitive]
             culling.whole[primitive] = whole
+            culling.empty[primitive] = empty
         }
 
         if changed or culling.source != .cullRevision
@@ -306,6 +314,24 @@ impl Renderer
                    gpu.indexCount != 0 and
                    gpu.indices.isValid() and
                    not .materials[gpu.material].transparent
+        }
+
+        return false
+    }
+
+    // Reports whether streamed primitive `primitive` has no geometry yet, neither its own nor a
+    // level: no processor has a caster to list for it. A large scene places millions of such
+    // instances while its meshes load.
+    private mtd const castsNothing(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if let streaming = .meshStreaming
+        {
+            return primitive < streaming.byPrimitive.count and
+                   streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed and
+                   not gpu.levelCount and
+                   not gpu.indexCount and
+                   not .cullPrimitives[primitive]
         }
 
         return false

@@ -3,46 +3,44 @@
 
 using Swag
 
-/*
-A graph of jobs whose edges say which job must complete before another starts.
-
-A frame of an interactive program is such a graph: culling before recording, animation before
-skinning, physics before the transforms are read. Each job runs on the runtime pool as a
-[[Swag.Work]] once every job before it has completed, so no worker waits on an edge.
-
-The graph is dynamic. A running job can spawn new jobs through its [[Core.Threading.TaskJob]],
-choosing how many from the load it measures, and link them with
-[[Core.Threading.TaskGraph.precede]]. A job completes only when every job it spawned has
-completed, so its successors see all of that work done. A graph is built, run, then reset and
-built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same
-size allocates nothing. Use job handles from the graph's current build for edges, executor
-affinity, priority, cancellation cleanup and waits.
-
-A graph does not have to be waited for at once. [[Core.Threading.TaskGraph.start]] returns
-immediately, and work that spans several frames, such as loading or streaming resources, runs
-as its own graph at `Background` priority beside the frame graphs, while a frame job only checks
-[[Core.Threading.TaskGraph.isDone]].
-
-Jobs added with [[Core.Threading.TaskGraph.addCaller]] run while the thread that started the
-graph waits for it. They can depend on pool jobs and still borrow resources owned by that
-thread, such as a graphics context.
-
-```swag
-var cullResults: [4] u32
-var graph:       Threading.TaskGraph
-let cull = graph.add(func|ref cullResults|(job)
-{
-    // The number of partitions follows the load.
-    for i in 4
-    {
-        discard job.spawn(func|ref cullResults, i|(_) { cullResults[i] = cast(u32, i) })
-    }
-})
-let record = graph.add(func|ref cullResults|(_) { Swag.assert(cullResults[3] == 3) })
-graph.precede(cull, record)
-try graph.run()
-```
-*/
+// A graph of jobs whose edges say which job must complete before another starts.
+//
+// A frame of an interactive program is such a graph: culling before recording, animation before
+// skinning, physics before the transforms are read. Each job runs on the runtime pool as a
+// [[Swag.Work]] once every job before it has completed, so no worker waits on an edge.
+//
+// The graph is dynamic. A running job can spawn new jobs through its [[Core.Threading.TaskJob]],
+// choosing how many from the load it measures, and link them with
+// [[Core.Threading.TaskGraph.precede]]. A job completes only when every job it spawned has
+// completed, so its successors see all of that work done. A graph is built, run, then reset and
+// built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same
+// size allocates nothing. Use job handles from the graph's current build for edges, executor
+// affinity, priority, cancellation cleanup and waits.
+//
+// A graph does not have to be waited for at once. [[Core.Threading.TaskGraph.start]] returns
+// immediately, and work that spans several frames, such as loading or streaming resources, runs
+// as its own graph at `Background` priority beside the frame graphs, while a frame job only checks
+// [[Core.Threading.TaskGraph.isDone]].
+//
+// Jobs added with [[Core.Threading.TaskGraph.addCaller]] run while the thread that started the
+// graph waits for it. They can depend on pool jobs and still borrow resources owned by that
+// thread, such as a graphics context.
+//
+// ```swag
+// var cullResults: [4] u32
+// var graph:       Threading.TaskGraph
+// let cull = graph.add(func|ref cullResults|(job)
+// {
+//     // The number of partitions follows the load.
+//     for i in 4
+//     {
+//         discard job.spawn(func|ref cullResults, i|(_) { cullResults[i] = cast(u32, i) })
+//     }
+// })
+// let record = graph.add(func|ref cullResults|(_) { Swag.assert(cullResults[3] == 3) })
+// graph.precede(cull, record)
+// try graph.run()
+// ```
 #[Swag.NoCopy]
 struct TaskGraph
 {

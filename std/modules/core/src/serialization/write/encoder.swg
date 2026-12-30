@@ -124,32 +124,30 @@ interface IEncoder
         where ends any ConcatBuffer.firstBucket
 }
 
-/*
-Encodes reflected Swag values through a format backend such as [[Core.Serialization.Write.TagBin]] or [[Core.Serialization.Write.Json]].
-
-```swag
-using Core.Serialization
-
-var buf:     ConcatBuffer
-var encoder: Encoder!{Write.TagBin}
-try encoder.writeAll(ref buf, myStruct)
-try File.writeAllBytes(file, buf)
-```
-
-Can be serialized:
-- All simple types: `bool/u8/u16/u32/u64/s8/s16/s32/s64/rune/f32/f64`
-- A type value 'typeinfo', which will be saved as a CRC.
-- An interface. TagBin stores the concrete struct's stable [[Core.Serialization.TypeKey]] and value.
-- A struct.
-- A `Core.String`.
-- A `Core.Array` of valid values.
-- A static array of valid values.
-
-> NOTE:
-> Type 'string' is not supported. Consider using [[Core.String]] instead.
-
-A struct can implement [[Core.Serialization.ISerialize]] to drive its own serialization. Otherwise it is saved field by field.
-*/
+// Encodes reflected Swag values through a format backend such as [[Core.Serialization.Write.TagBin]] or [[Core.Serialization.Write.Json]].
+//
+// ```swag
+// using Core.Serialization
+//
+// var buf:     ConcatBuffer
+// var encoder: Encoder!{Write.TagBin}
+// try encoder.writeAll(ref buf, myStruct)
+// try File.writeAllBytes(file, buf)
+// ```
+//
+// Can be serialized:
+// - All simple types: `bool/u8/u16/u32/u64/s8/s16/s32/s64/rune/f32/f64`
+// - A type value `typeinfo`, which will be saved as a CRC.
+// - An interface. TagBin stores the concrete struct's stable [[Core.Serialization.TypeKey]] and value.
+// - A struct.
+// - A [[Core.String]].
+// - A [[Core.Array]] of valid values.
+// - A static array of valid values.
+//
+// > NOTE:
+// > Type `string` is not supported. Consider using [[Core.String]] instead.
+//
+// A struct can implement [[Core.Serialization.ISerialize]] to drive its own serialization. Otherwise it is saved field by field.
 struct Encoder!{T}
 {
     public

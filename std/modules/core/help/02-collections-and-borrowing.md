@@ -18,9 +18,10 @@ var scores: HashTable!{String, u32}
 scores.add("Ada", 10)
 scores.add("Grace", 12)
 
-if let entry = scores.tryFind("Ada") {
-    Console.println(entry.value)}
-
+if let entry = scores.tryFind("Ada")
+{
+    Console.println(entry.value)
+}
 ```
 
 ## Ordering and ranges
@@ -36,10 +37,11 @@ ranking.initialize(func(left, right: *const u32)->s32 => deref left <=> deref ri
 ranking.add(20, "silver")
 ranking.add(10, "gold")
 
-for entry in ranking.range(10, 30) {
+for entry in ranking.range(10, 30)
+{
     Console.println(entry.key, ": ", entry.value)
-
 }
+
 var work: PriorityQueue!{u32}
 work.initialize(func(left, right: *const u32)->s32 => deref left <=> deref right)
 work.push(30)

@@ -329,7 +329,8 @@ var reader = try ImageReader.load("animation.webp")
 for index in reader.info.frames.count
 {
     let description = ref reader.info.frames[index]
-    var image = try reader.read(cast(u32, index))
+    var image       = try reader.read(cast(u32, index))
+
     // Animation clients display this canvas for description.durationSeconds.
 }
 ```
@@ -379,8 +380,8 @@ type and fills the data window of its part. Dots in a name group channels into l
 
 ```swag
 let channels: [2] Exr.ChannelSource = [
-    {"Z", .Float, samples[0].bytes.toSlice()},
-    {"id", .Uint, samples[1].bytes.toSlice()}]
+    {"Z",  .Float, samples[0].bytes.toSlice()},
+    {"id", .Uint,  samples[1].bytes.toSlice()}]
 let parts: [1] Exr.PartSource = [{"data", reader.parts[0].windows, channels, {compression: .Zip}}]
 let file = try Exr.encodeChannels(parts)
 ```

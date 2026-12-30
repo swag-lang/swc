@@ -15,10 +15,10 @@ distinguishes the supplied name and face index; the returned typeface remains ow
 ```swag
 using Pixel
 
-var cpu: RenderCpu
+var cpu:      RenderCpu
 let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
-let font = try renderer.fontCache().createFont("Inter-Regular.ttf", 20)
+let font    = try renderer.fontCache().createFont("Inter-Regular.ttf", 20)
 
 painter.begin()
 painter.drawString(24, 32, "Hello, Pixel", font, Color.fromRgb(245, 245, 245))

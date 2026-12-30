@@ -1229,7 +1229,8 @@
              mtd g() { with me
              { .state[0] = 4 } } }
             #main { var h: H
-             Swag.assert(h.f(1) == 1)
+             let n = h.f(1)
+             Swag.assert(n == 1)
              h.g()
              Swag.assert(h.state[0] == 4) }
             """
@@ -1358,7 +1359,8 @@
             const L = 65535_u64
             const M: u32 = 3
             #main { var v: V
-             Swag.assert(not v.n())
+             let isNan = v.n()
+             Swag.assert(not isNan)
              let s: string = "abc"
              let o = 1_u64
              Swag.assert(Math.min(s.count - o, L) == 2)

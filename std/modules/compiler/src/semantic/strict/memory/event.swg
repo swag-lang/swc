@@ -1036,9 +1036,16 @@ impl MemoryChecker
             .keepStorage(event)
         }
 
-        // Constants stay, whatever the variable that also shows them.
+        // A call with a named global end and no arguments cannot find a local object through a later store.
+        let code = unwrap .code
+        let canIgnoreUnpublished = event.isGlobal and event.kind == .Ends and event.effect == NoValue and
+                                   not .madeOut.isEmpty() and not .program!.functions[event.callee].isClosure and
+                                   code.code[event.at].op == .Call and
+                                   not code.argumentsOf(ref code.code[event.at]).count and
+                                   not .hasEarlierPublication(event.at)
         event.firstRegion = cast(u32, .ended.count)
-        for region in .queue.toSlice() where not .graph.regions[.graph.find(region)].isSealed
+        for region in .queue.toSlice() where not .graph.regions[.graph.find(region)].isSealed and
+                                             not (canIgnoreUnpublished and .isPublishedAfter(region, event.at))
         {
             .ended.add(region)
         }

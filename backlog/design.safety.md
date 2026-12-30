@@ -295,11 +295,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   In that fixture the first insertion sees a summarized region already shared by the pending item
   and the items the list can end. A freshness rule needs to keep the prospective owner separate
   until the insertion links it to the list.
-- Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
-  (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
-  ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
-  Naming `ends g_Box.items` leaves the later-store case refused. Preserve the order of the store and
-  the recorded end when refining the global region.
+- Evidence: a direct call with a named global end and no arguments leaves a local object
+  that is only published later (`memory.stored_after.swg`). The graph still accounts for the
+  existing contents of the global. A possible earlier store into shared storage keeps the
+  conservative verdict, including publication through a helper or a previous loop turn.
 - Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
   (`memory.given_new.swg`).
 - Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source
@@ -852,9 +851,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: the 12 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
-  Seven still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
-  `stored_after`, `tied_locals` and `two_lists` account for seven refusals, and `tree_views` adds 16
+- Evidence: the 11 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
+  Six still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
+  `tied_locals` and `two_lists` account for five refusals, and `tree_views` adds 16
   beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
   `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect

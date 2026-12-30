@@ -885,6 +885,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gave two identical compiler binaries. With that compiler the 475-source normal corpus and
   its eight test bodies pass in both Release configurations. All 13 standard modules pass
   semantic analysis for Linux and Windows.
+- Evidence: the Windows session reports all 475 normal corpus sources passed natively at
+  `c9b41778d7` in Release, Release Safe and devmode, including the ABI-specific foreign-call
+  diagnostics. The open fixtures are outside that corpus.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
   expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.
@@ -943,13 +946,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 78 of 349 |
-  | `net` | 3 of 29 | 4 of 20 |
+  | `core` | 58 of 407 | 78 of 351 |
+  | `net` | 3 of 30 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 494 | 98 of 487 |
-  | `gpu` | 63 of 175 | 26 of 174 |
+  | `gpu` | 62 of 176 | 26 of 175 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 491 of 578 | 359 of 424 |
@@ -1129,10 +1132,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   now takes bounded views of the instruction words and tables apart from its three reusable
   arrays. All 268 ordered native cases are preserved. The 13,100 emitted words from six
   shaders are identical with and without checks. The decoder owns the remaining call site.
-- Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
+- Evidence: the SoftGpu SPIR-V decoder checks its IDs, source metadata, emission, and initial
+  template copies in strict mode. The 268 native fixtures keep their order and results in both
+  Release configurations, and 408 Linux and 407 Windows cases check. Code, templates, masks,
+  move records and debug source agree byte for byte on six shaders. Paired timings do not
+  resolve a stable decode throughput change. The parse entry still sits in a legacy source.
+- Evidence: formatted SPIR-V rejections now retain their message through the error runtime,
+  so a later parse cannot replace it. A strict regression holds two errors across a third parse.
+  All three diagnostic texts and their error type match the baseline. The 269 native SoftGpu
+  fixtures pass in Release and Release Safe.
+- Evidence: all 54 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
-  hierarchy callback. The native SoftGpu suite retains all 268 tests in both configurations.
+  hierarchy callback. The native SoftGpu suite retains all 269 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
   helper in native Linux Release and Release Safe and check on the Windows target.
@@ -1324,6 +1336,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Evidence: 34 HashSet and HashTable tests are strict, including collisions, moves and
+  ownership assertions. Their literal comparison callbacks declare that they never lock. The 11
+  allocator and reborrow cases stay in the suite. All 45 run natively in both Release
+  configurations and check for Windows.
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
@@ -1587,6 +1603,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: put `#global #[Swag.StrictSafety]` on it and run `python3 tools/tool.py std test core -bc release`: three `strict_err_ended_view`
   with `T = Thing` of `clauses.swg`. `push` reads `me` after `items.add`, and `pop` reads it after `items.swap` and `items.popBack`. `Array.swap`
   says `drops T` for the elements that are unions, and `pop` gives away a block that a view of another element can show.
+- Evidence: the three ended-view diagnostics also reproduce with the rebuilt compiler for
+  both targets. Reacquiring the bounded element view still leaves the receiver ended after
+  `add` or `popBack`. The current queue operations preserve their move and drop contracts.
 - Next: tell a caller of `swap` that two values only change places when their type has no union, and decide what `pop` may assume of the
   views of the elements that stay.
 - Done when: `priorityqueue.swg` is strict and the tests of `core` pass.
@@ -1596,10 +1615,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety #net
 - Evidence: three production sources and four test files still lack the file attribute.
-- Evidence, `src/http/client.linux.swg`: libcurl receives `receiveBody` and `receiveHeader`, which add to the response that they reach through the
-  `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
-  `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
-  `TransferHandle` or `NativeLibrary` under a lock is refused, since its `drops T` counts the end of the type, although a swap ends no value.
+- Evidence: Linux HTTP upload, body receipt and header dispatch check bounded byte slices.
+  Two trusted calls pass the request's erased callback contexts. The 12 loopback and update
+  cases pass natively in both Release configurations and check for Windows. The generated
+  Net page is identical.
+- Waiting in `src/http/client.linux.swg`: libcurl receives wrappers that recover the transfer
+  and invoke functions that can end its body or header storage. The signatures of the C
+  callbacks cannot carry those effects. Session acquisition and release need `ends session`.
+  Swapping a transfer handle or native library under a lock still counts as dropping it.
 - Evidence: package selection and the obsolete-file list use strict checks. Their returned
   views borrow the release assets and the previous manifest respectively. The two installation
   fixtures use a loopback server and a test directory, and pass in both native Release

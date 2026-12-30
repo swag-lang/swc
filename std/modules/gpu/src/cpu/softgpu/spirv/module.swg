@@ -59,7 +59,12 @@ public impl Module
         var result: #returntype
         result.checked = checked
         var decoder = Decoder{words: words, mod: ref result}
-        try decoder.run()
+        let count = try decoder.prepare()
+
+        // The first entry of the move table is reserved: index zero means no moves.
+        result.moves.add(0)
+        result.moves.add(0)
+        try decoder.run(count)
         return result
     }
 

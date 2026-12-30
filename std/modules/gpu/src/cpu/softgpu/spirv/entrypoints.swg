@@ -55,7 +55,7 @@ impl Decoder
 
         decl.function  = .word(at, 2)
         decl.localSize = [1, 1, 1]
-        let used = .readString(at + 3, at + len, ref decl.name)
+        let used = readInstructionString(.words, at + 3, at + len, ref decl.name)
         for i in at + 3 + used until at + len
         {
             decl.interfaceIds.add(.words[i])

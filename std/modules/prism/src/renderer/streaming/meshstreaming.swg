@@ -326,6 +326,7 @@ struct DrawMeasure
     scale:    f32     // Pixels one local unit covers at the nearest point of the box.
     coverage: f32     // Share of the screen the box covers.
     seen:     bool    // Whether the draw has a box.
+    hidden:   bool    // The depth snapshot excluded it from demand.
 }
 
 // What the workers of [[Renderer.measureDraws]] share.
@@ -339,6 +340,7 @@ struct DrawMeasureView
     depth:      Vector4
     pixels:     f32
     screenArea: f32
+    feedback:   maybe *const StreamingOcclusion
 }
 
 // One primitive of the scene the renderer streams.
@@ -3165,7 +3167,7 @@ internal impl Renderer
 
     // Fills `streamMeasures` with the [[screenMeasure]] of each of the `items`, on the workers when
     // there are many: a large scene draws hundreds of thousands of instances.
-    mtd measureDraws(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea: f32)
+    mtd measureDraws(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion)
         where ends .streamMeasures
     {
         const Batch = 4096_u64
@@ -3173,26 +3175,26 @@ internal impl Renderer
         let renderer = me
         let output   = .streamMeasures.toSlice()
         let depth    = cameraLodDepth(viewProjection)
-        func measure(renderer: *const Renderer, world: *const RenderWorld, items: [..] const DrawItem, output: [..] DrawMeasure, eye: Vector3, depth: Vector4, pixels, screenArea: f32)
+        func measure(renderer: *const Renderer, world: *const RenderWorld, items: [..] const DrawItem, output: [..] DrawMeasure, eye: Vector3, depth: Vector4, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion)
         {
             for item, number in items
             {
-                output[number] = renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea)
+                output[number] = renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea, feedback)
             }
         }
 
         if items.count <= Batch
         {
-            measure(renderer, world, items, output, eye, depth, pixels, screenArea)
+            measure(renderer, world, items, output, eye, depth, pixels, screenArea, feedback)
             return
         }
 
-        var view = DrawMeasureView{renderer, world, items, output, eye, depth, pixels, screenArea}
+        var view = DrawMeasureView{renderer, world, items, output, eye, depth, pixels, screenArea, feedback}
         parallel for |ref view| batch in (items.count + Batch - 1) / Batch
         {
             let first = batch * Batch
             let last  = Math.min(first + Batch, view.items.count)
-            measure(view.renderer, view.world, view.items[first until last], view.output[first until last], view.eye, view.depth, view.pixels, view.screenArea)
+            measure(view.renderer, view.world, view.items[first until last], view.output[first until last], view.eye, view.depth, view.pixels, view.screenArea, view.feedback)
         }
     }
 
@@ -3200,7 +3202,7 @@ internal impl Renderer
     // local unit covers at the nearest point of its box and the share of the screen its box
     // covers, for a view where a unit at a distance of one covers `pixels`; not seen when it has
     // no box.
-    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->DrawMeasure
+    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion = null)->DrawMeasure
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -3213,6 +3215,11 @@ internal impl Renderer
         if box.isEmpty()
         {
             return result
+        }
+
+        if feedback and feedback.occludes(box)
+        {
+            return {hidden: true}
         }
 
         let radius   = box.extent.length()

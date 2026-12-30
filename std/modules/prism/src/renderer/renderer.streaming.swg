@@ -498,31 +498,6 @@ private impl Renderer
             cut.demand.clear()
             state.occlusion.poll(.device, world, frame, request.camera)
             var items: [..] const DrawItem = state.drawItems.toSlice()
-            if state.occlusion.usable
-            {
-                let clipping = .frameProfiler.beginJob("occlusion demand")
-                defer .frameProfiler.endJob(clipping)
-                .streamVisible.clear()
-                .streamVisible.reserve(items.count)
-                state.occlusion.candidates.reserve(items.count)
-                for draw in items
-                {
-                    let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
-                              world.windBox(world.primitiveBoxes[draw.primitive], draw.instance).transformed(world.transforms[draw.instance])
-                    if state.occlusion.occludes(box)
-                    {
-                        state.occlusion.hidden += 1
-                        discard state.occlusion.candidates.add(draw.id())
-                    }
-                    else
-                    {
-                        .streamVisible.add(draw)
-                    }
-                }
-
-                items = .streamVisible.toSlice()
-            }
-
             let eye   = frame.eye
             let scale = frame.lodPixels
             .viewSlots.clear()
@@ -533,8 +508,36 @@ private impl Renderer
             }
 
             let measuring = .frameProfiler.beginJob("measure draws")
-            .measureDraws(world, items, frame.viewProjection, eye, scale, size)
+            .measureDraws(world, items, frame.viewProjection, eye, scale, size, state.occlusion.usable ? ref state.occlusion : null)
             .frameProfiler.endJob(measuring)
+            if state.occlusion.usable
+            {
+                let clipping = .frameProfiler.beginJob("occlusion demand")
+                defer .frameProfiler.endJob(clipping)
+                .streamVisible.clear()
+                .streamVisible.reserve(items.count)
+                state.occlusion.candidates.reserve(items.count)
+                // Workers tested depth with the same box they measured.
+                // Compact both spans together, preserving the draw order.
+                for draw, number in items
+                {
+                    let measure = .streamMeasures[number]
+                    if measure.hidden
+                    {
+                        state.occlusion.hidden += 1
+                        discard state.occlusion.candidates.add(draw.id())
+                    }
+                    else
+                    {
+                        .streamMeasures[.streamVisible.count] = measure
+                        .streamVisible.add(draw)
+                    }
+                }
+
+                items = .streamVisible.toSlice()
+                .streamMeasures.resize(items.count)
+            }
+
             let measures = .streamMeasures.toSlice()
             let textures = .frameProfiler.beginJob("image demand")
             .measureImageDemand(world, items, measures, frame.viewProjection, eye, scale, size, size / area)

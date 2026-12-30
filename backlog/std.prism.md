@@ -1569,6 +1569,15 @@ window samples the scene texture directly. Headless callers can request CPU read
     guard stopped the run at 29.5 s with 766 MiB available. No sustained gain claimed.
     Discarded a separate CPU draw filter for boxes missing every pixel center. It ran
     too late to save streaming and visibility work and showed no stable frame gain.
+  - Share bounds between streaming occlusion and screen measurement in the existing
+    parallel batches. Compact the measures and draws together in source order. Swag
+    Scope at the fixed camera, 12 to 22 s, 10 distinct frames with depth feedback per
+    run. Median combined CPU cost of measure draws and occlusion demand fell from
+    37.17 to 6.08 ms. Median frame time was 305.57 then 279.09 ms. Different streaming
+    progress prevents attributing the full frame difference to this change. The latter
+    run still had 500 of 726 visible meshes missing at 21.9 s. The memory guard stopped
+    it at 22.8 s. Retrying stalled cluster cuts as one group reduced only two of the
+    sixteen measured attempts over 1,000 triangles. Discarded that experiment.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

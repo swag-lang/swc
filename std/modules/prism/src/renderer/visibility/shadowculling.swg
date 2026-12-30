@@ -700,7 +700,9 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             pipeline = bucket.pipeline
         }
 
-        constants.draw     = bucket.position
+        let compact = binBase and bucket.pageBin != NoLevel and bucket.isInstanced()
+        constants.drawSlots = compact ? counts.entry : cut.entry
+        constants.draw     = compact ? binBase + bucket.pageBin + 5 : bucket.position
         constants.material = gpu.material
         if bucket.level != NoLevel
         {
@@ -721,7 +723,11 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
-        if binBase and bucket.pageBin != NoLevel
+        if compact
+        {
+            commands.drawIndexedIndirect(counts.buffer, cast(u64, binBase + bucket.pageBin) * #sizeof(u32), 1)
+        }
+        else if binBase and bucket.pageBin != NoLevel
         {
             let bin = cast(u64, binBase + bucket.pageBin)
             commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)

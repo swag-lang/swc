@@ -2,6 +2,14 @@
 
 using Core, Core.Math
 
+// Clip to the address space of the indirect lists even when the device
+// does not report its heap size.
+func shadowBinRoom(memory: DeviceMemory)->u64
+    => Math.min(GpuClusterCut.gatedPoolLimit(memory), cast(u64, Swag.U32.Max / 2))
+
+func shadowBinPages(room, peak: u64, limit: u32)->u32
+    => peak ? cast(u32, Math.min(cast(u64, limit), Math.max(1_u64, room / peak))) : limit
+
 // Records past which a table reserves an eighth more than it needs, and no longer twice as much.
 const DoubledTableRecords = 65536_u64
 const TableHeadroom       = 8_u64
@@ -172,25 +180,43 @@ impl Renderer
         var templates: Array!{u32}
         var counts:    Array!{u32}
         var jobs:      Array!{u32}
-        const MaxWords = 4_u32 * 1024 * 1024
-        var room     = cast(u64, MaxWords)     // At most 16 MiB of compact lists a frame.
+        // Share the cut's device-scaled scratch limit across the full pages.
+        // Large runs need filtering most, as the unbinned path draws the whole run.
+        var room = shadowBinRoom(.deviceMemory)
+        var fullPages = 0_u64
+        for group in virtual.groups
+        {
+            fullPages += group.count
+        }
+
+        let perPage = room / Math.max(1_u64, fullPages)
         var lastView = NoLevel
         var position = 0_u32
+        var demand = 0_u64
         for ref bucket in .gpuCulling.shadowBuckets
         {
             if bucket.view != lastView
             {
                 position = 0
+                demand = 0
                 lastView = bucket.view
             }
 
             bucket.pageBin = NoLevel
             let indexed = bucket.meshPipeline == PipelineCache.Missing
             let canBin  = not indexed or (bucket.capacity > 1 and .drawTable().cullRecords.count == d.world.slotCount())
-            if canBin and bucket.capacity <= 8192 and position + bucket.capacity * 5 + 4 <= MaxWords
+            let size = bucket.binWords()
+            if not canBin
+            {
+                continue
+            }
+
+            demand += size
+            virtual.binPeak = Math.max(virtual.binPeak, demand)
+            if position + size <= perPage
             {
                 bucket.pageBin = position
-                position       += bucket.capacity * (indexed ? 5_u32 : 1_u32) + 4
+                position       += cast(u32, size)
             }
         }
 
@@ -225,7 +251,7 @@ impl Renderer
             var binWords = 0_u32
             for bucket in clusters where bucket.pageBin != NoLevel
             {
-                binWords = bucket.pageBin + bucket.capacity * (bucket.meshPipeline == PipelineCache.Missing ? 5_u32 : 1_u32) + 4
+                binWords = bucket.pageBin + cast(u32, bucket.binWords())
             }
 
             let needed = cast(u64, binWords) * group.count

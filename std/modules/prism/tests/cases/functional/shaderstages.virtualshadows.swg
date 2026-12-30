@@ -110,6 +110,20 @@ using Core, Core.Math
     }
 }
 
+// Even large classic runs use one command. A larger device can
+// schedule more full pages without abandoning per-page selection.
+#test
+{
+    let run = ShadowClusterBucket{capacity: 100000, count: 13, arguments: 12}
+    let words = run.binWords()
+    Swag.require(words == 200005)
+    Swag.require(shadowBinPages(words * 2, words, 8) == 2)
+    Swag.require(shadowBinPages(words * 9, words, 8) == 8)
+    Swag.require(shadowBinPages(words / 2, words, 8) == 1)
+    Swag.require(shadowBinPages(words, 0, 8) == 8)
+    Swag.require(shadowBinPages(words, words, 0) == 0)
+}
+
 private const Instances   = 64_u32
 private const Buckets     = 5_u32
 private const BucketRoom  = 40_u32     // More than the 32 tests that stay in a register.
@@ -362,6 +376,32 @@ private func sortLists(bytes: *Array!{u8})
                      Format.toString("% casters drawn for %", after.counters.casterDraws, after.counters.viewDraws))
         Swag.require(after.counters.short == 0 and after.counters.poolUsed > 10)
         let draws = cast([*] const u32, trial.results[3].toSlice().buffer)
+        if way == 2
+        {
+            // Compare the compact (instance, offset) pairs against each
+            // original indexed command, independent of workgroup order.
+            let expected = cast([*] const u32, reference.toSlice().buffer)
+            for slot in FullSlots
+            {
+                let at = slot * SlotStride + SlotOutput
+                let count = draws[at + 1]
+                Swag.require(count == expected[at + 3] and draws[at] == 90 and draws[at + 2] == 12 and draws[at + 4] == 0)
+                var before, afterPairs: Array!{u64}
+                for i in count
+                {
+                    let source = listsAt + RunRoom * 2 + expected[at + 4 + i * 5 + 4]
+                    before.add((cast(u64, cut[source]) << 32) | cut[source + RunRoom])
+                    afterPairs.add((cast(u64, draws[at + 5 + i]) << 32) | draws[at + 5 + i + RunRoom])
+                }
+
+                Slice.sort(before.toSlice())
+                Slice.sort(afterPairs.toSlice())
+                Swag.require(Slice.equals(before.toSlice(), afterPairs.toSlice()))
+            }
+
+            continue
+        }
+
         for list in [0_u32, BinnedDraws]
         {
             var kept: u32

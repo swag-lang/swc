@@ -1619,6 +1619,14 @@ window samples the scene texture directly. Headless callers can request CPU read
     still reached 563 ms during startup. This is per-mesh LOD, not a cell HLOD.
     Check thin surfaces, disconnected foliage and silhouettes against a complete
     reference. Cold deliveries without a cluster merge still lack this range.
+  - Virtual shadow pages compact classic instances and caster offsets into one
+    indirect draw per run. Remove the 8,192-entry exclusion and share a device-sized
+    scratch allocation across pages. With timing alone, eight simultaneous pages
+    still lost filtering (3.36 M casters). Pace grants against the peak observed
+    list size too. The repeat sampled at most 88,205 casters and 41 ms of shadow
+    rows before the RAM guard at 39 s. A frame at 16.8 s still took 1.92 s, with
+    1.02 s in light upload and 502 ms declaring visibility/depth passes. Audit
+    the CPU fallback while roots are pending and frames that cannot fit one list.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

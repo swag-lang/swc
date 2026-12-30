@@ -2083,6 +2083,19 @@ impl ShadowClusterBucket
 {
     // Whether one command draws every caster of the bucket, its instances ([[ClusterCutBucket]]).
     mtd const isInstanced()->bool => .count == .arguments + 1
+
+    // A compact instance run holds one indexed command and two parallel
+    // arrays, the draw slots and the corresponding caster offsets.
+    mtd const binWords()->u64
+    {
+        let count = cast(u64, .capacity)
+        if .meshPipeline != PipelineCache.Missing
+        {
+            return 4 + count
+        }
+
+        return .isInstanced() ? 5 + count * 2 : 4 + count * 5
+    }
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the

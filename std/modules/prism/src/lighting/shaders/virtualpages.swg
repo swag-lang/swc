@@ -1234,16 +1234,16 @@ private impl VirtualCullPush
                     let list = Bins[slot] + 4
                     if job.chunk == NoDraw
                     {
-                        // One command draws all the instances of a level: the list takes a draw for each one that reaches the tile.
-                        let isInstanced = job.count == job.arguments + 1
-                        var listed      = deref recordAt!{IndexedDraw}(cut, isInstanced ? job.arguments : job.arguments + draw * 5)
-                        if isInstanced
+                        if job.count == job.arguments + 1
                         {
-                            listed.instances = 1
-                            listed.instance  = draw
+                            let at = Bins[slot] + 5 + rank
+                            draws[at] = cut[job.instances + draw]
+                            draws[at + job.capacity] = cut[job.instances + draw + job.capacity]
                         }
-
-                        deref recordTo!{IndexedDraw}(draws, list + rank * 5) = listed
+                        else
+                        {
+                            deref recordTo!{IndexedDraw}(draws, list + rank * 5) = deref recordAt!{IndexedDraw}(cut, job.arguments + draw * 5)
+                        }
                     }
                     else
                     {
@@ -1259,8 +1259,18 @@ private impl VirtualCullPush
         i = thread
         while i < job.slotCount
         {
-            // The dispatch of the mesh tasks, then the number of draws.
-            deref recordTo!{#type [4] u32}(draws, Bins[i]) = [(Kept[i] + 31) / 32, 1, 1, Kept[i]]
+            if job.chunk == NoDraw and job.count == job.arguments + 1
+            {
+                var command = deref recordAt!{IndexedDraw}(cut, job.arguments)
+                command.instances = Kept[i]
+                command.instance = 0
+                deref recordTo!{IndexedDraw}(draws, Bins[i]) = command
+            }
+            else
+            {
+                // The dispatch of the mesh tasks, then the number of draws.
+                deref recordTo!{#type [4] u32}(draws, Bins[i]) = [(Kept[i] + 31) / 32, 1, 1, Kept[i]]
+            }
             .countCasters(Kept[i])
             i += CullGroup
         }

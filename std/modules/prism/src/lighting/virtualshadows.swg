@@ -306,6 +306,7 @@ struct VirtualShadowMaps
     statsSerial:   u64     // Serial of the frame the stats count.
     pacedSerial:   u64
     fullQuota:     u32
+    binPeak:       u64     // Largest page list needed by a shadow view of this world, in words.
     grantCursor:   u32
     nearTurn:      bool
     groups:        Array!{VirtualSlotGroup}     // Page slots of the current frame, by level and light.
@@ -1838,6 +1839,7 @@ private impl VirtualShadowMaps
     {
         if not .fullQuota or world != .streamWorld
         {
+            .binPeak = 0
             .fullQuota = Math.min(1_u32, limit)
             .pacedSerial = .statsSerial
             .grantCursor = 0

@@ -183,7 +183,10 @@ internal impl Renderer
         {
             let rows = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow row") : 0
             let allocation = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow allocation") : 0
-            maps.pacePages(world.lifetime, settings.fullPagesPerFrame, rows + allocation, .settings.resolution.targetMs)
+            // Enough room to filter each page even when every grant goes to
+            // the densest view. Time feedback alone reacts after a spike.
+            let pages = shadowBinPages(shadowBinRoom(.deviceMemory), maps.binPeak, settings.fullPagesPerFrame)
+            maps.pacePages(world.lifetime, pages, rows + allocation, .settings.resolution.targetMs)
         }
         else
         {

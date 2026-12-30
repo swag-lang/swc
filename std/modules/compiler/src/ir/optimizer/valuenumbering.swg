@@ -88,6 +88,7 @@ private struct Fact
     result: IrType            // Type of the number
     isBool: bool              // The number is 0 or 1
     known:  u8                // One plus the value that the branches taken so far imply, or zero
+    power:  u8                // Exponent when this subtraction computes a remainder modulo a power of two
     holder: u32 = NoValue     // Value that held the number first, which may have changed since
     spare:  u32 = NoValue     // Another one, that never changes
     next:   u32 = NoValue     // Next fact of the same bucket
@@ -2542,8 +2543,10 @@ private impl ValueNumbering
             return .compute(.ShrS, type, biased, .numberOfConstant(type, shift))
         }
 
-        let rounded = .compute(.And, type, biased, .numberOfConstant(type, 0_u64 - #wrap (1_u64 << shift)))
-        return .compute(.Sub, type, a, rounded)
+        let rounded   = .compute(.And, type, biased, .numberOfConstant(type, 0_u64 - #wrap (1_u64 << shift)))
+        let remainder = .compute(.Sub, type, a, rounded)
+        .facts[remainder].power = cast(u8, shift)
+        return remainder
     }
 
     mtd simplifyAssociative(inst: *IrInst, a: u32, bits, ones: u64)->u32
@@ -2665,6 +2668,25 @@ private impl ValueNumbering
                 if extended != bits
                 {
                     return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
+                }
+            }
+
+            // A zero remainder depends only on the low bits of the dividend.
+            // Positive powers already became subtractions. Negative ones are still remainders.
+            if bits == 0 and not widened and (fact.power or fact.op == .RemS)
+            {
+                var divisor = 1_u64 << fact.power
+                if fact.op == .RemS
+                {
+                    let right = .constantOf(fact.b)
+                    divisor = right.isKnown ? (0_u64 - #wrap right.bits) & ones : 0
+                }
+
+                if divisor > 1 and isPowerOfTwo(divisor) and .canMaterialize(fact.a)
+                {
+                    let masked = .compute(.And, type, fact.a, .numberOfConstant(type, divisor - 1))
+                    inst.a = .materialize(masked)
+                    return NoValue
                 }
             }
 

@@ -81,3 +81,43 @@ private func buildMultiples(type: IrType, divisor: u64, isSigned, isShared: bool
         Swag.require(checkModule(ref module, ref source), place.toString())
     }
 }
+
+#test
+{
+    // Divisibility by a signed power of two depends only on low bits, even for
+    // negative dividends. Keeping a second use must preserve the signed remainder.
+    for type in [IrType.I32, .I64]
+    {
+        let minimum = type == .I32 ? 0x8000_0000_u64 : 0x8000_0000_0000_0000
+        for divisor in [2_u64, 8, Swag.U64.Max - 1, Swag.U64.Max - 7, minimum]
+        {
+            for op in [IrOp.Eq, .Ne]
+            {
+                var module: IrModule
+                var b    = IrWriter.start(ref module, "divisible", .I64, [.I64])
+                let x    = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
+                let rest = b.op(.RemS, type, x, b.op(.Const, type, imm: divisor & maskOf(type)))
+                let test = b.op(op, type, rest, b.integer(type, 0))
+                b.ret(b.op(.ExtendU, .I64, test))
+                optimizeModule(ref module)
+                Swag.require(verifyModule(ref module).isValid())
+                for inst in module.functions[0].code
+                {
+                    Swag.require(inst.op != .RemS and inst.op != .ShrS and inst.op != .ShrU)
+                }
+
+                for bits in [0_u64, 1, 2, 8, minimum, minimum + 1, Swag.U64.Max - 6, Swag.U64.Max - 7, Swag.U64.Max]
+                {
+                    let isZero = signedOf(bits, type) % signedOf(divisor, type) == 0
+                    let result = runOnce(ref module, 0, [bits])
+                    Swag.require(result.value == ((op == .Eq) == isZero ? 1_u64 : 0))
+                }
+            }
+
+            let source = buildMultiples(type, divisor & maskOf(type), true, true)
+            var shared = source
+            optimizeModule(ref shared)
+            Swag.require(checkModule(ref shared, ref source))
+        }
+    }
+}

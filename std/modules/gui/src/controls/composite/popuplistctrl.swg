@@ -233,7 +233,7 @@ internal impl IWnd for PopupListView
         {
             let v = unwrap vIt
             let h = v.isSeparator ? .list.separatorHeight : .list.itemHeight
-            if y <= h
+            if y < h
             {
                 if v.isSeparator
                 {

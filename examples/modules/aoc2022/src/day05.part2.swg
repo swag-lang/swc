@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 As you watch the crane operator expertly rearrange the crates, you notice the process isn't following your prediction.

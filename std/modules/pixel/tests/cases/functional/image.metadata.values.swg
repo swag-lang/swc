@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core
@@ -148,9 +150,9 @@ func requireDensity(metadata: [..] const ImageMetadata, x, y: f64)
         Metadata.setDensity(ref records, {150, 90.5})
         Swag.require(records.count == 3)
         requireDensity(records.toSlice(), 150, 91)
-        for ref one in records where not one.isTag("JFIF")
+        for ref one, index in records where not one.isTag("JFIF")
         {
-            requireDensity(Swag.makeSlice(one, 1), 150, 90.5)
+            requireDensity(records.toSlice()[index until index + 1], 150, 90.5)
         }
 
         // The other fields stay.

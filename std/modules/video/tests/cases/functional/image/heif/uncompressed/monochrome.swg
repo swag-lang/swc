@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Pixel
@@ -23,14 +25,15 @@ using Swag, Core, Pixel
     }
 
     let wide  = expect Image.load(videoFixturePath("edited-unci-gray16.heif"))
-    let words = cast([*] const u16, wide.pixels.storage())
+    let pixels = wide.pixels.toSlice()
     Swag.require(wide.width == 17 and wide.height == 13 and wide.pixelFormat == .Gray16)
     for y in wide.height
     {
         for x in wide.width
         {
             let index = cast(u64, (wide.height - y - 1) * wide.width + x)
-            Swag.require(words[index] == ((19013 * x + 577 * y + 73) & 65535))
+            let word = Slice.loadAt!{u16}(pixels, index * #sizeof(u16))
+            Swag.require(word == ((19013 * x + 577 * y + 73) & 65535))
         }
     }
 }

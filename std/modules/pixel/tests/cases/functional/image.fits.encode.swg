@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -14,9 +16,9 @@ using Swag, Core, Core.Errors
     let image = Image.create(3, 2, .BGR8, Packed)
     let bytes = expect image.encodeToBytes("color.FTS")
     Swag.require(bytes.count == 5760)
-    Swag.require(Memory.compare(bytes.storage(), "SIMPLE  = ".buffer, 10) == 0)
+    Swag.require(Slice.equals(bytes.toSlice()[until 10], "SIMPLE  = "))
     Swag.require(bytes[29] == 'T')
-    Swag.require(Memory.compare(bytes.storage() + 2880, Planar.buffer, Planar.count) == 0)
+    Swag.require(Slice.equals(bytes.toSlice()[2880 until 2880 + Planar.count], Planar))
     for position in 2880 + Planar.count until bytes.count
     {
         Swag.require(bytes[position] == 0)
@@ -37,37 +39,36 @@ using Swag, Core, Core.Errors
     const Words: [9] u16 = [0, 32767, 65535, 32768, 0, 1, 64000, 64888, 12345]
     const Wire:  [18] u8 = [0x80, 0x00, 0, 0, 0x7A, 0x00, 0xFF, 0xFF, 0x80, 0, 0x7D, 0x78,
                             0x7F, 0xFF, 0x80, 1, 0xB0, 0x39]
-    let source = Swag.makeSlice(cast([*] const u8, Words.buffer), Words.count * 2)
+    let source = Slice.asBytes(Words)
     let image  = Image.create(3, 1, .RGB16, source)
     let bytes  = expect image.encodeToBytes("color.fits")
-    Swag.require(Memory.compare(bytes.storage() + 2880, Wire.buffer, Wire.count) == 0)
+    Swag.require(Slice.equals(bytes.toSlice()[2880 until 2880 + Wire.count], Wire))
     let result = expect Image.decode("color.fits", bytes.toSlice())
     Swag.require(result.pixelFormat == .RGB16 and result.pixels.count == source.count)
-    Swag.require(Memory.compare(result.pixels.storage(), source.buffer, source.count) == 0)
+    Swag.require(Slice.equals(result.pixels.toSlice(), source))
 
     let gray    = Image.create(9, 1, .Gray16, source)
     let plane   = expect gray.encodeToBytes("words.fit")
     let decoded = expect Image.decode("words.fit", plane.toSlice())
     Swag.require(decoded.pixelFormat == .Gray16 and decoded.pixels.count == source.count)
-    Swag.require(Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), source))
 }
 
 #test
 {
     const Samples: [6] u32 = [0x80000000, 0x7F800000, 0x7F802345, 0x3F800000, 0xFF800000, 0x7FC01234]
-    let source = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 4)
+    let source = Slice.asBytes(Samples)
     for format in [PixelFormat.GrayF32, PixelFormat.RGBF32]
     {
         let planes = format == .GrayF32 ? 1_u64 : 3_u64
         let image  = Image.create(cast(s32, Samples.count / planes), 1, format, source)
         let bytes  = expect image.encodeToBytes("physical.fits")
-        let words  = cast([*] const u32, bytes.storage() + 2880)
         let pixels = Samples.count / planes
         for plane in planes
         {
             for i in pixels
             {
-                Swag.require(Math.bigEndianToNative(words[plane * pixels + i]) == Samples[i * planes + plane])
+                Swag.require(Math.readBigEndian!{u32}(bytes.toSlice(), 2880 + (plane * pixels + i) * 4) == Samples[i * planes + plane])
             }
         }
     }
@@ -79,12 +80,12 @@ using Swag, Core, Core.Errors
 #test
 {
     const Samples: [15] u16 = [0, 7, 14, 21, 28, 32767, 32768, 32769, 65534, 65535, 100, 200, 300, 400, 500]
-    let source = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 2)
+    let source = Slice.asBytes(Samples)
     let image  = Image.create(5, 3, .Gray16, source)
     Swag.require(Image.canSave("tile.fits.fz"))
     let rice     = expect image.encodeToBytes("words.fits.fz", Fits.EncodeOptions{compression: .Rice, tileRows: 2})
     let inferred = expect image.encodeToBytes("words.fits.fz", Fits.EncodeOptions{tileRows: 2})
-    Swag.require(rice.count == inferred.count and Memory.compare(rice.storage(), inferred.storage(), rice.count) == 0)
+    Swag.require(Slice.equals(rice.toSlice(), inferred.toSlice()))
 
     for compression in [Fits.Compression.Rice, .Gzip, .GzipShuffle]
     {
@@ -94,22 +95,22 @@ using Swag, Core, Core.Errors
         let decoded = expect Image.decode("words.fits.fz", bytes.toSlice())
         Swag.require(decoded.width == 5 and decoded.height == 3 and decoded.pixelFormat == .Gray16)
         Swag.require(decoded.pixels.count == source.count)
-        Swag.require(Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), source))
     }
 }
 
 #test
 {
     const Samples: [9] f32 = [0, -0.5, 9.0, 0.125, -13.5, 18.0, 55.0, 18.0, 99.0]
-    let source  = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 4)
+    let source  = Slice.asBytes(Samples)
     let image   = Image.create(3, 1, .RGBF32, source)
     let bytes   = expect image.encodeToBytes("float.fz")
     let decoded = expect Image.decode("float.fz", bytes.toSlice())
     Swag.require(decoded.width == 3 and decoded.height == 1 and decoded.pixelFormat == .RGBF32)
-    Swag.require(decoded.pixels.count == source.count and Memory.compare(decoded.pixels.storage(), source.buffer, source.count) == 0)
+    Swag.require(decoded.pixels.count == source.count and Slice.equals(decoded.pixels.toSlice(), source))
 
     var grayscale   = Image.create(19, 3, .GrayF32)
-    let graySamples = cast([*] f32, grayscale.pixels.storage())
+    let graySamples = pixelValues!{f32}(grayscale.pixels.toSlice())
     for index in grayscale.byteCount / 4
     {
         graySamples[index] = Samples[index % Samples.count]
@@ -131,7 +132,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var image = Image.create(513, 521, .Gray16)
-    let words = cast([*] u16, image.pixels.storage())
+    let words = pixelValues!{u16}(image.pixels.toSlice())
     for index in image.byteCount / 2
     {
         words[index] = cast #wrap(u16, (11 * index) ^ (index >> 3))
@@ -145,7 +146,11 @@ using Swag, Core, Core.Errors
         var serialAllocator: Swag.ScratchAllocator
         serialAllocator.setCapacity(4096, unwrap Swag.getContext().allocator)
         defer serialAllocator.release()
-        let allocator: Swag.IAllocator = ref serialAllocator
+        var allocator: Swag.IAllocator
+        #[Swag.Trusted("The allocator is installed only while the result and all temporary tiles are local, then restored before release")]
+        {
+            allocator = ref serialAllocator
+        }
         Memory.withAllocator(allocator)
         {
             let serial = expect image.encodeToBytes("complete.fz", settings)
@@ -164,8 +169,8 @@ using Swag, Core, Core.Errors
 {
     const Options = Fits.EncodeOptions{.Plio, 1}
     var mask  = Image.create(4109, 3, .Gray16)
-    let words = cast([*] u16, mask.pixels.storage())
-    Memory.clear(words, mask.byteCount)
+    let words = pixelValues!{u16}(mask.pixels.toSlice())
+    Slice.clear(words)
     words[4095] = 65535
     words[4100] = 32768
     for index in 4109 until 8218
@@ -179,8 +184,7 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(decoded.pixels.toSlice(), mask.pixels.toSlice()))
 
     // An empty final row needs only the seven-word PLIO header.
-    let entries = cast([*] const u32, file.storage() + 2 * 2880)
-    Swag.require(Math.bigEndianToNative(entries[4]) == 7)
+    Swag.require(Math.readBigEndian!{u32}(file.toSlice(), 2 * 2880 + 4 * 4) == 7)
 
     const Colors: [12] u8 = [19, 0, 7, 4, 17, 0, 27, 38, 13, 144, 125, 6]
     let bgr     = Image.create(2, 2, .BGR8, Colors)
@@ -202,7 +206,7 @@ using Swag, Core, Core.Errors
 {
     const Options = Fits.EncodeOptions{.HCompress, 5}
     var image = Image.create(13, 11, .Gray16)
-    let words = cast([*] u16, image.pixels.storage())
+    let words = pixelValues!{u16}(image.pixels.toSlice())
     for index in 143
     {
         words[index] = cast #wrap(u16, 521 * index + 2749 * (index % 12))
@@ -211,7 +215,7 @@ using Swag, Core, Core.Errors
     words[0]   = 0
     words[142] = 65535
     let file = expect image.encodeToBytes("lossless.fz", Options)
-    Swag.require(Memory.compare(file.storage() + 2880 + 14 * 80, "ZTILE2  ".buffer, 8) == 0)
+    Swag.require(Slice.equals(file.toSlice()[2880 + 14 * 80 until 2880 + 14 * 80 + 8], "ZTILE2  "))
     Swag.require(file[2880 + 14 * 80 + 29] == '6')
     let decoded = expect Image.decode("lossless.fz", file.toSlice())
     Swag.require(decoded.width == 13 and decoded.height == 11 and decoded.pixelFormat == .Gray16)
@@ -244,8 +248,8 @@ using Swag, Core, Core.Errors
     const Width  = 513_u64
     const Height = 1025_u64
     var image  = Image.create(cast(s32, Width), cast(s32, Height), .Gray16)
-    let source = cast([*] u16, image.pixels.storage())
-    Memory.clear(source, image.byteCount)
+    let source = pixelValues!{u16}(image.pixels.toSlice())
+    Slice.clear(source)
     for row in Height
     {
         source[row * Width + row % Width] = 65535
@@ -261,7 +265,7 @@ using Swag, Core, Core.Errors
 {
     const Options = Fits.EncodeOptions{.HCompress, 95}
     var image  = Image.create(97, 95, .Gray16)
-    let source = cast([*] u16, image.pixels.storage())
+    let source = pixelValues!{u16}(image.pixels.toSlice())
     let count  = image.byteCount / 2
     for index in count
     {
@@ -269,8 +273,7 @@ using Swag, Core, Core.Errors
     }
 
     let constant = expect image.encodeToBytes("constant.fz", Options)
-    let tile     = cast([*] const u32, constant.storage() + 2 * 2880)
-    Swag.require(Math.bigEndianToNative(tile[0]) == 26)
+    Swag.require(Math.readBigEndian!{u32}(constant.toSlice(), 2 * 2880) == 26)
     let decoded = expect Image.decode("constant.fz", constant.toSlice())
     Swag.require(decoded.pixelFormat == .Gray16 and Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
 

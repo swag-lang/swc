@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pdf
 
 private func linkFixture()->Array!{u8}

@@ -351,21 +351,21 @@ impl GuardProver
         }
 
         let compare = function.code[end - 1]
-        if compare.op == .LtS and compare.type == .I32 and compare.dst == first.dst
+        if compare.op == .LtS and (compare.type == .I32 or compare.type == .I64) and compare.dst == first.dst
         {
-            if range.count >= 3 and function.code[end - 2].op == .Add and
+            if compare.type == .I32 and range.count >= 3 and function.code[end - 2].op == .Add and
                function.blocks[first.b].count == 6 and .combineDifferences(function, graph, block, end, first)
             {
                 return true
             }
 
             if range.count >= 6 and function.blocks[first.b].count == 2 and
-               .checkedDifference(function, end - 5) and .testDifference(function, graph, end - 5, block)
+               .checkedAddOrSub(function, end - 5) and .foldSignTest(function, graph, end - 5, block)
             {
                 return true
             }
 
-            return .checkedChoice(function, graph, end, first)
+            return compare.type == .I32 and .checkedChoice(function, graph, end, first)
         }
 
         // A negative signed index exceeds the limit after either extension.
@@ -493,20 +493,21 @@ impl GuardProver
         }
     }
 
-    // Recognizes a checked signed subtraction whose overflow calculation has no other use.
-    mtd checkedDifference(f: *IrFunction, start: u32)->bool
+    // Recognizes a checked signed addition or subtraction whose overflow calculation has no other use.
+    mtd checkedAddOrSub(f: *IrFunction, start: u32)->bool
     {
-        let sub   = f.code[start]
+        let calc  = f.code[start]
         let left  = f.code[start + 1]
         let right = f.code[start + 2]
         let both  = f.code[start + 3]
         let test  = f.code[start + 4]
         let last  = f.code[start + 5]
-        if sub.op != .Sub or sub.type != .I32 or
-           left.op != .Xor or left.a != sub.a or left.b != sub.b or
-           right.op != .Xor or right.a != sub.a or right.b != sub.dst or
+        let isSum = calc.op == .Add
+        if not isSum and calc.op != .Sub or calc.type != .I32 and calc.type != .I64 or
+           left.op != .Xor or left.a != calc.a or left.b != (isSum ? calc.dst : calc.b) or
+           right.op != .Xor or right.a != (isSum ? calc.b : calc.a) or right.b != calc.dst or
            both.op != .And or both.a != left.dst or both.b != right.dst or
-           test.op != .LtS or test.type != .I32 or test.a != both.dst or
+           test.op != .LtS or test.type != calc.type or test.a != both.dst or
            last.op != .Branch or last.dst != test.dst or
            f.blocks[last.a].count != 1 or not isStop(f, last.a)
         {
@@ -525,7 +526,7 @@ impl GuardProver
             return false
         }
 
-        return not .definitions!.isVariable[sub.dst] and not .definitions.isVariable[test.dst]
+        return not .definitions!.isVariable[calc.dst] and not .definitions.isVariable[test.dst]
     }
 
     // For w - (x - k), use (w + k) - x when w is nonnegative and w + k fits.
@@ -538,9 +539,9 @@ impl GuardProver
         let sub   = f.code[start]
         let last  = f.code[start + 5]
         if graph.predecessorsOf(first.b).count != 1 or
-           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or sub.b != dec.dst or
+           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or sub.op != .Sub or sub.b != dec.dst or
            f.blocks[first.a].count != 1 or not isStop(f, first.a) or
-           not .checkedDifference(f, start)
+           not .checkedAddOrSub(f, start)
         {
             return false
         }
@@ -578,16 +579,17 @@ impl GuardProver
         f.code.add(IrInst{op: .LtS, type: .I32, dst: check.dst, a: dec.a, b: low, position: check.position})
         f.code.add(IrInst{op: .Branch, dst: check.dst, a: first.a, b: last.a, position: first.position})
 
-        discard .testDifference(f, graph, start)
+        discard .foldSignTest(f, graph, start)
         return true
     }
 
-    // With a nonnegative left operand only a negative right operand can
-    // cause overflow. The wrapped result then has the sign bit set. If
-    // the next branch tests that bit, check for overflow only on that edge.
-    mtd testDifference(f: *IrFunction, graph: *FlowGraph, start: u32, block = NoValue)->bool
+    // A nonnegative left operand can only overflow upwards: a sum
+    // with another nonnegative operand, or a difference with a negative
+    // one. The wrapped result in both cases has the sign bit set. Test
+    // the right operand only when the result is negative.
+    mtd foldSignTest(f: *IrFunction, graph: *FlowGraph, start: u32, block = NoValue)->bool
     {
-        let sub    = f.code[start]
+        let calc   = f.code[start]
         let test   = f.code[start + 4]
         let last   = f.code[start + 5]
         let follow = f.blocks[last.b]
@@ -599,7 +601,7 @@ impl GuardProver
 
         let sign = f.code[follow.first]
         let exit = f.code[follow.first + 1]
-        if sign.op != .LtS or sign.type != .I32 or sign.a != sub.dst or sign.b != test.b or
+        if sign.op != .LtS or sign.type != calc.type or sign.a != calc.dst or sign.b != test.b or
            exit.op != .Branch or exit.dst != sign.dst or
            .definitions!.isVariable[sign.dst] or .indexReads[sign.dst] != 1
         {
@@ -611,25 +613,26 @@ impl GuardProver
         {
             .beginProof(MaxSteps)
             let width = .rangeOf(.code[start].a, false, false, {block}, MaxRange)
-            if width.high != 0 or width.low > 0x7FFF_FFFF
+            if width.high != 0 or width.low > maskOf(calc.type) >> 1
             {
                 return false
             }
         }
 
+        let isSum    = calc.op == .Add
         let negative = f.addBlock()
         for at in start + 1 until start + 4
         {
             f.code[at] = {op: .Nop, dst: NoValue}
         }
 
-        f.code[start + 4].a      = sub.dst
+        f.code[start + 4].a      = calc.dst
         f.code[start + 5].a      = negative
         f.code[follow.first]     = {op: .Nop, dst: NoValue}
         f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
         f.blocks[negative]       = {cast(u32, f.code.count), 2}
-        f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: sub.b, b: test.b, position: sign.position})
-        f.code.add(IrInst{op: .Branch, dst: sign.dst, a: last.a, b: exit.a, position: exit.position})
+        f.code.add(IrInst{op: .LtS, type: calc.type, dst: sign.dst, a: calc.b, b: test.b, position: sign.position})
+        f.code.add(IrInst{op: .Branch, dst: sign.dst, a: isSum ? exit.a : last.a, b: isSum ? last.a : exit.a, position: exit.position})
         return true
     }
 
@@ -4886,8 +4889,36 @@ private impl GuardProver
         return zero.isKnown and zero.bits == 0 ? .beforeCopy(test.a) : NoValue
     }
 
-    // A loop taking digits can return to its header only while the
-    // quotient is nonzero. Even the largest initial word eventually runs out.
+    // Returns the previous number when `step` clears one of its set bits.
+    mtd clearsOne(step: *const IrInst)->u32
+    {
+        if step.op != .And
+        {
+            return NoValue
+        }
+
+        for operand in [step.a, step.b]
+        {
+            let other = operand == step.a ? step.b : step.a
+            let minus = .definitionOf(other)
+            if minus and
+               (minus.op == .Add or minus.op == .Sub) and
+               minus.a == operand and
+               minus.type == step.type
+            {
+                let one = .constantOf(minus.b)
+                if one.isKnown and (minus.op == .Add and one.bits == maskOf(step.type) or minus.op == .Sub and one.bits == 1)
+                {
+                    return operand
+                }
+            }
+        }
+
+        return NoValue
+    }
+
+    // Division, right shift, and clearing a set bit eventually reach zero.
+    // Once the test sees zero, the loop cannot take another back edge.
     mtd dividedTurns(header, latch, back, at: u32)->u64
     {
         // A rotated loop may test the quotient at the latch itself.
@@ -4895,7 +4926,15 @@ private impl GuardProver
         let block = .function!.blocks[latch]
         let jump  = .code[block.first + block.count - 1]
         var next  = NoValue
-        if jump.op == .Branch and jump.a != jump.b and (jump.a == header or jump.b == header)
+        let live  = .nonzeroInput(latch, header)
+        if let step = .definitionOf(live) where .clearsOne(step) != NoValue
+        {
+            next = live
+        }
+        if next == NoValue and
+           jump.op == .Branch and
+           jump.a != jump.b and
+           (jump.a == header or jump.b == header)
         {
             let test = .definitionOf(jump.dst)
             if test and (test.op == .LtU or test.op == .LeU)
@@ -4922,17 +4961,34 @@ private impl GuardProver
         }
 
         let step = .definitionOf(next)
-        if not step or step.op != .DivU and step.op != .ShrU
+        if not step
         {
             return Swag.U64.Max
         }
 
-        let value = .names[step.a]
-        let bits  = .constantOf(step.b)
+        let clear = .clearsOne(step)
+        if clear == NoValue and step.op != .DivU and step.op != .ShrU
+        {
+            return Swag.U64.Max
+        }
+
+        let input = clear == NoValue ? step.a : clear
+        let value = .names[input]
         if value.block != header or
            value.input == NoValue or
-           .beforeCopy(.inputs[value.input + back]) != next or
-           not bits.isKnown or
+           .beforeCopy(.inputs[value.input + back]) != next
+        {
+            return Swag.U64.Max
+        }
+
+        if clear != NoValue
+        {
+            // Zero cannot make another turn. Each preceding turn consumes one set bit.
+            return sizeOf(step.type) * 8 - (not testedAtLatch and at == latch ? 2 : 1)
+        }
+
+        let bits = .constantOf(step.b)
+        if not bits.isKnown or
            (step.op == .DivU ? bits.bits < 2 : bits.bits == 0 or bits.bits >= sizeOf(step.type) * 8)
         {
             return Swag.U64.Max
@@ -4943,7 +4999,7 @@ private impl GuardProver
         var left  = maskOf(step.type)
         while left >= radix
         {
-            left /= radix
+            left  /= radix
             count += 1
         }
 

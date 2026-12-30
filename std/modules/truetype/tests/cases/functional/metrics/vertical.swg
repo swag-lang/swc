@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -43,10 +44,11 @@ func buildVerticalFont()->Array!{u8}
     let tableCount   = readBigU16(ref source, 4)
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
+    let input = source.toSlice()
     var result: #returntype
-    result.add(Swag.makeSlice(source.buffer, directoryEnd))
+    result.add(input[until directoryEnd])
     result.resize(directoryEnd + 32)
-    result.add(Swag.makeSlice(source.buffer + directoryEnd, source.count - directoryEnd))
+    result.add(input[directoryEnd until input.count])
     writeTestU16(ref result, 4, tableCount + 2)
 
     for index in tableCount
@@ -100,6 +102,11 @@ func buildVerticalFont()->Array!{u8}
 
 func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetrics(0)) == null
 
+// Compare the cache entry's identity across calls that may replace a borrowed view.
+#[Swag.Trusted("This test compares the address as a number and never converts it back to a pointer")]
+func metricAddress(metric: *const GlyphVerticalMetrics)->u64
+    where result from nothing => cast(u64, metric)
+
 #test
 {
     var bytes = buildVerticalFont()
@@ -118,17 +125,19 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     Swag.require(face.glyph.metrics.verticalTopSideBearing == expect scale26_6(400, 32, face.unitsPerEm))
     Swag.require(metrics.values.tryGet() == null)
 
-    let first  = unwrap (expect face.getVerticalMetrics(0))
-    let second = unwrap (expect face.getVerticalMetrics(1))
-    let third  = unwrap (expect face.getVerticalMetrics(2))
-    let fourth = unwrap (expect face.getVerticalMetrics(3))
+    let first = unwrap (expect face.getVerticalMetrics(0))
     Swag.require(first.advanceHeight == 1000 and first.topSideBearing == 100)
+    let firstAddress = metricAddress(first)
+    let second       = unwrap (expect face.getVerticalMetrics(1))
     Swag.require(second.advanceHeight == 900 and second.topSideBearing == 200)
+    let third = unwrap (expect face.getVerticalMetrics(2))
     Swag.require(third.advanceHeight == 900 and third.topSideBearing == 300)
+    let fourth = unwrap (expect face.getVerticalMetrics(3))
     Swag.require(fourth.advanceHeight == 900 and fourth.topSideBearing == 400)
 
-    Swag.require(metrics.values.tryGet() != null)
-    Swag.require(first == expect face.getVerticalMetrics(0))
+    let repeated = unwrap (expect face.getVerticalMetrics(0))
+    Swag.require((unwrap face.verticalMetrics.get()).values.tryGet() != null)
+    Swag.require(metricAddress(repeated) == firstAddress)
 }
 
 #test
@@ -199,18 +208,28 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = ref allocator
+    var allocationView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the source and both faces, which the test releases before the allocator")]
+    {
+        allocationView = ref allocator
+    }
+
     let baseline = allocator.stats().countAlloc
 
     var source = FontSource.copy(bytes.toSlice(), allocationView)
     let first  = expect source.loadFace()
     let second = expect source.loadFace()
 
-    let metrics = unwrap (expect first.getVerticalMetrics(3))
-    Swag.require(metrics == expect second.getVerticalMetrics(3))
+    let shared        = unwrap (expect first.getVerticalMetrics(3))
+    let sharedAddress = metricAddress(shared)
+    Swag.require(shared == expect second.getVerticalMetrics(3))
     source = {}
     first.destroy()
 
+    let table   = unwrap second.verticalMetrics.get()
+    let cached  = unwrap table.values.tryGet()
+    let metrics = ref cached[3]
+    Swag.require(metricAddress(metrics) == sharedAddress)
     Swag.require(metrics.advanceHeight == 900 and metrics.topSideBearing == 400)
     expect second.setPixelSize(32, 32)
     expect second.loadGlyph(0)

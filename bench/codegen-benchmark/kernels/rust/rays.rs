@@ -40,5 +40,5 @@ fn main() {
     let px = (x as f64 + (s & 1) as f64 * 0.5 - (WIDTH / 2) as f64) / HEIGHT as f64; let py = ((HEIGHT / 2 - y) as f64 - (s >> 1) as f64 * 0.5) / HEIGHT as f64;
     let c = shade(&balls, vec(0.0, 0.3, -2.0), unit(vec(px, py, 1.0)), 0); sum += level(c.x) + level(c.y) + level(c.z);
   } } }
-  println!("{:.2}", sum as f64 / (WIDTH * HEIGHT * 12) as f64);
+  println!("{:.0}", 10000.0 * sum as f64 / (WIDTH * HEIGHT * 12) as f64);
 }

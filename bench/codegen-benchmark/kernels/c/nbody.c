@@ -14,4 +14,4 @@ int main(void){
   for(int i=0;i<5;i++){ b[i].x=i*1.1+0.3; b[i].y=i*0.7-1.0; b[i].z=i*0.4+0.2; b[i].vx=0.01*i; b[i].vy=0.02*i; b[i].vz=-0.01*i; b[i].m=1.0+0.1*i; }
   for(long s=0;s<10000000;s++) adv(0.001);
   double e=0; for(int i=0;i<5;i++) e+=0.5*b[i].m*(b[i].vx*b[i].vx+b[i].vy*b[i].vy+b[i].vz*b[i].vz)+b[i].x+b[i].y+b[i].z;
-  printf("%.6f\n",e); return 0; }
+  printf("%.0f\n", 100.0 * e); return 0; }

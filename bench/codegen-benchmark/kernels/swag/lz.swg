@@ -10,7 +10,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -87,7 +87,7 @@ func compress()->s64
     while i + 12 < N
     {
         let v    = read32(i)
-        let h    = (v * 2654435761) >> 16
+        let h    = (v * #wrap 2654435761) >> 16
         let from = cast(s64, g_Table[h]) - 1
         g_Table[h] = cast(u32, i + 1)
         if from < 0 or i - from > 65535 or read32(from) != v
@@ -194,7 +194,7 @@ func expand(count: s64)->s64
     var h = 2166136261_u32
     for i in count
     {
-        h = (h ^ g_Packed[i]) * 16777619
+        h = (h ^ g_Packed[i]) * #wrap 16777619
     }
 
     var ok = size == N ? 1 : 0

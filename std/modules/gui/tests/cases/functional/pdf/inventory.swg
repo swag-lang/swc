@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pdf
 
 private func sha256Text(bytes: [..] const u8)->String

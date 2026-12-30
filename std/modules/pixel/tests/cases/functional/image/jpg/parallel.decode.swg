@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core, Core.Errors
 
 // A smooth picture with a band of noise gives the parts of a scan unequal lengths. The width and
@@ -8,14 +10,15 @@ private func unevenImage(format: PixelFormat)->Image
     const Height = 523
     var image  = Image.create(Width, Height, .RGB8)
     var state  = 0x2545_F491_u32
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
     for y in Height
     {
         for x in Width
         {
             state = state * #wrap 1664525 + #wrap 1013904223
             let noise = y > 180 and y < 260 ? cast(s32, state >> 27) : 0
-            let pixel = pixels + (y * Width + x) * 3
+            let start = (y * Width + x) * 3
+            let pixel = pixels[start until start + 3]
             pixel[0] = cast(u8, (x / 5 + noise) & 255)
             pixel[1] = cast(u8, (y / 3 + x / 9) & 255)
             pixel[2] = cast(u8, (200 - y / 4 + noise) & 255)
@@ -52,9 +55,10 @@ private func withFillByte(bytes: [..] const u8)->Array!{u8}
                 let whole       = withFillByte(sequential.toSlice())
                 let options     = DecodeOptions{keepJpegGrayscale: plane == 1}
                 let expected    = expect Image.decode("parallel.jpg", whole.toSlice(), options)
-                for bytes in [ref sequential, ref progressive]
+                for useProgressive in [false, true]
                 {
-                    let actual = expect Image.decode("parallel.jpg", bytes.toSlice(), options)
+                    let bytes = useProgressive ? progressive.toSlice() : sequential.toSlice()
+                    let actual = expect Image.decode("parallel.jpg", bytes, options)
                     Swag.require(actual.width == source.width and actual.height == source.height)
                     Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
                 }

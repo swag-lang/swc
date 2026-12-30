@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Time to check the rest of the slopes - you need to minimize the probability of a sudden arboreal stop, after all.

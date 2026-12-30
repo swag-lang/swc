@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -16,7 +18,7 @@ func channelTestBytes(width, height, sampleBytes: u64, seed: u32)->Array!{u8}
                 value >>= 16
             }
 
-            let bytes = cast([*] const u8, cast(*const void, ref value))
+            let bytes = Slice.asBytes(Slice.ofValue(ref value))
             for byte in sampleBytes
             {
                 result.add(bytes[byte])
@@ -29,57 +31,62 @@ func channelTestBytes(width, height, sampleBytes: u64, seed: u32)->Array!{u8}
 
 const Methods: [7] Exr.Compression = [.None, .Rle, .Zips, .Zip, .Piz, .Pxr24, .Zstd]
 
+func assertMultipartChannels(method: Exr.Compression)
+{
+    const Width  = 37_u64
+    const Height = 41_u64
+    let halves   = channelTestBytes(Width, Height, 2, 3)
+    let floats   = channelTestBytes(Width, Height, 4, 5)
+    let integers = channelTestBytes(Width, Height, 4, 70001)
+    let small    = channelTestBytes(5, 3, 2, 9)
+    const Display: Exr.Window = {0, 0, 63, 47}
+    let first: [5] Exr.ChannelSource = [
+        {"id",                                  .Uint,  integers.toSlice()},
+        {"diffuse.R",                           .Half,  halves.toSlice()},
+        {"diffuse.G",                           .Half,  halves.toSlice()},
+        {"diffuse.B",                           .Half,  halves.toSlice()},
+        {"a layer with a very long name.depth", .Float, floats.toSlice()}]
+    let second: [1] Exr.ChannelSource = [{"Y", .Half, small.toSlice()}]
+    var parts: [2] Exr.PartSource
+    parts[0] = {"beauty", {{-4, 2, 32, 42}, Display}, first, {compression: method}}
+    parts[1] = {"mask", {{60, 50, 64, 52}, Display}, second, {compression: .Zip}}
+    let encoded = expect Exr.encodeChannels(parts)
+    let bytes   = encoded.toArray()
+    let reader  = expect Exr.ChannelReader.decode(bytes.toSlice())
+    Swag.require(reader.parts.count == 2)
+    for ref part, index in reader.parts
+    {
+        Swag.require(part.name == parts[index].name and
+                     part.windows == parts[index].windows and
+                     not part.deep)
+        Swag.require(part.channels.count == parts[index].channels.count)
+        for ref channel in parts[index].channels
+        {
+            let names: [1] string = [channel.name]
+            let read = expect reader.read(cast(u32, index), names)
+            Swag.require(read[0].sampleType == channel.sampleType)
+            Swag.require(method == .Pxr24 and channel.sampleType == .Float or Slice.equals(read[0].bytes.toSlice(), channel.bytes))
+        }
+    }
+
+    // The three `diffuse` channels form one image.
+    let images = expect ImageReader.decode("parts.exr", bytes.toSlice())
+    Swag.require(images.info.frames.count == 4)
+
+    // A file with a single part needs no part name.
+    let single: [1] Exr.PartSource = [{"", parts[0].windows, second, {compression: method}}]
+    requireError(try Exr.encodeChannels(single), BadParameterError)
+    let alone: [1] Exr.PartSource = [{"", parts[1].windows, second, {compression: method}}]
+    let image = expect Image.decode("single.exr", (expect Exr.encodeChannels(alone)).toArray().toSlice())
+    assertImage(image, 5, 3, .GrayF16)
+}
+
 // Channels of every type come back unchanged from several parts, with their windows.
 #test
 {
     for method in Methods
     {
-        const Width  = 37_u64
-        const Height = 41_u64
-        let halves   = channelTestBytes(Width, Height, 2, 3)
-        let floats   = channelTestBytes(Width, Height, 4, 5)
-        let integers = channelTestBytes(Width, Height, 4, 70001)
-        let small    = channelTestBytes(5, 3, 2, 9)
-        const Display: Exr.Window = {0, 0, 63, 47}
-        let first: [5] Exr.ChannelSource = [
-            {"id",                                  .Uint,  integers.toSlice()},
-            {"diffuse.R",                           .Half,  halves.toSlice()},
-            {"diffuse.G",                           .Half,  halves.toSlice()},
-            {"diffuse.B",                           .Half,  halves.toSlice()},
-            {"a layer with a very long name.depth", .Float, floats.toSlice()}]
-        let second: [1] Exr.ChannelSource = [{"Y", .Half, small.toSlice()}]
-        let parts:  [2] Exr.PartSource    = [
-            {"beauty", {{-4, 2, 32, 42}, Display},  first,  {compression: method}},
-            {"mask",   {{60, 50, 64, 52}, Display}, second, {compression: .Zip}}]
-        let encoded = expect Exr.encodeChannels(parts)
-        let bytes   = encoded.toArray()
-        let reader  = expect Exr.ChannelReader.decode(bytes.toSlice())
-        Swag.require(reader.parts.count == 2)
-        for ref part, index in reader.parts
-        {
-            Swag.require(part.name == parts[index].name and
-                         part.windows == parts[index].windows and
-                         not part.deep)
-            Swag.require(part.channels.count == parts[index].channels.count)
-            for ref channel in parts[index].channels
-            {
-                let names: [1] string = [channel.name]
-                let read = expect reader.read(cast(u32, index), names)
-                Swag.require(read[0].sampleType == channel.sampleType)
-                Swag.require(method == .Pxr24 and channel.sampleType == .Float or Slice.equals(read[0].bytes.toSlice(), channel.bytes))
-            }
-        }
-
-        // The three `diffuse` channels form one image.
-        let images = expect ImageReader.decode("parts.exr", bytes.toSlice())
-        Swag.require(images.info.frames.count == 4)
-
-        // A file with a single part needs no part name.
-        let single: [1] Exr.PartSource = [{"", parts[0].windows, second, {compression: method}}]
-        requireError(try Exr.encodeChannels(single), BadParameterError)
-        let alone: [1] Exr.PartSource = [{"", parts[1].windows, second, {compression: method}}]
-        let image = expect Image.decode("single.exr", (expect Exr.encodeChannels(alone)).toArray().toSlice())
-        assertImage(image, 5, 3, .GrayF16)
+        assertMultipartChannels(method)
     }
 }
 

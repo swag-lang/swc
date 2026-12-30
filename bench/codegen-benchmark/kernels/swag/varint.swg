@@ -6,7 +6,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -71,8 +71,8 @@ func get(at: *u64)->u64
         while at < end
         {
             let x = get(ref at)
-            last += cast #bit(s64, (x >> 1) ^ (0 - (x & 1)))
-            sum  = sum * 31 + cast #bit(u64, last)
+            last += cast #bit(s64, (x >> 1) ^ (0 - #wrap (x & 1)))
+            sum  = sum * #wrap 31 + #wrap cast #bit(u64, last)
         }
 
         g_Values[round * 1000] ^= 0xFFFF

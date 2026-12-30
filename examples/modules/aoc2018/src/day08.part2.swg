@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 The second check is slightly more complicated: you need to find the value of the root node (A in the example above).
@@ -19,16 +21,13 @@ What is the value of the root node?
 
 using Core
 
-internal var rootNodeTotal = 0
-
-//#[Swag.Sanity(Swag.SafetyWhat.All, false)]
 func day8B()
 {
     let text   = expect File.readAllText(puzzleInputPath("day08.txt"))
     let values = Tokenize.split(text, ' '_u8)
     let nums   = Slice.map(values.toSlice(), func(v) => expect StrConv.toU32(v))
 
-    func read(n: Array!{u32}, s: u32)->struct { nStart, sum: u32 }
+    func read(n: [..] const u32, s: u32)->struct { nStart, sum: u32 }
     {
         var start    = s
         let (nc, nm) = (n[start], n[start + 1])
@@ -66,6 +65,6 @@ func day8B()
         return {nStart: start + nm, sum: sum}
     }
 
-    {sum: rootNodeTotal} = read(nums, 0)
+    let {sum: rootNodeTotal} = read(nums.toSlice(), 0)
     Swag.assert(rootNodeTotal == 22989)
 }

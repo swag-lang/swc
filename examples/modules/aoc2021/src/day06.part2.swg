@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Suppose the lanternfish live forever and have unlimited food and space. Would they take over the entire ocean?
@@ -23,8 +25,11 @@ func day6B()
     var total: u64
     for _ in 256
     {
-        var oldState = state
-        Memory.clear(ref state[0], #sizeof(state))
+        let oldState = state
+        for ref bucket in state
+        {
+            deref bucket = 0
+        }
 
         state[6], state[8] = oldState[0]
         total = oldState[0] * 2

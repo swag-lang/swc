@@ -743,7 +743,7 @@ private impl Allocator
                 {
                 case .Call, .CallHost, .CallIndirect: .addArguments(module, body, inst, abi, from, i, cost)
                 case .Nop: .addVectorArguments(body, inst, from, i, cost)
-                default:   .hint(inst)
+                default:   .hint(body, inst)
                 }
             }
         }
@@ -797,7 +797,7 @@ private impl Allocator
     }
 
     // Records the registers that would spare a move around `inst`.
-    mtd hint(inst: *const Inst)
+    mtd hint(body: *const Body, inst: *const Inst)
     {
         switch inst.op
         {
@@ -831,6 +831,16 @@ private impl Allocator
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
              .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             .intervals[inst.dst].hintValue = inst.form == .None or inst.b == NoValue or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
+
+            // Keep a recurring high byte in BH, leaving AH, CH and DH
+            // available to the intermediate results of the same loop.
+            if inst.form == .Field and
+               inst.imm == (8_u64 << 16 | 255) and
+               body.values[inst.a].defs > 1 and
+               .intervals[inst.a].hintReg == NoReg
+            {
+                .intervals[inst.a].hintReg = Rbx
+            }
 
         case .Packed:
             let op    = vectorOpOf(cast(u32, inst.imm))

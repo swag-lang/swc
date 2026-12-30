@@ -14,14 +14,14 @@ var g_B: [N] u32
     var s = 0_u64
     for r in 20000
     {
-        var sum = 0_s32
+        var sum = 0_u32
         var lo  = g_A[0]
         var hi  = g_A[0]
         var top = 0_u32
         for i in N
         {
             let v = g_A[i]
-            sum += v
+            sum += #wrap cast #bit(u32, v)
             if v < lo
             {
                 lo = v
@@ -39,7 +39,7 @@ var g_B: [N] u32
             }
         }
 
-        s += cast(u64, cast(u32, sum)) + cast(u64, cast(u32, lo)) + cast(u64, cast(u32, hi)) + cast(u64, top)
+        s += cast(u64, sum) + cast(u64, cast #bit(u32, lo)) + cast(u64, cast #bit(u32, hi)) + cast(u64, top)
         g_A[r & 63] = cast(s32, r)
     }
 

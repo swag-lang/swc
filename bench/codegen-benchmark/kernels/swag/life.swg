@@ -9,7 +9,7 @@ var g_Seed: u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -52,7 +52,7 @@ func turn(source: Grid, target: *Grid)
         for x in 1 to W
         {
             count += g_One[y][x]
-            h     = (h ^ g_One[y][x]) * 16777619
+            h     = (h ^ g_One[y][x]) * #wrap 16777619
         }
     }
 

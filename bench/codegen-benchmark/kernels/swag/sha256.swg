@@ -30,7 +30,7 @@ func block(p: [*] const u8)
     {
         let s0 = turn(w[i - 15], 7) ^ turn(w[i - 15], 18) ^ w[i - 15] >> 3
         let s1 = turn(w[i - 2], 17) ^ turn(w[i - 2], 19) ^ w[i - 2] >> 10
-        w[i] = w[i - 16] + s0 + w[i - 7] + s1
+        w[i] = w[i - 16] + #wrap s0 + #wrap w[i - 7] + #wrap s1
     }
 
     var a = g_State[0]
@@ -43,26 +43,26 @@ func block(p: [*] const u8)
     var h = g_State[7]
     for i in 64
     {
-        let t1 = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + Keys[i] + w[i]
-        let t2 = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
+        let t1 = h + #wrap (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + #wrap ((e & f) ^ (~e & g)) + #wrap Keys[i] + #wrap w[i]
+        let t2 = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + #wrap ((a & b) ^ (a & c) ^ (b & c))
         h = g
         g = f
         f = e
-        e = d + t1
+        e = d + #wrap t1
         d = c
         c = b
         b = a
-        a = t1 + t2
+        a = t1 + #wrap t2
     }
 
-    g_State[0] += a
-    g_State[1] += b
-    g_State[2] += c
-    g_State[3] += d
-    g_State[4] += e
-    g_State[5] += f
-    g_State[6] += g
-    g_State[7] += h
+    g_State[0] += #wrap a
+    g_State[1] += #wrap b
+    g_State[2] += #wrap c
+    g_State[3] += #wrap d
+    g_State[4] += #wrap e
+    g_State[5] += #wrap f
+    g_State[6] += #wrap g
+    g_State[7] += #wrap h
 }
 
 #main
@@ -70,7 +70,7 @@ func block(p: [*] const u8)
     var s = 1_u32
     for i in N
     {
-        s         = s * 1664525 + 1013904223
+        s         = s * #wrap 1664525 + #wrap 1013904223
         g_Data[i] = cast(u8, s >> 24)
     }
 

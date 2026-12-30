@@ -781,6 +781,19 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
+    // Whether the Explorer of `source` already leads a listing, or else a pane reading files.
+    mtd drivesPane(scene: *const ViewerScene, source: u64, listing: bool)->bool
+    {
+        if listing
+        {
+            return .explorerFollowing(scene, source) != Swag.U64.Max
+        }
+
+        let cell = .explorerContentCell(scene, source)
+        let view = cell == Swag.U64.Max ? cell : scene.viewInCell(cell)
+        return view != Swag.U64.Max and scene.followsPane(view, source)
+    }
+
     // The Explorer following the source, which follows the folders the source selects. An
     // archive listing keeps its own navigation.
     private mtd explorerFollowing(scene: *const ViewerScene, source: u64)->u64

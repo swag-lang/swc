@@ -88,17 +88,18 @@ const PairSumWords = 0xF5_u16
 // Holds one operation on vectors of 32 bytes. The operands are indices of operations.
 struct VectorOp
 {
-    shape:    VectorShape
-    type:     IrType     // Type of a lane
-    from:     IrType     // Type of a lane in memory
-    isSigned: bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed; `Keep`: it changes the lanes whose mask is not set
-    isRead:   bool       // Another operation has it as an operand
-    isSplit:  bool       // `Accumulator`: the start counts once, not in every lane; without `scalar`, it is zero; `Load`: from two halves
-    isMax:    bool       // `Accumulator` of a search: the greatest element wins
-    isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
-    isMask:   bool       // Each lane is all ones or all zeros
-    isByteSum: bool     // A pair sum of two sums of byte counts, each with a multiplier of one
-    isPooled: bool       // `Constant` and `Broadcast`: the operations read it from memory
+    shape:     VectorShape
+    type:      IrType     // Type of a lane
+    from:      IrType     // Type of a lane in memory
+    isSigned:  bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed; `Keep`: it changes the lanes whose mask is not set
+    isRead:    bool       // Another operation has it as an operand
+    isSplit:   bool       // `Accumulator`: the start counts once, not in every lane; without `scalar`, it is zero; `Load`: from two halves
+    isMax:     bool       // `Accumulator` of a search: the greatest element wins
+    isLast:    bool       // `Accumulator` of a search: the last of equal elements wins
+    isMask:    bool       // Each lane is all ones or all zeros
+    isByteSum: bool       // A pair sum of two sums of byte counts, each with a multiplier of one
+    isDirect:  bool       // A single step broadcasts this scalar straight into the result register
+    isPooled:  bool       // `Constant` and `Broadcast`: the operations read it from memory
 
     // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the
     // high half of its lanes from `b`.

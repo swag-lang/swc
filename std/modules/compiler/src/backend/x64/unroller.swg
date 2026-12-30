@@ -48,6 +48,7 @@ private struct Sequence
     change:  u32
     factor:  u64     // Constants of the current copy
     term:    u64
+    stepFactor, stepTerm: u64     // Advance between copies, possibly two steps of the sequence
 }
 
 private const NoCopy = Swag.U32.Max
@@ -327,18 +328,93 @@ private impl Unroller
                 }
             }
 
-            let add  = ref body.insts[sum]
-            let item = Sequence{product.a, i, sum, change, product.imm, add.imm}
-            if add.op == .Add and
-               add.flags == .ImmB and
-               add.form == .None and
-               add.a == product.dst and
-               add.type == product.type and
-               .findOnly(product.dst) == i and
-               .fitsCopies(item, add.type)
+            let add = ref body.insts[sum]
+            if add.op != .Add or
+               add.flags != .ImmB or
+               add.form != .None or
+               add.type != product.type or
+               .findOnly(product.dst) != i
+            {
+                continue
+            }
+
+            let item = Sequence{product.a, i, sum, change, product.imm, add.imm, product.imm, add.imm}
+            if add.a != product.dst
+            {
+                .addPair(item, add.type)
+            }
+            else if .fitsCopies(item, add.type)
             {
                 .sequences.add(item)
             }
+        }
+    }
+
+    // One turn can take two successive numbers. Compute both from the same
+    // starting value, advancing each by two steps on the following copies.
+    mtd addPair(item: Sequence, type: IrType)
+    {
+        let body = .body()
+        let at   = .findOnly(body.insts[item.sum].a)
+        if at <= item.product or at >= item.sum
+        {
+            return
+        }
+
+        let product = ref body.insts[at]
+        if product.op != .Mul or
+           product.flags != .ImmB or
+           product.form != .None or
+           product.type != type or
+           body.values[product.dst].uses != 1
+        {
+            return
+        }
+
+        let middle = .findOnly(product.a)
+        if middle <= item.product or middle >= at
+        {
+            return
+        }
+
+        let add = ref body.insts[middle]
+        if add.op != .Add or
+           add.flags != .ImmB or
+           add.form != .None or
+           add.type != type or
+           add.a != body.insts[item.product].dst
+        {
+            return
+        }
+
+        // For y = a*x + b and z = c*y + d, the next y is
+        // a*c*y + a*d + b. The next z is a*c*z + c*b + d.
+        var last = item
+        last.product = at
+        last.term    = add.imm
+        advance(ref last, product.imm, item.term, type)
+        last.stepFactor = last.factor
+        last.stepTerm   = last.term
+
+        var first = item
+        first.sum        = middle
+        first.change     = NoCopy
+        first.term       = add.imm
+        first.stepFactor = last.factor
+        first.stepTerm   = cast #bit(u64, signExtend(type, item.factor * #wrap item.term + #wrap add.imm))
+        if .fitsCopies(first, type) and .fitsCopies(last, type)
+        {
+            .sequences.add(first)
+            .sequences.add(last)
+        }
+        else if fits32(cast #bit(s64, last.factor)) and fits32(cast #bit(s64, last.term))
+        {
+            // The higher powers need a register. Keep the state moving
+            // from copy to copy but start both products of a copy together.
+            last.change     = NoCopy
+            last.stepFactor = 1
+            last.stepTerm   = 0
+            .sequences.add(last)
         }
     }
 
@@ -363,14 +439,20 @@ private impl Unroller
     // Tells whether the instructions can hold the constants of every copy.
     mtd fitsCopies(sequence: Sequence, type: IrType)->bool
     {
-        var item = sequence
-        for _ in 1 until .copies
+        if type == .I32
         {
-            advance(ref item, sequence.factor, sequence.term, type)
+            return true
+        }
+
+        var item = sequence
+        for _ in .copies
+        {
             if not fits32(cast #bit(s64, item.factor)) or not fits32(cast #bit(s64, item.term))
             {
                 return false
             }
+
+            advance(ref item, sequence.stepFactor, sequence.stepTerm, type)
         }
 
         return true
@@ -757,7 +839,7 @@ private impl Unroller
             if at == item.sum
             {
                 inst.imm = item.term
-                advance(item, body.insts[item.product].imm, body.insts[item.sum].imm, inst.type)
+                advance(item, item.stepFactor, item.stepTerm, inst.type)
             }
 
             if at == item.change

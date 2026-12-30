@@ -59,5 +59,5 @@ func main() {
 		c := shade(V{0, 0.3, -2}, unit(V{px, py, 1.0}), 0)
 		sum += level(c.x) + level(c.y) + level(c.z)
 	} } }
-	fmt.Printf("%.2f\n", float64(sum)/(Width*Height*12))
+	fmt.Printf("%.0f\n", 10000.0 * float64(sum)/(Width*Height*12))
 }

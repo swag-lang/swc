@@ -241,6 +241,19 @@ reason; a line that no finding needs any more is an error too. A generic functio
 uses it with, and for those of `tests/cases/functional/clauses.swg` in the module, when this file exists: call there each new generic function. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
 place that does it, and `swc audit` lists it. It also lists the functions with `#[Swag.NeedsTrust("reason")]`, which strict code only calls there.
+Use `swc audit --workspace std --os linux` and `swc audit --workspace std --os windows` to see the active
+sources and trusted code for each target.
+
+Use the test command to perform the full semantic and strict safety checks for another target.
+
+```sh
+swc test --workspace std --workspace-module win32 --check-only --os windows -bc release
+```
+
+This includes sources gated on `Swag.CompilerCommand.Test` and reports the number of test bodies
+checked. Use a native test run on the target to verify runtime behavior. To produce a test executable
+for the target, use `swc build --module <module> --directory tests --artifact-kind test --os <target>`.
+That command uses `Swag.CompilerCommand.Build` in source conditions.
 
 ## Isolated Linux test campaigns
 

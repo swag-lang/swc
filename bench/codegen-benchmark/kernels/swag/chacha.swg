@@ -6,13 +6,13 @@ func rotl(x: u32, n: u32)->u32 => (x << n) | (x >> (32 - n))
 
 func quarter(x: [*] u32, a, b, c, d: u32)
 {
-    x[a] += x[b]
+    x[a] += #wrap x[b]
     x[d] = rotl(x[d] ^ x[a], 16)
-    x[c] += x[d]
+    x[c] += #wrap x[d]
     x[b] = rotl(x[b] ^ x[c], 12)
-    x[a] += x[b]
+    x[a] += #wrap x[b]
     x[d] = rotl(x[d] ^ x[a], 8)
-    x[c] += x[d]
+    x[c] += #wrap x[d]
     x[b] = rotl(x[b] ^ x[c], 7)
 }
 
@@ -41,7 +41,7 @@ func encrypt(state: [*] u32)
 
         for i in 16
         {
-            let word = x[i] + state[i]
+            let word = x[i] + #wrap state[i]
             g_Text[at + i * 4]     ^= cast #wrap(u8, word)
             g_Text[at + i * 4 + 1] ^= cast #wrap(u8, word >> 8)
             g_Text[at + i * 4 + 2] ^= cast #wrap(u8, word >> 16)
@@ -79,7 +79,7 @@ func encrypt(state: [*] u32)
     var sum = 0_u64
     for i in N
     {
-        sum = sum * 31 + g_Text[i]
+        sum = sum * #wrap 31 + #wrap g_Text[i]
     }
 
     Swag.print(state[12], " ", sum, "\n")

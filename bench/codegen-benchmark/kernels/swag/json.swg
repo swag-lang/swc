@@ -12,7 +12,7 @@ const Tens: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -166,7 +166,7 @@ func readText()->bool
             }
         }
 
-        g_Hash = (g_Hash ^ c) * 16777619
+        g_Hash = (g_Hash ^ c) * #wrap 16777619
     }
 
     return false

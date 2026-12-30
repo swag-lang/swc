@@ -11,7 +11,7 @@ var g_Seed:  u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -111,7 +111,7 @@ func has(root, key: u32)->bool
 
 func walk(at: u32, h: u64)->u64
 {
-    return at == 0 ? h : walk(g_Nodes[at].right, walk(g_Nodes[at].left, h) * 31 + g_Nodes[at].key)
+    return at == 0 ? h : walk(g_Nodes[at].right, walk(g_Nodes[at].left, h) * #wrap 31 + #wrap g_Nodes[at].key)
 }
 
 #main

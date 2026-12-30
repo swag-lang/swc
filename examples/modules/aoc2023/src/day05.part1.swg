@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 5: If You Give A Seed A Fertilizer ---
 You take the boat and find the gardener right where you were told he would be: managing a giant "garden" that looks more to you like a farm.
@@ -114,13 +116,12 @@ private struct Range
     sourceStart, destinationStart, length: u64
 }
 
-private var seeds:   Array!{u64}
-private var convert: [7] Array!{Range}
-
 func day5A()
 {
     let lines = readPuzzleLines("day05.txt")
 
+    var seeds:   Array!{u64}
+    var convert: [7] Array!{Range}
     var mode = Mode.Invalid
     for l in lines
     {

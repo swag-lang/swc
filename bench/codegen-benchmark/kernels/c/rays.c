@@ -42,5 +42,5 @@ int main(void) {
     double px = (x + (s & 1) * 0.5 - WIDTH / 2) / (double)HEIGHT, py = (HEIGHT / 2 - y - (s >> 1) * 0.5) / (double)HEIGHT;
     V c = shade(vec(0, 0.3, -2), unit(vec(px, py, 1.0)), 0); sum += level(c.x) + level(c.y) + level(c.z);
   }
-  printf("%.2f\n", (double)sum / (WIDTH * HEIGHT * 12)); return 0;
+  printf("%.0f\n", 10000.0 * (double)sum / (WIDTH * HEIGHT * 12)); return 0;
 }

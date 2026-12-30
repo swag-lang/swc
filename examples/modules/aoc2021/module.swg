@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #import("core", location: "swag@std")
 
 #run

@@ -1125,25 +1125,44 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     {
         checkGap(width, false)
         checkGap(width, true)
-        checkGap(width, true, hasOffset: false)
-        checkGap(width, true, hasOffset: false, usesSign: true)
+        checkGap(width, true, .Difference)
+        checkGap(width, true, .Difference, usesSign: true)
+        checkGap(width, true, .Sum)
+        checkGap(width, true, .Sum, usesSign: true)
     }
 }
 
-private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = false)
+// A word that fills a register can overflow in either direction.
+#test
+{
+    for width in [0_s64, 60, Swag.S64.Max - 2, -2]
+    {
+        checkGap(width, true, .Difference, type: .I64)
+        checkGap(width, true, .Sum, type: .I64)
+    }
+}
+
+private enum GapKind
+{
+    WithOffset
+    Difference
+    Sum
+}
+
+private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, usesSign = false, type = IrType.I32)
 {
     var source: IrModule
     var b      = IrWriter.start(ref source, "difference", .I64, [.I64, .I64, .I64, .I64])
-    let limit  = b.integer(.I32, width)
-    let zero   = b.integer(.I32, 0)
-    let input  = b.op(.Truncate, .I32, 0)
+    let limit  = b.integer(type, width)
+    let zero   = b.integer(type, 0)
+    let input  = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
     var offset = input
-    if hasOffset
+    if kind == .WithOffset
     {
         let first = b.addBlock()
         let next  = b.addBlock()
-        offset = b.op(.Add, .I32, input, b.integer(.I32, -3))
-        b.branch(b.op(.LtS, .I32, input, offset), first, next)
+        offset = b.op(.Add, type, input, b.integer(type, -3))
+        b.branch(b.op(.LtS, type, input, offset), first, next)
         b.begin(first)
         b.trap(.Overflow)
         b.begin(next)
@@ -1151,11 +1170,12 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
 
     let second = b.addBlock()
     let done   = b.addBlock()
-    let gap   = b.op(.Sub, .I32, limit, offset)
-    let left  = b.op(.Xor, .I32, limit, offset)
-    let right = b.op(.Xor, .I32, limit, gap)
-    let both  = b.op(.And, .I32, left, right)
-    b.branch(b.op(.LtS, .I32, both, zero), second, done)
+    let isSum  = kind == .Sum
+    let gap    = b.op(isSum ? .Add : .Sub, type, limit, offset)
+    let left   = b.op(.Xor, type, limit, isSum ? gap : offset)
+    let right  = b.op(.Xor, type, isSum ? offset : limit, gap)
+    let both   = b.op(.And, type, left, right)
+    b.branch(b.op(.LtS, type, both, zero), second, done)
     b.begin(second)
     b.trap(.Bounds)
     b.begin(done)
@@ -1163,14 +1183,14 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
     {
         let below = b.addBlock()
         let above = b.addBlock()
-        let sign  = b.op(.LtS, .I32, gap, zero)
+        let sign  = b.op(.LtS, type, gap, zero)
         b.branch(sign, below, above)
         b.begin(below)
         b.ret(usesSign ? b.op(.ExtendU, .I64, sign) : b.integer(.I64, -1))
         b.begin(above)
     }
 
-    b.ret(b.op(.ExtendS, .I64, gap))
+    b.ret(type == .I64 ? gap : b.op(.ExtendS, .I64, gap))
     Swag.require(verifyModule(ref source).isValid())
     var module   = source
     let function = ref module.functions[0]
@@ -1178,10 +1198,11 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
     optimizer.graph.build(function)
     discard optimizer.guards.run(function, ref optimizer.graph)
     Swag.require(verifyModule(ref module).isValid())
-    let merged = hasOffset and width >= 0 and width <= 0x7FFF_FFFC
-    let folded = testSign and not usesSign and width >= 0
+    let merged = kind == .WithOffset and width >= 0 and width <= 0x7FFF_FFFC
+    let folded = testSign and not usesSign and width >= 0 and not (isSum and width == 0)
     Swag.require(function.blocks.count == source.functions[0].blocks.count + (merged ? 1 : 0) + (folded ? 1 : 0))
-    for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0]
+    for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0,
+              0x8000_0000_0000_0000, 0x8000_0000_0000_0001, 0x7FFF_FFFF_FFFF_FFFF, 1, 2, 3]
     {
         let args: [4] u64 = [x, 0, 0, 0]
         var before = IrInterpreter{module: ref source, steps: 100}
@@ -1227,4 +1248,90 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
 
     expectOutput(Format.toString("%\n#main { pos = 60\n data[61] = 32\n data[62] = 1\n data[63] = 42\n Swag.print(run(1)) }", Scan), "43")
     expectTrap(Format.toString("%\n#main { pos = 62\n data[63] = 9\n Swag.print(run(1)) }", Scan), .Bounds, 5, 16)
+}
+
+// A constant product can use low bits without moving its read across an assignment.
+#test
+{
+    for shared in [false, true]
+    {
+        var source: IrModule
+        var b      = IrWriter.start(ref source, "low", .I64, [.I64, .I64, .I64, .I64])
+        let factor = b.value(.I64)
+        let amount = b.integer(.I64, 0x61C8_8646_80B5_83EB)
+        b.copy(factor, 0)
+        let product = b.op(.Mul, .I64, factor, amount)
+        b.copy(factor, 1)
+        let low    = b.op(.Truncate, .I32, product)
+        let result = b.op(.Xor, .I64, b.op(.ExtendU, .I64, low), shared ? product : factor)
+        b.ret(result)
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        var products: ProductNarrower
+        Swag.require(products.run(function, ref graph) != shared)
+        Swag.require(verifyModule(ref module).isValid())
+        requireSame(241, ref source, ref module)
+    }
+}
+
+// Clearing one bit each turn bounds how many times a count can increase.
+#test
+{
+    const Walk = """
+        func run(input: %)->s32
+        {
+        var n = input
+        var count = Swag.S32.Max - %
+        while n != 0
+        {
+            n &= n - 1
+            count += 1
+        }
+        return count
+        }
+        """
+    for width in [32, 64]
+    {
+        let type = width == 32 ? "u32" : "u64"
+        let bits = width == 32 ? "Swag.U32.Max" : "Swag.U64.Max"
+        let safe = Format.toString(Walk, type, width)
+        requireStops(safe, 0)
+        expectOutput(Format.toString("%\n#main { Swag.print(run(%)) }", safe, bits), "2147483647")
+
+        let overflow = Format.toString(Walk, type, width - 1)
+        requireStops(overflow, 1)
+        expectTrap(Format.toString("%\n#main { Swag.print(run(%)) }", overflow, bits), .Overflow, 8, 11)
+    }
+}
+
+// A truncation can take a narrow sum, while an additional wide read keeps the original width.
+#test
+{
+    for extension in [IrOp.ExtendU, IrOp.ExtendS]
+    {
+        for shared in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "low", .I64, [.I64, .I64, .I64, .I64])
+            let x     = b.op(extension, .I64, b.op(.Truncate, .I16, 0))
+            let y     = b.op(extension, .I64, b.op(.Truncate, .I8, 1))
+            let z     = b.op(extension, .I64, b.op(.Truncate, .I16, 2))
+            let first = b.op(.Add, .I64, x, y)
+            let sum   = b.op(.Add, .I64, first, z)
+            let low   = b.op(.Truncate, .I32, sum)
+            let value = b.op(.ExtendU, .I64, low)
+            b.ret(shared ? b.op(.Xor, .I64, value, first) : value)
+            var module   = source
+            let function = ref module.functions[0]
+            var graph: FlowGraph
+            graph.build(function)
+            var products: ProductNarrower
+            Swag.require(products.run(function, ref graph) != shared)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(function.values[sum] == (shared ? IrType.I64 : .I32))
+            requireSame(241, ref source, ref module)
+        }
+    }
 }

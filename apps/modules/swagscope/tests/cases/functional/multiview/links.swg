@@ -377,7 +377,13 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
     Swag.require(workspace.tabs.label(workspace.active) == folderName and host.surfaceWnd.name == folderName)
 
+    // The first close empties the view, which stays linked; the second one closes it.
     host.clickWnd(reader.paneBar.close)
+    Swag.require(scene.cellCount() == 2 and
+                 scene.views.count == 2 and
+                 scene.sourceOf(scene.viewIndex(reader)) == scene.viewIndex(left))
+    host.finishAnimations()
+    host.clickWnd(reader.home.closePane)
     Swag.require(scene.cellCount() == 1 and scene.views.count == 1 and workspace.activeDocument() == left)
     let explorerSetup = left.sendComputeCommandStateEvent(action)
     Swag.require(not explorerSetup.hidden and not explorerSetup.disabled)

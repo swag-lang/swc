@@ -119,5 +119,5 @@ func level(c: f64)->s64 => c >= 1.0 ? 255 : cast(s64, c * 255.0)
         }
     }
 
-    Swag.print(cast(f64, sum) / (Width * Height * 12), "\n")
+    Swag.print(cast(s64, Swag.round(10000.0 * cast(f64, sum) / (Width * Height * 12))), "\n")
 }

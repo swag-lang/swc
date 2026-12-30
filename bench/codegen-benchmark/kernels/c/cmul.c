@@ -8,4 +8,4 @@ int main(void){ for(int i=0;i<N;i++){ re0[i]=(float)(i%4); im0[i]=(float)((i+1)%
     for(int p=0;p<8;p++) for(int i=0;i<N;i++){ float a=re[i],b=im[i]; re[i]=a*0.5f-b*0.25f; im[i]=a*0.25f+b*0.5f; }
     s+=(double)re[7]+(double)im[N-1]; }
   for(int i=0;i<N;i++) s+=(double)re[i]+(double)im[i];
-  printf("%.1f\n",s); return 0; }
+  printf("%.8f\n",s); return 0; }

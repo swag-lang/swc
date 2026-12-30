@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel
@@ -66,11 +68,11 @@ using Swag, Core, Core.Errors, Pixel
     Avif.registerImageEncoder()
     Avif.registerImageDecoder()
     var image = Image.create(23, 17, .Gray16)
-    let words = cast([*] u16, image.pixels.storage())
+    let pixels = image.pixels.toSlice()
     const Codes = [0_u32, 5, 129, 251, 513, 701, 963, 1023]
     for index in 23 * 17
     {
-        words[index] = cast(u16, (Codes[index % 8] * 65535 + 511) / 1023)
+        Slice.storeAt(pixels, index * #sizeof(u16), cast(u16, (Codes[index % 8] * 65535 + 511) / 1023))
     }
 
     let file    = expect image.encodeToBytes("words.avif")
@@ -96,11 +98,11 @@ using Swag, Core, Core.Errors, Pixel
     Avif.registerImageEncoder()
     Avif.registerImageDecoder()
     var image = Image.create(23, 17, .Gray16)
-    let words = cast([*] u16, image.pixels.storage())
+    let pixels = image.pixels.toSlice()
     const Codes = [0_u32, 5, 129, 513, 701, 963, 2047, 4095]
     for index in 23 * 17
     {
-        words[index] = cast(u16, (Codes[index % Codes.count] * 65535 + 2047) / 4095)
+        Slice.storeAt(pixels, index * #sizeof(u16), cast(u16, (Codes[index % Codes.count] * 65535 + 2047) / 4095))
     }
 
     let file    = expect image.encodeToBytes("gray12.avif", Avif.EncodeOptions{grayBitDepth: 12})

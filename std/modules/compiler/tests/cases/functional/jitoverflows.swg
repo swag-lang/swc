@@ -488,3 +488,35 @@ alias SampleProduct = func(s64, s64)->s64
         }
     }
 }
+
+// Both terms survive the sum. Even when the result needs its own
+// register, a branch on its sign can read the flag left by the add.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "sign", .I32, [.I32, .I32])
+    let below = b.addBlock()
+    let above = b.addBlock()
+    let zero  = b.integer(.I32, 0)
+    let sum   = b.op(.Add, .I32, 0, 1)
+    b.branch(b.op(.LtS, .I32, sum, zero), below, above)
+    b.begin(below)
+    b.ret(b.op(.Xor, .I32, 0, 1))
+    b.begin(above)
+    b.ret(sum)
+    Swag.require(verifyModule(ref module).isValid())
+    let program = expect JitProgram.compile(ref module)
+    let run     = cast(func(u32, u32)->u32, program.address(0))
+    Swag.require(run(3, 5) == 8)
+    Swag.require(run(0x7FFF_FFFF, 1) == 0x7FFF_FFFE)
+    Swag.require(run(0x8000_0000, 0x8000_0000) == 0)
+
+    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    var hasSign = false
+    for i in code.count - 2 where code[i] == 0x03 and code[i + 1] >= 0xC0
+    {
+        hasSign = hasSign or code[i + 2] == 0x78 or code[i + 2] == 0x79
+    }
+
+    Swag.require(hasSign)
+}

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Next, you should verify the life support rating, which can be determined by multiplying the oxygen generator rating by the CO2 scrubber rating.
@@ -32,12 +34,10 @@ Use the binary numbers in your diagnostic report to calculate the oxygen generat
 
 using Core
 
-internal var lines: Array!{String}
-
-// Restored after the for-in codegen fix for resolved string sources.
-func calc(a, b: u8)->u64
+func calc(lines: [..] const String, a, b: u8)->u64
 {
-    var scan = lines
+    var scan: Array!{String}
+    scan.add(lines)
     for c in scan[0].count
     {
         var count = 0_u64
@@ -69,10 +69,10 @@ func calc(a, b: u8)->u64
 
 func day3B()
 {
-    lines = expect File.readAllLines(puzzleInputPath("day03.txt"))
+    let lines = expect File.readAllLines(puzzleInputPath("day03.txt"))
 
-    let o2  = calc('1', '0')
-    let co2 = calc('0', '1')
+    let o2  = calc(lines.toSlice(), '1', '0')
+    let co2 = calc(lines.toSlice(), '0', '1')
 
     Swag.assert(o2 * co2 == 7041258)
 }

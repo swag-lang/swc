@@ -1,83 +1,46 @@
 # Strict safety
 
 These entries follow the [strict safety design](../docs/design/safety/README.md) and its
-[migration](../docs/design/safety/migration.md). A step gets its entries when the one before it has passed its gate.
+[migration](../docs/design/safety/migration.md). The migration defines the gates for work that overlaps between steps.
 
 ## Entries
 
-### design.safety.001 — Measure what strict safety would cost
+### design.safety.001 — Measure the remaining cost of strict safety
 
 - Tags: #optim #design #safety #language #compiler
-- Evidence: the design rests on goals and not on measures. The analysis of the views adds 14 to 18% to the
-  instructions of the semantic pass, 8 to 9% without the summaries of the calls (std.compiler.029). The workspaces
-  have 54,905 functions, 2,505 pointer fields, 684 uses of locks and 383 mutable globals.
-- Evidence: measured on 2026-12-24 ([measures](../docs/design/safety/measures.md)). A clause is needed by 14% of the
-  functions of `core`, 44% of `gui`, 58% of `swagvault` and 32% of all, for a limit of 20%. The memory checker takes 11
-  to 25% of the instructions of today's analyses, for a limit of 50%. The tests of indices and integers cost 17% on the
-  median and 75% on the worst program, for limits of 3% and 10%. `ends any` is needed by 8% of the functions of `gui`,
-  and 3% of the functions of the 13 modules are refused, nearly all correct in a sample of 26.
-- Evidence: the commands were `sema --module <module> -bc release -j 1 --rebuild` with the prototype, under
-  `valgrind --tool=callgrind` for the instructions, and `bench/compression-benchmark`, `bench/video-benchmark` and
-  `sema` built with the tests of `Swag.SafetyWhat.BoundCheck` and `Overflow` only. The prototype is not in the
-  repository, so these commands cannot be repeated without it.
-- Next: measure the cost of the threads, the levels and the values with their own step, and the one of the tests after
-  std.compiler.050.
-- Done when: the cost of the threads, the levels, the values and the remaining tests is in this entry.
+- Evidence: the [prototype measurements](../docs/design/safety/measures.md) opened step 0 after the design
+  changed. They do not measure the current checkers together or the cost of the guards in the final generated
+  configurations. The open measurements of std.compiler.050 still include workloads over the design limits.
+- Next: profile the current compiler with the memory, threads, levels and values checks on the pilot and its
+  dependencies. Use `build --show-checks` and count instructions on the same workloads in `release` and
+  `release-safe` once they can be built with the intended guarantee.
+- Done when: [measures](../docs/design/safety/measures.md) records reproducible current results for semantic
+  analysis, guards, annotations and correct programs refused. Each result meets the agreed design limit or
+  the owner revises the design before opening the gate.
 - Related: std.compiler.029, std.compiler.046, std.compiler.047, std.compiler.050, language.design.067,
   language.design.071, language.parallelism.014, language.parallelism.015, language.parallelism.016
 
-### design.safety.002 — Take the decisions that are left in the strict safety design
+### design.safety.002 — Decide whether non-strict code stays in the language
 
 - Tags: #design #safety #language
-- Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
-  that is not strict stays in the language at the end.
-- Next: the owner chooses before step 6.
-- Done when: each decision is in the design as a choice and no longer as a question.
-- Related: design.safety.001, design.safety.003
+- Next: settle the remaining [design decision](../docs/design/safety/README.md#to-take) before enabling strict
+  safety by default. Separate decisions still needed during migration are tracked under their respective
+  entries, including the contracts for native handles and allocator lifetimes.
+- Done when: the design states which non-strict code, if any, the compiler will accept after the migration.
+- Related: design.safety.031, design.safety.032, design.safety.038
 
-### design.safety.003 — Build the foundation of strict safety
+### design.safety.003 — Finish the ownership checks for `Children`
 
 - Tags: #feature #safety #language #compiler
-- Evidence: every checker of the [migration](../docs/design/safety/migration.md#step-1-foundation) reads the same table of
-  signatures, which does not exist. `where` already takes a condition on the type of a generic parameter.
-- Evidence: a function can have clauses since 2026-12-24. `src/semantic/clause.swg` reads them with the signature into
-  `Program.clauses`, where each place is a parameter, a global or a type followed by its fields, `using` ones included.
-  The interface of a module has them as they are written. Nothing uses them yet.
-- Evidence: left out of the clauses for now: a type `func` or closure cannot have one, `where <condition>` on a value
-  that is only known when the program runs is still refused, and the names after `locks`, `waits` and `on` are not looked
-  for, since levels and executors do not exist. The first one is for the memory checker, the second one for the values,
-  the third one for the threads.
-- Evidence: `#[Swag.View]`, `#[Swag.Up]`, `#[Swag.Trusted("...")]` and `#[Swag.StrictSafety]` exist since 2026-12-24, and
-  `swc audit` counts them with the clauses: `swc audit --workspace std` finds 2,204 pointer fields without a mark in 0.14 s.
-  The compiler refuses a mark on a field that cannot have it, and nothing else. `Swag.Strict` was taken: it keeps an alias
-  apart from its target. `Swag.Owns` stays for what an `opDrop` releases by hand.
-- Evidence: `Core.Own`, `Core.Children`, `Core.Handle` and `Core.HandleTable` exist since 2026-12-24. The links of
-  `Children` follow an owner that moves. An insertion that would make a circle panics in every configuration, but only
-  when the owner and the child have the same type. Two rules need the compiler: nothing else than `Children` holds an
-  object with an `Up` field, and the links are cleared before the first field of the owner is released, where today they
-  are when the field `Children` is.
-- Evidence: `src/semantic/types/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
-  and the `drops` clauses. An `Own!{T}` can hold an object that only starts with a `T`: its other fields are not there.
-- Evidence: `swc fix --clauses` exists since 2026-12-24. It wrote 325 clauses in 244 functions of `core` in 0.7 s, and 147 in
-  102 functions of `swagvault` in 1.5 s. `swagvault` is then the same program but for the date in it, and `sema` takes
-  the same time (medians of 12 runs, before and after: `core` 0.62 and 0.61 s, `gui` 2.66 and 2.53 s, `swagvault` 1.59 and
-  1.60 s).
-- Evidence: it does not know 60 functions of `core` and 102 of `swagvault`, whose body calls through a `func` or an interface,
-  and leaves out 41 and 9, with a place that has no name. Today's analyses do not see that an assignment to a `String` of an
-  element ends its text, nor a lock, a wait or an effect.
-- Evidence: a string, a slice, an `any` and an interface take two parameters in the code. The prototype behind
-  [measures](../docs/design/safety/measures.md) ignored it, so its numbers of `result from` and `keeps` are not exact.
-- Evidence: the names of private fields are in the clauses of public functions, such as `.decoder.stream.stream keeps buffer`.
-  The memory checker needs a way to say it without them, or to accept a shorter place.
-- Decided: the tests that stay in a program are not in `swc audit`, which reads the syntax only: `build --show-checks` counts
-  them. `swc audit --workspace` covers the imported modules.
-- Evidence: every module of `std` and `apps` has its clauses since 2026-12-24: 7,302 of them, written for Linux and then for
-  Windows (`--os`). `swagcapture`, `swagscope`, `swagvault` and `swc` are the same programs as before, but for the date.
-  The published compiler 0.1.1200 cannot read them, so `step` in `tools/compiler/swc-base.json` names the commits that lead
-  from it to the sources, each one built by the one before. The next release empties it.
-- Evidence: a clause that names a field of a struct that differs by system is refused on the other one: one case, in `prism`.
-- Done when: the compiler enforces the two rules of `Children` given above.
-- Related: design.safety.001, std.compiler.046, std.compiler.047
+- Evidence: `checkFields` and the memory checker already reject some holders of objects with an `Up` field.
+  `Core.Children.opDrop` unlinks children when its own field is dropped. The design requires the links to
+  clear before the first field of the owner is dropped. The existing cycle check covers owners and children
+  of the same type.
+- Next: check the allowed transfer through `Own` against the ownership rule, cover the ordering of sibling
+  drops, and finish the rule for cycles between different owner and child types.
+- Done when: the compiler and runtime enforce both `Children` rules on strict code and the cases cover
+  ownership transfer, destruction order and cycles through the supported ownership forms.
+- Related: design.safety.004, design.safety.008
 
 ### design.safety.004 — Check owners and views in strict sources
 
@@ -133,35 +96,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
 - Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
   every source strict, and none in the strict sources.
-- Open: right code is refused when an object has a handle or an interface and also storage of its own that a function changes: what the handle or
-  the interface has behind it can show this storage (`tests/strict/open/memory.borrowed_interface.swg`). With every source strict, `gui` has 1,030
-  errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
-  that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
-  decision of the language.
-  The owner decided this rule on 2026-12-29. Only interfaces are concerned, since a pointer, a handle or a slice field is already taken so, and
-  reading through it is checked where it is read. Taking an interface so, without a proof at each store, is wrong: a caller does not catch two
-  functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
-  (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
-  store into an interface has to prove, which no clause says today.
-  Proposed on 2026-12-29, not decided. A proof at the store into the interface field is not enough: the object behind it can receive a view
-  later, in a function that does not know that the two are linked. The fact has to be about the types that can be behind it: a mark on the
-  interface, such as `#[Swag.SelfContained]`, under which the view fields of a type that implements it never receive data of a caller.
-  They take what the object owns, a variable of the program or a constant, or the object of another marked interface, and only the source
-  of the type writes them, as for a view of its own field. It is checked at each store of this source, so `Viewer` of
-  `memory.interface_after_end.swg` is refused at `viewer.seen = ...`, and an entry of a function assumes that such an interface shows
-  nothing of what its holder owns. An interface without the mark keeps today's refusal. For `pixel` it asks the mark on `Gpu.IDevice` and on
-  `IShaderStore`, which `CpuDevice.shaderCache` shows; `VulkanDevice.loader` can come from a caller and needs an answer (own it, or a trusted
-  store). It removes the 12 refusals of `.device` in `rendergpu{,.interface,.video}.swg` and 8 trusted blocks; not checked on a prototype.
-  Prototyped on 2026-12-29, not committed. The half that assumes is small: the attribute, a flag on the region that such a field shows, this
-  region left out of what an end reaches (`MemoryChecker.spreadDown`), and the field left out of `judgeUnnamed`. With `Gpu.IDevice` marked,
-  the three GPU files of `pixel` go from 52 errors to 39, the 12 on `.device` gone, and its 7 trusted blocks on the device are not needed.
-  An interface that shows an element of an own list, or a local, is still refused. The half that proves is not written: without it
-  `memory.interface_after_end.swg` with the mark loses one of its two errors. Next: check the types that implement a marked interface.
-  Written on 2026-12-29, on the owner's request (`memory.sealed_interface.swg`): the check is on the writes. A strict function never keeps
-  data of a caller in an object that implements a marked interface, or in what this object owns. No interface of the workspaces is marked
-  yet, so `rendergpu` waits. With `Gpu.IDevice` marked and its two devices made strict (4,651 errors, they are far from it), 22 writes are
-  refused. Some keep what a caller gave (`observePipelines`), others are driver handles that the check takes for that. Next: settle these
-  22 writes while `gpu` becomes strict, then mark the interface. Marking it before would be a claim that nothing checks.
+- Open: borrowed interface fields can make otherwise valid calls look as if they retain storage that
+  ended (`tests/strict/open/memory.borrowed_interface.swg`). `Swag.SelfContained` is implemented and checks
+  stores into strict implementations (`memory.sealed_interface.swg`). A proof only where an interface is
+  assigned would miss later stores into the implementation (`memory.interface_after_end.swg`).
+  Next: make the GPU implementations strict and resolve their incoming views, pipeline observers and
+  driver handles before marking `Gpu.IDevice` or `IShaderStore`. Then recheck what `rendergpu` still has
+  to trust. For the other GUI fields, work through ownership and callback lifetimes before adding any
+  assumption to the checker.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -255,13 +197,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: what a view kept in one element of a block shows is known for all the elements together (`memory.element_places.swg`). An element with
   a constant place after the first one was read as if nothing had come there, so `s[1].text` was accepted after the end of what it showed, and so was
   an element that a call had moved. A value given to one element repairs none, unless the function names no other element.
-- Next: `tools/repo/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
-  places it does not tell apart. They are `.tess keeps me` where `Painter` cuts polygons (`fillRect`, `fillRoundRect`, `fillCircle`, `fillEllipse`,
-  `fillPath`, `fillPolygon`, `drawTexture`, `drawMath`, `drawMathCenter`, and `BackdropEffect.draw`, `ImageCanvas.toImage`, `Svg.Drawing.paint`);
-  `font keeps font` where a text looks for a fallback font (`measureString`, `measureStringSnapped`, `elideString`, `elideStringMiddle`, `shapeRun`, `drawString`,
-  `drawStringCenter`, `drawStringWithColorGlyphs`, `drawMath`, `drawMathCenter`, `drawMathLatex`, `MathExpression.measure`); the three `Svg.Drawing.parse*`;
-  `HashTable.add` and `Slice.sort`. `Painter.fillShadow` has more places than the checker can follow. `pixel` cannot be strict before the check
-  is precise there, since the bodies ask the same clauses.
+- Next: resolve the 15 exceptions in [the clause baseline](../tools/repo/clauses.txt): 12 for fallback fonts
+  in `pixel` and three for the paths built by `Svg.Drawing.parse*`. The same precision is needed to mark
+  the affected source files. Expand the public clause check in design.safety.039.
 - Next: `fix --clauses` reads a clause that names two parts of one parameter, and writes none: it takes what it writes from the analyses of the sources
   that are not strict.
 - Evidence: the bytes of numbers leave a function only when its signature names the view of the numbers (`lostBytes` of `memory/event.swg`,
@@ -487,8 +425,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - The result is an old object or a new one, held by a table as a pointer without a type: `FontCache.getGlyphMetrics`.
 - Evidence: right code is refused: a new object that gets an `Own!{T}` whose object shows `y` is refused with `result keeps y`, though the clause
   says it. The way through the owner is not followed as a part of the new object.
-- Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
-- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Next: finish the memory cases in `tests/strict/open` and work through the remaining pilot files. Compare
+  refusals in window creation and in stored callbacks with the rules for tree views and grouped destruction.
+- Evidence: 21 of the 48 sources in the Swag Vault pilot still lack the file attribute. The gap includes the
+  MCP entry point, startup and integration code, and the window family. The 17 platform files excluded from
+  this gate are tracked in design.safety.035.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds for the 48
+  pilot sources, with each remaining correct refusal explained and the cost measured under design.safety.001.
 - Evidence: a stored closure captures only values, constants and what it owns (`memory.closure_stays.swg`, `memory.closure_in_field.swg`). An
   object that a group ends waits for the sweep: with the group alone, a program that keeps the closure after the end of the window was
   accepted. With every source strict, 46 closures of `gui` capture an object and wait for the sweep and the group, or take a number that finds
@@ -547,8 +490,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
   Question: any other collection needs a way to say it. Proposal: a clause of the runtime and `core` only.
 - Evidence: two parts of one array that a constant does not separate are refused in one loop, since nothing compares their bounds.
-- Evidence: a view of guarded storage that outlives the scope of its lock needs an event of the checker of the memory (design.safety.004):
-  `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
 - Evidence: a lock without a level that a function takes is below every level of its module. The locks
   that an allocator of the program takes count at each request of memory.
 - Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
@@ -873,68 +814,58 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that gives it adds its effects (`values/callbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
   with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
   the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
-- Evidence: `swc fix --clauses` knows which closures only run during a call, and proposes `never writes` for a function that calls its
-  parameter. On `core`, `compiler`, `gui` and `gpu` it proposes the same clauses as before: no caller there needs one more.
-- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
-- Related: design.safety.003, std.compiler.050
+- Next: finish the indirect effect checks, starting with `never recurses` through an interface
+  (design.safety.013). Complete the coverage of effect clauses and decide how a module states a
+  `never touches` promise (std.compiler.048). Use `build --show-checks` to verify which guards remain in the
+  configurations that promise safety.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds. The tests
+  cover indirect effects and the configured guards, and the remaining costs meet design.safety.001.
+- Related: design.safety.013, std.compiler.047, std.compiler.048, std.compiler.050
 
-### design.safety.007 — Attack the checkers of strict safety
+### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
-  `tests/strict/support` stands for `core`, which a suite cannot import.
-- Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the
-  same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
-- Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
-  only read with stand-ins for these names.
-- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random, with owners, views, closures, tasks,
-  levels of locks, handles, interfaces and guarded storage, and every fault is judged. Half of the functions have no lock and no task. The
-  test leaves out the forms with a known hole, closures as values and what they give or keep (`StrictWriter.isWide`), and passes. Of 9,600 such functions
-  with 64 runs each, 13 accepted ones have a fault: `memory.closure_field.swg`, `memory.interface_view.swg` and
-  `threads.guarded_local.swg`. With all the forms, 46 of 4,000 have one, all with a closure as a value. `SWAG_TEST_SEEDS=25` writes
-  all the forms, and fails until these are corrected. Then `isWide` goes.
-- Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
-  interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
-- Evidence: before the handles, the interfaces and the guarded storage, of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
-  source: is a lock taken under one that is not below it, does a task and the rest reach one storage, does one write it. 279 have two
-  locks in a wrong order. 47 have a real conflict, with a write,
-  that no run reaches: in a branch, on an empty list, or after a test that stops. 14 lend a whole structure
-  and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
-  where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
-  writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
-- Evidence: with them, 671 are refused in which the runs show nothing. They were not all compared one by one: 84 have only the
-  end of an `Own` under a lock, and 7 only the lock of a structure that a task has. Both are wrong refusals, in 005.
-- Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
-  "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
-  promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
-- Evidence: 15 wrong variants on the captures with `const` and `#move` and on the calls of closures: all are refused, except the moved view (005).
-- Evidence: 33 wrong variants on the conditions about values and memory (aliases, elements, drops, locks, tasks, closures, interfaces,
-  atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
-- Evidence: about 190 wrong variants on the memory (generics, arrays, tuples, slices, pointers to pointers, unions, operators, defers, loops, moves,
-  errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
-- Evidence: `strictwatch.swg` with 25 seeds and every form still finds 5 functions accepted with an ended view, all with a closure held as a
-  value (004).
-- Evidence: some verdicts changed from one run to the next, until 2450512d94. The attacks are scripts with the real `core`, and one that is the
-  same as an accepted one was refused. Six runs of one script gave three different texts, and `gdb` showed a clause read from a list that had
-  moved. The checkers kept a slice of the clauses of the program, and a signature that they resolve later adds its own to them. It took a new
-  process, a script, and `core`: neither a module nor a test inside the process of the tests shows it. `semaclauses.swg` fails without the
-  correction, and `strictwatch.swg` compares the errors of each source on one thread and on four.
-- To look for it again: copy one accepted and one refused script 16 times, each copy with another comment at its end, since the verdict of a script
-  is kept. Run each copy in its own process, and compare the texts without the name of the file. Without the correction, 13 of 16 gave the wrong text.
-- Evidence: 297 wrong programs with chains of three to six calls that give a place in an owned object, about 30 with the streams, the decoders, `any` and the
-  lists of texts of `core`, and 17 with unions, bases and interfaces, are all refused. A view of a `String` stays after `clear`, `remove` and `trim`,
-  which keep the storage.
-- Evidence: 604 wrong programs with chains of 2 to 8 owned or shown objects, reached by names on one side and by calls on the other, are all
-  refused, and about 65 on `#move`.
-- Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
-- Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
-- Related: design.safety.004, design.safety.005, design.safety.006
+- Evidence: `tests/strict/open` still has 21 fixtures outside the normal strict suite. There are 20 for
+  memory and one for threads, including two memory cases that depend on unfinished arena and pin rules.
+  The support module still differs from real `core` in the clause used by `threads.list_borrows.swg`.
+- Evidence: the open suite is only part of the gate. There are separate known issues for indirect
+  recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
+  `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
+- Next: classify each open fixture by checker and prerequisite. Check that the cases for the documented
+  guarantees run in the normal suite when their rule is implemented, including view fields written as
+  slices and strings. Rerun the extended watcher on stored closures with real `core` and repeated task orders.
+- Done when: `tests/strict/open` is empty, the normal corpus and randomized checks cover the design across
+  the supported targets, and each checker meets the pilot and performance gates.
+- Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006, design.safety.013,
+  design.safety.028, design.safety.032, design.safety.033
 
 ### design.safety.008 — Make the libraries strict
 
-- Tags: #safety #language #migration
-- A file is strict when it starts with `#global #[Swag.StrictSafety]` and `sema` accepts it for Linux and for Windows. `swc audit --workspace std`
-  gives the strict files and the trusted blocks of each module: this entry holds only what waits, and why.
+- Tags: #refactor #test #safety #language
+- Evidence: the table counts tracked files still without a file-level `Swag.StrictSafety` annotation,
+  across both platforms. It counts `module.swg` separately. An annotation in `module.swg` covers that file.
+  Marked files also need semantic checks on their targets, exercise of their generic instances and review
+  of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
+
+  | Area | Unmarked source files | Unmarked test files | Unmarked `module.swg` |
+  | --- | ---: | ---: | ---: |
+  | `runtime` | 32 of 49 | | |
+  | `linux` | 0 of 57 | 0 of 3 | |
+  | `win32` | 0 of 26 | 0 of 9 | |
+  | `core` | 62 of 396 | 75 of 326 | 1 |
+  | `net` | 3 of 28 | 4 of 20 | |
+  | `truetype` | 0 of 39 | 1 of 31 | |
+  | `audio` | 8 of 140 | 24 of 96 | |
+  | `screen` | 1 of 4 | 2 of 8 | |
+  | `pixel` | 43 of 486 | 113 of 481 | 1 |
+  | `gpu` | 77 of 160 | 29 of 167 | |
+  | `video` | 120 of 315 | 156 of 202 | 1 |
+  | `gui` | 215 of 281 | 333 of 358 | 1 |
+  | `compiler` | 533 of 534 | 372 of 387 | 1 |
+
+- Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
+  Inventory trusted operations and have a second reviewer check their contracts on both targets
+  (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.
 - Order: `runtime`, `linux`, `win32` and `core`, with `net`, `truetype` and the image decoders of `pixel` beside them, then `audio`, `video` and
   `screen`. `gui` and the applications wait for `core`.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
@@ -946,44 +877,32 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   or vectors in a slice, so that the loops need none.
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and its generic functions in their instances. `iteration.swg`, `sync.swg` and `thread.swg` wait for that.
-- Decided: `buffer`, `count` (`length`), `capacity` and `allocator` of `Array` and `String` become `readonly`, since a count that the storage does not have
-  makes the next write go out of bounds. First the functions that replace the writes, then each module, `readonly` last. 444 places write them from
-  outside: `core` 136, `pixel` 102, `prism` 69, `video` 59, `gui` 29, `truetype` 18, `audio` 18, `compiler` 11. `Array` and `String` wait for this.
+- The `Array` and `String` documentation still describes their headers as writable. Reconcile this
+  contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
+  for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
+  enforceable at the public boundary.
 - Decided: a value made from bytes is a number, an array or a struct of them (`Slice.isRecordValue`): `Reflection.isPod` accepts addresses.
 - Decided: a function that forwards an address and a count of its caller to the system is not trusted for its callers: it says 'Swag.NeedsTrust'.
   `Array.emplaceSlice` and `resizeUninitialized`, whose values nobody wrote, need the same mark.
 - `HANDLE` of `win32` is `maybe *const void`, so that safe code can give any address as a handle. The searches, the views and the timers of the
   system keep their state at it, and their functions say `Swag.NeedsTrust`. A type of its own for each sort of handle would let most of these go.
   The wrappers of `kernel32` that wait (`WaitForSingleObject`, `WaitForMultipleObjects`, `GetOverlappedResult`) do not say `waits`.
-- Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
-  from its `opDrop`.
+- Next: complete strict coverage of the allocation and destruction helpers in `core/src/memory`.
+  `free` and `delete` already declare the ended storage and `never writes`. Close the lifetime contract
+  of allocations through the context under design.safety.032 and validate the calls from container drops.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
-  a handle or a shared owner for `Voice` and `Bus`. Eight sources of `audio` wait for them, and most of its tests (std.audio.041).
-- Files whose code is ready, and that only wait for the checker or for a release:
-  - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
-    not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
+  a handle or a shared owner for `Voice` and `Bus`. The outstanding source and test work is in std.audio.041.
+- Files waiting on a checker rule:
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
-- Checking the tests: `sema` leaves the bodies of `#test` out, and `test` has no `--os`, so that no command judges the body of a test for the
-  other target. For the test files of `core`, the bodies of the Windows and integration tests were judged by writing them as functions in a copy
-  of the sources. Before that, a mark on such a file proves nothing.
-- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), the tasks of a `parallel for` that
-  write parts of one buffer at positions that a plan gives (`snappy/frame`, `lz4/frame`, `zstd/frame`: a trusted block does not lift the
-  refusal, so that a function that splits a buffer in parts apart is what they miss), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
-- Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
-  `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
-  into a struct. `compress/zip/payload.swg` only waits for it. What it takes, which is more than following the address: every effect of a
-  closure (locks, shared writes, promises, `never` clauses) is counted through the parameter of the callee that receives it, and a field has
-  none. It needs (a) a walk of the address of the structure that lists each operation of the IR that can read it and refuses the others, since
-  the walk of `ClosureUses` lets the unknown ones pass, which only holds for the closure alone; (b) effects keyed by a parameter and the place
-  of a field in it, carried through every callee in `effects.swg`, `threads.swg`, `promises.swg` and `values/callbacks.swg`. Not done: it is a
-  large change for one function, and `stream.swg` can only be marked after a new step of the bootstrap. The other way is for the source to hand
-  `read` and `write` as parameters down to the methods that call them, for the owner to choose. (2) Missing notation, for the owner: `Commands.Binding` calls a closure of type `Invoke` and
-  gives it `receive`, and no type of function can say that its closures only run what they receive during the call. (3) Missing annotation: the parallel
-  decoders of `snappy`, `lz4` and `zstd` write at positions that are sums of the sizes before, which needs a splitter, and `deflate/parallel` needs clauses.
-  `system/desktop.cursor.linux` and `system/environment.chooser.linux` need trusted blocks around their foreign calls, a level for their lock and types of
-  functions that say `never locks`.
+- Waiting files of `core`: callback contracts in `system/commands`, disjoint output parts in
+  the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
+  algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
+  their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- `Commands.Binding` needs a contract for callbacks that only run the closure they receive during the
+  call. The decoders must establish disjoint output parts from their plans. The desktop callbacks need
+  lock levels and function signatures, alongside the trusted foreign boundaries.
 - Decided: a source whose functions already make a strict caller answer for an address, by `Swag.NeedsTrust` or by a parameter without a type, is strict
   with trusted bodies that say so: the three `*.address.swg` sources and `text/parsevalue.swg`.
 - Evidence (2026-12-29, each unmarked source of `core` marked alone): a source with no error can still fail in its instances, since only they judge a
@@ -992,43 +911,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` still waits: its `beginSequence` need trust, but `replaceArray` is said to let a view of its local `values` escape, in a trusted block too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
-- Read on 2026-12-29 after the step of the bootstrap that has `strict/exchange.swg`: what holds `slice/sort.swg`, and `priorityqueue.swg` with it, is a
-  false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
-  keeps value`, then `func rec(value: *F) { inner(value) }` gives `strict_err_escaping_view`. Without `id` it is accepted, as with a `string` or a pointer in
-  place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
-  slice) is refused in every module that imports `core`. The checker accepts it since `tests/strict/memory/memory.self_keeps.swg`. Next: apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
-  `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
-  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. `sema` of `std` and `apps` must then be run, since only the importers of
-  `core` show these refusals, and the tests of `core`. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `exchange.swg` now
-  follows objects of 4096 bytes and hooks 16 deep, for the `CaptionService` of `video`.
-- Tried on 2026-12-29 after `memory.self_keeps.swg`: the recipe still cannot be applied. That rule leaves out the object itself only when it owns no
-  block. With `struct Thing { text: String, view: maybe string }`, which `tests/cases/functional/clauses.swg` of `core` sorts,
-  `func inner(values: [..] Thing) where values keeps values {}` called by `func rec(values: [..] Thing) { inner(values) }` is still refused, and so are
-  `heapSort`, `quickSort`, `sortIn` and `sort` marked strict. `priorityqueue.swg` marked alone gives three `strict_err_ended_view` on the same element
-  (`add`, `swap`). A tried rule, which left the object out when `factOf` says `Elsewhere` for the field, accepted the sorts but made `clauses` report
-  `me keeps .buffer` on `StaticArray.insertAt` and `insertBorrowedAt`. `slice/treat.swg` has views
-  of its closures said to escape in `transform`, `reduce` and `fold`.
-- Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
-  last step judges it too.
-- Read on 2026-12-29 with the collections of `core` marked and `--file tests/cases/functional/clauses.swg`: two limits of the checker of the memory, that no
-  source gets around, hold them. (1) Values that change places inside one slice: three `#relocate` between `values[a]`, a local and `values[b]`, under
-  `where values keeps values`, in a generic function whose element holds views, give "shows storage that 'values' ended" and "keeps something far behind
-  'values'", and a whole function with `Swag.Trusted` does not remove the second one for its callers. It holds `algorithms/generic`, `slice/sort`, the
-  `reverse` of `slice/treat`, `rand/rng`, `priorityqueue`, and part of `staticarray`, `orderedmap` and `deque`. (2) The end of a lock ends the views of `me`
-  in `SharedList!{maybe *Thing}`: `return .elementAt(index)` after the scope that locked is refused. `sharedlist` has no other error that its source cannot
-  answer: trusted blocks around the places of its blocks, `total.add(1)` for the store of its own load, `addOnce` calling `isSame` without the lock.
-- Tried on 2026-12-29 on the two limits above. (1) Reduced: `swap!{T}(x, y: *T)` of three `#relocate`, with `T` a struct of a `String` and a `maybe string`,
-  is refused in its instance and for its callers. A view field alone, or an owner alone, is accepted. A move out of `x` ends the views of what `x`
-  owns, and nothing in the signature says that the two values only change places, so that a caller cannot tell an exchange inside one block,
-  which ends nothing, from one between two owners, which moves a buffer to another one. A rule inside one function helps no caller of `swap`. It needs
-  a fact of the signature that says that two places are exchanged, inferred or written, which the owner of the language decides.
-  (2) `SharedList.add` has a source answer: a method that locks, adds and returns the index, then `return .elementAt(index)` in `add`, which the
-  checker accepts. The file then still has `addOnce`, which calls `isSame` under the lock: no type of function says `never locks`. Calling `isSame`
-  without the lock and adding in a second method, only when the count did not change, needs that method to move the value out of a pointer, which
-  is limit (1) again. So the file is not changed.
-- Done on 2026-12-29: `slice/sort.swg` is strict. A value that is relocated out of the block of a parameter and back ends nothing
-  (`memory.value_taken_back.swg`), and its private functions say no `drops T`, which had their callers refuse the views of the elements.
-  `priorityqueue.swg` is design.safety.026.
+- `slice/treat.swg` still has closures whose views are said to escape in `transform`, `reduce` and `fold`.
+  Recheck the remaining collection instances using the current relocation analysis, starting with the
+  open `PriorityQueue` and `swap` forms (design.safety.026 and design.safety.030).
+- `SharedList.addOnce` still needs a contract for the callback it would run under the lock. Calling
+  the callback outside the lock and retrying if the count changed still needs a safe way to move the
+  value out of the pointer held by the retry helper.
+- Changes that rely on a new checker rule in a source imported by the compiler also need a bootstrap
+  compiler that understands the rule.
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
   (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. In `serialization`, the readers and writers take an address and a type:
@@ -1065,10 +955,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Problem: a view of a local array, stored in an element of an array of views inside a loop, is said to show ended storage. A view kept by an element of an owned array is
   confused with the arrays that this element owns, as in `struct Job { #[Swag.View] stream: [..] const u8; bytes: Array!{u8} }`. A slice of objects that only have
   locks and atomics cannot go to two tasks, although one such object can.
-- Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
-  is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
-- Waiting files of `video`: of the picture codecs, only H.264 has strict pixel kernels. Their callers make the slices from plane pointers: `frame.swg`, `recon.swg` and `deblock.schedule.swg` are not converted. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
-  through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
+- Waiting files of `video`: the H.264 frame and reconstruction callers must derive slices from plane
+  storage. The ASF, AVI, FLV, MPEG-PS and MXF readers need contracts for the layouts borrowed from a
+  source kept by the decoder. Instantiate the generics in `progressive`, `timedindex` and `framelanes`
+  as part of validation. The Windows capture source and the two native capture tests are in std.screen.006.
 - `pixel/src/poly/poly2tri.swg` is ready and not marked: once it is strict, `image/filter/applykernel.gpu.swg` and `image/stats/histogram.gpu.swg` are refused
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
 - Read again on 2026-12-29, with each file made strict alone. `pixel`: `sccimage.swg` (the reader is said to show what `TagBin.decodeTyped` ends), `text/typeface.swg`
@@ -1137,8 +1027,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   from the widget, is what is said to show ended storage, after an earlier call of the same function. Small programs with the same calls are accepted.
   Next: reduce one paint function of `gui` (`controls/composite/popupanchor.swg` has this error alone) until the refusal goes, which names the fact
   that is missing.
-- Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
-- Related: design.safety.004, design.safety.005, design.safety.006
+- Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
+  step 4 gates on Linux and Windows. Each trusted block has an independent review.
+- Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,
+  design.safety.034, design.safety.036, design.safety.039, std.audio.041, std.compiler.141, std.gui.081,
+  std.pixel.065, std.screen.006, std.truetype.029
+- On the Windows target, the Vulkan slot tests in `gpu/tests/cases/integration/vulkan/slots.swg`
+  still report ended views after `createHeap`. Check the device and heap lifetime contracts before
+  using the Windows cross-build as a whole-module gate for `gpu`.
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills. Test helpers and tests also wait on: a function with a clause given as a provider or a builder (`ray`, `parallelfill.gpu`), a `func||` release closure that captures a `*CpuDevice` (placement tests), a waiting closure given to `submitTransferWork`, and counters that driver callbacks write (`streampools`, `descriptorreservation`, `rayqueries`).
 
 ### design.safety.013 — `never recurses` is not checked through an interface
@@ -1203,8 +1099,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.027 — What keeps the last files of `net` out of strict
 
-- Tags: #safety #migration
-- Problem: three sources and five test files of `std/modules/net` are not strict (2026-12-29).
+- Tags: #refactor #test #safety #net
+- Evidence: three production sources and four test files still lack the file attribute.
 - Evidence, `src/http/client.linux.swg`: libcurl receives `receiveBody` and `receiveHeader`, which add to the response that they reach through the
   `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
   `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
@@ -1212,10 +1108,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence, `src/release.selfupdate.swg`: `selfPrepare` ends any `Http.Cancellation` through `downloadAsset`, and the type of `prepare` in
   `Env.UpdateSteps` of `core` says none. `DownloadOptions.progress` also needs `#[Swag.View]` there.
 - Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.
-- Evidence, tests: `functional/http.swg` and `helpers/helpers.swg` (`receiveHttpBody`): a function that a thread or a request calls, and that writes a
-  `String` behind the address that it receives, ends it, and the types `func||(*const Thread)` and `Http.BodyHandler` say no clause. A trusted function
-  still owes the clause `ends` (it does not owe `waits`). `functional/client.swg`, `release.swg` and `fetchqueue.swg`: design.safety.024, since a local
-  `Threading.Thread`, or a `Release` with its `allocator`, shows an object with no type, which each call `ends any` is said to end.
+- Evidence, tests: `http.timeout.swg` and the cancellation callback in `client.swg` need a thread-entry
+  signature that can wait. `fetchqueue.swg` needs a contract that separates its queue from the server
+  thread views. `release.github.swg` and the release cases in `client.swg` need a more precise lifetime
+  contract for parsed release objects, download cancellation and progress callbacks.
 - Next: decide, with the owner of the language, what a type of function says about the data behind an address that it receives (a thread entry, a
   callback of a library), then design.safety.024.
 - Done when: every file of `net` is strict.
@@ -1298,3 +1194,107 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: an owner of the program cannot outlive the allocator that filled it, or the design says who answers.
 - Related: design.safety.004, language.design.074
 
+### design.safety.033 — Check strict test bodies on each target
+
+- Tags: #test #safety #build #compiler #tooling
+- Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
+  semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
+  Building a test artifact uses the build command in those conditions.
+- Next: include the check-only command for both targets in each migration lot that touches portable
+  or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
+  platform integration.
+- Done when: both target checks cover the original test sources and the campaign reports which native tests
+  ran on each platform.
+- Related: design.safety.007, design.safety.008, design.safety.035, std.screen.006
+
+### design.safety.034 — Make the strict trust inventory complete and reviewable
+
+- Tags: #feature #test #safety #compiler #tooling
+- Evidence: `swc audit --os` inventories active sources for the selected target. A workspace audit omits
+  test sources. The call count for `NeedsTrust` matches names within the audited source set, which leaves
+  resolved calls across module boundaries and the application's full import graph unaccounted for.
+- Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
+  application's actual imports, include legacy allocator implementations and other trust boundaries, and
+  use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
+  obligations they place on callers.
+- Done when: the inventory accounts for the complete trust boundary of each shipped application and
+  makes every unreviewed exception visible on both targets.
+- Related: design.safety.008, design.safety.033, design.safety.035, design.safety.038, design.safety.039
+
+### design.safety.035 — Finish strict migration of the shipped applications
+
+- Tags: #refactor #test #safety
+- Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module files and
+  all 764 application test files remain unmarked. Vault still has application-level trust around
+  platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
+  boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
+- Done when: the three applications have strict sources and tests, native Linux and Windows validation
+  covers their platform paths, and they pass their tests and close cleanly with different task orders.
+- Related: design.safety.004, design.safety.008, design.safety.033, design.safety.034, std.gui.081
+
+### design.safety.036 — Finish strict migration of Prism
+
+- Tags: #refactor #test #safety #gpu
+- Evidence: 440 of 667 production files, all 576 test files and the module file still lack the strict
+  annotation. The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
+- Next: track the ownership and wait contracts of the device, frame and streaming paths as their
+  dependencies become strict. Convert the tests that instantiate each migrated path.
+- Done when: Prism is strict as a whole, its functional tests, goldens and real renderer checks pass on
+  their supported targets, and its performance is within the agreed limits.
+- Related: design.safety.001, design.safety.008, design.safety.033
+
+### design.safety.037 — Bring the examples and reference to the strict contract
+
+- Tags: #test #doc #safety #language
+- Evidence: 155 of the 315 tracked example sources or scripts still lack the file attribute. The existing
+  reference describes safety guards and borrow checks separately. The strict guarantee and its tested
+  conditions still need their reference page.
+- Next: migrate representative standalone and workspace examples after their libraries. Update the
+  reference to state the guarantee for each build configuration and mark examples that teach an
+  explicit trust boundary.
+- Done when: the examples that demonstrate safe code use strict safety, their checks pass, and the
+  reference links each guarantee to its verification case.
+- Related: design.safety.006, design.safety.008, std.compiler.047
+
+### design.safety.038 — Enable strict safety by default
+
+- Tags: #feature #safety #language #compiler
+- Evidence: semantic collection still enables strict safety through the attributes of individual files.
+  The migration specifies a module-level default and leaves the future of legacy analysis to the owner.
+- Next: implement the chosen default and compatibility policy after the checker, library and application
+  gates. Keep the inference used by `swc fix --clauses` working when the legacy analysis is retired.
+- Done when: new modules are strict by default, existing modules follow the chosen compatibility policy,
+  and the audit of each shipped application accounts for every dependency and reviewed trust boundary.
+- Related: design.safety.002, design.safety.007, design.safety.008, design.safety.034, design.safety.035,
+  design.safety.036, design.safety.037, design.safety.039
+
+### design.safety.039 — Verify public safety clauses across the dependency graph
+
+- Tags: #test #safety #compiler #tooling
+- Evidence: the default [clause check](../tools/repo/clauses.py) covers seven of 13 standard modules.
+  `linux`, `win32`, `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime
+  and applications. A strict caller relies on the signature even when its callee is in a non-strict file.
+- Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
+  real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
+  Pixel exceptions and account for any public trusted contract exposed to a strict caller.
+- Done when: every exported contract used by a strict program is covered, including target-specific bodies,
+  indirect calls and representative generic instantiations. Every remaining exception has an independently
+  reviewed reason.
+- Related: design.safety.004, design.safety.008, design.safety.034
+
+### design.safety.040 — Settle reuse of strict checker results
+
+- Tags: #optim #design #safety #compiler
+- Evidence: [step 2](../docs/design/safety/migration.md#step-2-the-checkers) calls for keeping results by
+  function body and the signatures it read. `checkStrict` builds the signature and effect tables and
+  judges the selected bodies during each semantic pass. Result reuse would require checks that changes
+  to a callee's clauses, types or target invalidate earlier results.
+- Next: measure repeat semantic checks in the pilot before deciding whether to reuse results. If the
+  plan retains reuse, include the body, consulted signatures, type facts, configuration and target in
+  the validity rules.
+- Done when: the design settles the scope of reuse and the measured cost meets design.safety.001.
+  If results are reused, tests show that changes in dependencies invalidate them and give the same
+  diagnostics as a fresh run.
+- Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006

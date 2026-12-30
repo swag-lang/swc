@@ -22,7 +22,7 @@ struct PlaceReuser
 {
     private
     {
-        shared:    Array!{u8}     // Address loaded in its defining block (1), elsewhere (2), or both
+        shared:    Array!{u8}     // Loads here (1) and elsewhere (2), separately at offset zero and at other offsets
         finder:    PlaceFinder
         keys:      Array!{PlaceKey}
         events:    Array!{PlaceEvent}
@@ -68,6 +68,7 @@ private struct PlaceEvent
     at:      u32
     key:     u32     // Or `NoValue`
     value:   u32     // Written, for `Write`
+    copied:  u32 = NoValue     // Earlier read at the index being copied
     size:    u32
     place:   MemoryPlace
 }
@@ -184,7 +185,8 @@ private impl PlaceReuser
                 let home    = .finder.homes[address]
                 if home != NoValue and function.code[home].op == .Add
                 {
-                    .shared[address] |= home < block.first or home >= block.first + block.count ? 2 : 1
+                    let bit = home < block.first or home >= block.first + block.count ? 2_u8 : 1
+                    .shared[address] |= function.code[at].imm ? bit << 2 : bit
                 }
             }
         }
@@ -313,13 +315,7 @@ private impl PlaceReuser
 
         for ref known, i in .keys
         {
-            if known.object == key.object and
-               known.number == key.number and
-               known.index == key.index and
-               known.isWhole == key.isWhole and
-               known.scale == key.scale and
-               known.offset == key.offset and
-               known.type == key.type
+            if known.index == key.index and sameField(known, ref key)
             {
                 known.count += 1
                 return cast(u32, i)
@@ -353,7 +349,9 @@ private impl PlaceReuser
 
         // A later block cannot split the address because the index might
         // have changed. Use the complete address at both reads.
-        if .shared[value] == 3
+        // Reading a different field through the same address does not
+        // require keeping this field under the whole address.
+        if (inst.imm ? .shared[value] >> 2 : .shared[value] & 3) == 3
         {
             key.index  = value
             key.offset = offset
@@ -424,16 +422,100 @@ private impl PlaceReuser
         key.offset = offset
     }
 
+    // Two indexed accesses that agree when their indices do.
+    #[Swag.Inline]
+    func sameField(one, other: *const PlaceKey)->bool
+    {
+        return one.object == other.object and
+               one.number == other.number and
+               one.type == other.type and
+               one.isWhole == other.isWhole and
+               one.scale == other.scale and
+               one.offset == other.offset
+    }
+
+    // A search can read the first element before copying the index to
+    // the cursor. Carry the read along with that copy. Stop at a join,
+    // a write to the index or anything that might write in memory.
+    mtd copyIndex(function: *IrFunction, graph: *const FlowGraph, event: *PlaceEvent, start, at: u32)
+    {
+        let source = function.code[event.at].a
+        if not .indexed[source] or source == event.value
+        {
+            return
+        }
+
+        var block = start
+        var end   = at
+        var left  = 16_u32
+        for _ in 3
+        {
+            while end > .flows[block].first
+            {
+                if not left
+                {
+                    return
+                }
+
+                left -= 1
+                end  -= 1
+                let prior = ref .events[end]
+                if prior.kind == .Store or prior.kind == .Clobber or prior.kind == .Write and prior.value == source
+                {
+                    return
+                }
+
+                if prior.kind != .Load or prior.key == NoValue or .keys[prior.key].index != source
+                {
+                    continue
+                }
+
+                let read = function.code[prior.at].dst
+                if .finder.homes[read] != prior.at
+                {
+                    continue
+                }
+
+                let from = ref .keys[prior.key]
+                for ref into, i in .keys where into.index == event.value
+                {
+                    if sameField(from, into)
+                    {
+                        event.key    = cast(u32, i)
+                        event.copied = read
+                        return
+                    }
+                }
+            }
+
+            let before = graph.predecessorsOf(block)
+            if block == 0 or before.count != 1
+            {
+                return
+            }
+
+            block = before[0]
+            end   = .flows[block].end
+        }
+    }
+
     // Finds the keys that every way knows at the start of each block.
     mtd propagate(function: *IrFunction, graph: *const FlowGraph)
     {
-        for ref flow in .flows
+        for ref flow, block in .flows
         {
             flow.kept = Swag.U64.Max
             for i in flow.first until flow.end
             {
                 let event = ref .events[i]
-                let lost  = .lostBy(event)
+                if event.kind == .Write and
+                   .indexed[event.value] and
+                   function.code[event.at].op == .Copy
+                {
+                    .copyIndex(function, graph, event, cast(u32, block), i)
+                }
+
+                let lost = .lostBy(event)
                 flow.kept &= ~lost
                 flow.made = (flow.made & ~lost) | .madeBy(event)
             }
@@ -738,7 +820,8 @@ private impl PlaceReuser
                 }
                 else
                 {
-                    .code.add(IrInst{.Copy, inst.type, value, inst.op == .Store ? inst.b : inst.dst, NoValue, inst.position})
+                    let from = event.kind == .Write ? event.copied : inst.op == .Store ? inst.b : inst.dst
+                    .code.add(IrInst{.Copy, .keys[event.key].type, value, from, NoValue, inst.position})
                 }
             }
 

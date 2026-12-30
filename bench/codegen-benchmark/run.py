@@ -3,7 +3,7 @@
 
 Each kernel is the same algorithm written once per language in kernels/. The script builds every
 kernel with every compiler available on PATH, runs each binary, and prints the best wall time of
-the runs in milliseconds together with the first line of output, so a wrong result is visible.
+the runs in milliseconds together with the last line of output. Use --only verify to compare all fields.
 It then measures the compile times with compile_time.py.
 Run from a Linux checkout after `python3 tools/tool.py swc`:
 
@@ -45,15 +45,15 @@ TOOLS = {
 EXT = {'c': 'c', 'rust': 'rs', 'go': 'go', 'swag': 'swg'}
 
 
-def build_swag(swc, kernel, work, env):
+def build_swag(swc, kernel, work, env, config='release'):
     workspace = work / 'swag-ws'
     if not (workspace / 'modules' / kernel).exists():
         subprocess.run([swc, 'new', 'module', kernel, '--workspace', str(workspace)],
                        check=True, capture_output=True, env=env)
     shutil.copy(HERE / 'kernels' / 'swag' / f'{kernel}.swg', workspace / 'modules' / kernel / 'src' / 'main.swg')
-    result = subprocess.run([swc, 'build', '-w', str(workspace), '-m', kernel, '-bc', 'release'],
+    result = subprocess.run([swc, 'build', '-w', str(workspace), '-m', kernel, '-bc', config],
                             capture_output=True, text=True, env=env)
-    exe = workspace / '.output' / kernel / 'executable' / 'release' / 'x86_64' / kernel
+    exe = workspace / '.output' / kernel / 'executable' / config / 'x86_64' / kernel
     return exe if result.returncode == 0 and exe.exists() else None
 
 
@@ -86,19 +86,62 @@ def main():
     parser.add_argument('--kernels', default=','.join(KERNELS))
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--cpu', type=int, help='pin each run to this CPU (Linux taskset)')
-    parser.add_argument('--only', choices=('code', 'compile'), help='measure the generated code or the compile times')
+    parser.add_argument('--only', choices=('code', 'compile', 'verify'),
+                        help='measure code or compile times, or verify each checksum once')
     args = parser.parse_args()
     env = dict(os.environ)
     env.setdefault('SWAG_PATH', str(HERE.parents[1]))
     compiler = str(Path(args.compiler).resolve())
+    if args.only == 'verify':
+        verify_kernels(args.kernels.split(','), compiler, env)
+        return
     if args.only != 'compile':
         run_kernels(args, compiler, env)
     if args.only != 'code':
         compile_time.measure_all(compiler, env)
 
 
+def available_tools():
+    return [tag for tag, (_, prefix) in TOOLS.items() if shutil.which(prefix[0])]
+
+
+def verify_kernels(kernels, compiler, env):
+    tags = ['swag', 'release-safe'] + available_tools()
+    errors = 0
+    for kernel in kernels:
+        expected = None
+        with tempfile.TemporaryDirectory(prefix='codegen-check-') as temp:
+            work = Path(temp)
+            for tag in tags:
+                if tag == 'release-safe':
+                    exe = build_swag(compiler, kernel, work, env, tag)
+                else:
+                    exe = build(tag, kernel, work, compiler, env)
+                if exe is None:
+                    print(f'{kernel} {tag}: build did not produce an executable', file=sys.stderr)
+                    break
+                result = subprocess.run([exe], capture_output=True, text=True)
+                output = result.stdout.split()
+                if result.returncode or not output:
+                    message = result.stderr.strip() or 'no checksum'
+                    print(f'{kernel} {tag}: exit {result.returncode}, {message}', file=sys.stderr)
+                    break
+                if expected is None:
+                    expected = output
+                elif output != expected:
+                    print(f'{kernel} {tag}: got {output}, Swag release gave {expected}', file=sys.stderr)
+                    break
+            else:
+                print(f'{kernel} ok', *expected, flush=True)
+                continue
+            errors += 1
+    if errors:
+        raise SystemExit(f'{errors} of {len(kernels)} kernels did not pass')
+    print(f'Checksums agree for {len(kernels)} across {", ".join(tags)}')
+
+
 def run_kernels(args, compiler, env):
-    tags = ['swag'] + [tag for tag, (_, prefix) in TOOLS.items() if shutil.which(prefix[0])]
+    tags = ['swag'] + available_tools()
     print('kernel\t' + '\t'.join(tags))
     with tempfile.TemporaryDirectory(prefix='codegen-bench-') as temp:
         work = Path(temp)

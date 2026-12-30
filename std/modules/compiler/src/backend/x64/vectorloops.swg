@@ -61,7 +61,9 @@ private impl Emitter
         case .Setup:
 
             // What goes to the frame passes through a register that nothing uses yet.
-            for i in loop.first until loop.end where .body.vectorOps[i].isPooled and .body.vectorOps[i].shape == .Broadcast
+            for i in loop.first until loop.end where .body.vectorOps[i].isPooled and
+                                                     not .body.vectorOps[i].isDirect and
+                                                     .body.vectorOps[i].shape == .Broadcast
             {
                 let op  = ref .body.vectorOps[i]
                 let reg = cast(u8, Math.trailingZeros(loop.clobbers))
@@ -455,7 +457,18 @@ private impl Emitter
                 }
 
             case .Binary:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))
+                var right: Operand
+                if ops[op.b].isDirect
+                {
+                    .broadcast(dst, ops[op.b].address, ops[op.b].type)
+                    right = regOperand(dst)
+                }
+                else
+                {
+                    right = .vectorOperand(op.b, c)
+                }
+
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, right)
 
             case .MulHigh:
 

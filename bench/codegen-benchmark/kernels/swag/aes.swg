@@ -7,7 +7,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -135,7 +135,7 @@ func encrypt(b: [..] u32)
     {
         var b: [4] u32 = [1, 2, 3, i]
         encrypt(b)
-        sum = sum * 31 + (b[0] ^ b[1] ^ b[2] ^ b[3])
+        sum = sum * #wrap 31 + #wrap (b[0] ^ b[1] ^ b[2] ^ b[3])
     }
 
     Swag.print(check[0], " ", chain[0] ^ chain[1] ^ chain[2] ^ chain[3], " ", sum, "\n")

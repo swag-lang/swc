@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // A dense line can reuse its predecessor's order, including after a local crossing.
@@ -108,9 +110,10 @@ using Core
         rows[0].count = Counts[index]
         rows[0].local = Cases[index]
         let result = scratch.resolveIntervals(rows, 0, 4)
+        Swag.require(result.values == scratch.coverage.buffer)
         for column in 4
         {
-            Swag.require(result.values[column] == Expected[index][column])
+            Swag.require(scratch.coverage[column] == Expected[index][column])
         }
     }
 }

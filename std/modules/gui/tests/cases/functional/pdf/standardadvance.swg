@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel, Pdf
 
 private func standardAdvanceCase(font, marks: string)->Document

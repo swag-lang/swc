@@ -1666,6 +1666,22 @@ private impl Emitter
                (more == sum.a or more == sum.b and sum.form != .Scaled)
     }
 
+    // An add also sets the sign flag. A following branch can use it
+    // directly instead of testing the result of a three-register lea.
+    mtd const wantsSign(sum: *const Inst, at: u32)->bool
+    {
+        if sum.type < .I32 or at + 2 >= .body.insts.count
+        {
+            return false
+        }
+
+        let test = ref .body.insts[at + 1]
+        let jump = ref .body.insts[at + 2]
+        return test.op == .LtS and test.type == sum.type and test.a == sum.dst and
+               test.flags & .ImmB and not test.imm and
+               jump.op == .Branch and jump.flags & .Fused and jump.c == at + 1
+    }
+
     // Returns whether what follows the sum at `at` wants its carry.
     mtd const wantsCarry(sum: *const Inst, at: u32)->bool
     {
@@ -2282,6 +2298,7 @@ private impl Emitter
            right.reg != NoReg and
            not same and
            inst.form != .Checked and
+           (dst == NoReg or not .wantsSign(inst, .current)) and
            not .wantsCarry(inst, .current)
         {
             .isSum = false

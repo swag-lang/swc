@@ -12,7 +12,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -157,7 +157,7 @@ func backward(from: [*] const s32, into: [*] u8)
                         continue
                     }
 
-                    sum   = sum * 31 + cast #bit(u64, cast(s64, q * 64 + run))
+                    sum   = sum * #wrap 31 + #wrap cast #bit(u64, cast(s64, q * 64 + run))
                     runs  += run
                     run   = 0
                     coded += 1

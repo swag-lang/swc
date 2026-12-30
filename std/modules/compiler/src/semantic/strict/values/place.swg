@@ -27,6 +27,12 @@ struct AddressPlace
     offset: u64
 }
 
+impl AddressPlace
+{
+    // Returns whether two places are in the same variable, or in what the same parameter shows.
+    mtd const sharesRoot(other: AddressPlace)->bool => .root == other.root and .index == other.index
+}
+
 // Holds a call through a function value whose function is known.
 struct KnownCall
 {
@@ -130,7 +136,7 @@ impl AddressReader
         visitReads(unwrap .code, inst)
         {
             let place = .placeOf(deref operand)
-            if place.root == slot.root and place.index == slot.index
+            if place.sharesRoot(slot)
             {
                 result = result and .isPlainUse(inst, slot)
             }
@@ -149,7 +155,7 @@ impl AddressReader
 
         case .Store:
             let stored = .placeOf(inst.b)
-            return stored.root != slot.root or stored.index != slot.index
+            return not stored.sharesRoot(slot)
 
         case .Copy, .Add:
             return .placeOf(inst.dst).root == slot.root

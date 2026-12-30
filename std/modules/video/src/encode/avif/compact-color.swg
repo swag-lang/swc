@@ -89,7 +89,7 @@ private func addMoment(moment: *PaletteMoment, blue, red: u32)
     moment.squares += blue * blue + red * red
 }
 
-private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, samples: [*] const Sample, indexes: [*] u8, colors: u32)
+private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, samples: [..] const Sample, indexes: [..] u8, colors: u32)
 {
     #static if Chroma
     {
@@ -185,7 +185,7 @@ private func buildCandidateThresholds(plan: *ColorPlan, rates: *[7] u32)
     plan.count = kept
 }
 
-private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [*] const Sample, palette: [*] const u16, map: [*] const u8, colors, paletteCost: u32)->u32
+private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [..] const Sample, palette: [*] const u16, map: [*] const u8, colors, paletteCost: u32)->u32
 {
     var moments:       [8] PaletteMoment
     var originalError: u32

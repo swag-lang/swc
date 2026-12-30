@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag, Core
@@ -23,9 +24,17 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 // The state of the body callbacks that the HTTP cases share.
 struct HttpBodyFixture
 {
-    body:    String
+    #[Swag.View]
+    body:    [..] u8
+    length:  u64
     calls:   u32
     proceed: bool
+}
+
+impl HttpBodyFixture
+{
+    mtd const text()->string
+        where result from me => cast(string, .body[until .length])
 }
 
 struct HttpRequestBodyFixture
@@ -37,18 +46,31 @@ struct HttpRequestBodyFixture
 
 func receiveHttpBody(context: maybe *void, bytes: [..] const u8)->bool
 {
-    let fixture = cast(*HttpBodyFixture, unwrap context)
-    fixture.body.append(cast(string, bytes))
+    var fixture: maybe *HttpBodyFixture
+    #[Swag.Trusted("The HTTP tests pass a live HttpBodyFixture for the duration of each request")]
+    {
+        fixture = cast(*HttpBodyFixture, unwrap context)
+    }
+
+    Swag.require(bytes.count <= fixture.body.count - fixture.length)
+    let end = fixture.length + bytes.count
+    Slice.copy(fixture.body[fixture.length until end], bytes)
+    fixture.length = end
     fixture.calls += 1
     return fixture.proceed
 }
 
 func supplyHttpRequestBody(context: maybe *void, buffer: [..] u8)->u64
 {
-    let fixture = cast(*HttpRequestBodyFixture, unwrap context)
-    let source  = cast([..] const u8, fixture.body.toString())
-    let count   = Math.min(Math.min(buffer.count, 512), source.count - fixture.offset)
-    Memory.copy(buffer.buffer, source.buffer + fixture.offset, count)
+    var fixture: maybe *HttpRequestBodyFixture
+    #[Swag.Trusted("The HTTP tests pass a live HttpRequestBodyFixture for the duration of each request")]
+    {
+        fixture = cast(*HttpRequestBodyFixture, unwrap context)
+    }
+
+    let source = cast([..] const u8, fixture.body.toString())[fixture.offset to]
+    let count  = Math.min(Math.min(buffer.count, 512), source.count)
+    Slice.copy(buffer[until count], source[until count])
     fixture.offset += count
     fixture.calls  += 1
     return count

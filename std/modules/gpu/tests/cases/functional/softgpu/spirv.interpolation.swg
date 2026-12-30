@@ -1,4 +1,5 @@
 #global namespace SoftGpu.SoftGpuTests
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -36,6 +37,7 @@ func positionVertex(px, py: f32, w: f32 = 1)->VertexOutput
 
 // Draws a triangle with `interpolate.frag` and returns the target. `faults` receives what a checked module reports.
 func drawInterpolated(vertices: [3] VertexOutput, what: InterpolateCase, faults: maybe *Array!{String} = null, loc: Swag.SourceCodeLocation = #callerlocation)->MemoryAttachment
+    where ends faults.buffer
 {
     var target      = MemoryAttachment.create(8, 8, what.samples)
     var attachments = colorOnly(ref target)
@@ -52,10 +54,13 @@ func drawInterpolated(vertices: [3] VertexOutput, what: InterpolateCase, faults:
     expect Raster.draw(ref state, vertices, ref attachments, cast(IFragmentRunner, ref runner))
     if faults
     {
+        var messages: Array!{String}
         for ref fault in module.faults()
         {
-            faults.add(fault.message())
+            messages.add(fault.message())
         }
+
+        faults.add(messages.toSlice())
     }
     else
     {

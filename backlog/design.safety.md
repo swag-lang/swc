@@ -853,12 +853,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `linux` | 0 of 57 | 0 of 3 | |
   | `win32` | 0 of 26 | 0 of 9 | |
   | `core` | 62 of 396 | 79 of 326 | 1 |
-  | `net` | 3 of 28 | 5 of 18 | |
+  | `net` | 3 of 28 | 4 of 20 | |
   | `truetype` | 0 of 39 | 1 of 31 | |
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 77 of 160 | 37 of 167 | |
+  | `gpu` | 77 of 160 | 29 of 167 | |
   | `video` | 120 of 315 | 202 of 202 | 1 |
   | `gui` | 215 of 281 | 358 of 358 | 1 |
   | `compiler` | 533 of 534 | 372 of 386 | 1 |
@@ -1096,8 +1096,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.027 — What keeps the last files of `net` out of strict
 
-- Tags: #safety #migration
-- Problem: three sources and five test files of `std/modules/net` are not strict (2026-12-29).
+- Tags: #refactor #test #safety #net
+- Evidence: three production sources and four test files still lack the file attribute.
 - Evidence, `src/http/client.linux.swg`: libcurl receives `receiveBody` and `receiveHeader`, which add to the response that they reach through the
   `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
   `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
@@ -1105,10 +1105,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence, `src/release.selfupdate.swg`: `selfPrepare` ends any `Http.Cancellation` through `downloadAsset`, and the type of `prepare` in
   `Env.UpdateSteps` of `core` says none. `DownloadOptions.progress` also needs `#[Swag.View]` there.
 - Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.
-- Evidence, tests: `functional/http.swg` and `helpers/helpers.swg` (`receiveHttpBody`): a function that a thread or a request calls, and that writes a
-  `String` behind the address that it receives, ends it, and the types `func||(*const Thread)` and `Http.BodyHandler` say no clause. A trusted function
-  still owes the clause `ends` (it does not owe `waits`). `functional/client.swg`, `release.swg` and `fetchqueue.swg`: design.safety.024, since a local
-  `Threading.Thread`, or a `Release` with its `allocator`, shows an object with no type, which each call `ends any` is said to end.
+- Evidence, tests: `http.timeout.swg` and the cancellation callback in `client.swg` need a thread-entry
+  signature that can wait. `fetchqueue.swg` needs a contract that separates its queue from the server
+  thread views. `release.github.swg` and the release cases in `client.swg` need a more precise lifetime
+  contract for parsed release objects, download cancellation and progress callbacks.
 - Next: decide, with the owner of the language, what a type of function says about the data behind an address that it receives (a thread entry, a
   callback of a library), then design.safety.024.
 - Done when: every file of `net` is strict.

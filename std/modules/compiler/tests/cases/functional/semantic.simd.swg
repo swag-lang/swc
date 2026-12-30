@@ -218,6 +218,89 @@
     expectOutput(source, "0")
 }
 
+// A dynamic divisor shares the factor. The correction includes exact multiples and the least signed number.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s16, b: #simd [4] u32, x: s16, y: u32)
+            {
+            let qa = a / x
+            let ra = a % x
+            let qb = b / y
+            let rb = b % y
+            var bad = 0
+            for i in 8
+            {
+                let v = cast(s32, a[i])
+                let q = v / cast(s32, x)
+                if qa[i] != cast(s16, q == 32768 ? -32768 : q) or ra[i] != v % cast(s32, x) { bad += 1 }
+            }
+            for i in 4
+            {
+                if qb[i] != b[i] / y or rb[i] != b[i] % y { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            let a: #simd [8] s16 = [-32768, -21, -7, -1, 0, 7, 8, 32767]
+            let b: #simd [4] u32 = [7, 2147483648, 4294967292, 4294967295]
+            check(a, b, -7, 7)
+            check(a, b, -1, 1)
+            check(a, b, -32768, 0xFFFF_FFFF)
+            }
+            """
+    expectOutput(source, "000")
+}
+
+// A dynamic zero still traps at the vector division.
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                let a: #simd [4] s32 = [1, 2, 3, 4]
+                var d = 0
+                let q = a / d
+                Swag.print(q[0])
+            }
+            """
+    expectTrap(source, .DivideByZero, 5, 15)
+}
+
+// Each divisor supplies its own factor and sign. Odd dwords need the odd factor.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s32, b: #simd [8] u16)
+            {
+            const X: #simd [8] s32 = [-1, 3, -7, 9, -15, 2, -63, 255]
+            const Y: #simd [8] u16 = [1, 7, 3, 5, 65535, 32768, 32769, 2]
+            let qa = a / X
+            let ra = a % X
+            let qb = b / Y
+            let rb = b % Y
+            var bad = 0
+            for i in 8
+            {
+                if qa[i] != a[i] / X[i] or ra[i] != a[i] % X[i] { bad += 1 }
+                if qb[i] != b[i] / Y[i] or rb[i] != b[i] % Y[i] { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            check([-1, -2147483648, -14, 8, 15, 11, -127, 2147483647], [0, 7, 5, 9, 65535, 32767, 32770, 65534])
+            }
+            """
+    expectOutput(source, "0")
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

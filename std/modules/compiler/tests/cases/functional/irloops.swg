@@ -81,6 +81,80 @@ private func buildTest(module: *IrModule, operand: Operand)
     }
 }
 
+// A possible trap may leave only when it is reached before any effect on entry to the loop.
+#test
+{
+    enum Before
+    {
+        Nothing
+        Store
+        Division
+        Branch
+    }
+
+    for before in Before
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "divide", .I64, [.I64, .I64, .I64])
+        let sum   = b.value(.I64)
+        let index = b.value(.I64)
+        let one   = b.integer(.I64, 1)
+        let limit = b.integer(.I64, 20)
+        b.copy(index, one)
+        b.copy(sum, one)
+        let loop = b.addBlock()
+        let next = b.addBlock()
+        let end  = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        switch before
+        {
+        case .Store:
+            b.store(.I64, 2, sum)
+        case .Division:
+            b.copy(sum, b.op(.DivS, .I64, sum, 1))
+        case .Branch:
+            let side = b.addBlock()
+            b.branch(b.op(.LtU, .I64, sum, limit), side, next)
+            b.begin(side)
+        default:
+            break
+        }
+
+        let quotient = b.op(.DivU, .I64, limit, 0)
+        b.copy(sum, b.op(.Add, .I64, sum, quotient))
+        b.jump(next)
+        b.begin(next)
+        b.copy(index, b.op(.Add, .I64, index, one))
+        b.branch(b.op(.LtU, .I64, index, limit), loop, end)
+        b.begin(end)
+        b.ret(sum)
+
+        Swag.require(checkModule(ref module))
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var mover: LoopInvariantMover
+        discard mover.run(function, [], ref graph)
+        Swag.require(checkModule(ref module))
+        graph.forgetValues()
+        graph.build(function)
+        graph.findLoops()
+        var found = false
+        for ref block, i in function.blocks
+        {
+            for at in block.first until block.first + block.count where function.code[at].op == .DivU
+            {
+                found = true
+                Swag.require((graph.loopOf[i] == NoValue) == (before == .Nothing), Format.toString("%", before).toString())
+            }
+        }
+
+        Swag.require(found)
+    }
+}
+
 // Both parts of a mask can first leave a short loop. Reassociating the
 // final AND then needs both definitions before the enclosing long loop.
 #test

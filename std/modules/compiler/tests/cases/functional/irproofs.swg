@@ -541,6 +541,23 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
 }
 
+// An unsigned test chooses the element. On the other edge, a negative
+// index still traps at the read and an index past the end returns 42.
+#test
+{
+    const Read = "var data: [64] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    let program = optimized(Read, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .LtU) == 1, printFunction(ref program.module, program.run).toString())
+    Swag.require(countOf(ref program.module, program.run, .LeU) == 0)
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 1)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(63), run(64), run(Swag.S32.Max)) }", Read), "94242")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(-1)) }", Read), .Bounds, 2, 39)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Read), .Bounds, 2, 39)
+
+    const Different = "var data: [63] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(63)) }", Different), .Bounds, 2, 39)
+}
+
 // A checked scale and offset have a common boundary, with two distinct failure positions.
 #test
 {

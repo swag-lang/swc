@@ -45,7 +45,7 @@ public impl View
 
     // Records an opening milestone using the host monotonic clock in [[Core.Time.monotonicTicks]].
     // Record `Requested` once before starting a new model opening. Later milestones retain their first time.
-    mtd recordOpening(stage: OpeningStage, ticks: u64) => .snapshot.recordOpening(stage, Gpu.monotonicTicksToNanoseconds(ticks))
+    mtd recordOpening(stage: OpeningStage, ticks: u64)->void => .snapshot.recordOpening(stage, Gpu.monotonicTicksToNanoseconds(ticks))
 }
 
 // Milestones on the timeline of a model opening.

@@ -202,7 +202,7 @@ impl StaticArray
 
     // Returns whether the array contains no elements.
     #[Inline]
-    mtd const isEmpty() => .count == 0
+    mtd const isEmpty()->bool => .count == 0
 
     // Returns all the places of the storage: the elements, and after them the ones that hold none.
     #[Inline]

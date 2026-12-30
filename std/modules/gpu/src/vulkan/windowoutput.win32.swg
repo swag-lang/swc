@@ -146,7 +146,7 @@ impl VulkanWindow
         }
     }
 
-    mtd opDrop() => .close()
+    mtd opDrop()->void => .close()
 }
 
 private impl VulkanWindow

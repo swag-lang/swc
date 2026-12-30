@@ -29,13 +29,13 @@ impl ImageList
     #[Swag.Inline]
     {
         // Returns the number of complete frame columns, or zero when the frame width is invalid.
-        mtd const columnCount() => .frameWidth > 0 ? .texture.width / .frameWidth : 0
+        mtd const columnCount()->s32 => .frameWidth > 0 ? .texture.width / .frameWidth : 0
 
         // Returns the number of complete frame rows, or zero when the frame height is invalid.
-        mtd const rowCount() => .frameHeight > 0 ? .texture.height / .frameHeight : 0
+        mtd const rowCount()->s32 => .frameHeight > 0 ? .texture.height / .frameHeight : 0
 
         // Reports whether the atlas and frame geometry are valid.
-        mtd const isValid() => .texture.isValid() and .frameCount > 0
+        mtd const isValid()->bool => .texture.isValid() and .frameCount > 0
     }
 
     // Creates a frame atlas descriptor.

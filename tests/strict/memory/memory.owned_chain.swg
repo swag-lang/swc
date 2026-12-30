@@ -33,7 +33,7 @@ struct LooseChain
 
 impl Chain
 {
-    mtd opDrop()
+    mtd opDrop()->void
         where ends .first => .release()
 
     // Right.
@@ -60,7 +60,7 @@ impl Chain
 
 impl LooseChain
 {
-    mtd opDrop()
+    mtd opDrop()->void
         where ends .first
         where ends any LooseLink => .release()
 

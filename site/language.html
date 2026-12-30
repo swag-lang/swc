@@ -7785,9 +7785,18 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">seasonAt</span>(<span class="SNum">1</span>) == <span class="SCst">Season</span>.<span class="SCst">Winter</span>)
 }</span></div>
-<h3 id="_007_001_declaration_swg_Inferring_Return_Types">Inferring Return Types</h3>
-<p>Use <span class="code-inline">=&gt;</span> for simple expressions when the return type can be inferred automatically.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>) =&gt; x + y</span></div>
+<h3 id="_007_001_declaration_swg_Expression_Bodies">Expression Bodies</h3>
+<p>Use <span class="code-inline">=&gt;</span> to write a function body as one expression. The value of the expression is the result of the function.</p>
+<p>A public function or method with an expression body declares its return type after <span class="code-inline">-&gt;</span>, even when public access comes from an enclosing block or '#global public'. Write <span class="code-inline">-&gt;void</span> when the body produces no value. Internal, private, and local functions can omit <span class="code-inline">-&gt;</span> and infer the return type from the expression.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">public</span> <span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span> =&gt; x + y
+
+<span class="SKwd">private</span> <span class="SKwd">func</span> <span class="SFct">difference</span>(x, y: <span class="STpe">s32</span>) =&gt; x - y
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sum</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">difference</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">1</span>)
+}</span></div>
 <h3 id="_007_001_declaration_swg_Defining_Parameters_in_Functions">Defining Parameters in Functions</h3>
 <p>Parameters are declared within parentheses after the function name. Required parameters with the same type can share a type annotation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum1</span>(x, y: <span class="STpe">s32</span>, scale: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span>
@@ -8672,7 +8681,9 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
 <p>The compiler compares the clauses with the body in a file with <span class="code-inline">Swag.StrictSafety</span> only. In another file, a clause can say less than what the body does, and nothing reports it.</p>
 </div>
-<p>A clause never takes part in overload resolution, unlike a condition. A function can have both, each one after its own <span class="code-inline">where</span>.</p>
+<p>A clause never takes part in overload resolution, unlike a condition. A function can have both, each with its own introducer.</p>
+<p>A comma joins clauses with the same wording. <span class="code-inline">where ends a, b</span> has the same meaning as <span class="code-inline">where ends a where ends b</span>. The list can name the places of <span class="code-inline">ends</span>, <span class="code-inline">holds</span>, <span class="code-inline">lends</span>, <span class="code-inline">result keeps</span>, and <span class="code-inline">keeps</span> with the same subject, or the types of <span class="code-inline">ends any</span> and <span class="code-inline">drops</span>. The word <span class="code-inline">any</span> applies to every item in its list. In <span class="code-inline">where lends a, b to group</span>, the target <span class="code-inline">group</span> applies to both places.</p>
+<p><span class="code-inline">result from a or b</span> still uses <span class="code-inline">or</span> for alternative sources. <span class="code-inline">ends tls</span>, <span class="code-inline">on</span>, <span class="code-inline">locks</span>, <span class="code-inline">waits</span>, and <span class="code-inline">never</span> have their own clauses.</p>
 <h3 id="_007_009_clauses_swg_Views">Views</h3>
 <p>A place is a parameter, <span class="code-inline">me</span>, a global, or a field of one. <span class="code-inline">.items</span> is a field of the receiver.</p>
 <table class="table-markdown">
@@ -8696,7 +8707,7 @@ swc test -w path/to/workspace -m messages</span></div>
 </table>
 <p>A call cannot give a text, a slice or a value moved with <span class="code-inline">#move</span> that is in what <span class="code-inline">ends any</span> names: the function takes these as apart.</p>
 <p>A clause <span class="code-inline">keeps</span> names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or in what it owns, the clause means what the object shows: a pair of views has no text of its own, so <span class="code-inline">line keeps pair</span> is about the texts that the pair shows. In a generic function, <span class="code-inline">keeps value</span> with a <span class="code-inline">value</span> of type <span class="code-inline">*T</span> means both, since the signature cannot name the fields of <span class="code-inline">T</span>.</p>
-<p><span class="code-inline">result keeps</span> names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function that returns a new object or one that <span class="code-inline">value</span> has says both <span class="code-inline">result from value</span> and <span class="code-inline">result keeps value</span>.</p>
+<p><span class="code-inline">result keeps</span> names one object per item in its list. Use a field name for what the object owns or shows. A function that returns a new object or one that <span class="code-inline">value</span> has says both <span class="code-inline">result from value</span> and <span class="code-inline">result keeps value</span>.</p>
 <p><span class="code-inline">apart from</span> goes with a clause <span class="code-inline">ends</span> for the same place or for the one that has it, and names one parameter or several, as in <span class="code-inline">.items apart from first, second</span>. In a file with <span class="code-inline">Swag.StrictSafety</span>, the function keeps its views of these parameters after the end, and each call proves that they are apart. Without the clause, the function loses its views of any other parameter of a type that can lead there.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Pool</span>
 {
@@ -8760,8 +8771,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SCmt">// All that a round of the program releases.</span>
 <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">EndsGroup]</span>
 <span class="SKwd">func</span> <span class="SFct">released</span>()
-    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Pool</span>.first
-    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Counter</span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Pool</span>.first, <span class="SCst">Counter</span>
 {}
 
 <span class="SKwd">struct</span> <span class="SCst">Counter</span>
@@ -8809,6 +8819,12 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first != <span class="SKwd">null</span>)
     pool.<span class="SFct">clear</span>()
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first == <span class="SKwd">null</span>)
+
+    pool.<span class="SFct">keep</span>(<span class="SKwd">ref</span> <span class="SCst">Answer</span>)
+    <span class="SKwd">var</span> counter = <span class="SCst">Counter</span>{<span class="SNum">1</span>}
+    <span class="SFct">runRound</span>(<span class="SKwd">ref</span> pool, <span class="SKwd">ref</span> counter)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first == <span class="SKwd">null</span> <span class="SLgc">and</span> counter.value == <span class="SNum">0</span>)
+
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">longest</span>(<span class="SStr">"one"</span>, <span class="SStr">"three"</span>) == <span class="SStr">"three"</span>)
 
     <span class="SKwd">let</span> numbers = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>]
@@ -13376,7 +13392,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Function Declarations|_007_001_declaration_swg_Function_Declarations|",
 "h|Returning Values from Functions|_007_001_declaration_swg_Returning_Values_from_Functions|",
 "h|Every Path Must Produce the Value|_007_001_declaration_swg_Every_Path_Must_Produce_the_Value|",
-"h|Inferring Return Types|_007_001_declaration_swg_Inferring_Return_Types|",
+"h|Expression Bodies|_007_001_declaration_swg_Expression_Bodies|",
 "h|Defining Parameters in Functions|_007_001_declaration_swg_Defining_Parameters_in_Functions|",
 "h|Using Default Parameter Values|_007_001_declaration_swg_Using_Default_Parameter_Values|",
 "h|Inferred Parameter Types|_007_001_declaration_swg_Inferred_Parameter_Types|",

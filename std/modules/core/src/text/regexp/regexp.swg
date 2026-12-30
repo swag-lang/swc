@@ -197,7 +197,7 @@ public impl RegExp
     }
 
     // Returns the number of capturing groups in the pattern, not counting the whole match.
-    mtd const captureCount() => .program.captureCount
+    mtd const captureCount()->u32 => .program.captureCount
 
     //
     // Matching.

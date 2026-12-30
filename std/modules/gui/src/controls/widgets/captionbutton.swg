@@ -46,7 +46,7 @@ impl CaptionButton
     }
 
     // Hides this action and gives its space back to the caption title.
-    mtd hide() => .show(false)
+    mtd hide()->void => .show(false)
 
     // Creates a caption action using a theme icon at the caption glyph size.
     //

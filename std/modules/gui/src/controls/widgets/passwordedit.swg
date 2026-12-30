@@ -395,17 +395,17 @@ impl PasswordEdit
     mtd const isEmpty()->bool => not .byteCount
 
     // Selects the complete masked password.
-    mtd selectAll() => .edit.selectAll()
+    mtd selectAll()->void => .edit.selectAll()
 
     // Changes the placeholder displayed while the password is empty.
-    mtd setPlaceholder(placeholder: maybe string)
+    mtd setPlaceholder(placeholder: maybe string)->void
         where ends any EditBox.name => .edit.setPlaceholder(placeholder)
 
     // Changes the edit-box background and border form.
-    mtd setForm(form: EditBoxForm) => .edit.setForm(form)
+    mtd setForm(form: EditBoxForm)->void => .edit.setForm(form)
 
     // Changes the leading icon.
-    mtd setIcon(icon: Icon)
+    mtd setIcon(icon: Icon)->void
         where .edit.icon.imageList keeps icon => .edit.setIcon(icon)
 
     // Clears the plaintext and visible mask, optionally emitting [[Gui.PasswordEdit.sigChanged]].

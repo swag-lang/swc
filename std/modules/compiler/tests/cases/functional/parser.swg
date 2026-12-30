@@ -321,3 +321,38 @@ private func repeat(unit: string, count: u64)->String
     // Only a function has clauses.
     Swag.require(not errors("struct S where ends any T { x: s32 }").isEmpty())
 }
+
+#test
+{
+    func requireGroup(grouped, separate: string)
+    {
+        let group = Format.toString("func f(a, b, c: *T) % {}", grouped)
+        let single = Format.toString("func f(a, b, c: *T) % {}", separate)
+        Swag.require(shape(group) == shape(single))
+    }
+
+    requireGroup("where ends .x, .y where ends tls", "where ends .x where ends .y where ends tls")
+    requireGroup("where ends any Bag!{K, V}.items, T", "where ends any Bag!{K, V}.items where ends any T")
+    requireGroup("where drops T, U", "where drops T where drops U")
+    requireGroup("where holds a, b", "where holds a where holds b")
+    requireGroup("where result keeps a, b where result from c", "where result keeps a where result keeps b where result from c")
+    requireGroup("where a keeps b, c", "where a keeps b where a keeps c")
+    requireGroup("where lends a, b to c", "where lends a to c where lends b to c")
+    requireGroup("where lends a, b", "where lends a where lends b")
+    requireGroup("where ends a,\n    b", "where ends a where ends b")
+
+    Swag.require(errors("interface I { mtd f(a: *T) where ends a, mtd g() }").isEmpty())
+    Swag.require(errors("interface I { mtd f(a: *T) where ends a, b, mtd g() }").isEmpty())
+    Swag.require(errors("func f(a: *T) where lends a, func g() {}").isEmpty())
+    Swag.require(errors("func f() where drops T, func g() {}").isEmpty())
+    Swag.require(errors("func f() where drops T, const A = 1").isEmpty())
+    Swag.require(errors("func f(a: *T) where ends a, g()").isEmpty())
+    Swag.require(shape("func f(a: *T) where ends a, Ns.g()") == shape("func f(a: *T) where ends a\nNs.g()"))
+    Swag.require(shape("func f() where drops T, Ns.g!{T, U}()") == shape("func f() where drops T\nNs.g!{T, U}()"))
+    Swag.require(shape("func f() where drops T, const A, B = 1") == shape("func f() where drops T\nconst A, B = 1"))
+
+    for clause in ["ends tls, b", "ends a, 16", "result from a, b", "on Main, Worker", "waits a, b", "locks a, b", "never touches a, b"]
+    {
+        Swag.require(not errors(Format.toString("func f(a, b: *T) where % {}", clause)).isEmpty(), clause)
+    }
+}

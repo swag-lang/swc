@@ -765,37 +765,37 @@ impl IEncoder for Encoder
         }
     }
 
-    mtd impl writeBool(value: bool)
+    mtd impl writeBool(value: bool)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeS8(value: s8)
+    mtd impl writeS8(value: s8)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeS16(value: s16)
+    mtd impl writeS16(value: s16)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeS32(value: s32)
+    mtd impl writeS32(value: s32)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeS64(value: s64)
+    mtd impl writeS64(value: s64)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeU8(value: u8)
+    mtd impl writeU8(value: u8)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeU16(value: u16)
+    mtd impl writeU16(value: u16)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeU32(value: u32)
+    mtd impl writeU32(value: u32)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeU64(value: u64)
+    mtd impl writeU64(value: u64)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeF32(value: f32)
+    mtd impl writeF32(value: f32)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
-    mtd impl writeF64(value: f64)
+    mtd impl writeF64(value: f64)->void
         where ends .serializer
         where ends .serializer.output => .serializer.writeNative(value)
 

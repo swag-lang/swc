@@ -597,6 +597,13 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
+    if item.isPublic and flags & NodeFlag.FuncShort != 0 and tree.child(item.node, Slot.FunctionDecl.ReturnType) == 0
+    {
+        // A mixin can publish a declaration that came from its own local scope.
+        program.reportToken(item.unit, .ParserErrPublicExpressionReturn, tree.child(item.node, Slot.FunctionDecl.Name))
+        return
+    }
+
     let foreign  = program.rareOf(ref item.attributes).foreign
     let isOurs   = foreign != 0 and program.origins[foreign - 1].convention == .Swag
     var info     = FunctionInfo{

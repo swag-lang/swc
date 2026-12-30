@@ -157,10 +157,10 @@ impl KeyBuilder
     }
 
     // Adds the content digest of an input under `label`.
-    mtd addContent(label: string, digest: Hash.Md5.Digest) => .add(label, digest)
+    mtd addContent(label: string, digest: Hash.Md5.Digest)->void => .add(label, digest)
 
     // Adds the key of a cook this one depends on under `label`.
-    mtd addKey(label: string, key: Key) => .add(label, key.digest)
+    mtd addKey(label: string, key: Key)->void => .add(label, key.digest)
 
     // Returns the key of the values added.
     mtd finish()->Key

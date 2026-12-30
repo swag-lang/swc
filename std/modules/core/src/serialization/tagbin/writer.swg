@@ -825,28 +825,28 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd writeS8(value: s8)
+    mtd writeS8(value: s8)->void
         where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS16(value: s16)
+    mtd writeS16(value: s16)->void
         where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS32(value: s32)
+    mtd writeS32(value: s32)->void
         where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS64(value: s64)
+    mtd writeS64(value: s64)->void
         where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeU8(value: u8)
+    mtd writeU8(value: u8)->void
         where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU16(value: u16)
+    mtd writeU16(value: u16)->void
         where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU32(value: u32)
+    mtd writeU32(value: u32)->void
         where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU64(value: u64)
+    mtd writeU64(value: u64)->void
         where ends .bytes => .writeUnsigned(value)
 
     #[Swag.NoDoc]

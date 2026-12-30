@@ -1186,3 +1186,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: give the refusal the location of the expression, then repeat the batch until it fails again.
 - Done when: the cause is fixed, or the message names the expression that it refuses.
 - Related: std.compiler.121
+
+### std.compiler.138 — Keep a strict receiver usable after a call that ends an array of tagged unions
+
+- Tags: #bug #compiler #safety
+- Evidence: a strict caller gets `'p' shows storage that 'finish' ended` on the second `p.finish()`. The other file is not
+  strict and has `union ZOp(ZK) { case .A: a: struct{ p: string } case .B: b: struct{ x: u32 } }`,
+  `struct ZCmd { op: ZOp }`, `struct ZP { cmds: Array!{ZCmd} }`, `mtd finish() where ends .cmds` and
+  `func zmk(r: *f64)->ZP where result from r where never writes`. The caller has `var cpu: f64`,
+  `var p = zmk(ref cpu)` and two calls of `p.finish()`. With a plain `struct ZCmd { p: string }` both calls pass.
+- Evidence: `Pixel.Painter.create(renderer)` meets this case, since a painter records an array of `Command`, a tagged
+  union with views. It keeps many pixel tests that paint through a renderer out of `Swag.StrictSafety`.
+- Next: reduce it under tests/strict, then find why the union makes the receiver show what `ends .cmds` ends.
+- Done when: the second call is accepted and a view that the receiver does hold into `.cmds` is still refused.

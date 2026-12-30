@@ -913,8 +913,9 @@ impl ExplorerPreview
         }
     }
 
-    // Decode remote bytes in the same background task as local previews.
-    private mtd renderOnlineImage(bytes: [..] const u8)->Image fail
+    // Decode remote bytes in the same background task as local previews. The bytes are a poster or a
+    // cover, so their own picture reader draws them, never the one of the film or of the song.
+    mtd renderOnlineImage(bytes: [..] const u8)->Image fail
     {
         var extension = ".jpg"
         if bytes.count >= 8 and
@@ -948,7 +949,7 @@ impl ExplorerPreview
         ownsTemporary = true
         discard try output.writeAll(bytes)
         output.close()
-        return try .service.render(file, .readerKey)
+        return try .service.render(file)
     }
 
     mtd opDrop()

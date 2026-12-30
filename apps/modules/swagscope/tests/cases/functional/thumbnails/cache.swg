@@ -166,6 +166,21 @@ using Core, Pixel, Gui
     Swag.require(preview.needsOnline)
 }
 
+// A poster or a cover is a picture, whatever reader the file it illustrates uses.
+#test
+{
+    var image = Image.create(24, 36, .RGB8)
+    image.fill(Color.fromRgb(0, 0, 255))
+    let bytes = expect Png.encodeToBytes(image)
+    for readerKey in ["video", "sound"]
+    {
+        var preview: ExplorerPreview
+        preview.readerKey = readerKey
+        let drawn = expect preview.renderOnlineImage(bytes.toSlice())
+        Swag.require(drawn.width == 24 and drawn.height == 36)
+    }
+}
+
 // A cached preview survives a fresh operation without initializing its renderer.
 #test
 {

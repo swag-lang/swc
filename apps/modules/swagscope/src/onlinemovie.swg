@@ -117,6 +117,11 @@ func movieTitleDistance(left, right: string)->u64
     return costs[right.count]
 }
 
+// Films of one title and one year are told apart only when one of them is far better known, such
+// as a feature beside a short of the same name: this many votes, and this many times the others'.
+const MovieKnownVotes = 100_u32
+const MovieVotesRatio = 10_u64
+
 // Keep short titles exact; longer titles can tolerate one or two mistyped characters.
 func movieTitleDistanceLimit(title: string)->u64
 {
@@ -769,7 +774,7 @@ impl MovieQuery
         let distanceLimit = movieTitleDistanceLimit(wantedText)
         var chosen        = Swag.U64.Max
         var bestDistance  = Swag.U64.Max
-        var ambiguous     = false
+        var rivalVotes    = 0_u64     // Most votes of another film matching as well as the chosen one.
         for ref film, index in search.results
         {
             let title    = normalizedMovieTitle(film.title.toString())
@@ -791,19 +796,32 @@ impl MovieQuery
             {
                 chosen       = index
                 bestDistance = distance
-                ambiguous    = false
+                rivalVotes   = 0
             }
-
-            if distance == bestDistance and
-               chosen != Swag.U64.Max and
-               chosen != index and
-               search.results[chosen].id != film.id
+            else if distance == bestDistance and search.results[chosen].id != film.id
             {
-                ambiguous = true
+                // A film nobody voted on still counts as one, so that two unknowns stay ambiguous.
+                var votes = cast(u64, film.voteCount)
+                if votes > search.results[chosen].voteCount
+                {
+                    votes  = search.results[chosen].voteCount
+                    chosen = index
+                }
+
+                rivalVotes = Math.max(rivalVotes, Math.max(votes, 1))
             }
         }
 
-        return ambiguous ? Swag.U64.Max : chosen
+        if rivalVotes
+        {
+            let votes = cast(u64, search.results[chosen].voteCount)
+            if votes < MovieKnownVotes or votes < rivalVotes * MovieVotesRatio
+            {
+                return Swag.U64.Max
+            }
+        }
+
+        return chosen
     }
 
     // Require one exact article title, optionally followed by a film disambiguator.

@@ -122,14 +122,15 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
     {
         var jar:  Http.CookieJar
         var client = Http.Client{cookies: ref jar}
-        var body: HttpBodyFixture
-        body.proceed = true
+        const Body = "done"
+        var storage: [Body.count] u8
+        var body = HttpBodyFixture{body: storage, proceed: true}
         let first = expect client.request(url,
                                           options: {maxRedirects: 2,
                                                     bodyHandler: ref receiveHttpBody,
                                                     bodyContext: ref body})
         Swag.require(first.response.status == 200 and first.redirects == 1)
-        Swag.require(body.body == "done")
+        Swag.require(body.text() == Body)
         Swag.require(first.url == Format.toString("http://127.0.0.1:%/dir/next%%20page#part", endpoint.port))
 
         let second = expect client.request(url)

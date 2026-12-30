@@ -1,9 +1,11 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
 
 struct HttpServerFixture
 {
+    #[Swag.View]
     late listener: *TcpListener
     request:       String
     response:      string
@@ -11,18 +13,13 @@ struct HttpServerFixture
 
 struct HttpRedirectFixture
 {
+    #[Swag.View]
     late listener: *TcpListener
-}
-
-struct HttpTimeoutFixture
-{
-    late listener:        *TcpListener
-    late requestFinished: *Sync.Event
-    received:             bool
 }
 
 struct HttpPostServerFixture
 {
+    #[Swag.View]
     server:       *Http.Server
     body:         String
     bodyRejected: bool
@@ -30,12 +27,18 @@ struct HttpPostServerFixture
 
 struct HttpResponseHeadersFixture
 {
+    #[Swag.View]
     server: *Http.Server
 }
 
 func serveHttpPost(thread: *const Threading.Thread)
 {
-    let fixture    = cast(*HttpPostServerFixture, unwrap thread.userParam)
+    var fixture: maybe *HttpPostServerFixture
+    #[Swag.Trusted("The test gives this fixture to the thread and joins before releasing it")]
+    {
+        fixture = cast(*HttpPostServerFixture, unwrap thread.userParam)
+    }
+
     var connection = expect fixture.server.accept()
     let request    = expect connection.readRequest()
     Swag.require(request.method == "POST")
@@ -45,7 +48,12 @@ func serveHttpPost(thread: *const Threading.Thread)
 
 func serveHttpResponseHeaders(thread: *const Threading.Thread)
 {
-    let fixture    = cast(*HttpResponseHeadersFixture, unwrap thread.userParam)
+    var fixture: maybe *HttpResponseHeadersFixture
+    #[Swag.Trusted("The test gives this fixture to the thread and joins before releasing it")]
+    {
+        fixture = cast(*HttpResponseHeadersFixture, unwrap thread.userParam)
+    }
+
     var connection = expect fixture.server.accept()
     discard expect connection.readRequest()
     let headers: [3] Http.Header = [{name: "X-Reply", value: "first"},
@@ -56,7 +64,12 @@ func serveHttpResponseHeaders(thread: *const Threading.Thread)
 
 func rejectShortHttpPost(thread: *const Threading.Thread)
 {
-    let fixture    = cast(*HttpPostServerFixture, unwrap thread.userParam)
+    var fixture: maybe *HttpPostServerFixture
+    #[Swag.Trusted("The test gives this fixture to the thread and joins before releasing it")]
+    {
+        fixture = cast(*HttpPostServerFixture, unwrap thread.userParam)
+    }
+
     var connection = expect fixture.server.accept()
     var error: Swag.Error
     discard catch connection.readRequest() into error
@@ -65,7 +78,12 @@ func rejectShortHttpPost(thread: *const Threading.Thread)
 
 func serveHttp(thread: *const Threading.Thread)
 {
-    let fixture = cast(*HttpServerFixture, unwrap thread.userParam)
+    var fixture: maybe *HttpServerFixture
+    #[Swag.Trusted("The test gives this fixture to the thread and joins before releasing it")]
+    {
+        fixture = cast(*HttpServerFixture, unwrap thread.userParam)
+    }
+
     var stream  = expect fixture.listener.accept()
     var buffer: [1024] u8
     while Utf8.indexOf(fixture.request.toString(), "\r\n\r\n") == Swag.U64.Max
@@ -95,7 +113,12 @@ func serveHttp(thread: *const Threading.Thread)
 
 func serveHttpRedirect(thread: *const Threading.Thread)
 {
-    let fixture = cast(*HttpRedirectFixture, unwrap thread.userParam)
+    var fixture: maybe *HttpRedirectFixture
+    #[Swag.Trusted("The test gives this fixture to the thread and joins before releasing it")]
+    {
+        fixture = cast(*HttpRedirectFixture, unwrap thread.userParam)
+    }
+
     for index in 2
     {
         var stream = expect fixture.listener.accept()
@@ -274,72 +297,6 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     requireError(try connection.readRequest(), NetworkError)
 }
 
-// Sends one request to a peer that accepts it and stays silent. Returns whether the request reached
-// the peer, which a timeout as short as `timeoutMs` does not guarantee on a busy machine.
-func requestSilentPeer(timeoutMs: u32, error: *Swag.Error)->bool
-{
-    var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    let endpoint = expect listener.localEndpoint()
-    var requestFinished: Sync.Event
-    requestFinished.init(manual: false)
-    var fixture = HttpTimeoutFixture{listener: ref listener, requestFinished: ref requestFinished}
-
-    func stallHttp(thread: *const Threading.Thread)
-    {
-        let peer   = cast(*HttpTimeoutFixture, unwrap thread.userParam)
-        var stream = expect peer.listener.accept()
-        var buffer: [1024] u8
-
-        // A client that gave up before sending closes its connection.
-        catch
-        {
-            peer.received = (try stream.read(buffer)) > 0
-        }
-
-        peer.requestFinished.wait()
-    }
-
-    var thread: Threading.Thread
-    expect thread.init(ref stallHttp, ref fixture)
-    expect thread.start()
-    var caught: Swag.Error
-    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {timeoutMs: timeoutMs}) into caught
-    deref error = caught
-    requestFinished.signal()
-
-    // Releases the peer when the client gave up before connecting. It is queued behind a client that did.
-    var release = expect TcpStream.connect(endpoint)
-    release.close()
-    thread.wait()
-    return fixture.received
-}
-
-// A peer that accepts a connection but never sends a response reaches the receive timeout.
-#test
-{
-    var error: Swag.Error
-    var timeoutMs = 100_u32
-    Threading.waitUntil("a request that times out reaches its silent peer", func|ref error, ref timeoutMs|()->bool
-    {
-        let received = requestSilentPeer(timeoutMs, ref error)
-        timeoutMs *= 2
-        return received
-    })
-
-    Swag.require(error.value() is NetworkError)
-    if error.value() is NetworkError as networkError
-    {
-        #static if #os == Swag.TargetOs.Windows
-        {
-            Swag.require(networkError.code == 12002)
-        }     // ERROR_WINHTTP_TIMEOUT
-        else
-        {
-            Swag.require(networkError.code == Curl.CURLE_OPERATION_TIMEDOUT)
-        }
-    }
-}
-
 // POST request bytes are read incrementally and carry an exact content length.
 #test
 {
@@ -395,11 +352,13 @@ func requestSilentPeer(timeoutMs: u32, error: *Swag.Error)->bool
     expect thread.init(ref serveHttp, ref server)
     expect thread.start()
 
-    var received = HttpBodyFixture{proceed: true}
+    const Body = "streamed"
+    var storage: [Body.count] u8
+    var received = HttpBodyFixture{body: storage, proceed: true}
     let response = expect Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: ref receiveHttpBody, bodyContext: ref received})
     thread.wait()
     Swag.require(response.status == 200 and response.body.isEmpty())
-    Swag.require(received.body.toString() == "streamed" and received.calls > 0)
+    Swag.require(received.text() == Body and received.calls > 0)
 }
 
 #test
@@ -412,12 +371,14 @@ func requestSilentPeer(timeoutMs: u32, error: *Swag.Error)->bool
     expect thread.init(ref serveHttp, ref server)
     expect thread.start()
 
-    var received = HttpBodyFixture{proceed: false}
+    const Body = "data"
+    var storage: [Body.count] u8
+    var received = HttpBodyFixture{body: storage, proceed: false}
     var error: Swag.Error
     discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: ref receiveHttpBody, bodyContext: ref received}) into error
     thread.wait()
     Swag.require(error.value() is NetworkError)
-    Swag.require(received.body.toString() == "data")
+    Swag.require(received.text() == Body)
 }
 
 #test

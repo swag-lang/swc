@@ -2,12 +2,13 @@
 
 using Core
 
-// Keeps in a register what a stack variable only carries from one place in memory to another.
+// Keeps a temporary stack variable in registers when the program only copies it as a whole or reads its leading integer.
 //
 // ```text
 // kept = a; a = b; b = kept     // the exchange of two structures: `kept` needs no memory
 // ```
 //
+// The copy can also supply a read of an integer at its start, when its first register holds the whole integer.
 // The function that copies such a variable can still write its fields when it goes in its caller, and a register that has all
 // of them would be in the way there. Call it after the optimizer, before [[Compiler.shareSlots]], and not when a debugger shows
 // the variables. At most `workers` threads take part, or one per processor when it is zero, and the result does not depend on
@@ -40,7 +41,7 @@ private struct CopyCarrier
 
 private impl CopyCarrier
 {
-    // Rewrites the copies of the slots that nothing else accesses, and tells whether there was one.
+    // Rewrites the copies and reads of the slots that can go in registers, and tells whether there was one.
     mtd run(function: *IrFunction)->bool
     {
         if not .findSlots(function)
@@ -76,9 +77,22 @@ private impl CopyCarrier
             .expand(function)
         }
 
-        for ref inst in function.code where inst.op == .SlotAddress and .values[inst.a] != NoValue
+        for ref inst in function.code
         {
-            deref inst = IrInst{op: .Nop, dst: NoValue}
+            if inst.op == .SlotAddress and .values[inst.a] != NoValue
+            {
+                deref inst = IrInst{op: .Nop, dst: NoValue}
+            }
+            else if inst.op == .Load
+            {
+                // A leading integer occupies the low bits of the first word.
+                let from = .valueOf(inst.a)
+                if from != NoValue
+                {
+                    inst.op = function.values[from] == inst.type ? .Copy : .Truncate
+                    inst.a  = from
+                }
+            }
         }
 
         for ref slot, i in function.slots where .values[i] != NoValue
@@ -100,7 +114,7 @@ private impl CopyCarrier
                IrInst{op: .Copy, type: type, dst: target, a: source, position: inst.position}
     }
 
-    // Only whole copies remain, so both sides use the same pieces, in the same order.
+    // Each copy covers a whole slot, so both sides use the same pieces, in the same order.
     mtd expand(function: *IrFunction)
     {
         .code.clear()
@@ -171,7 +185,8 @@ private impl CopyCarrier
             }
         }
 
-        // A slot stays when anything does something else with it.
+        // Keep a slot for partial writes, escaping addresses, or reads that
+        // cannot use the low bits of the first integer register.
         var isKept: Array!{bool}
         isKept.resize(function.slots.count)
         for ref slot, i in function.slots
@@ -192,7 +207,13 @@ private impl CopyCarrier
                 let slot = .slotOf[deref operand]
                 if slot != NoValue
                 {
-                    isKept[slot] = isKept[slot] or inst.op != .MemCopy or inst.imm != function.slots[slot].size
+                    let size   = function.slots[slot].size
+                    let prefix = inst.op == .Load and
+                                 inst.imm == 0 and
+                                 isInteger(inst.type) and
+                                 size < 16 and
+                                 sizeOf(inst.type) <= size
+                    isKept[slot] = isKept[slot] or not prefix and (inst.op != .MemCopy or inst.imm != size)
                 }
             }
         }

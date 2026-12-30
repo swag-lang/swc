@@ -283,9 +283,18 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
         b.begin(next)
     }
 
+    var sum = b.integer(.I64, 0)
+    if access >= 5
+    {
+        // A read at the start of the carried word can use its low bits.
+        // Another offset still needs the original storage.
+        let type = access == 5 ? IrType.I8 : .I32
+        let key  = b.op(.Load, type, kept, imm: access == 7 ? 1 : 0)
+        sum = b.op(.ExtendU, .I64, key)
+    }
+
     copy(first, second)
     copy(second, access == 3 ? b.op(.SlotAddress, .I64, slot) : kept)
-    var sum = b.integer(.I64, 0)
     for i in 4_u64
     {
         let part = b.op(.Sub, .I64, b.op(.Load, .I64, first, imm: i * 8), b.op(.Mul, .I64, b.op(.Load, .I64, second, imm: i * 8), b.integer(.I64, 3)))
@@ -300,7 +309,7 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
 {
     for size in [4_u32, 7, 8, 12, 16, 20, 24, 28, 32]
     {
-        for access in 5_u32
+        for access in 8_u32 where access != 7 or size > 4
         {
             var module: IrModule
             addExchange(ref module, size, access)
@@ -308,7 +317,8 @@ private func addExchange(module: *IrModule, size: u32, access: u32)
             var source = module
             carryCopies(ref module, 1)
             Swag.require(verifyModule(ref module).isValid())
-            let isCarried = size % 4 == 0 and (access == 0 or access >= 3)
+            let prefix    = (access == 5 or access == 6) and size < 16
+            let isCarried = size % 4 == 0 and (access == 0 or access == 3 or access == 4 or prefix)
             let bytes     = access == 4 ? 2 * size : size
             Swag.require(countSlotBytes(ref module) == 64 + (isCarried ? 0_u64 : bytes), Format.toString("size % access %", size, access).toString())
             for value in [0_u64, 1, 0x1234_5678_9ABC_DEF0]

@@ -900,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 165 | 28 of 170 |
+  | `gpu` | 72 of 166 | 28 of 170 |
   | `video` | 101 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 516 of 559 | 356 of 402 |
@@ -941,6 +941,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Their contracts describe retained stores, the loader and observer, waits and storage ended
   by replacing a startup report or closing the device. The concrete heap lookup borrows from
   its own table. The original slot cases still exercise `IDevice.createHeap` on both targets.
+- Evidence: the Vulkan flight log copies submission labels into a bounded local buffer before
+  replacing the entry text. It keeps the ring's capacity and truncation rules. Linux tests
+  exercise wrap, truncation and the mocked loss report. The stack copy adds work per Vulkan
+  queue submission. The native archive and loss-report locking remain in `deviceloss.swg`.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the

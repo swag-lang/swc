@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 func makeWebpUiCompressionFixture()->Image
@@ -604,8 +605,8 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
         [{1, 1, 100, 0x00, 7}, {17, 33, 80, 0x32, 10}, {65, 49, 0, 0xFE, 17}, {521, 65, 80, 0x32, 91}]
     for sample in Cases
     {
-        let image = Image.create(sample.width, sample.height, .Gray8)
-        Memory.clear(image.pixels.storage(), image.byteCount)
+        var image = Image.create(sample.width, sample.height, .Gray8)
+        Slice.clear(image.pixels.toSlice()[0 until image.byteCount])
         let options   = Webp.EncodeOptions{compression: .Lossy, quality: sample.quality}
         let packet    = expect image.encodeToBytes("control.webp", options)
         let container = expect Webp.parseContainer(packet.toSlice())

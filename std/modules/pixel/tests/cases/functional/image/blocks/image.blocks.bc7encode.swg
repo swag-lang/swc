@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -7,7 +8,7 @@ using Swag, Core
 func gradientImage(width, height: s32)->Image
 {
     var result = Image.create(width, height, .RGBA8)
-    let texels = result.pixels.storage()
+    let texels = result.pixels.toSlice()
     for y in height
     {
         for x in width
@@ -57,14 +58,14 @@ func blockMode(blocks: [..] const u8, block: u64)->u32
 func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 {
     var result = Image.create(width, height, .RGBA8)
-    let texels = result.pixels.storage()
+    let texels = result.pixels.toSlice()
     for y in height
     {
         for x in width
         {
             var rgba: [4] u8
             texel(x, y, ref rgba)
-            Memory.copy(texels + cast(u64, (height - 1 - y) * width + x) * 4, rgba.buffer, 4)
+            Slice.copy(texels[cast(u64, (height - 1 - y) * width + x) * 4 until cast(u64, (height - 1 - y) * width + x) * 4 + 4], rgba[0 until 4])
         }
     }
 
@@ -132,7 +133,7 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 #test
 {
     var image = Image.create(8, 4, .RGBA8)
-    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    Slice.fill(image.pixels.toSlice(), 255)
     image.pixels[7 * 4 + 3] = 0
     let encoded = expect CompressedTextureSource.encode(image, .BC7)
     let decoded = expect encoded.decode()
@@ -168,7 +169,7 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 #test
 {
     var image  = Image.create(8, 4, .RGB8)
-    let texels = image.pixels.storage()
+    let texels = image.pixels.toSlice()
     for index in 32
     {
         texels[index * 3]     = 13

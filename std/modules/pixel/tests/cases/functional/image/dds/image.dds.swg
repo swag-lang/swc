@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -181,7 +182,7 @@ func ddsRoundtrip(source: Image)->Image
         let modern = expect source.encodeToBytes("dx10.dds")
         var legacy: Array!{u8}
         legacy.add(modern.toSlice()[until 128])
-        cast([*] u32, legacy.storage() + 84)[0] = Codes[index]
+        Slice.storeAt(legacy.toSlice(), 84, cast(u32, Codes[index]))
         legacy.add(modern.toSlice()[148 to])
         let decoded = expect Image.decode("legacy.dds", legacy.toSlice())
         assertImage(decoded, 3, 2, format)
@@ -237,8 +238,8 @@ func ddsRoundtrip(source: Image)->Image
 {
     const Name = "bc7-eight-modes.dds"
     var texture = expect File.readAllBytes(getTestFixturePath(Name))
-    Swag.require(deref cast(*const u32, texture.storage() + 128) == 98)
-    deref cast(*u32, texture.storage() + 128) = 99
+    Swag.require(Slice.loadAt!{u32}(texture.toSlice(), 128) == 98)
+    Slice.storeAt(texture.toSlice(), 128, cast(u32, 99))
 
     var reader = expect ImageReader.decode(Name, texture.toSlice())
     let source = expect reader.readCompressedTexture(0)
@@ -470,28 +471,28 @@ func ddsRoundtrip(source: Image)->Image
     var rgba = Image.create(2, 2, .RGBA8)
     for i in rgba.byteCount
     {
-        rgba.pixels.storage()[i] = cast(u8, (i * 13))
+        rgba.pixels[i] = cast(u8, (i * 13))
     }
 
     let decoded = ddsRoundtrip(rgba)
     assertImage(decoded, 2, 2, .RGBA8)
-    Swag.require(Memory.compare(rgba.pixels.storage(), decoded.pixels.storage(), rgba.byteCount) == 0)
+    Swag.require(Slice.equals(rgba.pixels.toSlice(), decoded.pixels.toSlice()))
 
     var grayAlpha = Image.create(3, 2, .GrayAlpha8)
     for i in grayAlpha.byteCount
     {
-        grayAlpha.pixels.storage()[i] = cast(u8, (i * 17))
+        grayAlpha.pixels[i] = cast(u8, (i * 17))
     }
 
     let decodedGray = ddsRoundtrip(grayAlpha)
     assertImage(decodedGray, 3, 2, .GrayAlpha8)
-    Swag.require(Memory.compare(grayAlpha.pixels.storage(), decodedGray.pixels.storage(), grayAlpha.byteCount) == 0)
+    Swag.require(Slice.equals(grayAlpha.pixels.toSlice(), decodedGray.pixels.toSlice()))
 }
 
 #test
 {
     var deep    = Image.create(2, 2, .RGBA16)
-    let samples = cast([*] u16, deep.pixels.storage())
+    let samples = pixelValues!{u16}(deep.pixels.toSlice())
     for i in 16
     {
         samples[i] = cast(u16, (i * 4001))
@@ -499,10 +500,10 @@ func ddsRoundtrip(source: Image)->Image
 
     let decoded = ddsRoundtrip(deep)
     assertImage(decoded, 2, 2, .RGBA16)
-    Swag.require(Memory.compare(deep.pixels.storage(), decoded.pixels.storage(), deep.byteCount) == 0)
+    Swag.require(Slice.equals(deep.pixels.toSlice(), decoded.pixels.toSlice()))
 
     var hdr    = Image.create(2, 1, .RGBAF32)
-    let values = cast([*] f32, hdr.pixels.storage())
+    let values = pixelValues!{f32}(hdr.pixels.toSlice())
     values[0] = -0.25
     values[1] = 0.5
     values[2] = 4.0
@@ -513,7 +514,7 @@ func ddsRoundtrip(source: Image)->Image
     values[7] = 0.75
     let decodedHdr = ddsRoundtrip(hdr)
     assertImage(decodedHdr, 2, 1, .RGBAF32)
-    Swag.require(Memory.compare(hdr.pixels.storage(), decodedHdr.pixels.storage(), hdr.byteCount) == 0)
+    Swag.require(Slice.equals(hdr.pixels.toSlice(), decodedHdr.pixels.toSlice()))
 
     for format in [PixelFormat.Gray16, PixelFormat.GrayAlpha16, PixelFormat.GrayF16,
                    PixelFormat.GrayAlphaF16, PixelFormat.GrayF32, PixelFormat.GrayAlphaF32]
@@ -521,12 +522,12 @@ func ddsRoundtrip(source: Image)->Image
         var gray = Image.create(3, 2, format)
         for i in gray.byteCount
         {
-            gray.pixels.storage()[i] = cast(u8, ((i * 31 + 9) & 0xFF))
+            gray.pixels[i] = cast(u8, ((i * 31 + 9) & 0xFF))
         }
 
         let decodedGray = ddsRoundtrip(gray)
         assertImage(decodedGray, 3, 2, format)
-        Swag.require(Memory.compare(gray.pixels.storage(), decodedGray.pixels.storage(), gray.byteCount) == 0)
+        Swag.require(Slice.equals(gray.pixels.toSlice(), decodedGray.pixels.toSlice()))
     }
 }
 
@@ -622,7 +623,7 @@ func ddsRoundtrip(source: Image)->Image
     }
 
     let words: [2] u64 = [selectors | 255, selectors | 0xFF00]
-    let bytes = Swag.makeSlice(cast([*] const u8, ref words[0]), 16)
+    let bytes = Slice.asBytes(words)[0 until 16]
     var image = Image.create(4, 4, .RGBA8)
     for topDown in [true, false]
     {
@@ -673,7 +674,7 @@ func ddsRoundtrip(source: Image)->Image
         let expected = image.convertedTo(packed)
         let decoded  = ddsRoundtrip(image)
         assertImage(decoded, Width, Height, packed)
-        Swag.require(Memory.compare(decoded.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }
 
@@ -713,7 +714,7 @@ func ddsRoundtrip(source: Image)->Image
         }
     }
 
-    let packed = Swag.makeSlice(cast([*] const u8, blocks.storage()), blocks.count * 8)
+    let packed = Slice.asBytes(blocks.toSlice())
     var image  = Image.create(Width, Height, .RGBA8)
     for topDown in [true, false]
     {

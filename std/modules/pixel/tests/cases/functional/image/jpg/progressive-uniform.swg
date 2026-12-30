@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #[Swag.TestTag("stress")]
@@ -6,13 +7,13 @@ using Swag, Core
     const Width  = 769
     const Height = 687
     var image  = Image.create(Width, Height, .RGBA8)
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
     for i in Width * Height
     {
         let x     = i % Width
         let y     = i / Width
         let v     = x < 97 and y >= 16 and y < 32 ? cast(u8, (i & 255)) : (x < 389 ? 24_u8 : 231_u8)
-        let pixel = pixels + i * 4
+        let pixel = pixels[i * 4 until pixels.count]
         pixel[0] = v
         pixel[1] = 255 - v
         pixel[2] = v

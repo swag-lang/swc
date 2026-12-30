@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func sgiHeader(width, height, channels: u16, sampleBytes, storage: u8, tables = 0_u64)->Array!{u8}
 {
     var bytes: Array!{u8}
     bytes.resize(512 + tables)
-    let words = cast([*] u16, bytes.storage())
+    let words = pixelValues!{u16}(bytes.toSlice())
     words[0] = Math.nativeToBigEndian(474_u16)
     bytes[2] = storage
     bytes[3] = sampleBytes
@@ -17,7 +18,7 @@ private func sgiHeader(width, height, channels: u16, sampleBytes, storage: u8, t
 
 private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u8)
 {
-    let cells = cast([*] u32, file.storage() + 512)
+    let cells = pixelValues!{u32}(file.toSlice()[512 until file.count])
     cells[row] = Math.nativeToBigEndian(cast(u32, file.count))
     cells[row + rowCount] = Math.nativeToBigEndian(cast(u32, data.count))
     file.add(data)
@@ -36,7 +37,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
         let image = expect Image.decode(name, bytes.toSlice())
         const Expected: [12] u8 = [11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34]
         Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGB8)
-        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     }
 
     let probe = expect Image.decode("planes.sgi", bytes.toSlice(), DecodeOptions{decodePixels: false})
@@ -57,7 +58,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
     const Expected: [6] u8 = [11, 22, 33, 200, 200, 200]
     let image = expect Image.decode("reordered.bw", bytes.toSlice())
     Swag.require(image.width == 3 and image.height == 2 and image.pixelFormat == .Gray8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Sixteen-bit RGBA RLE preserves full values and uses samples, not bytes, as run counts.
@@ -75,7 +76,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
     let image = expect Image.decode("words.rgba", bytes.toSlice())
     const Expected: [8] u16 = [0x1234, 0x3456, 0x4567, 0x5678, 0x2345, 0x3456, 0x4567, 0xEFFE]
     Swag.require(image.width == 2 and image.height == 1 and image.pixelFormat == .RGBA16)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, 16) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice()[0 until 16], Slice.asBytes(Expected)[0 until 16]))
 }
 
 // Color interleaving agrees with scalar samples across a vector block and odd tail.
@@ -95,7 +96,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
 
     let image = expect Image.decode("wide.rgb", bytes.toSlice())
     Swag.require(image.pixelFormat == .RGB16 and image.width == Width)
-    let words = cast([*] const u16, image.pixels.storage())
+    let words = pixelValues!{u16}(image.pixels.toSlice())
     for x in Width
     {
         for channel in 3
@@ -121,7 +122,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
     file[522] = 1
     requireError(try Image.decode("no-terminator.sgi", file.toSlice()), InvalidFormatError)
 
-    let cells = cast([*] u32, file.storage() + 512)
+    let cells = pixelValues!{u32}(file.toSlice()[512 until file.count])
     cells[0] = Math.nativeToBigEndian(512_u32)
     requireError(try Image.decode("header-row.sgi", file.toSlice()), InvalidFormatError)
 }
@@ -170,7 +171,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
     var words = sgiHeader(2, 1, 1, 2, 1, 8)
     addSgiRow(ref words, 0, 1, [0_u8, 2, 0xA1, 0xB2])
     let decoded = expect Image.decode("words.sgi", words.toSlice())
-    let samples = cast([*] const u16, decoded.pixels.storage())
+    let samples = pixelValues!{u16}(decoded.pixels.toSlice())
     Swag.require(samples[0] == 0xA1B2 and samples[1] == 0xA1B2)
 
     var incomplete = sgiHeader(3, 1, 1, 1, 1, 8)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 const PackedFormats: [18] PixelFormat = [
@@ -59,7 +60,7 @@ const PackedFormats: [18] PixelFormat = [
 #test
 {
     var source = Image.create(2, 1, .RGBA8)
-    let pixels = source.pixels.storage()
+    let pixels = source.pixels.toSlice()
     pixels[0] = 12
     pixels[1] = 91
     pixels[2] = 203
@@ -133,9 +134,9 @@ const PackedFormats: [18] PixelFormat = [
     let premultiplied = straight.convertedAlphaTo(.Premultiplied)
     Swag.require(straight.alphaMode == .Straight)
     Swag.require(premultiplied.alphaMode == .Premultiplied)
-    Swag.require(Math.abs(cast(s32, premultiplied.pixels.storage()[0]) - 100) <= 1)
-    Swag.require(Math.abs(cast(s32, premultiplied.pixels.storage()[1]) - 50) <= 1)
-    Swag.require(Math.abs(cast(s32, premultiplied.pixels.storage()[2]) - 25) <= 1)
+    Swag.require(Math.abs(cast(s32, premultiplied.pixels[0]) - 100) <= 1)
+    Swag.require(Math.abs(cast(s32, premultiplied.pixels[1]) - 50) <= 1)
+    Swag.require(Math.abs(cast(s32, premultiplied.pixels[2]) - 25) <= 1)
     let logical = premultiplied.pixelColor(0, 0)
     Swag.require(Math.abs(cast(s32, logical.r) - 200) <= 1)
     Swag.require(Math.abs(cast(s32, logical.g) - 100) <= 1)
@@ -144,10 +145,10 @@ const PackedFormats: [18] PixelFormat = [
 
     let restored = premultiplied.convertedAlphaTo(.Straight)
     Swag.require(restored.alphaMode == .Straight)
-    Swag.require(Math.abs(cast(s32, restored.pixels.storage()[0]) - 200) <= 1)
-    Swag.require(Math.abs(cast(s32, restored.pixels.storage()[1]) - 100) <= 1)
-    Swag.require(Math.abs(cast(s32, restored.pixels.storage()[2]) - 50) <= 1)
-    Swag.require(restored.pixels.storage()[3] == 128)
+    Swag.require(Math.abs(cast(s32, restored.pixels[0]) - 200) <= 1)
+    Swag.require(Math.abs(cast(s32, restored.pixels[1]) - 100) <= 1)
+    Swag.require(Math.abs(cast(s32, restored.pixels[2]) - 50) <= 1)
+    Swag.require(restored.pixels[3] == 128)
 }
 
 // Packed 8-bit alpha conversion agrees with the scalar logical-color helpers for every sample.
@@ -156,12 +157,12 @@ const PackedFormats: [18] PixelFormat = [
     for format in [PixelFormat.RGBA8, .BGRA8]
     {
         var source = Image.create(256, 256, format, alphaMode: .Premultiplied)
-        let pixels = source.pixels.storage()
+        let pixels = source.pixels.toSlice()
         for alpha in 256
         {
             for sample in 256
             {
-                let pixel = pixels + (alpha * 256 + sample) * 4
+                let pixel = pixels[(alpha * 256 + sample) * 4 until pixels.count]
                 pixel[0] = cast(u8, sample)
                 pixel[1] = cast(u8, 255 - sample)
                 pixel[2] = cast #wrap(u8, sample * 73)
@@ -188,15 +189,15 @@ const PackedFormats: [18] PixelFormat = [
         var inPlace = source
         inPlace.convertAlphaTo(.Straight)
         Swag.require(inPlace.alphaMode == .Straight)
-        Swag.require(Memory.compare(copy.pixels.storage(), inPlace.pixels.storage(), copy.byteCount) == 0)
+        Swag.require(Slice.equals(copy.pixels.toSlice(), inPlace.pixels.toSlice()))
 
-        let converted = copy.pixels.storage()
+        let converted = copy.pixels.toSlice()
         for i in 256 * 256
         {
             var expected: [4] u8
-            let logical = readLogicalPixelValue(Swag.makeSlice(pixels + i * 4, 4), format, .Premultiplied)
+            let logical = readLogicalPixelValue(pixels[i * 4 until i * 4 + 4], format, .Premultiplied)
             writePixelValue(expected[0 to], format, logical)
-            Swag.require(Memory.compare(converted + i * 4, ref expected[0], 4) == 0)
+            Swag.require(Slice.equals(converted[i * 4 until i * 4 + 4], expected[0 until 4]))
         }
     }
 }
@@ -208,18 +209,18 @@ const PackedFormats: [18] PixelFormat = [
     var straight = Image.create(1, 1, .RGBA8, hiddenRgb)
     straight.convertAlphaTo(.Premultiplied)
     Swag.require(straight.alphaMode == .Premultiplied)
-    Swag.require(straight.pixels.storage()[0] == 0 and
-                 straight.pixels.storage()[1] == 0 and
-                 straight.pixels.storage()[2] == 0 and
-                 straight.pixels.storage()[3] == 0)
+    Swag.require(straight.pixels[0] == 0 and
+                 straight.pixels[1] == 0 and
+                 straight.pixels[2] == 0 and
+                 straight.pixels[3] == 0)
 
     var malformedPremultiplied = Image.create(1, 1, .RGBA8, hiddenRgb, alphaMode: .Premultiplied)
     malformedPremultiplied.convertAlphaTo(.Straight)
     Swag.require(malformedPremultiplied.alphaMode == .Straight)
-    Swag.require(malformedPremultiplied.pixels.storage()[0] == 0 and
-                 malformedPremultiplied.pixels.storage()[1] == 0 and
-                 malformedPremultiplied.pixels.storage()[2] == 0 and
-                 malformedPremultiplied.pixels.storage()[3] == 0)
+    Swag.require(malformedPremultiplied.pixels[0] == 0 and
+                 malformedPremultiplied.pixels[1] == 0 and
+                 malformedPremultiplied.pixels[2] == 0 and
+                 malformedPremultiplied.pixels[3] == 0)
     Swag.require(malformedPremultiplied.pixelColor(0, 0) == Color.fromArgb(0, 0, 0, 0))
 }
 
@@ -277,15 +278,15 @@ const PackedFormats: [18] PixelFormat = [
         var source = Image.create(4, 4, format)
         for i in source.byteCount
         {
-            source.pixels.storage()[i] = cast(u8, ((i * 29 + 7) & 0xFF))
+            source.pixels[i] = cast(u8, ((i * 29 + 7) & 0xFF))
         }
 
         let mirrored = source.mirrored().mirrored()
         let flipped  = source.flipped().flipped()
         let turned   = source.rotated(.Clockwise90).rotated(.Clockwise270)
-        Swag.require(Memory.compare(source.pixels.storage(), mirrored.pixels.storage(), source.byteCount) == 0)
-        Swag.require(Memory.compare(source.pixels.storage(), flipped.pixels.storage(), source.byteCount) == 0)
-        Swag.require(Memory.compare(source.pixels.storage(), turned.pixels.storage(), source.byteCount) == 0)
+        Swag.require(Slice.equals(source.pixels.toSlice(), mirrored.pixels.toSlice()))
+        Swag.require(Slice.equals(source.pixels.toSlice(), flipped.pixels.toSlice()))
+        Swag.require(Slice.equals(source.pixels.toSlice(), turned.pixels.toSlice()))
 
         let nearest = source.resized(7, 5, .Nearest)
         let smooth  = source.resized(3, 3, .Bilinear)
@@ -377,7 +378,7 @@ const PackedFormats: [18] PixelFormat = [
 #test
 {
     var image = Image.create(4097, 4097, .BGRA8, alphaMode: .Premultiplied)
-    let words = cast([*] u32, image.pixels.storage())
+    let words = pixelValues!{u32}(image.pixels.toSlice())
     let count = image.byteCount / 4
     var state = 0x7892B1FD_u32
     for index in count
@@ -387,10 +388,10 @@ const PackedFormats: [18] PixelFormat = [
     }
 
     var expected = image.pixels
-    PackedPixel.writeStraightAlpha8(Swag.makeSlice(expected.storage(), count * 4), Swag.makeSlice(expected.storage(), count * 4), false)
+    PackedPixel.writeStraightAlpha8(expected.toSlice()[0 until count * 4], expected.toSlice()[0 until count * 4], false)
     image.convertAlphaTo(.Straight)
     Swag.require(image.alphaMode == .Straight)
-    Swag.require(Memory.compare(image.pixels.storage(), expected.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), expected.toSlice()))
 }
 
 // An opaque alpha conversion preserves RGB, including a partial vector at the row end.
@@ -399,7 +400,7 @@ const PackedFormats: [18] PixelFormat = [
     for opaque in [true, false]
     {
         var image = Image.create(41, 25, .RGBA8, alphaMode: .Premultiplied)
-        let words = cast([*] u32, image.pixels.storage())
+        let words = pixelValues!{u32}(image.pixels.toSlice())
         let count = image.byteCount / 4
         for i in count
         {
@@ -433,7 +434,7 @@ const PackedFormats: [18] PixelFormat = [
             for opaque in [true, false]
             {
                 var image = Image.create(cast(s32, count), 1, format, alphaMode: .Premultiplied)
-                let words = cast([*] u32, image.pixels.storage())
+                let words = pixelValues!{u32}(image.pixels.toSlice())
                 for i in count
                 {
                     words[i] = 0xFF132F5C

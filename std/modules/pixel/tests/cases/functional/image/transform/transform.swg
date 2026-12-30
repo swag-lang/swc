@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func transformImage(pf: PixelFormat)->Image
@@ -126,7 +127,7 @@ func sameImage(a, b: Image)->bool
     for sourceFormat in [PixelFormat.RGB16, PixelFormat.RGBF16]
     {
         var source = Image.create(Width, Height, sourceFormat)
-        let input  = cast([*] u16, source.pixels.storage())
+        let input  = pixelValues!{u16}(source.pixels.toSlice())
         for i in 3 * Count
         {
             input[i] = cast #wrap(u16, i)
@@ -134,7 +135,7 @@ func sameImage(a, b: Image)->bool
 
         let half   = sourceFormat == .RGBF16
         let result = source.convertedTo(half ? .RGBAF16 : .RGBA16)
-        let output = cast([*] const u16, result.pixels.storage())
+        let output = pixelValues!{u16}(result.pixels.toSlice())
         for i in Count
         {
             for channel in 3
@@ -148,10 +149,10 @@ func sameImage(a, b: Image)->bool
     }
 
     const Words: [9] u32 = [0, 0x8000_0000, 0x7F80_0000, 0xFF80_0000, 0x7FC0_ABCD, 0xFFC0_EFAB, 1, 0x4000_0000, 0xBF80_0000]
-    let bytes  = Swag.makeSlice(cast([*] const u8, ref Words[0]), #sizeof(Words))
+    let bytes  = Slice.asBytes(Words)
     let source = Image.create(3, 1, .RGBF32, bytes)
     let result = source.convertedTo(.RGBAF32)
-    let output = cast([*] const u32, result.pixels.storage())
+    let output = pixelValues!{u32}(result.pixels.toSlice())
     for i in 3
     {
         for channel in 3

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -18,7 +19,7 @@ func topDownDds(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{
     header[27] = 0x1000
 
     var result: #returntype
-    result.add(Swag.makeSlice(cast([*] const u8, header.buffer), 128))
+    result.add(Slice.asBytes(header)[0 until 128])
     result.add(blocks)
     return result
 }
@@ -81,7 +82,7 @@ func topDownDds(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{
         let dx10:  [5] u32 = [95 + variant, 3, 0, 1, 0]
         var bytes: Array!{u8}
         bytes.add(file.toSlice()[until 128])
-        bytes.add(Swag.makeSlice(cast([*] const u8, dx10.buffer), 20))
+        bytes.add(Slice.asBytes(dx10)[0 until 20])
         bytes.add(blocks.toSlice())
 
         var reader = expect ImageReader.decode("hdr.dds", bytes.toSlice())

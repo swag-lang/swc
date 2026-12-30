@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -7,7 +8,7 @@ using Swag, Core
     const Expected: [8] u8  = [91, 39, 80, 255, 224, 39, 80, 255]
     let decoded = expect Image.decode("unsorted-simple.webp", Data)
     Swag.require(decoded.width == 2 and decoded.height == 1 and decoded.pixelFormat == .RGBA8)
-    Swag.require(Memory.compare(decoded.pixels.storage(), ref Expected[0], Expected.count) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice()[0 until Expected.count], Expected))
 }
 
 #test
@@ -17,7 +18,7 @@ using Swag, Core
     for size in [3, 33]
     {
         var image  = Image.create(size, size, .RGBA8)
-        let pixels = cast([*] u32, image.pixels.storage())
+        let pixels = pixelValues!{u32}(image.pixels.toSlice())
         for index in size * size
         {
             pixels[index] = 0x79E02759
@@ -28,6 +29,6 @@ using Swag, Core
         let decoded = expect Image.decode("descending-simple.webp", encoded.toSlice())
         Swag.require(decoded.width == size and decoded.height == size and decoded.pixelFormat == .RGBA8)
         Swag.require(decoded.byteCount == image.byteCount)
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
     }
 }

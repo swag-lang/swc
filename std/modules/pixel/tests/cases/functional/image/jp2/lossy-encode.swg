@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -27,7 +28,7 @@ using Core, Core.Errors
 #test
 {
     var image  = Image.create(29, 1, .Gray16)
-    let pixels = cast([*] u16, image.pixels.storage())
+    let pixels = pixelValues!{u16}(image.pixels.toSlice())
     for i in 29
     {
         pixels[i] = cast(u16, 2000 * i)
@@ -36,7 +37,7 @@ using Core, Core.Errors
     let encoded = expect image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 100})
     let actual  = expect Image.decode("scan.jp2", encoded.toSlice())
     Swag.require(actual.width == 29 and actual.height == 1 and actual.pixelFormat == .Gray16)
-    let sample = cast([*] const u16, actual.pixels.storage())
+    let sample = pixelValues!{u16}(actual.pixels.toSlice())
     for i in 29
     {
         Swag.require(Math.abs(cast(s32, pixels[i]) - sample[i]) <= 32)
@@ -71,8 +72,8 @@ private func checkLossyAlpha!{T}(alpha, color: PixelFormat)
     var source   = Image.create(Width, Height, alpha)
     var opaque   = Image.create(Width, Height, color)
     let mask     = #sizeof(T) == 1 ? 255_u64 : 65535_u64
-    let input    = cast([*] T, source.pixels.storage())
-    let rgb      = cast([*] T, opaque.pixels.storage())
+    let input    = pixelValues!{T}(source.pixels.toSlice())
+    let rgb      = pixelValues!{T}(opaque.pixels.toSlice())
     for i in cast(u64, Width * Height)
     {
         for c in channels
@@ -92,8 +93,8 @@ private func checkLossyAlpha!{T}(alpha, color: PixelFormat)
     let encoded = expect opaque.encodeToBytes("opaque.jp2", options)
     let colors  = expect Image.decode("opaque.jp2", encoded.toSlice())
     Swag.require(actual.width == Width and actual.height == Height and actual.pixelFormat == alpha)
-    let samples = cast([*] const T, actual.pixels.storage())
-    let lossy   = cast([*] const T, colors.pixels.storage())
+    let samples = pixelValues!{T}(actual.pixels.toSlice())
+    let lossy   = pixelValues!{T}(colors.pixels.toSlice())
     for i in cast(u64, Width * Height)
     {
         for c in channels - 1

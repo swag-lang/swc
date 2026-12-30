@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -47,7 +48,7 @@ func assertSamePixels(first, second: Image)
 {
     Swag.require(first.width == second.width and first.height == second.height)
     Swag.require(first.pixels.count == second.pixels.count)
-    Swag.require(Memory.compare(first.pixels.storage(), second.pixels.storage(), first.pixels.count) == 0)
+    Swag.require(Slice.equals(first.pixels.toSlice(), second.pixels.toSlice()))
 }
 
 // Cache hits preserve every output byte; one changed source byte and a different kernel

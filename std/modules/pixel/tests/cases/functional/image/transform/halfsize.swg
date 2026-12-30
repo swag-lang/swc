@@ -1,27 +1,28 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func referenceHalfSize(source: *const Image)->Image
 {
     var result: #returntype = Image.create(source.width / 2, source.height / 2, source.pixelFormat, alphaMode: source.alphaMode)
-    let sourceRow0 = source.pixels.storage()
+    let sourceRow0 = source.pixels.toSlice()
     for y in result.height
     {
-        let row0      = sourceRow0 + cast(u64, y * 2) * cast(u64, source.rowStride)
-        let row1      = row0 + source.rowStride
-        let targetRow = result.pixels.storage() + cast(u64, y) * cast(u64, result.rowStride)
+        let row0      = sourceRow0[cast(u64, y * 2) * cast(u64, source.rowStride) until sourceRow0.count]
+        let row1      = row0[source.rowStride until row0.count]
+        let targetRow = result.pixels.toSlice()[cast(u64, y) * cast(u64, result.rowStride) until result.pixels.count]
         for x in result.width
         {
             let x0      = cast(u64, x * 2) * source.bytesPerPixel
-            let p0      = readPixelValue(Swag.makeSlice(row0 + x0, source.bytesPerPixel), source.pixelFormat)
-            let p1      = readPixelValue(Swag.makeSlice(row0 + x0 + source.bytesPerPixel, source.bytesPerPixel), source.pixelFormat)
-            let p2      = readPixelValue(Swag.makeSlice(row1 + x0, source.bytesPerPixel), source.pixelFormat)
-            let p3      = readPixelValue(Swag.makeSlice(row1 + x0 + source.bytesPerPixel, source.bytesPerPixel), source.pixelFormat)
+            let p0      = readPixelValue(row0[x0 until x0 + source.bytesPerPixel], source.pixelFormat)
+            let p1      = readPixelValue(row0[x0 + source.bytesPerPixel until x0 + source.bytesPerPixel + source.bytesPerPixel], source.pixelFormat)
+            let p2      = readPixelValue(row1[x0 until x0 + source.bytesPerPixel], source.pixelFormat)
+            let p3      = readPixelValue(row1[x0 + source.bytesPerPixel until x0 + source.bytesPerPixel + source.bytesPerPixel], source.pixelFormat)
             let average = PixelValue{
                 (p0.r + p1.r + p2.r + p3.r) * 0.25,
                 (p0.g + p1.g + p2.g + p3.g) * 0.25,
                 (p0.b + p1.b + p2.b + p3.b) * 0.25,
                 (p0.a + p1.a + p2.a + p3.a) * 0.25}
-            writePixelValue(Swag.makeSlice(targetRow + cast(u64, x) * result.bytesPerPixel, result.bytesPerPixel), result.pixelFormat, average)
+            writePixelValue(targetRow[cast(u64, x) * result.bytesPerPixel until cast(u64, x) * result.bytesPerPixel + result.bytesPerPixel], result.pixelFormat, average)
         }
     }
 
@@ -55,7 +56,7 @@ private func referenceHalfSize(source: *const Image)->Image
         let width   = size[0]
         let height  = size[1]
         var source  = Image.create(width, height, .RGBAF32, alphaMode: .Premultiplied)
-        let samples = cast([*] f32, source.pixels.storage())
+        let samples = pixelValues!{f32}(source.pixels.toSlice())
         for index in (source.byteCount / 4)
         {
             samples[index] = cast(f32, ((index * 37 + cast(u64, width) * 11 + cast(u64, height) * 13) % 251)) / 250.0
@@ -64,7 +65,7 @@ private func referenceHalfSize(source: *const Image)->Image
         let expected = referenceHalfSize(ref source)
         let actual   = source.halved()
         Swag.require(actual.alphaMode == .Premultiplied)
-        Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+        Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }
 
@@ -96,7 +97,7 @@ private func referenceHalfSize(source: *const Image)->Image
                 var src = Image.create(width, height, format)
                 for i in src.byteCount
                 {
-                    src.pixels.storage()[i] = cast(u8, ((i * 37 + cast(u64, width) * 11 + cast(u64, height) * 13) & 255))
+                    src.pixels[i] = cast(u8, ((i * 37 + cast(u64, width) * 11 + cast(u64, height) * 13) & 255))
                 }
 
                 if format.hasAlpha()
@@ -104,10 +105,10 @@ private func referenceHalfSize(source: *const Image)->Image
                     src.convertAlphaTo(.Premultiplied)
                 }
 
-                let pixels = src.pixels.storage()
+                let pixels = src.pixels.toSlice()
                 let result = src.halved()
                 Swag.require(result.width == width / 2 and result.height == height / 2)
-                let out          = result.pixels.storage()
+                let out          = result.pixels.toSlice()
                 let bytes        = cast(u64, src.bytesPerPixel)
                 let sourceStride = cast(u64, src.rowStride)
                 let targetStride = cast(u64, result.rowStride)
@@ -144,7 +145,7 @@ private func referenceHalfSize(source: *const Image)->Image
             var rgba   = Image.create(width, height, .RGBA8)
             for pixelIndex in cast(u64, (width * height))
             {
-                let pixel = rgba.pixels.storage() + pixelIndex * 4
+                let pixel = rgba.pixels.toSlice()[pixelIndex * 4 until rgba.pixels.count]
                 pixel[0] = cast(u8, ((pixelIndex * 37 + 11) & 255))
                 pixel[1] = cast(u8, ((pixelIndex * 19 + 53) & 255))
                 pixel[2] = cast(u8, ((pixelIndex * 13 + 97) & 255))

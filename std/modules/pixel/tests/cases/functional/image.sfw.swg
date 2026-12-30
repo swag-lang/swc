@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -128,7 +129,7 @@ func buildSfw(jpeg: [..] const u8, omitHuffman: bool)->Array!{u8}
     var edge: [16] u8
     var sfw:  Array!{u8}
     sfw.add(Header)
-    sfw.add(Swag.makeSlice(cast([*] const u8, imageBlock.buffer), #sizeof(#typeof(imageBlock))))
+    sfw.add(Slice.asBytes(imageBlock)[0 until #sizeof(#typeof(imageBlock))])
 
     // Unrelated data that looks like a JPEG does not override the indexed primary image.
     sfw.add([0xFF_u8, 0xC8, 0xFF, 0xD0, 0, 1, 0, 0])

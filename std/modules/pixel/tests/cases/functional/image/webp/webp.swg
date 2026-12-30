@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Short opaque literals use the packed prefix table and longer ones retain both tree codes.
@@ -425,6 +426,7 @@ func assertWebpPixelFromTop(image: Image, x, y, r, g, b, a: u8)
 }
 
 func checkWebpAgainstPng(fileName, goldenName: string, width, height: s32)
+    where waits
 {
     let decoded = expect Image.load(getTestFixturePath(fileName))
     Swag.require(decoded.isValid())
@@ -450,6 +452,7 @@ func checkWebpAgainstPng(fileName, goldenName: string, width, height: s32)
 }
 
 func checkLossyWebp(fileName, goldenName: string, width, height: s32, withAlpha: bool)
+    where waits
 {
     let decoded = expect Image.load(getTestFixturePath(fileName))
     Swag.require(decoded.isValid())
@@ -487,6 +490,7 @@ func checkLossyWebp(fileName, goldenName: string, width, height: s32, withAlpha:
 }
 
 func assertEncodedWebpRoundtrip(source: Image)
+    where waits
 {
     let buffer = expect source.encode("memory.webp")
     let bytes  = nnBytes(buffer.toSlice())
@@ -660,7 +664,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 #test
 {
     var image = Image.create(1, 1, .Gray16)
-    cast([*] u16, image.pixels.storage())[0] = 0x1234
+    pixelValues!{u16}(image.pixels.toSlice())[0] = 0x1234
     requireError(try image.encodeToBytes("unsupported.webp"))
 }
 
@@ -683,7 +687,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 {
     var source = Image.create(5257, 1, .RGBA8)
     source.fill(Color.fromArgb(37_u8, 19_u8, 73_u8, 211_u8))
-    let pixels = cast([*] u32, source.pixels.storage())
+    let pixels = pixelValues!{u32}(source.pixels.toSlice())
 
     // The distinct prefix exercises the direct-color run encoder.
     for i in 257
@@ -705,7 +709,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     for colors in [2_u32, 4, 16]
     {
         var image  = Image.create(Width, Height, .RGBA8)
-        let pixels = cast([*] u32, image.pixels.storage())
+        let pixels = pixelValues!{u32}(image.pixels.toSlice())
         for y in Height
         {
             for x in Width
@@ -740,7 +744,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     for colorCount in [256_u32, 257]
     {
         var image  = Image.create(Width, Height, .RGBA8)
-        let pixels = cast([*] u32, image.pixels.storage())
+        let pixels = pixelValues!{u32}(image.pixels.toSlice())
         for i in Width * Height
         {
             let color = cast(u32, i) % colorCount
@@ -778,7 +782,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         0xBC, 0x01]
     let image = expect Image.decode("grouped-palette.webp", Fixture)
     Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
-    let pixels = cast([*] const u32, image.pixels.storage())
+    let pixels = pixelValues!{u32}(image.pixels.toSlice())
     for y in 3
     {
         let color = cast(u32, (5 - 2 * y)) * 0x010101
@@ -796,7 +800,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     const Width  = 517
     const Height = 129
     var image  = Image.create(Width, Height, .RGBA8)
-    let pixels = cast([*] u32, image.pixels.storage())
+    let pixels = pixelValues!{u32}(image.pixels.toSlice())
     for y in Height
     {
         for x in Width
@@ -830,7 +834,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     const Width  = 521
     const Height = 131
     var image  = Image.create(Width, Height, .RGBA8)
-    let pixels = cast([*] u32, image.pixels.storage())
+    let pixels = pixelValues!{u32}(image.pixels.toSlice())
     for y in Height
     {
         for x in Width
@@ -861,7 +865,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     const Width  = 517
     const Height = 129
     var image  = Image.create(Width, Height, .RGBA8)
-    let pixels = cast([*] u32, image.pixels.storage())
+    let pixels = pixelValues!{u32}(image.pixels.toSlice())
     for y in Height
     {
         for x in Width
@@ -891,7 +895,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     for alphaCount in [1, 2, 3]
     {
         var image = Image.create(Width, Height, .RGBA8)
-        let data  = cast([*] u32, image.pixels.storage())
+        let data  = pixelValues!{u32}(image.pixels.toSlice())
         for y in Height
         {
             for x in Width
@@ -990,13 +994,13 @@ func assertEncodedWebpRoundtrip(source: Image)
         'R', 'I', 'F', 'F', 4, 0, 0, 0, 'N', 'O', 'P', 'E']
     var decoded:     Image
     var err5Outcome: Swag.Error
-    catch { decoded = try Image.decode("bad.webp", Swag.makeSlice(ref bad[0], bad.count), {}) } into err5Outcome
+    catch { decoded = try Image.decode("bad.webp", bad[0 until bad.count], {}) } into err5Outcome
     let err5 = err5Outcome.value()
     Swag.require(err5 != null)
 
     let bytes = expect File.readAllBytes(getTestFixturePath("gopher-doc.lossless.webp"))
     var err7Outcome: Swag.Error
-    catch { decoded = try Image.decode("truncated.webp", Swag.makeSlice(bytes.buffer, 32), {}) } into err7Outcome
+    catch { decoded = try Image.decode("truncated.webp", bytes[0 until 32], {}) } into err7Outcome
     let err7 = err7Outcome.value()
     Swag.require(err7 != null)
 }
@@ -1121,7 +1125,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         'R', 'I', 'F', 'F', 22, 0, 0, 0, 'W', 'E', 'B', 'P',
         'V', 'P', '8', 'X', 10, 0, 0, 0,
         2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    requireError(try Image.decode("animated.webp", Swag.makeSlice(ref animated[0], animated.count), {}))
+    requireError(try Image.decode("animated.webp", animated[0 until animated.count], {}))
 }
 
 // Equivalent byte trees may ignore the tile map. Different constant alpha values still use it.
@@ -1157,7 +1161,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         let data  = mode ? cast([..] const u8, DistinctAlpha) : cast([..] const u8, UniformRgba)
         let image = expect Image.decode("grouped-bytes.webp", data)
         Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
-        let pixels = cast([*] const u32, image.pixels.storage())
+        let pixels = pixelValues!{u32}(image.pixels.toSlice())
         for row in 3
         {
             let y = 2 - row
@@ -1184,7 +1188,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     const Width  = 263
     const Height = 257
     var original = Image.create(Width, Height, .RGBA8)
-    let pixels   = cast([*] u32, original.pixels.storage())
+    let pixels   = pixelValues!{u32}(original.pixels.toSlice())
     var state    = 0x11223344_u32
     for index in Width * Height
     {
@@ -1219,7 +1223,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     const Height = 513
     let settings = Webp.EncodeOptions{compactLossless: true}
     var image    = Image.create(Width, Height, .RGBA8)
-    let pixels   = cast([*] u32, image.pixels.storage())
+    let pixels   = pixelValues!{u32}(image.pixels.toSlice())
     var state    = 0xABA42E2D_u32
     for i in Width * Height
     {
@@ -1235,7 +1239,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         let compact = expect source.encodeToBytes("compact.webp", settings)
         if layout == .RGBA8
         {
-            Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
+            Swag.require(compact.count == regular.count and Slice.equals(compact.toSlice(), regular.toSlice()))
         }
         else
         {
@@ -1245,12 +1249,12 @@ func assertEncodedWebpRoundtrip(source: Image)
         let decoded = expect Image.decode("compact.webp", compact.toSlice())
         Swag.require(decoded.width == Width and decoded.height == Height)
         Swag.require(decoded.pixels.count == image.pixels.count)
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.pixels.count) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
     }
 
-    let solid = Image.create(Width, Height, .RGB8)
-    Memory.clear(solid.pixels.storage(), solid.pixels.count)
+    var solid = Image.create(Width, Height, .RGB8)
+    Slice.clear(solid.pixels.toSlice())
     let regular = expect solid.encodeToBytes("solid.webp")
     let compact = expect solid.encodeToBytes("solid.webp", settings)
-    Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
+    Swag.require(compact.count == regular.count and Slice.equals(compact.toSlice(), regular.toSlice()))
 }

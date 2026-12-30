@@ -2,54 +2,46 @@
 
 using Core
 
-// A normal Release test runs the assertion. The delivered program and its native delivery test erase it.
+// A false invariant stops a normal Release test and a guarded delivery. An unguarded delivery continues.
 #test
 {
     var work: DriverWorkspace
-    work.add("effects.swg", """
-        var initialized = false
-
-        func initialize()->bool
+    work.add("invariant.swg", """
+        func verifyProgram()
         {
-            initialized = true
-            return true
-        }
-
-        func prepare()
-        {
-            Swag.assert(initialize())
+            Swag.assert(false, "delivery invariant failed")
         }
 
         #main
         {
-            prepare()
-            Swag.print(initialized ? "ready\\n" : "uninitialized\\n")
+            verifyProgram()
+            Swag.print("continued\\n")
         }
 
         #test
         {
-            prepare()
-            Swag.require(initialized, "initialization was elided")
+            verifyProgram()
+            Swag.print("continued\\n")
         }
 
         """)
-    work.require("run -f effects.swg -bc release --engine native -s", "uninitialized\nexit 0\n")
-    let normal = work.run("test -f effects.swg -bc release --no-test-jit")
-    Swag.require(Utf8.contains(normal, "test ok: 1 passed") and Utf8.endsWith(normal, "exit 0\n"), normal)
+    work.require("run -f invariant.swg -bc release --engine native -s", "continued\nexit 0\n")
+    let normal = work.run("test -f invariant.swg -bc release --no-test-jit")
+    Swag.require(Utf8.contains(normal, "delivery invariant failed") and Utf8.endsWith(normal, "exit 5\n"), normal)
 
-    let release = work.run("test -f effects.swg -bc release --delivery --test-file effects.swg")
+    let release = work.run("test -f invariant.swg -bc release --delivery --test-file invariant.swg")
     Swag.require(Utf8.contains(release, "optimization=O2, safety=0x0000, assertions=off") and
-                 Utf8.contains(release, "initialization was elided") and
-                 Utf8.endsWith(release, "exit 5\n"),
+                 Utf8.contains(release, "continued") and
+                 Utf8.endsWith(release, "exit 0\n"),
                  release)
-    let artifact = #os == .Windows ? ".output/effects.test.exe" : ".output/effects.test"
+    let artifact = #os == .Windows ? ".output/invariant.test.exe" : ".output/invariant.test"
     Swag.require(work.has(artifact))
 
-    let safe = work.run("test -f effects.swg -bc release-safe --delivery --test-file effects.swg")
+    let safe = work.run("test -f invariant.swg -bc release-safe --delivery --test-file invariant.swg")
     Swag.require(Utf8.contains(safe, "optimization=O2, safety=0xFFFF, assertions=on") and
-                 Utf8.contains(safe, "run ok: native") and
+                 Utf8.contains(safe, "delivery invariant failed") and
                  not Utf8.contains(safe, "jit ok:") and
-                 Utf8.endsWith(safe, "exit 0\n"),
+                 Utf8.endsWith(safe, "exit 5\n"),
                  safe)
 }
 

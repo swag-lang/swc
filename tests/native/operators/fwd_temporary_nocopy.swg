@@ -65,6 +65,7 @@ func sumHolder(value: #fwd Holder)->s32 => value.value + value.leaf.x
         Swag.assert(g_leaves[index].x == cast(s32, index) + 1)
     }
 
-    Swag.assert(sumHolder(Holder{5, {6}}) == 11)
+    let sum = sumHolder(Holder{5, {6}})
+    Swag.require(sum == 11)
     Swag.assert(g_drops == 1)
 }

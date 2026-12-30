@@ -60,9 +60,12 @@ available without importing Core. It stops execution when an enabled assertion i
 by default. Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows
 the build's policy, so the 'release' preset leaves them off by default. Local 'Swag.Safety'
 overrides apply in all modes.
-Disabled assertions evaluate none of their arguments, so keep required side effects
-outside them. Arguments still type-check, and the asserted invariant still narrows
-subsequent code. A message is optional and is evaluated only on failure.
+Disabled assertions evaluate none of their arguments. The compiler rejects a provable
+observable effect in an argument, including a write through an alias or through a
+called function. Perform the action before the assertion and pass its result. A
+non-const method can still be used when it only reads state or changes its own
+temporary data. Arguments still type-check, and the asserted invariant still
+narrows subsequent code. A message is optional and is evaluated only on failure.
 
 Use '#assert' for an unconditional compile-time assertion, and 'Swag.panic' for an
 unconditional stop.

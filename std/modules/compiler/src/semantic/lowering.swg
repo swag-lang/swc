@@ -874,6 +874,8 @@ internal impl Lowering
             Semantic.compileShaders(ref .program, .sources, .options)
         }
 
+        Semantic.checkAssertionEffects(ref .program)
+
         var writers: Array!{Semantic.PrivateWriter}
         Semantic.settleBorrows(ref .program, ref writers)
         var result = .conclude()
@@ -916,6 +918,7 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
+        Semantic.checkAssertionEffects(program)
         Semantic.settleBorrows(program)
         var result = .conclude(.isSplit())
         let count  = program.module.functions.count

@@ -137,5 +137,6 @@ func day7A()
 {
     var circuit: Day7Circuit
     circuit.load()
-    Swag.assert(circuit.signal("a") == 46065)
+    let result = circuit.signal("a")
+    Swag.assert(result == 46065)
 }

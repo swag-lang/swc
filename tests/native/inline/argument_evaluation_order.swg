@@ -49,31 +49,31 @@ func detach(owner, node: *Counter)
 #test
 {
     var counter = Counter{count: 1}
-    Swag.assert(afterBump(ref counter, counter.count) == 501)
+    Swag.require(afterBump(ref counter, counter.count) == 501)
     counter.count = 1
-    Swag.assert(afterBumpInline(ref counter, counter.count) == 501)
+    Swag.require(afterBumpInline(ref counter, counter.count) == 501)
     counter.count = 1
-    Swag.assert(afterStore(ref counter, counter.count) == 1)
-    Swag.assert(counter.count == 9)
+    Swag.require(afterStore(ref counter, counter.count) == 1)
+    Swag.require(counter.count == 9)
 }
 
 // An argument that runs a call runs it even when the body does not read the parameter.
 #test
 {
     var counter = Counter{count: 1}
-    Swag.assert(pick(false, counter.bump()) == 0)
-    Swag.assert(counter.count == 5)
-    Swag.assert(not both(false, counter.bump() != 0))
-    Swag.assert(counter.count == 9)
+    Swag.require(pick(false, counter.bump()) == 0)
+    Swag.require(counter.count == 5)
+    Swag.require(not both(false, counter.bump() != 0))
+    Swag.require(counter.count == 9)
 }
 
 // Arguments run in the order of the call, whatever order the body reads the parameters in.
 #test
 {
     var counter = Counter{count: 0}
-    Swag.assert(swapped(counter.bump(), counter.bump()) == 804)
+    Swag.require(swapped(counter.bump(), counter.bump()) == 804)
     counter.count = 0
-    Swag.assert(swapped(counter.bump(), counter.count) == 404)
+    Swag.require(swapped(counter.bump(), counter.count) == 404)
 }
 
 // A pointer argument read from a field is taken before the body clears the field.
@@ -82,5 +82,5 @@ func detach(owner, node: *Counter)
     var node  = Counter{count: 1}
     var owner = Counter{next: ref node}
     detach(ref owner, unwrap owner.next)
-    Swag.assert(node.count == 2 and not owner.next)
+    Swag.require(node.count == 2 and not owner.next)
 }

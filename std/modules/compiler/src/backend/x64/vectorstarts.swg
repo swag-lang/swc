@@ -201,7 +201,10 @@ private impl Vectorizer
     mtd firstValue(value: u32)->Known
     {
         let info = ref .body().values[value]
-        if info.defs != 2
+
+        // The slow copy of a checked loop can also write the same counter.
+        // Only definitions on the path into this loop determine its start.
+        if info.defs < 2
         {
             return Known{value: value}
         }
@@ -213,7 +216,7 @@ private impl Vectorizer
         }
 
         let sources = .sources[.block]
-        if sources.isMany
+        if sources.isMany or (sources.first != .latch and sources.second != .latch)
         {
             return Known{value: value}
         }
@@ -229,8 +232,10 @@ private impl Vectorizer
                 break
             }
 
-            let block = .body().blocks[from]
-            var i     = block.end
+            let block   = .body().blocks[from]
+            let paths   = .sources[from]
+            let repeats = paths.first == from or paths.second == from
+            var i       = block.end
             while i > block.first
             {
                 i -= 1
@@ -238,6 +243,11 @@ private impl Vectorizer
                 if inst.op == .Nop or inst.dst != source
                 {
                     continue
+                }
+
+                if repeats
+                {
+                    return Known{value: value}
                 }
 
                 // The counter and its total can start from the same zero. Follow the copy
@@ -249,6 +259,14 @@ private impl Vectorizer
                 }
 
                 return inst.op == .Const ? constant(inst.type, inst.imm) : Known{value: value}
+            }
+
+            // A one-block scan can precede the vector loop. Look past it
+            // only when it leaves the value untouched and has one entry.
+            if repeats and block.predecessors == 2 and not paths.isMany
+            {
+                from = paths.first == from ? paths.second : paths.first
+                continue
             }
 
             if block.predecessors != 1 or block.from == from

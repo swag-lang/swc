@@ -1165,3 +1165,96 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Complete ? 0_u32 : 1), Format.toString("%", cast(u8, kind)).toString())
     }
 }
+
+// Each of four planes contains four rows of sixteen bytes. Work before or after a row may leave
+// the total untouched, but an extra plane or an extra update can make the sum overflow.
+#test
+{
+    enum Shape
+    {
+        Fits
+        Extra
+        Changed
+        Huge
+    }
+
+    for shape in Shape
+    {
+        for signed in [false, true]
+        {
+            var module: IrModule
+            var b      = IrWriter.start(ref module, "volume", .I16, [.I8])
+            let plane  = b.addBlock()
+            let row    = b.addBlock()
+            let start  = b.addBlock()
+            let cell   = b.addBlock()
+            let next   = b.addBlock()
+            let finish = b.addBlock()
+            let line   = b.addBlock()
+            let layer  = b.addBlock()
+            let stop   = b.addBlock()
+            let done   = b.addBlock()
+            let x      = b.value(.I64)
+            let y      = b.value(.I64)
+            let z      = b.value(.I64)
+            let sum    = b.value(.I16)
+            let one    = b.integer(.I64, 1)
+            let planes = b.integer(.I64, shape == .Extra ? 5_s64 : shape == .Huge ? 1_s64 << 62 : 4_s64)
+            b.copy(sum, b.integer(.I16, 0))
+            b.copy(z, b.integer(.I64, 0))
+            b.jump(plane)
+            b.begin(plane)
+            b.copy(y, b.integer(.I64, 0))
+            b.jump(row)
+            b.begin(row)
+            b.jump(start)
+            b.begin(start)
+            b.copy(x, b.integer(.I64, 0))
+            b.jump(cell)
+            b.begin(cell)
+            let part  = b.op(signed ? .ExtendS : .ExtendU, .I16, 0)
+            let total = b.op(.Add, .I16, sum, part)
+            if signed
+            {
+                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
+                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
+            }
+            else
+            {
+                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
+            }
+
+            b.begin(next)
+            b.copy(sum, total)
+            b.copy(x, b.op(.Add, .I64, x, one))
+            b.branch(b.op(.LtU, .I64, x, b.integer(.I64, 16)), cell, finish)
+            b.begin(finish)
+            if shape == .Changed
+            {
+                b.copy(sum, b.op(.Add, .I16, sum, b.integer(.I16, signed ? -128 : 255)))
+            }
+
+            b.jump(line)
+            b.begin(line)
+            b.copy(y, b.op(.Add, .I64, y, one))
+            b.branch(b.op(.LtU, .I64, y, b.integer(.I64, 4)), row, layer)
+            b.begin(layer)
+            b.copy(z, b.op(.Add, .I64, z, one))
+            b.branch(b.op(.LtU, .I64, z, planes), plane, done)
+            b.begin(stop)
+            b.trap(.Overflow)
+            b.begin(done)
+            b.ret(sum)
+            Swag.require(verifyModule(ref module).isValid())
+            var graph:  FlowGraph
+            var prover: GuardProver
+            var cfg:    CfgSimplifier
+            let code = ref module.functions[0]
+            graph.build(code)
+            discard prover.run(code, ref graph)
+            discard cfg.run(code)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countOf(ref module, 0, .Trap) == (shape == .Fits ? 0 : 1), Format.toString("% %", shape, signed).toString())
+        }
+    }
+}

@@ -343,7 +343,8 @@ impl GuardProver
         let range = function.blocks[block]
         let end   = range.first + range.count - 1
         let first = function.code[end]
-        if first.op != .Branch or range.count < 2
+        // The second test of a pair may already lead to a new block outside the graph.
+        if first.op != .Branch or range.count < 2 or first.a != .code[end].a
         {
             return false
         }
@@ -351,6 +352,12 @@ impl GuardProver
         let compare = function.code[end - 1]
         if compare.op == .LtS and compare.type == .I32 and compare.dst == first.dst
         {
+            if range.count >= 3 and function.code[end - 2].op == .Add and
+               function.blocks[first.b].count == 6 and .combineDifferences(function, graph, block, end, first)
+            {
+                return true
+            }
+
             return .checkedChoice(function, graph, end, first)
         }
 
@@ -460,6 +467,99 @@ impl GuardProver
         which.dst = truth
         function.code.add(which)
         function.code.add(IrInst{op: .Branch, dst: truth, a: first.a, b: second.a, position: first.position})
+        return true
+    }
+
+    // Count once, when the first pair of checks needs it.
+    mtd countReads(function: *IrFunction)
+    {
+        if .indexReads.isEmpty()
+        {
+            reset(ref .indexReads, function.values.count, 0)
+            for ref inst in function.code
+            {
+                visitReads(function, inst)
+                {
+                    .indexReads[deref operand] += 1
+                }
+            }
+        }
+    }
+
+    // For w - (x - k), use (w + k) - x when w is nonnegative and w + k fits.
+    // If x - k is below the signed minimum, the new difference must overflow too.
+    mtd combineDifferences(f: *IrFunction, graph: *FlowGraph, block, end: u32, first: IrInst)->bool
+    {
+        let start = f.blocks[first.b].first
+        let dec   = f.code[end - 2]
+        let check = f.code[end - 1]
+        let sub   = f.code[start]
+        let left  = f.code[start + 1]
+        let right = f.code[start + 2]
+        let both  = f.code[start + 3]
+        let test  = f.code[start + 4]
+        let last  = f.code[start + 5]
+        if graph.predecessorsOf(first.b).count != 1 or
+           dec.type != .I32 or check.a != dec.a or check.b != dec.dst or
+           sub.op != .Sub or sub.type != .I32 or sub.b != dec.dst or
+           left.op != .Xor or left.a != sub.a or left.b != sub.b or
+           right.op != .Xor or right.a != sub.a or right.b != sub.dst or
+           both.op != .And or both.a != left.dst or both.b != right.dst or
+           test.op != .LtS or test.type != .I32 or test.a != both.dst or
+           last.op != .Branch or last.dst != test.dst or
+           f.blocks[first.a].count != 1 or not isStop(f, first.a) or
+           f.blocks[last.a].count != 1 or not isStop(f, last.a)
+        {
+            return false
+        }
+
+        let step = .constantOf(.code[end - 2].b)
+        let zero = .constantOf(.code[start + 4].b)
+        if not step.isKnown or step.bits <= 0x8000_0000 or not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        .countReads(f)
+        for value in [check.dst, left.dst, right.dst, both.dst] where .indexReads[value] != 1
+        {
+            return false
+        }
+
+        for value in [dec.dst, check.dst, sub.dst, left.dst, right.dst, both.dst, test.dst] where .definitions!.isVariable[value]
+        {
+            return false
+        }
+
+        if .indexReads[dec.dst] != 3 or .longs[dec.dst].value != NoValue
+        {
+            return false
+        }
+
+        .beginProof(MaxSteps)
+        let k     = 0x1_0000_0000_u64 - step.bits
+        let width = .rangeOf(.code[start].a, false, false, {block}, MaxRange)
+        if width.high != 0 or width.low > 0x7FFF_FFFF - k
+        {
+            return false
+        }
+
+        // On overflow, distinguish the two trap positions by testing x < Min + k.
+        let cold = f.addBlock()
+        let low  = f.addValue(.I32)
+        f.code[end - 2]     = {op: .Sub, type: .I32, dst: dec.dst, a: sub.a, b: dec.b, position: dec.position}
+        f.code[end - 1]     = {op: .Nop, dst: NoValue}
+        f.code[end]         = {op: .Jump, dst: NoValue, a: first.b, position: first.position}
+        f.code[start].a     = dec.dst
+        f.code[start].b     = dec.a
+        f.code[start + 1].a = dec.dst
+        f.code[start + 1].b = dec.a
+        f.code[start + 2].a = dec.dst
+        f.code[start + 5].a = cold
+        f.blocks[cold]      = {cast(u32, f.code.count), 3}
+        f.code.add(IrInst{op: .Const, type: .I32, dst: low, imm: 0x8000_0000 + k, position: dec.position})
+        f.code.add(IrInst{op: .LtS, type: .I32, dst: check.dst, a: dec.a, b: low, position: check.position})
+        f.code.add(IrInst{op: .Branch, dst: check.dst, a: first.a, b: last.a, position: first.position})
         return true
     }
 
@@ -664,19 +764,7 @@ impl GuardProver
         }
 
         // Only the carry test and the extension may read the narrow sum.
-        // Count once, when the first pair of checks needs it.
-        if .indexReads.isEmpty()
-        {
-            reset(ref .indexReads, function.values.count, 0)
-            for ref inst in function.code
-            {
-                visitReads(function, inst)
-                {
-                    .indexReads[deref operand] += 1
-                }
-            }
-        }
-
+        .countReads(function)
         if .indexReads[sum.dst] != 2 or .indexReads[carry.dst] != 1
         {
             return false
@@ -4970,51 +5058,68 @@ private impl GuardProver
         return update
     }
 
-    // A row of a rectangular traversal can start with the previous row's total.
-    // Require that the outer latch can only come from completing the inner loop,
-    // and that both back edges carry exactly the same total.
+    // A rectangular traversal can carry one total through several loops.
+    // Every enclosing latch must follow the end of the inner loop and carry
+    // that same total. Other work before or after a row need not touch it.
     mtd countRows(seed, entry, input, latch: u32, initial: *Folded, count: *u64)->bool
     {
-        if seed == NoValue or .names[seed].block != entry or .names[seed].input == NoValue
-        {
-            return false
-        }
-
+        const MaxOuterLoops = 4
         let graph = unwrap .graph
-        let paths = graph.predecessorsOf(entry)
-        let end   = .function!.terminatorOf(latch).b
-        if paths.count != 2 or graph.predecessorsOf(end).count != 1 or not graph.dominates(entry, end)
+        var start = seed
+        var from  = entry
+        var last  = latch
+        for _ in MaxOuterLoops
         {
-            return false
+            if start == NoValue or .names[start].input == NoValue
+            {
+                return false
+            }
+
+            let header = .names[start].block
+            let paths  = graph.predecessorsOf(header)
+            let end    = .function!.terminatorOf(last).b
+            if paths.count != 2 or graph.predecessorsOf(end).count != 1 or
+               not graph.dominates(header, from) or not graph.dominates(header, end)
+            {
+                return false
+            }
+
+            let back  = graph.dominates(end, paths[0]) ? 0_u32 : 1_u32
+            let first = .names[start].input
+            if not graph.dominates(end, paths[back]) or
+               graph.dominates(header, paths[1 - back]) or
+               .beforeCopy(.inputs[first + back]) != input
+            {
+                return false
+            }
+
+            var divisor = NoValue
+            let rows    = .backEdges(header, paths[back], back, ref divisor)
+            if rows == Swag.U64.Max
+            {
+                return false
+            }
+
+            // Only the last turn of the current row is still to be checked.
+            let turns = Math.mulU64(rows + 1, deref count + 1)
+            if turns.hi != 0
+            {
+                return false
+            }
+
+            deref count   = turns.lo - 1
+            start         = .beforeCopy(.inputs[first + (1 - back)])
+            deref initial = .constantOf(start)
+            if initial.isKnown
+            {
+                return true
+            }
+
+            from = paths[1 - back]
+            last = paths[back]
         }
 
-        let back  = paths[0] == end ? 0_u32 : 1_u32
-        let first = .names[seed].input
-        if paths[back] != end or
-           graph.dominates(entry, paths[1 - back]) or
-           .beforeCopy(.inputs[first + back]) != input
-        {
-            return false
-        }
-
-        deref initial = .constantOf(.beforeCopy(.inputs[first + (1 - back)]))
-        var divisor = NoValue
-        let rows    = .backEdges(entry, end, back, ref divisor)
-        if not initial.isKnown or rows == Swag.U64.Max
-        {
-            return false
-        }
-
-        // Every completed row includes its last turn too. Only the current
-        // row's last turn is still to be checked.
-        let turns = Math.mulU64(rows + 1, deref count + 1)
-        if turns.hi != 0
-        {
-            return false
-        }
-
-        deref count = turns.lo - 1
-        return true
+        return false
     }
 
     // Recognize x / 2^k after lowering the correction for negative x.

@@ -533,6 +533,7 @@ enum CountShape
 {
     Plain        // It counts before it can end
     Twice        // It counts in two places of the turn
+    Several      // Four early returns and the usual exit
     Late         // It can end before it counts
     Read         // Another address can be that of the counter
     Part         // It also writes one byte of the counter
@@ -584,11 +585,31 @@ func buildCount(b: *IrBuilder, shape: CountShape)
 
     switch shape
     {
-    case .Read:     b.copy(sum, b.binary(.Xor, .I64, sum, b.load(.I64, unknown, 0)))
-    case .Part:     b.store(.I8, counter, b.constant(.I8, 3), 5)
-    case .Neighbor: b.store(.I8, counter, b.constant(.I8, 3), 8)
-    case .Calling:  discard b.call(.Call, .Void, 1, [items])
-    default:        break
+    case .Several:
+        for i in 4_u64
+        {
+            let stop = b.newBlock()
+            let next = b.newBlock()
+            b.branch(b.compare(.Eq, .I64, at, b.constant(.I64, 1 + i)), stop, next)
+            b.enter(stop)
+            b.ret(.I64, b.load(.I64, counter, 0))
+            b.enter(next)
+        }
+
+    case .Read:
+        b.copy(sum, b.binary(.Xor, .I64, sum, b.load(.I64, unknown, 0)))
+
+    case .Part:
+        b.store(.I8, counter, b.constant(.I8, 3), 5)
+
+    case .Neighbor:
+        b.store(.I8, counter, b.constant(.I8, 3), 8)
+
+    case .Calling:
+        discard b.call(.Call, .Void, 1, [items])
+
+    default:
+        break
     }
 
     b.jump(loop)
@@ -609,7 +630,7 @@ func buildCount(b: *IrBuilder, shape: CountShape)
         buildCount(ref b, shape)
         let source = ref b.module
         Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
-        let isSunk = shape == .Plain or shape == .Twice or shape == .Neighbor
+        let isSunk = shape == .Several or shape == .Plain or shape == .Twice or shape == .Neighbor
         var module = deref source
         Swag.require(sinkStores(ref module) == isSunk, Format.toString("%", shape).toString())
         Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)

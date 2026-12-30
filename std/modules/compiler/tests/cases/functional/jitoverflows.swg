@@ -443,3 +443,48 @@ alias SampleProduct = func(s64, s64)->s64
         }
     }
 }
+
+// The check of a signed division can still be present when the prover has marked its divisor as positive.
+#test
+{
+    for type in [IrType.I32, .I64]
+    {
+        for op in [IrOp.DivS, .RemS]
+        {
+            var module: IrModule
+            var b       = IrWriter.start(ref module, "positive", type, [type, type])
+            let guard   = b.addBlock()
+            let stop    = b.addBlock()
+            let next    = b.addBlock()
+            let mask    = maskOf(type)
+            let minimum = (mask >> 1) + 1
+            b.branch(b.op(.LtS, type, b.integer(type, 0), 1), guard, stop)
+            b.begin(guard)
+            let first = b.op(.Eq, type, 0, b.op(.Const, type, imm: minimum))
+            let last  = b.op(.Eq, type, 1, b.integer(type, -1))
+            b.branch(b.op(.And, .I8, first, last), stop, next)
+            b.begin(stop)
+            b.trap(.Overflow)
+            b.begin(next)
+            let value = b.op(op, type, 0, 1)
+            b.function().code.backPtr().detail = PositiveDivisor
+            b.ret(value)
+            Swag.require(verifyModule(ref module).isValid())
+            var body: X64.Body
+            body.build(ref module, 0)
+            var found = false
+            for ref inst in body.insts where inst.op == op
+            {
+                found = true
+                Swag.require(inst.form == .BoundedDiv)
+            }
+
+            Swag.require(found)
+            let variant = compileVariant(ref module, 0)
+            let result  = variant.call(0, minimum, 1, 0, 0)
+            Swag.require(variant.program.trap().reason == .None and (result & mask) == (op == .DivS ? minimum : 0))
+            discard variant.call(0, minimum, mask, 0, 0)
+            Swag.require(variant.program.trap().code == .Overflow)
+        }
+    }
+}

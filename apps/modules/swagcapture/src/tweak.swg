@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Pixel
 
 // The range each property slider of a form offers.

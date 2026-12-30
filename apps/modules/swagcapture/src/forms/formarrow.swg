@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // An arrow: a line whose caps point the way.

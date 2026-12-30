@@ -64,7 +64,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
   value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
-- Open: an element of each of two lists is refused, since both lists can show the same one (`memory.two_lists.swg`).
+- Open: an element of each of two lists is refused in `memory.two_lists.swg`. The graph gives both
+  traversals one view target at depth one because their element types match. Check the distinct
+  array roots and keep the rejection when a stored view links the lists.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -860,7 +862,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 30 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 62 of 396 | 77 of 328 |
+  | `core` | 61 of 396 | 77 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
@@ -1240,8 +1242,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Building a test artifact uses the build command in those conditions.
 - Evidence: on Windows, the full `gpu` test check reports two ended views after `createHeap` in
   `cases/integration/vulkan/slots.swg`. The same diagnostics occur before and after the strict
-  soft GPU fixture migration. The two migrated files pass when checked with their module source
-  and test helpers.
+  soft GPU fixture migration. `IDevice.createHeap` declares `ends me`, which ends the device
+  shown by the interface. The Vulkan body can change `.heaps`, `.freeHeaps` and, on cleanup,
+  `.memory.blocks`. Express those effects and preserve the device borrow. The two migrated
+  files pass when checked with their module source and test helpers.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

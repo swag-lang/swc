@@ -52,14 +52,7 @@ impl ValueNeeds
         reset(ref .slots, function.slots.count, false)
         .findBooleans()
         .compareInvocations(module, shader)
-        reset(ref .reads, function.values.count, 0)
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-        }
+        countReads(function, ref .reads)
 
         .hasChanged = true
         while .hasChanged

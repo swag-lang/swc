@@ -635,6 +635,10 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     expect source.addFrame(videoTestImage(1, 1, [40_u8, 120, 220]))
     expect source.save(fileName)
 
+    let memoryBytes = expect source.encodeToBytes(fileName)
+    let fileBytes   = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(memoryBytes.toSlice(), fileBytes.toSlice()))
+
     var loaded = expect Reader.open(fileName)
     Swag.require(loaded.sourcePath() == fileName.toString())
     let version = expect loaded.sourceVersion()

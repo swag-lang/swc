@@ -13,7 +13,7 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
            site.arguments.count == 1 and
            program.units[program.symbols[function].unit].isOwn and
            program.names.get(program.symbols[function].name) == "__copyErrRecord" and
-           program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
+           program.symbols[runtimeSymbol(program, "__recordOfError")].unit != body.unit
 }
 
 // Takes an array without a value yet as filled by the call when every function receives it as a slice to write in.

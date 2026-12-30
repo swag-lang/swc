@@ -295,7 +295,7 @@ func placeSources(module: *IrModule, sources: [..] const LoweringSource, hasFaul
 // Writes what [[TrapText]] reads, once the whole program is known, and gives the function to the module.
 func linkTraps(program: *Program, sources: [..] const LoweringSource)
 {
-    let symbol = program.find(runtimeScope(program), program.names.intern("__trapTables"))
+    let symbol = runtimeSymbol(program, "__trapTables")
     resolveSymbol(program, symbol)
     let table = program.symbols[symbol].value.bits
 

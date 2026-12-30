@@ -115,7 +115,7 @@ func borrowChecks(program: *Program)->Array!{u32}
 
     for name in ["__openBorrow", "__guardWrite", "__guardRange"]
     {
-        let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
+        let index = program.symbols[runtimeSymbol(program, name)].index
         if program.function(index).target != NoValue
         {
             result.add(targetOf(program, index))
@@ -143,9 +143,7 @@ func guardsBorrows(body: *Body)->bool
 private func borrowFunction(program: *Program, name: string)->u32
 {
     discard loadContext(program)
-    let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
-    resolveSignature(program, index)
-    return targetOf(program, index)
+    return targetOf(program, runtimeFunction(program, name))
 }
 
 // Returns the functions that ask whether a write is free, or `NoValue` for one that the program does not use.
@@ -157,7 +155,7 @@ func writeGuards(program: *Program)->[2] u32
     {
         for name, i in ["__guardWrite", "__guardRange"]
         {
-            result[i] = program.function(program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index).target
+            result[i] = program.function(program.symbols[runtimeSymbol(program, name)].index).target
         }
     }
 

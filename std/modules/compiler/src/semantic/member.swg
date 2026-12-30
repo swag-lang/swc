@@ -290,7 +290,7 @@ func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
         return value
     }
 
-    if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    if mayBeNull(record, value)
     {
         let isAccess = body.tree().kindOf(node) == .MemberAccessExpr
         return body.reject(.SemaErrNullableMemberAccess, isAccess ? body.tree().slot(node, 0) : node, {"type", body.program.typeName(value.type)})

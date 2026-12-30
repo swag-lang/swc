@@ -81,7 +81,7 @@ func lowerShaderLink(body: *Body, node, vertex, fragment, pushType: NodeId)->Ope
         return fs
     }
 
-    let space = program.find(runtimeScope(program), program.names.intern("Shader"))
+    let space = runtimeSymbol(program, "Shader")
     let id    = program.find(space, program.names.intern("LinkedStages"))
     if id == 0
     {

@@ -186,8 +186,7 @@ impl StructFacts
 func findAllocator(program: *Program)->TypeId
     where ends program.names
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let id    = space != 0 ? program.find(space, program.names.intern("IAllocator")) : 0_u32
+    let id = librarySymbol(program, "IAllocator")
     return id != 0 ? program.symbols[id].type : 0
 }
 

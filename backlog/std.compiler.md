@@ -1228,7 +1228,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   remove its range branch did not speed it up. A source probe that dispatched on the record index and made the selected
   record's operands constant ran in 436 ms in Release and 495 ms in Release-safe. The ordinary Release witnesses ran in
   568 and 555 ms, and ordinary Release-safe ran in 524 ms, with identical output on the same core.
-- Next: prove the byte selector and the other fields come from the same immutable record. Try specialization on the
+- Evidence: zero-extending the known nonnegative immediate fields of the benchmark ran in 495 ms on core 4. The
+  Release witnesses ran in 533 and 538 ms, and Release-safe ran in 512 ms. Testing the record index and selecting the
+  extension on every turn cost 915 ms. Each result had the same checksum. Release still allows unchecked indices to
+  reach other memory, so a bound on the actual record index is required here.
+- Next: prove the byte selector and the other fields come from the same immutable record. Track which indices the
+  dispatch can reach, including targets from immediate fields and returns to a saved index. Try specialization on the
   source record index with a small bound on copied code. Keep the original dispatch for indices outside a proven range.
 - Done when: both modes retain the correct case and operand reads over the full input domain and the new dispatch gives a
   repeatable gain with the checksum and fallback paths verified.

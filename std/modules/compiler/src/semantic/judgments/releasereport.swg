@@ -19,7 +19,7 @@ func markRequest(body: *Body, info: FunctionInfo)
         return
     }
 
-    let request = allocatorRequest(program)
+    let request = librarySymbol(program, "AllocatorRequest")
     let element = types.plainOf(types.get(last).element)
     if request == 0 or program.symbols[request].type != element
     {

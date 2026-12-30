@@ -152,10 +152,10 @@ internal impl VulkanValidationLog
 }
 
 // The submit2 validator updated the suspension flag too early until 1.4.329. The range
-// starts with the documented historical report and expires at the upstream fix.
+// starts with the oldest layer seen to report it, the one of Ubuntu 24.04, and expires at the fix.
 private func hasSplitValidationBug(version: u32)->bool
 {
-    return version >= makeApiVersion(0, 1, 4, 304) and version < makeApiVersion(0, 1, 4, 329)
+    return version >= makeApiVersion(0, 1, 3, 275) and version < makeApiVersion(0, 1, 4, 329)
 }
 
 internal impl VulkanDevice
@@ -194,17 +194,31 @@ private func isSplitValidationFalsePositive(log: *VulkanValidationLog, types: Vk
         return false
     }
 
+    // Layers of 1.3 put the identifier, the objects and the message number in front of the text.
+    var body = text
+    if Utf8.startsWith(text, "Validation Error: [ ")
+    {
+        for c, index in text where c == '|' and index + 2 <= text.count
+        {
+            if Utf8.startsWith(text[index + 2 to], "vkQueueSubmit2")
+            {
+                body = text[index + 2 to]
+                break
+            }
+        }
+    }
+
     const CorePrefix = "vkQueueSubmit2(): pSubmits[0].pCommandBufferInfos["
     const KhrPrefix = "vkQueueSubmit2KHR(): pSubmits[0].pCommandBufferInfos["
-    let start = Utf8.startsWith(text, CorePrefix) ? CorePrefix.count : (Utf8.startsWith(text, KhrPrefix) ? KhrPrefix.count : 0)
+    let start = Utf8.startsWith(body, CorePrefix) ? CorePrefix.count : (Utf8.startsWith(body, KhrPrefix) ? KhrPrefix.count : 0)
     if not start
     {
         return false
     }
 
-    let parsed = catch StrConv.parseU32(text[start to]) { return false }
+    let parsed = catch StrConv.parseU32(body[start to]) { return false }
     return not parsed.ovf and
-           Utf8.startsWith(text[start + parsed.eat to], "].commandBuffer resumes a render pass instance, but there is no suspended render pass instance.") and
+           Utf8.startsWith(body[start + parsed.eat to], "].commandBuffer resumes a render pass instance, but there is no suspended render pass instance.") and
            log.matchesSplitEnd(object.objectHandle, parsed.value)
 }
 

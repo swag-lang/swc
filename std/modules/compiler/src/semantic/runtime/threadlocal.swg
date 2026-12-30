@@ -156,7 +156,7 @@ func noteInterpreted(program: *Program)
         return
     }
 
-    let symbol = program.find(runtimeScope(program), program.names.intern("__isInterpreted"))
+    let symbol = runtimeSymbol(program, "__isInterpreted")
     resolveSymbol(program, symbol)
     program.module.interpreted = program.symbols[symbol].value.bits + 1
 }

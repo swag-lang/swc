@@ -195,7 +195,8 @@ private impl Vectorizer
                 }
             }
 
-            if op.shape == .MulHigh
+            let needsTemp = op.shape == .MulHigh or (op.shape == .Narrow and op.type == .F32)
+            if needsTemp
             {
                 if not .take(op, 0, ref free, ref used)
                 {
@@ -276,7 +277,7 @@ private impl Vectorizer
                 }
             }
 
-            if op.shape == .MulHigh
+            if needsTemp
             {
                 free |= 1_u32 << (op.temp - FirstXmm)
             }

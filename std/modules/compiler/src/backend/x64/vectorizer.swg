@@ -1683,6 +1683,12 @@ private impl Vectorizer
             return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: roundCodeOf(inst.type), a: sum, imm: roundModeOf(.TruncF)}))
 
         case .FloatToFloat:
+            if inst.type == .F32 and .body().values[inst.a].type == .F64 and not .hasOneSize()
+            {
+                let input = .operand(inst.a, .F64, at)
+                return input != NoValue and .setVector(inst.dst, .addOp(VectorOp{shape: .Narrow, type: .F32, a: input}))
+            }
+
             return .convertLoad(inst, at, .F32)
 
         case .IntToFloatS, .IntToFloatU:

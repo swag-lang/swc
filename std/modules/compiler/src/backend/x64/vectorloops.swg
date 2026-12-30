@@ -722,6 +722,32 @@ private impl Emitter
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
         let isOne  = .isFewer and not op.level     // The second register has nothing
+        if op.type == .F32
+        {
+            // Conversion gives four singles from each register of doubles. Take the
+            // high input first since the result can occupy either of the two.
+            if not isOne
+            {
+                asm.vex(not .isHalfStep, .P66, .Op0F, 0x5A, op.temp, NoReg, second)
+            }
+
+            asm.vex(not .isHalfStep, .P66, .Op0F, 0x5A, dst, NoReg, regOperand(first))
+            if not isOne
+            {
+                if .isHalfStep
+                {
+                    asm.vex(false, .None, .Op0F, 0x16, dst, dst, regOperand(op.temp))
+                }
+                else
+                {
+                    asm.vex(true, .P66, .Op0F3A, 0x18, dst, dst, regOperand(op.temp))
+                    asm.byte(1)
+                }
+            }
+
+            return
+        }
+
         if isOne
         {
             .takeHighHalf(from.regs[1], first)

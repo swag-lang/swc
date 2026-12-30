@@ -196,7 +196,10 @@ private impl VectorLowering
             let size     = sizeLog2(op.type)
             let isWide   = (op.shape == .Load or op.shape == .Twice or op.shape == .Store) and sizeLog2(op.from) > .base
             let isMasked = (op.shape == .Load or op.shape == .Store) and op.c != NoValue and size > .base
-            if isWide or isMasked or (op.shape == .Index and size != .base)
+            if isWide or
+               isMasked or
+               (op.shape == .Index and size != .base) or
+               (op.shape == .Narrow and op.type == .F32)
             {
                 .isInterleaved = false
             }
@@ -502,7 +505,7 @@ private impl VectorLowering
         thin.level         = from.level - 1
         thin.isInterleaved = .isInterleaved
         thin.isSigned      = from.isMask
-        if from.type != .I64 and not from.isMask
+        if from.type != .I64 and op.type != .F32 and not from.isMask
         {
             // Packing saturates: only what fits may reach it.
             thin.a = .cut(op.a, op.type)

@@ -142,6 +142,57 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// Two registers of doubles become one of singles in input order. Check rounding
+// at a midpoint and its neighbors and keep the original doubles for a second use.
+#test
+{
+    var input: [68] f64
+    for i in 68_u32
+    {
+        input[i] = cast(f64, i) * 0.1 - 2
+    }
+
+    input[0] = cast #bit(f64, 0x8000_0000_0000_0000_u64)
+    input[1] = cast #bit(f64, 0x3FF0_0000_0FFF_FFFF_u64)
+    input[2] = cast #bit(f64, 0x3FF0_0000_1000_0000_u64)
+    input[3] = cast #bit(f64, 0x3FF0_0000_1000_0001_u64)
+    input[4] = cast #bit(f64, 0x7FF8_1234_5600_0000_u64)
+    input[5] = 1e-45
+    input[6] = -1e60
+    input[7] = Swag.F64.Inf
+    for reuse in [false, true]
+    {
+        var module: IrModule
+        buildLoop(ref module, 4, func|reuse|(b, offset)
+        {
+            let from   = b.op(.Add, .I64, offset, offset)
+            let x      = b.op(.Load, .F64, b.op(.Add, .I64, 1, from))
+            let single = b.op(.FloatToFloat, .F32, x)
+            b.store(.F32, b.op(.Add, .I64, 0, offset), single)
+            if reuse
+            {
+                b.store(.F64, b.op(.Add, .I64, 2, from), x)
+            }
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until 68
+        {
+            var out:  [68] f32
+            var copy: [68] f64
+            cast(Loop, program.address(0))(ref out, ref input, ref copy, count)
+            for i in count
+            {
+                Swag.require(cast #bit(u32, out[i]) == cast #bit(u32, cast(f32, input[i])))
+                Swag.require(not reuse or cast #bit(u64, copy[i]) == cast #bit(u64, input[i]))
+            }
+
+            Swag.require(out[count] == 0 and copy[count] == 0)
+        }
+    }
+}
+
 // A conversion that consumes a load can take the four singles directly from memory.
 // It must leave the single-precision input intact when a second operation reads it.
 #test

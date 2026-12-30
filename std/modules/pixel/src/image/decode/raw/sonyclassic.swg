@@ -6,6 +6,30 @@
 
 using Swag, Core, Core.Errors
 
+private struct SonyClassicTables
+{
+    codes:       [32_768] u16
+    differences: [1 << SonyClassicLookahead] u32
+}
+
+private const SonyClassicLookahead = 11_u32
+
+// The codes of the stream, made for the first image: the program does not hold these 72 KB.
+private var g_SonyClassicTables: Swag.Once!{SonyClassicTables}
+
+private func sonyClassicTables()->*const SonyClassicTables
+{
+    return g_SonyClassicTables.get(func()->SonyClassicTables => buildSonyClassicTables())
+}
+
+private func buildSonyClassicTables()->SonyClassicTables
+{
+    var result: #returntype
+    result.codes       = buildSonyClassicCodes()
+    result.differences = buildSonyClassicDifferences(result.codes)
+    return result
+}
+
 private func buildSonyClassicCodes()->[32_768] u16
 {
     // The high byte gives the prefix length and the low byte gives the residual width.
@@ -27,17 +51,13 @@ private func buildSonyClassicCodes()->[32_768] u16
     return result
 }
 
-private const SonyClassicCodes = #run buildSonyClassicCodes()
-
-private const SonyClassicLookahead = 11_u32
-
-private func buildSonyClassicDifferences()->[1 << SonyClassicLookahead] u32
+private func buildSonyClassicDifferences(codes: [..] const u16)->[1 << SonyClassicLookahead] u32
 {
     const Lookahead = SonyClassicLookahead
     var result: #returntype
     for prefix in 1_u32 << Lookahead
     {
-        let leaf     = SonyClassicCodes[prefix << (15 - Lookahead)]
+        let leaf     = codes[prefix << (15 - Lookahead)]
         let length   = cast(u32, leaf >> 8)
         let residual = cast(u32, leaf & 255)
         let used     = length + residual
@@ -60,14 +80,15 @@ private func buildSonyClassicDifferences()->[1 << SonyClassicLookahead] u32
     return result
 }
 
-private const SonyClassicDifferences = #run buildSonyClassicDifferences()
-
 private struct SonyClassicBits
 {
     bytes: [..] const u8
     bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     next:  u64
     count: u32
+
+    #[Swag.View]
+    tables: *const SonyClassicTables
 }
 
 private impl SonyClassicBits
@@ -103,7 +124,7 @@ private impl SonyClassicBits
         .refill()
         if .count >= SonyClassicLookahead
         {
-            let entry = SonyClassicDifferences[.bits >> (64 - SonyClassicLookahead)]
+            let entry = .tables.differences[.bits >> (64 - SonyClassicLookahead)]
             if entry
             {
                 .bits  = .bits << #wrap (entry & 31)
@@ -113,7 +134,7 @@ private impl SonyClassicBits
         }
 
         let prefix = .bits >> 49
-        let leaf   = SonyClassicCodes[prefix]
+        let leaf   = .tables.codes[prefix]
         let length = cast(u32, leaf >> 8)
         let bits   = cast(u32, leaf & 255)
         if .count < length or bits > 12
@@ -148,8 +169,8 @@ private impl SonyClassicBits
 internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target: [..] u16) fail
 {
     const GroupColumns = 32_u32
-    var stream = SonyClassicBits{bytes: bytes}
-    var pad: Array!{u16}
+    var stream  = SonyClassicBits{bytes: bytes, tables: sonyClassicTables()}
+    var pad:    Array!{u16}
     let scratch = pad.emplaceInitSlice(cast(u64, Math.min(GroupColumns, width)) * height)
     var sample: s32
     var end     = width

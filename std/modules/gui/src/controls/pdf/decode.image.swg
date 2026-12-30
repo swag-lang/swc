@@ -3195,29 +3195,36 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     return result
 }
 
-private func buildMatteDivisionTable()->[65536] u8
+// The colors that each alpha gives, made for the first image with a matte: the program does not hold these 64 KB.
+private struct MatteDivision
+{
+    levels: [65536] u8
+}
+
+private var g_MatteDivision: Swag.Once!{MatteDivision}
+
+private func buildMatteDivision()->MatteDivision
 {
     var result: #returntype
     for level in 256
     {
-        result[level] = cast(u8, level)
+        result.levels[level] = cast(u8, level)
     }
 
     for alpha in 1 until 256
     {
         for level in 256
         {
-            result[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
+            result.levels[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
         }
     }
 
     return result
 }
 
-private const MatteDivision = #run buildMatteDivisionTable()
-
 private func removeMattePixels!{Black: bool, WhiteTransparent: bool}(image: *Image, colors: [3] u8)
 {
+    let table = g_MatteDivision.get(func()->MatteDivision => buildMatteDivision())
     var pixel = image.pixels.storage()
     for _ in cast(u64, image.width) * cast(u64, image.height)
     {
@@ -3235,7 +3242,7 @@ private func removeMattePixels!{Black: bool, WhiteTransparent: bool}(image: *Ima
 
         // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
         // reaches 255 the final color saturates, even after adding the matte.
-        let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
+        let values = table.levels.buffer + (cast(u32, pixel[3]) << 8)
         #static if Black
         {
             pixel[0] = values[pixel[0]]

@@ -831,8 +831,9 @@ private impl Renderer
     // draw ([[recordDraws]]).
     mtd listShadowCasters(view: *ShadowView)
         where ends .drawItems
-        where ends .drawPipelines
+        where ends .casterDraws
     {
+        Swag.assert(.drawItems.count == .drawPipelines.count + .casterDraws.count, "the casters follow the draws of the camera")
         .shadowCasterKeys.clear()
         .shadowCasterKeys.reserve(.shadowCasters.count)
         for ref caster, index in .shadowCasters
@@ -848,7 +849,7 @@ private impl Renderer
             let caster = .shadowCasters[order & Renderer.DrawIndexMask]
             let index  = cast(u64, .drawItems.count)
             .drawItems.add(caster.item)
-            .drawPipelines.add(DrawPipelines{caster.pipeline, PipelineCache.Missing, PipelineCache.Missing, caster.level, 0, caster.offset})
+            .casterDraws.add({caster.pipeline, caster.level, caster.offset})
             .shadowTriangles += (caster.level == NoLevel ? .primitives[caster.item.primitive].indexCount : .meshLevels[caster.level].indexCount) / 3
             let key = ((cast(u64, caster.pipeline) & PipelineMask) << PipelineShift) |
                       ((cast(u64, caster.item.primitive) & PrimitiveMask) << PrimitiveShift) |

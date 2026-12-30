@@ -41,7 +41,7 @@ struct ThreadEffect
 }
 
 // Tells what a method of `Swag.AtomicValue` does.
-enum AtomicUse: u8
+private enum AtomicUse: u8
 {
     None
     Read

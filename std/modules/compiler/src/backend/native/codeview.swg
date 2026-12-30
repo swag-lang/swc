@@ -55,11 +55,11 @@ private enum NativeRecord: u16
     Character  = 0x007B
 }
 
-const FirstRecord   = 0x1000_u32     // Number of the first record of a list of types
-const MaxName       = 4096_u64       // The size of a record is a number of two bytes
-const LinePart      = 0xF2_u32
-const FilePart      = 0xF4_u32
-const FileEntrySize = 8_u32
+const FirstRecord           = 0x1000_u32     // Number of the first record of a list of types
+const MaxName               = 4096_u64       // The size of a record is a number of two bytes
+private const LinePart      = 0xF2_u32
+private const FilePart      = 0xF4_u32
+private const FileEntrySize = 8_u32
 
 private const PointerTo   = 0x0600_u32     // Added to the number of a native type for a pointer to it
 private const NoDebugType = 0_u32

@@ -176,7 +176,7 @@ private func shuffleLanes(body: *Body, type: IrType, a, b: IrValue, lanes: u32)-
 }
 
 // Copies a vector.
-func storeDeviceVector(body: *Body, target, value: Operand)
+private func storeDeviceVector(body: *Body, target, value: Operand)
 {
     body.builder.store(laneTypeOf(shapeOf(body, target.type)), target.first, target.bits, laneValue(body, value))
 }

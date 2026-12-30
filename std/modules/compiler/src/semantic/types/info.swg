@@ -1295,7 +1295,7 @@ func isInfoPointer(program: *const Program, type: TypeId)->bool
 }
 
 // Returns whether a type can take one that is written as a value.
-func takesInfo(program: *const Program, type: TypeId)->bool
+private func takesInfo(program: *const Program, type: TypeId)->bool
 {
     return program.types.kindOf(type) == .Any or isInfoPointer(program, type)
 }
@@ -1516,7 +1516,7 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
 }
 
 // Returns the type of what a dynamic value known at compile time holds.
-func boxedType(program: *const Program, value: Operand)->TypeId
+private func boxedType(program: *const Program, value: Operand)->TypeId
 {
     let known = program.infos.types.tryFind(value.count)
     return known == null ? Native.Invalid : cast #wrap (u32, known.value)

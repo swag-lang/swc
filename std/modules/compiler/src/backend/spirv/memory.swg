@@ -24,7 +24,7 @@ struct PlaceTerm
     scale: s64
 }
 
-const MaxPlaceTerms = 6_u32
+private const MaxPlaceTerms = 6_u32
 
 // Describes an address as the sum of what it starts from, a constant and some terms.
 struct SpirvPlace

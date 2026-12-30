@@ -330,7 +330,7 @@ func vectorTypeOf(lane: IrType, count: u32)->IrType
 }
 
 // Returns the vector that a comparison of vectors of type `type` gives.
-func maskOfLanes(type: IrType)->IrType => vectorTypeOf(.I32, laneCount(type))
+private func maskOfLanes(type: IrType)->IrType => vectorTypeOf(.I32, laneCount(type))
 
 // Returns the operation on numbers that the detail of an [[Compiler.IrOp.Each]] tells, which must be one.
 #[Swag.Inline]

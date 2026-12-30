@@ -53,7 +53,7 @@ func commitHeld(place, size: u64)->bool
 // Gives whole pages back to the system. They can still be read and written, but have nothing certain in them.
 //
 // This system keeps them. `DiscardVirtualMemory` took most of the time of the build that makes a memory, 38 of its
-// 47 seconds for swagscope, and lowered the memory that this build holds by a few percent.
+// 47 seconds for a large application, and lowered the memory that this build holds by a few percent.
 func emptyHeld(address, size: u64)
 {
     discard address

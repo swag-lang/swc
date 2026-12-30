@@ -1335,3 +1335,39 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
         }
     }
 }
+
+// A short range bounds both parts of the radix update. The original loop
+// still reports the first overflowing operation on a longer range.
+#test
+{
+    const Digits = """
+        func run(data: [*] const u8, count: u64)->s64
+        {
+            var value = 0_s64
+            var index = data[0] == '-' ? 1_u64 : 0_u64
+            while index < count
+            {
+                value = value * 10 + (cast(s64, data[index]) - '0')
+                index += 1
+            }
+            return value
+        }
+        """
+    let program = optimized(Digits, #curlocation)
+    let function = ref program.module.functions[program.run]
+    var bounded: bool
+    for ref it in function.code where it.op == .LtU and it.a == 1
+    {
+        for ref limit in function.code where limit.op == .Const and limit.dst == it.b and limit.imm == 17
+        {
+            bounded = true
+        }
+    }
+
+    Swag.require(bounded, printFunction(ref program.module, program.run).toString())
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
+    expectOutput(Format.toString("%\n#main { let data = \"1234567890123456\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), "1234567890123456")
+    expectOutput(Format.toString("%\n#main { let data = \"-3223372036854775808\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), "3223372036854775808")
+    expectTrap(Format.toString("%\n#main { let data = \"9223372036854775808\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), .Overflow, 7, 28)
+    expectTrap(Format.toString("%\n#main { let data = \"9999999999999999999\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), .Overflow, 7, 23)
+}

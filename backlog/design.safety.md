@@ -899,7 +899,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 402 | 76 of 333 |
+  | `core` | 61 of 403 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -972,6 +972,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   token, and a decoded text value owns its string. Reflective field assignment retains its
   existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
   Windows semantic checks, with the same diagnostics for malformed string values.
+- Evidence: the command argument parser builds list text and checks abbreviated numbers in
+  strict code. The typed f32 conversion validates the same plain spellings as the reflected
+  conversion. Native Release and Release Safe preserve the command fixtures and the sampled
+  numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
+- Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
+  The borrowed regular expression case still runs. It needs a contract that ends the working
+  state of the borrowed expression while preserving the address the matcher retains.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.

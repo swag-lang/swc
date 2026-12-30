@@ -1759,9 +1759,78 @@ private impl GuardProver
         return NoValue
     }
 
+    // A rotated loop may carry both a checked index and its successor.
+    // Match the same unit difference on every incoming edge, modulo the
+    // word size. The strict unsigned test rules out wrapping on this edge.
+    mtd boundSuccessor(index: u32, limit: u64, block, from: u32)
+    {
+        let start = .names[index]
+        if .graph!.predecessorsOf(start.block).count != 2
+        {
+            return
+        }
+
+        var merge = .placer.head[start.block]
+        for _ in 8
+        {
+            if merge == NoValue
+            {
+                return
+            }
+
+            let next = .mergeNames[merge]
+            merge = .placer.merges[merge].next
+            if .names[next].type != start.type or next == index
+            {
+                continue
+            }
+
+            let other = .names[next].input
+            if .follows(.inputs[start.input], .inputs[other]) and .follows(.inputs[start.input + 1], .inputs[other + 1])
+            {
+                .addFact(next, .AtMostU, NoValue, limit, block, from)
+            }
+        }
+    }
+
+    mtd follows(first, second: u32)->bool
+    {
+        let input = .beforeCopy(first)
+        let next  = .definitionOf(.beforeCopy(second))
+        if input == NoValue or not next or next.op != .Add
+        {
+            return false
+        }
+
+        let k = .constantOf(next.b)
+        if not k.isKnown
+        {
+            return false
+        }
+
+        if next.a == input
+        {
+            return k.bits == 1
+        }
+
+        let base = .definitionOf(input)
+        if not base or base.op != .Add or base.a == NoValue or base.a != next.a
+        {
+            return false
+        }
+
+        let offset = .constantOf(base.b)
+        return offset.isKnown and offset.bits + #wrap 1 == k.bits
+    }
+
     // Reads `x - first <= last - first`, which tells both ends of `x`.
     mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
     {
+        if limit.isKnown and relation == .BelowU and .names[name].input != NoValue
+        {
+            .boundSuccessor(name, limit.bits, block, from)
+        }
+
         let def = .definitionOf(name)
         if not limit.isKnown or not def or def.op != .Add
         {

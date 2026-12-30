@@ -60,3 +60,32 @@ using Core
                  not Utf8.contains(cast([..] const u8, text), "audit ok"),
                  text.toString())
 }
+
+// The audit counts only sources that participate on the selected target.
+#test
+{
+    var work: DriverWorkspace
+    work.add("linux.swg", "#global if #os == Swag.TargetOs.Linux\nfunc linuxSource() {}\n")
+    work.add("windows.swg", """
+        #global if #os == Swag.TargetOs.Windows
+        #global #[Swag.StrictSafety]
+        func windowsSource() {}
+
+        """)
+    work.require("audit -f linux.swg -f windows.swg --os linux",
+                 """
+                     syntax ok: 2 files
+                     audit ok: 1 file, 0 strict, 0 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+                     command ok: audit 2 files
+                     exit 0
+
+                     """)
+    work.require("audit -f linux.swg -f windows.swg --os windows",
+                 """
+                     syntax ok: 2 files
+                     audit ok: 1 file, 1 strict, 0 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+                     command ok: audit 2 files
+                     exit 0
+
+                     """)
+}

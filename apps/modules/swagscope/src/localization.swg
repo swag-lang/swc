@@ -414,6 +414,7 @@ struct AppStrings
 
     ui_OpenDefault:                     string = "Open with Default Application"               // Tooltip of the system-default application button.
     ui_CloseFile:                       string = "Close File"                                  // Tooltip of the close-file button.
+    ui_CloseFolder:                     string = "Close Folder"                                // Tooltip of the button that closes the folder of a pane.
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
@@ -797,7 +798,7 @@ struct AppStrings
     arg_SheetSheet:                         string = "Number of a visible sheet, from 1."
     arg_IndexStatusRoot:                    string = "Indexed folder or volume to inspect. Without it, every index is listed."
     help_Print:                             string = "Print the current document."
-    help_Close:                             string = "Close the current file."
+    help_Close:                             string = "Close the current file or folder. In a grid, the view stays and closes once it is empty."
     help_FullScreen:                        string = "Show the window full screen, or leave full screen."
     help_GeneralOptions:                    string = "Open the general options of Swag Scope."
     help_ViewerChoose:                      string = "Choose which viewer shows the current file."

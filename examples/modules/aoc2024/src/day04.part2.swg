@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 The Elf looks quizzically at you. Did you misunderstand the assignment?

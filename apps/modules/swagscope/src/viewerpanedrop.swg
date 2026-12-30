@@ -241,7 +241,9 @@ impl ViewerWorkspace
             let placement: PanePlacement = zone == .Left ? .Left : zone == .Right ? .Right : .Below
             .selectView(view)
             let active = scene.views[scene.active].document
-            active!.sendCommand!{PaneOpenOptions}(PaneCommands.Open, {path: String.from(path), placement: placement})
+            let from   = .dragSource ? scene.viewIndex(.dragSource) : Swag.U64.Max
+            let source = from == Swag.U64.Max ? 0 : scene.cellOf(from) + 1
+            active!.sendCommand!{PaneOpenOptions}(PaneCommands.Open, {path: String.from(path), placement: placement, source: source})
             return true
         }
 
@@ -283,6 +285,23 @@ impl ViewerWorkspace
 
 impl ViewerWindow
 {
+    // Drags `data` out of this pane. A pane opened by the drop is linked with this one.
+    mtd startPaneDrag(source: *Wnd, data: *DragData)
+    {
+        let workspace = .workspace
+        if workspace
+        {
+            workspace.dragSource = me
+        }
+
+        defer if workspace
+        {
+            workspace.dragSource = null
+        }
+
+        discard source.startDrag(data, .Copy)
+    }
+
     // Lets a level of a breadcrumb be dragged, as a row of a listing is, to open its folder
     // elsewhere. A plain click still navigates.
     mtd dragPathLevel(bar: *PathBar, evt: *MouseEvent)->bool
@@ -329,7 +348,7 @@ impl ViewerWindow
 
         var data: DragData
         data.addFile(path)
-        discard breadcrumb.startDrag(ref data, .Copy)
+        .startPaneDrag(breadcrumb, ref data)
         return true
     }
 }

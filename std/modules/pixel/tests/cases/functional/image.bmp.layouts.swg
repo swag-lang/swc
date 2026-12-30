@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
@@ -16,7 +18,7 @@ func bitmapFile(header: [..] const u8, offset: u32, data: [..] const u8)->Concat
 }
 
 func headerBytes(header: *const Bmp.Header)->[..] const u8 =>
-    Swag.makeSlice(cast([*] const u8, header), #sizeof(Bmp.Header))
+    Slice.asBytes(Slice.ofValue(header))
 
 func requireRow(image: Image, row: s32, expected: [..] const u8)
 {

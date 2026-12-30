@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 As you finish the last group's customs declaration, you notice that you misread one word in the instructions:

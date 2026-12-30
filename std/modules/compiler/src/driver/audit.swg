@@ -28,6 +28,12 @@ impl SafetyAudit
         var strict: Array!{bool}
         for ref unit, i in set.units
         {
+            if unit.tokens.skipped
+            {
+                strict.add(false)
+                continue
+            }
+
             .files += 1
             var isStrict = false
             var allocators: Array!{NodeId}

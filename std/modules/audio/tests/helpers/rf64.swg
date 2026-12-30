@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 private func requireSamples(sound: *const SoundFile, first: u64, expected: [..] const s16)
@@ -23,6 +25,7 @@ private func requireMarker(path: string, marker: string)
 //
 // `silenceBytes` come first, as a hole of the file. `shortSizeLimit` is the largest 32-bit size.
 func requireRf64Growth(silenceBytes, shortSizeLimit: u64)
+    where ends any ConcatBuffer
 {
     const HeaderBytes = 80_u64
     let silenceFrames = silenceBytes / 4
@@ -40,8 +43,8 @@ func requireRf64Growth(silenceBytes, shortSizeLimit: u64)
         expect file.resize(HeaderBytes + silenceBytes)
         for field in [4_u64, HeaderBytes - 4]
         {
-            var size = Math.nativeToLittleEndian(cast(u32, field == 4 ? HeaderBytes - 8 + silenceBytes : silenceBytes))
-            expect file.writeAllAt(field, Swag.makeSlice(cast([*] const u8, ref size), 4))
+            let size = Math.nativeToLittleEndian(cast(u32, field == 4 ? HeaderBytes - 8 + silenceBytes : silenceBytes))
+            expect file.writeAllAt(field, Slice.asBytes(Slice.ofValue(ref size)))
         }
 
         file.close()

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 func readDirectorySizes(dataPath: string)->HashTable!{String, s32}
@@ -25,7 +27,7 @@ func readDirectorySizes(dataPath: string)->HashTable!{String, s32}
             }
             else if command[1] == ".."
             {
-                folder = Path.directoryName(folder)
+                folder = String.from(Path.directoryName(folder))
             }
             else
             {
@@ -46,7 +48,7 @@ func readDirectorySizes(dataPath: string)->HashTable!{String, s32}
                     break
                 }
 
-                currentFolder = Path.directoryName(currentFolder)
+                currentFolder = String.from(Path.directoryName(currentFolder))
             }
         }
     }

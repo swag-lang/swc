@@ -498,7 +498,7 @@ func createDelayedFile(host: Viewer.Host)
 
     host.clickWnd(cross)
     let scene = unwrap workspace.scene()
-    Swag.require(scene.views.count == 1 and scene.views[0].path == other)
+    Swag.require(scene.views.count == 2 and scene.views[0].path.isEmpty() and scene.views[1].path == other)
     Swag.require(not document.hasFileRequest() and not document.recent.contains(slow))
 }
 

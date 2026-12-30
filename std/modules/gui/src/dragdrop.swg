@@ -326,6 +326,50 @@ struct DragDropEvent
 
 impl IEvent for DragDropEvent {}
 
+// What the mouse buttons ask of a running drag.
+internal enum DragStep
+{
+    Continue
+    Drop
+    Cancel
+}
+
+// Reads the mouse buttons over a drag. The one that started it drops when it is released, and the
+// other one gives up.
+internal struct DragButtons
+{
+    started:    bool
+    withRight:  bool     // The drag was started by the right button.
+    cancelling: bool     // The other button is down; its release ends the drag.
+}
+
+internal impl DragButtons
+{
+    mtd update(left, right: bool)->DragStep
+    {
+        if not .started
+        {
+            .started   = true
+            .withRight = right and not left
+        }
+
+        // End on the release: the window under the pointer would take it for a click of its own.
+        let other = .withRight ? left : right
+        if other
+        {
+            .cancelling = true
+            return .Continue
+        }
+
+        if .cancelling
+        {
+            return .Cancel
+        }
+
+        return (.withRight ? right : left) ? .Continue : .Drop
+    }
+}
+
 // Returns the effect the desktop convention asks for, restricted to what the source allows.
 //
 // This is the answer a target gives unless it has a reason of its own: `Control` copies, `Shift`

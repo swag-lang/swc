@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -117,7 +119,7 @@ func makeLinearDng(littleEndian: bool)->Array!{u8}
     const Samples: [12] u16 = [128, 256, 512, 256, 512, 1024, 300, 600, 900, 1024, 512, 256]
     var decoded: [12] u16
     expect Raw.decodeDngLosslessJpegRgbInto(decoded, LinearTile, 12, 2, 2)
-    Swag.require(Memory.compare(decoded.buffer, Samples.buffer, #sizeof(Samples)) == 0)
+    Swag.require(Slice.equals(decoded, Samples))
 }
 
 #test
@@ -134,13 +136,13 @@ func makeLinearDng(littleEndian: bool)->Array!{u8}
                      full.encodedBytes == LinearTile.count * 2)
         Swag.require(full.image.width == 2 and full.image.height == 1)
         const Expected: [6] u8 = [99, 71, 49, 137, 99, 71]
-        Swag.require(Memory.compare(full.image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(full.image.pixels.toSlice(), Expected))
 
         let header = expect Raw.loadPreview(name, {decodePixels: false}, rasterSide: 1)
         Swag.require(header.image.width == 1 and header.image.height == 1 and header.image.pixels.isEmpty())
         let reduced = expect Raw.loadPreview(name, rasterSide: 1)
         Swag.require(reduced.image.width == 1 and reduced.image.height == 1)
-        Swag.require(Memory.compare(reduced.image.pixels.storage(), Expected.buffer + 3, 3) == 0)
+        Swag.require(Slice.equals(reduced.image.pixels.toSlice(), Expected[3 to]))
 
         var rejected = false
         discard catch Raw.loadPreview(name, {maxDecodedBytes: 3}, rasterSide: 1) as e
@@ -157,14 +159,14 @@ const WideTile = 256_u32
 
 struct LinearBits
 {
-    bytes: *Array!{u8}
     value: u64
     count: u32
 }
 
 impl LinearBits
 {
-    mtd add(value: u32, count: u32)
+    mtd add(bytes: *Array!{u8}, value, count: u32)
+        where ends bytes.buffer
     {
         .value = (.value << count) | value
         .count += count
@@ -172,10 +174,10 @@ impl LinearBits
         {
             .count -= 8
             let byte = cast(u8, (.value >> .count) & 255)
-            .bytes.add(byte)
+            bytes.add(byte)
             if byte == 0xFF
             {
-                .bytes.add(0)
+                bytes.add(0)
             }
         }
 
@@ -197,7 +199,7 @@ func addWideTile(bytes: *Array!{u8}, left, top, side: u32)
     bytes.add(LinearTile[until 73])
     writeLinearValue(bytes.toSlice(), start + 45, 2, side, false)
     writeLinearValue(bytes.toSlice(), start + 47, 2, side, false)
-    var bits = LinearBits{bytes: bytes}
+    var bits: LinearBits
     for y in side
     {
         for x in side
@@ -214,13 +216,13 @@ func addWideTile(bytes: *Array!{u8}, left, top, side: u32)
                     size += 1
                 }
 
-                bits.add(size, 5)
-                bits.add(cast(u32, change < 0 ? change + (1_s32 << size) - 1 : change), size)
+                bits.add(bytes, size, 5)
+                bits.add(bytes, cast(u32, change < 0 ? change + (1_s32 << size) - 1 : change), size)
             }
         }
     }
 
-    bits.add(127, 7)
+    bits.add(bytes, 127, 7)
     bytes.add([0xFF, 0xD9])
 }
 

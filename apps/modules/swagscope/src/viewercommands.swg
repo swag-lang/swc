@@ -1513,9 +1513,9 @@ impl ViewerWindow
             evt.help = texts.help_ReturnToExplorer
 
         case ViewerCommands.Close:
-            let views = .workspace?.documentCount() orelse 0
-            let empty = .home != null and .home.isLocallyVisible() and .home.isVacant()
-            name   = empty or views > 1 or (browsing and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
+            let empty = .home != null and (.workspace?.isEmptyView(me) orelse false)
+            let whole = empty or (.workspace?.scene()?.compared orelse false)
+            name   = whole ? texts.scene_CloseView : browsing ? texts.ui_CloseFolder : texts.ui_CloseFile
             icon   = .commandGlyph(.WndClose)
             hidden = not empty and not hasFile and not browsing and not .isLocationViewer() and not (.workspace and .workspace.vacancy == me)
 
@@ -3388,7 +3388,7 @@ impl ViewerWindow
         case PaneCommands.Open:
             var options: PaneOpenOptions
             discard catch Commands.parse(ref options, arguments) { return true }
-            return .workspace?.openPane(options.path, options.placement) orelse false
+            return .workspace?.openPane(options.path, options.placement, options.source) orelse false
 
         case TabCommands.Select, TabCommands.Close, TabCommands.CloseOthers:
             var options: TabOptions

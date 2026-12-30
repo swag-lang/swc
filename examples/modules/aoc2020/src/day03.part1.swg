@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 3: Toboggan Trajectory ---
 The input is a map of open squares (.) and trees (#) that repeats horizontally.

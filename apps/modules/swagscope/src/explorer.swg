@@ -793,7 +793,7 @@ impl Explorer
             {
                 if view.window.workspace
                 {
-                    view.window.workspace.closeDocument(view.window, removePane: true)
+                    view.window.workspace.closeDocument(view.window)
                 }
                 else
                 {
@@ -3804,7 +3804,7 @@ impl Explorer
             .dragEntry    = Swag.U64.Max
         }
 
-        discard source.startDrag(ref data, .Copy)
+        .window.startPaneDrag(source, ref data)
         return true
     }
 
@@ -3815,7 +3815,7 @@ impl Explorer
         data.addFile(path)
         .draggingFile = true
         defer .draggingFile = false
-        discard source.startDrag(ref data, .Copy)
+        .window.startPaneDrag(source, ref data)
     }
 
     mtd suspend()
@@ -4151,13 +4151,15 @@ impl Explorer
     }
 
     // Opens a file chosen in the tree, down the chain of panes that follow it: a listing shows it
-    // in its folder and a reader opens it. A tree nothing follows opens it in its own pane.
-    mtd openTreeFile(path: string)
+    // in its folder and a reader opens it. A tree nothing follows only opens it, in its own pane, when
+    // `direct` says that the reader asked for more than choosing it.
+    mtd openTreeFile(path: string, direct: bool)
     {
         .treeFile = path
         let following = .window.workspace?.linkedFollowingExplorer(.window)
         following?.showFile(path)
-        if not (.window.workspace?.openLinkedExplorerFile(.window, path) orelse false) and not following
+        let opened = .window.workspace?.openLinkedExplorerFile(.window, path) orelse false
+        if direct and not opened and not following
         {
             .window.queueFile(path, restoreResume: true)
         }

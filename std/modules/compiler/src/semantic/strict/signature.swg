@@ -462,7 +462,7 @@ impl StrictSignatures
         {
             for ref clause in .items[i].clauses where clause.kind == .Ends
             {
-                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in program.placesOf(clause)
                 {
                     let place = placeOf(program, info, written)
                     if place.root == .Param and
@@ -483,7 +483,7 @@ impl StrictSignatures
             let info  = ref program.functions[index]
             for ref clause in .items[index].clauses where clause.kind == .Ends
             {
-                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in program.placesOf(clause)
                 {
                     let place   = placeOf(program, info, written)
                     let isOther = place.root != .Param or place.count != 0 and types.wordAt(layout.type, place.steps[0].first).use == .View
@@ -671,7 +671,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
         result.steps[0] = {0, 8}
     }
 
-    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    for name in program.fieldsOf(place)
     {
         if TypeTable.isAddress(types.kindOf(item))
         {
@@ -745,7 +745,7 @@ private func readResult(types: *MemoryTypes, program: *const Program, info: *con
     {
         item.hasResult   = true
         item.makesResult = item.makesResult or clause.isNew
-        for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param
+        for ref place in program.placesOf(clause) where place.root == .Param
         {
             item.result |= 1_u64 << Math.min(place.index, 63)
         }

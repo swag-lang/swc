@@ -76,7 +76,7 @@ impl MemoryChecker
     {
         for ref clause in .signatures!.of(function).clauses where clause.kind == .Result
         {
-            for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param or place.root == .Global
+            for ref place in .program!.placesOf(clause) where place.root == .Param or place.root == .Global
             {
                 return true
             }
@@ -441,7 +441,7 @@ impl MemoryChecker
         let program = unwrap .program
         for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
-            let args   = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let args   = code.argumentsOf(inst)
             let callee = .callees[i]
             if args.count == 0 or
                not .isAddress(args[0]) or

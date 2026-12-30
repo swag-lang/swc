@@ -1028,7 +1028,7 @@ impl MemoryChecker
     private mtd runsModule(at: u32, inst: *const IrInst)->bool
     {
         let program = unwrap .program
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args    = .code!.argumentsOf(inst)
         let callee  = .callees[at]
         if .isEnd[at]
         {
@@ -1278,7 +1278,7 @@ impl MemoryChecker
         for at in .moduleCalls where not .graph.isOver() and not .isEnd[at]
         {
             let inst   = ref .code!.code[at]
-            let args   = rangeOf(ref .code.arguments, inst.b, inst.imm)
+            let args   = .code.argumentsOf(inst)
             let callee = .callees[at]
             let info   = callee != NoValue ? .program!.functions.opIndexPtr(callee) : null
             var place  = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0

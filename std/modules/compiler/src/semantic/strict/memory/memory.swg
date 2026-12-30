@@ -881,7 +881,7 @@ impl MemoryChecker
         let signature = .signatures!.of(.index)
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let place = placeOfEnd(program, info, written)
                 if place.root == .Class
@@ -1053,7 +1053,7 @@ impl MemoryChecker
             }
 
             let info = ref .program.functions[callee]
-            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let args = code.argumentsOf(inst)
             var at   = 0_u32
             if returnsInMemory(.program, info.returnType) and args.count != 0
             {

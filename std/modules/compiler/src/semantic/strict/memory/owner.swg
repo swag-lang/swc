@@ -101,7 +101,7 @@ impl MemoryChecker
                 return false
             }
 
-            for value in rangeOf(ref .code.arguments, inst.b, inst.imm) where .isAddress(value) and .graph.find(.regionOf[value]) == word.region
+            for value in .code.argumentsOf(inst) where .isAddress(value) and .graph.find(.regionOf[value]) == word.region
             {
                 return true
             }

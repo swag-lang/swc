@@ -253,6 +253,9 @@ impl IrFunction
         return cast(u32, .values.count - 1)
     }
 
+    // Returns the arguments of an instruction that has a list of them.
+    mtd const argumentsOf(inst: *const IrInst)->[..] const IrValue => rangeOf(ref .arguments, inst.b, inst.imm)
+
     // Adds a stack variable.
     mtd addSlot(size, align: u32)->u32
         where ends .slots

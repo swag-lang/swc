@@ -182,6 +182,57 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A full product keeps both cross terms. Squares share one and small factors lose one.
+#test
+{
+    var dice = IrDice{107}
+    var a, b: [68] u64
+    for i in 68
+    {
+        a[i] = dice.next()
+        b[i] = dice.next()
+    }
+
+    a[0] = Swag.U64.Max
+    b[0] = Swag.U64.Max
+    a[1] = 0x8000_0000_0000_0000
+    b[1] = 3
+    for mode in 4_u32
+    {
+        var module: IrModule
+        buildLoop(ref module, 8, func|mode|(w, offset)
+        {
+            var x = w.op(.Load, .I64, w.op(.Add, .I64, 1, offset))
+            var y = mode == 1 ? x : w.op(.Load, .I64, w.op(.Add, .I64, 2, offset))
+            if mode == 2
+            {
+                x = w.op(.And, .I64, x, w.integer(.I64, 0xFFFF_FFFF))
+            }
+
+            if mode == 3
+            {
+                y = w.op(.And, .I64, y, w.integer(.I64, 0xFFFF_FFFF))
+            }
+
+            w.store(.I64, w.op(.Add, .I64, 0, offset), w.op(.Mul, .I64, x, y))
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until 68
+        {
+            var out: [68] u64
+            cast(Loop, program.address(0))(ref out, ref a, ref b, count)
+            for i in 68
+            {
+                let x = mode == 2 ? a[i] & 0xFFFF_FFFF : a[i]
+                let y = mode == 1 ? x : mode == 3 ? b[i] & 0xFFFF_FFFF : b[i]
+                Swag.require(out[i] == (i < count ? x * #wrap y : 0))
+            }
+        }
+    }
+}
+
 // Every byte product in each half of a word. The other half holds different factors.
 #test
 {

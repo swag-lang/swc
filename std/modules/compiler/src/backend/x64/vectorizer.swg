@@ -2118,6 +2118,32 @@ private impl Vectorizer
         return .binaryOp(.Or, .I8, low, high)
     }
 
+    mtd lowProduct(a, b: u32)->u32
+    {
+        return .addOp(VectorOp{shape: .Binary, type: .I64, code: wideProductCode(false), a: a, b: b})
+    }
+
+    // Only the two cross products contribute beyond the product of low halves.
+    // The high halves multiplied together start at bit 64 and disappear.
+    mtd fullProduct(a, b: u32)->u32
+    {
+        let low   = .lowProduct(a, b)
+        let most  = maskOf(.I32)
+        var cross = NoValue
+        if .body().vectorOps[a].max > most
+        {
+            cross = .lowProduct(.shiftOp(.ShrU, .I64, a, 32), b)
+        }
+
+        if a != b and .body().vectorOps[b].max > most
+        {
+            let other = .lowProduct(a, .shiftOp(.ShrU, .I64, b, 32))
+            cross = cross == NoValue ? other : .binaryOp(.Add, .I64, cross, other)
+        }
+
+        return .binaryOp(.Add, .I64, low, .shiftOp(.Shl, .I64, cross, a == b ? 33 : 32))
+    }
+
     mtd addBinary(dst: u32, type: IrType, op: IrOp, a, b: u32)->bool
     {
         if op == .Mul and type == .I8
@@ -2137,6 +2163,10 @@ private impl Vectorizer
             else if .fitsSignedDword(a) and .fitsSignedDword(b)
             {
                 code = wideProductCode(true)
+            }
+            else
+            {
+                return .setVector(dst, .fullProduct(a, b))
             }
         }
 

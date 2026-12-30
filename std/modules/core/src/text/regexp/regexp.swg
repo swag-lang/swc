@@ -354,9 +354,11 @@ public impl RegExp
 
     // Finds the first occurrence at or after `start` under a shared work and stack budget.
     //
-    // Offsets and captures follow the ordinary `find`. The search responds to cancellation of
-    // the current task and returns a distinct status when a limit prevents an answer. Cancelled
-    // and exhausted searches clear the last match and its captures.
+    // Offsets and captures follow the ordinary `find`, but a repetition whose body can match
+    // nothing ends here at its first empty turn, before the other branches of that body. The
+    // search responds to cancellation of the current task and returns a distinct status when a
+    // limit prevents an answer. Cancelled and exhausted searches clear the last match and its
+    // captures.
     mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->struct { status: RegExpFindStatus, span: Span }
         where .subject keeps str
         where ends .backtracker

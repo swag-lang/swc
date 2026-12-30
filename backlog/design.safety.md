@@ -902,7 +902,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 163 | 28 of 170 |
-  | `video` | 105 of 316 | 138 of 203 |
+  | `video` | 104 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 557 | 354 of 400 |
 
@@ -933,13 +933,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the Vulkan feature, adapter and extension queries are strict. Borrowed features
   and extension names are tied to the device fields that hold them. The native Prism
   profile probe also verifies extension names copied across device closure.
-- Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
-  contracts of the `open` family. Checking the close body reports the device identity
-  view after deletion. Stating ownership of the headless result removes 40 escaping-view
-  reports on each target in the close-contract probe. The Linux probe still ends a concrete
-  device view across `IDevice.createHeap`, whose signature ends the receiver.
-  Reconstructing the feature name and identity views only on request did not change the
-  close diagnostic. Check the whole-receiver deletion rule for views in the disposed type.
+- Evidence: the strict checker accepts a view inside its own holder when that exact
+  parameter object ends as a whole. Separate holders and ambiguous choices still need
+  usable views. The fixtures cover a typed deletion, an independent reader and a holder
+  refreshed and returned after its earlier views expire. The Vulkan probe now accepts
+  ending the device's own `.caps.identity` view when closing the device.
+- Waiting in GPU: the Vulkan `open` family still needs checked ownership and retained-view
+  contracts. The close-contract probe states ownership for headless results and passes
+  the Windows slot check. Linux still ends a concrete device view across `IDevice.createHeap`,
+  whose signature ends the receiver.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -1062,9 +1064,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `ByteSink.reserveMemory` appends a contiguous reservation without ending the active
   buckets and returns a bounded view of its backing buffer. The strict fixture grows the buffer
   and checks that the first reservation is still valid.
-- Waiting in `video`: Y4M can use the memory reservation in strict code. Several successive
-  file-sink writes still invalidate its borrowed receiver in the checker. Preserve the original
-  write order, including position and failure behavior, when migrating the file path.
+- Evidence: the Y4M encoder is strict. The memory path converts directly into the reserved
+  buffer. The three-span `ByteSink.write` overload executes the existing file writes in order.
+  The fixtures compare memory and file output byte for byte and verify that the logical
+  position still counts the first two spans if the third fails. The Y4M cases pass natively
+  on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

@@ -198,6 +198,11 @@ impl MemoryChecker
 
         let event  = ref .events[index]
         let region = .graph.find(place.region)
+        if root.hops == 0 and .deletesViewHolder(event, ref place, region)
+        {
+            return
+        }
+
         .judgeUnnamed(event, root, ref place)
         if .graph.regions[region].outline != NoValue
         {
@@ -219,6 +224,35 @@ impl MemoryChecker
                 .ownViews.add({at, index, param, place.type, false})
             }
         }
+    }
+
+    // An exact parameter whose whole lifetime ends needs no renewal of its own views.
+    private mtd deletesViewHolder(event: *const MemoryEvent, place: *const MemoryPlace, region: u32)->bool
+    {
+        if not (event.isDeleted or event.drops == place.type) or
+           event.isEntry or event.effect != NoValue or event.param == NoValue or
+           event.place.base != place.base or .writes[place.base] != 0 or
+           .graph.find(event.place.region) != region or
+           not .graph.isOne(region) or .graph.regions[region].isLost or .graph.regions[region].isCarved
+        {
+            return false
+        }
+
+        for i in .flow.eventStart[event.at] until .flow.eventStart[event.at + 1]
+        {
+            let deletion = ref .events[.flow.eventOrder[i]]
+            let ended    = ref deletion.place
+            if deletion.isDeleted and deletion.released == Native.Invalid and
+               not deletion.isEntry and deletion.effect == NoValue and
+               deletion.callee == event.callee and deletion.param == event.param and
+               ended.base == place.base and ended.first == 0 and ended.type == place.type and
+               ended.size == .types.sizeOf(place.type) and .graph.find(ended.region) == region
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Does the same for the addresses that the function never names, and so never renews: their types tell what they can show.

@@ -899,7 +899,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 72 of 161 | 28 of 169 |
+  | `gpu` | 71 of 161 | 28 of 169 |
   | `video` | 107 of 316 | 143 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 513 of 549 | 350 of 396 |
@@ -907,6 +907,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
   formatter options need typed reflection for the fields now read and written by address.
   The wrap pass still needs precise effects on the formatting model.
+- Waiting in GPU: the Vulkan device retains a pipeline store. Its close path needs a
+  release contract for `IPipelineStore` and the ownership of the store on the device.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

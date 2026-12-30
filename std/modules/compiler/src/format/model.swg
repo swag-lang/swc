@@ -224,10 +224,9 @@ struct Model
 
     private
     {
-        text:          Array!{u8}     // The source, a run of spaces, then the texts of the passes
+        text:          TextBuffer     // The source, a run of spaces, then the texts of the passes
         sourceLength:  u32
         prefixLength:  u32          // Byte order mark
-        blanks:        TextSpan     // Longest run of spaces
         eol:           string = "\n"
         newlineLimit:  u32     // Line breaks kept in a gap
         trailingLimit: u32
@@ -244,6 +243,7 @@ impl Model
         where ends .gaps
         where ends .pieces
         where ends .stack
+        where ends .text
         where ends .tokenToPiece
     {
         .options = deref options
@@ -265,12 +265,8 @@ impl Model
         .functionBodies.clear()
 
         let bytes = source.text()
-        .text.clear()
-        .text.reserve(bytes.count + bytes.count / 4 + 1024)
-        .text.add(Swag.makeSlice(bytes.buffer, bytes.count))
+        .text.reset(bytes)
         .sourceLength = cast(u32, bytes.count)
-        .blanks       = {.sourceLength, 0}
-        .growBlanks(256)
 
         .splitPieces(tokens)
         .detectEol()
@@ -358,11 +354,7 @@ impl Model
     // Returns the text of a span, valid until a text is added.
     #[Swag.Inline]
     mtd const view(span: TextSpan)->string
-        where result from .text
-    {
-        let first = cast(u64, span.start)
-        return cast(string, .text.toSlice()[first until first + span.length])
-    }
+        where result from .text => .text.view(span)
 
     // Returns the text of a piece, valid until a text is added.
     #[Swag.Inline]
@@ -384,68 +376,30 @@ impl Model
     // Adds text from outside the buffer. Use `appendSpan` for text already in the buffer.
     mtd addText(text: string)->TextSpan
         where ends .text
-    {
-        let start = .textEnd()
-        .text.add(cast([..] const u8, text))
-        return {start, cast(u32, text.count)}
-    }
+        where .text apart from text => .text.append(text)
 
     // Appends a copy of the text already in the buffer at `span`.
     mtd appendSpan(span: TextSpan)
-        where ends .text
-    {
-        if not span.length
-        {
-            return
-        }
-
-        let first = cast(u64, span.start)
-        var copy: Array!{u8}
-        copy.add(.text.toSlice()[first until first + span.length])
-        .text.add(copy.toSlice())
-    }
+        where ends .text => .text.appendSpan(span)
 
     // Returns the end of the buffer, where the next text starts.
-    mtd const textEnd()->u32 => cast(u32, .text.count)
+    mtd const textEnd()->u32 => .text.end()
 
     // Adds one byte to the text being made at the end of the buffer.
     #[Swag.Inline]
     mtd addByte(byte: u8)
-        where ends .text
-    {
-        .text.add(byte)
-    }
+        where ends .text => .text.appendByte(byte)
 
     // Returns the text added since the end of the buffer was `start`.
     mtd const textSince(start: u32)->TextSpan => {start, .textEnd() - start}
 
     // Returns a text of `count` spaces.
     mtd spaces(count: u32)->TextSpan
-    {
-        if count > .blanks.length
-        {
-            .growBlanks(count * 2)
-        }
-
-        return {.blanks.start, count}
-    }
+        where ends .text => .text.spaces(count)
 
     // Returns a text of `count` tabs, then of `spaces` spaces.
     mtd tabs(count: u32, spaces = 0_u32)->TextSpan
-    {
-        let start = .textEnd()
-        for _ in count
-        {
-            .text.add('\t')
-        }
-
-        for _ in spaces
-        {
-            .text.add(' ')
-        }
-
-        return .textSince(start)
-    }
+        where ends .text => .text.tabs(count, spaces)
 
     mtd replaceText(piece: u32, text: string)
         where ends .text
@@ -665,21 +619,13 @@ impl Model
     {
         let style = .options.indentStyle
         let width = Math.max(.options.indentWidth, 1)
-        if style != .Tabs and .isBlankRun(indent)
+        if style != .Tabs and .text.isBlankRun(indent)
         {
             return .spaces(indent.length + width)
         }
 
         let useTab = style == .Tabs or (style == .Preserve and Utf8.contains(.view(indent), '\t'_u8))
-        let start  = .textEnd()
-        .text.reserve(.text.count + indent.length + width)
-        .text.add(Swag.makeSlice(.view(indent).buffer, indent.length))
-        for _ in useTab ? 1 : width
-        {
-            .text.add(useTab ? '\t'_u8 : ' '_u8)
-        }
-
-        return .textSince(start)
+        return .text.appendIndent(indent, width, useTab)
     }
 
     // Returns the indent that reaches a column.
@@ -754,25 +700,6 @@ impl Model
             column += .gapColumns(next)
             piece  = next
         }
-    }
-
-    // Returns whether a text holds spaces only.
-    private mtd const isBlankRun(span: TextSpan)->bool
-    {
-        if span.start >= .blanks.start and span.start + span.length <= .blanks.start + .blanks.length
-        {
-            return true
-        }
-
-        for i in span.length
-        {
-            if .text[span.start + i] != ' '
-            {
-                return false
-            }
-        }
-
-        return true
     }
 
     #[Swag.Inline]
@@ -951,12 +878,6 @@ private impl Model
         }
     }
 
-    mtd growBlanks(count: u32)
-    {
-        .blanks = {.textEnd(), count}
-        .text.resize(.text.count + count)
-        Memory.set(.text.storage() + .blanks.start, ' ', count)
-    }
 }
 
 // Returns the columns that `text` takes when it starts at `column`.

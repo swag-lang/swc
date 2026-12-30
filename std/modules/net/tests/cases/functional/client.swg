@@ -186,7 +186,10 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
         options.bodyReader        = ref supplyHttpRequestBody
         options.requestContext    = ref body
         options.headers.add({name: "Authorization", value: "Bearer secret"})
+        options.headers.add({name: "Proxy-Authorization", value: "Basic secret"})
+        options.headers.add({name: "Host", value: "chosen.example"})
         options.headers.add({name: "Content-Type", value: "text/plain"})
+        options.headers.add({name: "Content-Language", value: "en"})
 
         // A streamed body cannot be sent twice, so the 307 comes back to the caller.
         let kept = expect client.request(Format.toString("%/put", base), .Put, options)
@@ -205,9 +208,11 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
     Swag.require(hasText(first.requests[2], "PUT /put HTTP/1.1") and hasText(first.requests[2], "\r\n\r\ndata"))
     Swag.require(hasText(first.requests[3], "POST /post HTTP/1.1") and hasText(first.requests[3], "Bearer secret"))
     Swag.require(hasText(second.requests[0], "GET /there HTTP/1.1"))
-    Swag.require(not hasText(second.requests[0], "Authorization"))
-    Swag.require(not hasText(second.requests[0], "Content-Type"))
-    Swag.require(not hasText(second.requests[0], "Content-Length"))
+    Swag.require(hasText(first.requests[3], "Host: chosen.example") and hasText(second.requests[0], "Host: 127.0.0.1"))
+    for dropped in ["Authorization", "Content-Type", "Content-Language", "Content-Length"]
+    {
+        Swag.require(not hasText(second.requests[0], dropped), dropped)
+    }
 }
 
 #test

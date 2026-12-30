@@ -900,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 161 | 28 of 169 |
-  | `video` | 105 of 316 | 143 of 203 |
+  | `video` | 105 of 316 | 142 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 513 of 549 | 350 of 396 |
 
@@ -918,8 +918,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
-- Waiting in MPEG-4: all ten decoder sources have the file-level annotation. The
-  remaining `mpeg4.swg` and `mpeg4.tools.swg` test files still need their own checks.
+- Waiting in MPEG-4: all ten decoder sources and three of the four test files are strict.
+  In `mpeg4.swg`, reusing the destination of `decodeFramePlanesInto` still reports an
+  ended view and a shared argument after declaring its owner before the reader.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
 - Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
@@ -1025,8 +1026,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
   block. Give the fixture an existing bounded initialization path, or make active references a
   bounded field before enabling the marker.
-  MPEG-4 global motion now takes bounded padded plane slices through its scalar and SIMD paths.
-  The other MPEG-4 predictors still receive an address through the reference adapter.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with

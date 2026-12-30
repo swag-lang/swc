@@ -140,6 +140,24 @@ impl ByteSink
         .written      += count
     }
 
+    // Appends three borrowed spans in order as separate writes.
+    //
+    // The spans must remain valid and apart from the sink's storage until the call returns.
+    // An empty span checks whether the sink is open and leaves the position unchanged.
+    // If a write fails, the logical position still counts the spans already accepted.
+    mtd write(first, second, third: [..] const u8) fail
+        where ends .buffer
+        where ends .pending
+        where ends .stream
+        where .buffer apart from first, second, third
+        where .pending apart from first, second, third
+        where .stream apart from first, second, third
+    {
+        try .write(first)
+        try .write(second)
+        try .write(third)
+    }
+
     // Returns the bytes that the file does not have yet.
     private mtd pendingBytes()->[..] u8 => .pending.toSlice()[until .pendingCount]
 

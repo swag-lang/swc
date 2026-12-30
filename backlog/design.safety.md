@@ -944,7 +944,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 58 of 407 | 78 of 349 |
-  | `net` | 3 of 28 | 4 of 20 |
+  | `net` | 3 of 29 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
@@ -1591,6 +1591,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
   `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
   `TransferHandle` or `NativeLibrary` under a lock is refused, since its `drops T` counts the end of the type, although a swap ends no value.
+- Evidence: package selection and the obsolete-file list use strict checks. Their returned
+  views borrow the release assets and the previous manifest respectively. The two installation
+  fixtures use a loopback server and a test directory, and pass in both native Release
+  configurations and in Windows semantic analysis.
 - Evidence, `src/release.selfupdate.swg`: `selfPrepare` ends any `Http.Cancellation` through `downloadAsset`, and the type of `prepare` in
   `Env.UpdateSteps` of `core` says none. `DownloadOptions.progress` also needs `#[Swag.View]` there.
 - Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.

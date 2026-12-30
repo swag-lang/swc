@@ -36,7 +36,7 @@ impl ModelCommands
     const DisableSky            = "scope.model.environment.off"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
-    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
+    const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
     {
@@ -159,13 +159,13 @@ impl IActionUI for ModelCommands
             case .RenderMode:
                 evt.name         = "Set Render Mode"
                 evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
-                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, wireframe, wireframe-only, or ao."
+                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, or ao."
                 evt.argumentType = RenderModeRequest
 
             case .ViewLayout:
                 evt.name         = "Set View Layout"
                 evt.help         = "Show the model through one camera or through several views at once."
-                evt.argumentHelp = "Use layout: with single, split, quad, or study."
+                evt.argumentHelp = "Use layout: with single, split, or quad."
                 evt.argumentType = ViewLayoutRequest
 
             case .Diagnostic:

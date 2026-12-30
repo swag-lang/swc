@@ -23,27 +23,20 @@ struct ViewPane
     {
         region:     Vector4                // Left, top, width and height, as fractions of the frame.
         projection: ViewPaneProjection     // Where the pane looks from.
-        wireframe:  bool                   // Whether the wireframe overlays of the split are drawn in it.
     }
 }
 
 impl View
 {
     // Splits following frames into `panes`, drawn in one batch of the same world; an empty list
-    // draws the requested camera over the whole frame again.
-    //
-    // `wireframe` lists the overlays drawn over the panes that ask for them. The view borrows
-    // them as those of [[Prism.View.setOverlays]]. Picking answers in the first pane whose
+    // draws the requested camera over the whole frame again. Picking answers in the first pane whose
     // projection is [[Prism.ViewPaneProjection.Camera]].
-    mtd setPanes(panes: [..] const ViewPane, wireframe: [..] const IRenderOverlay = [])
+    mtd setPanes(panes: [..] const ViewPane)
         where ends .panes
-        where ends .paneWireframes
     {
         Sync.scopedLock(ref .mutex)
         .panes.clear()
         .panes.add(panes)
-        .paneWireframes.clear()
-        .paneWireframes.add(wireframe)
         .panesSet = true
     }
 
@@ -133,7 +126,6 @@ internal struct ViewPaneDevice
     views:    Array!{RenderViewHandle}
     targets:  Array!{TargetHandle}
     sizes:    Array!{PassRegion}
-    overlays: Array!{IRenderOverlay}     // Overlays of each pane, one list after the other.
 }
 
 internal impl ViewPaneDevice
@@ -160,7 +152,6 @@ internal impl ViewPaneDevice
                device: IDevice,
                world: *const RenderWorld,
                panes: [..] const ViewPane,
-               wireframe: [..] const IRenderOverlay,
                frame: RenderView,
                width, height: u32,
                pivot: f32 = 0) fail
@@ -178,19 +169,6 @@ internal impl ViewPaneDevice
 
         var draws:  Array!{RenderView}
         var layout: Array!{ViewComposition}
-        var starts: Array!{u64}
-        .overlays.clear()
-        for pane in panes
-        {
-            starts.add(.overlays.count)
-            .overlays.add(frame.overlays)
-            if pane.wireframe
-            {
-                .overlays.add(wireframe)
-            }
-        }
-
-        starts.add(.overlays.count)
         for pane, index in panes
         {
             let region = viewPaneRegion(pane, width, height)
@@ -204,10 +182,9 @@ internal impl ViewPaneDevice
             }
 
             var draw = frame
-            draw.view     = .views[index]
-            draw.target   = .targets[index]
-            draw.camera   = viewPaneCamera(frame.camera, pane.projection, pivot)
-            draw.overlays = .overlays.toSlice()[starts[index] until starts[index + 1]]
+            draw.view   = .views[index]
+            draw.target = .targets[index]
+            draw.camera = viewPaneCamera(frame.camera, pane.projection, pivot)
             draws.add(draw)
             // A frame keeps its bottom row first, as the camera of each pane draws it.
             layout.add({source: .targets[index], region: {region.x, height - region.y - region.height, region.width, region.height}})

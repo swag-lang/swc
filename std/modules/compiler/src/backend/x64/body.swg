@@ -2221,6 +2221,20 @@ private impl Body
             return mask
         }
 
+        // Widening preserves the low bits forced by an OR.
+        if (def.op == .ExtendU or def.op == .ExtendS) and def.flags == .Zero
+        {
+            let from = .onlyDef(def.a)
+            if from and
+               from.op == .Or and
+               from.flags == .ImmB and
+               from.form == .None and
+               (from.imm & maskOf(from.type))
+            {
+                inst.flags |= .NonZero
+            }
+        }
+
         return .mostUnsigned(inst.b, type)
     }
 

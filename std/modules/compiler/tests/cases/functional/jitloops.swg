@@ -57,42 +57,50 @@ private func isVectorized(module: *const IrModule)->bool
         Wraps
     }
 
-    for limit in Limit
+    for type in [IrType.I64, .I32]
     {
-        var module: IrModule
-        var b       = IrWriter.start(ref module, "dot", .I64, [.I64, .I64, .I64])
-        let counter = b.value(.I64)
-        let sum     = b.value(.I64)
-        let zero    = b.integer(.I64, 0)
-        let one     = b.integer(.I64, 1)
-        let mask    = b.integer(.I64, limit == .Long ? 63 : 15)
-        let bits    = b.op(.And, .I64, 2, mask)
-        var count   = bits
-        switch limit
+        for limit in Limit
         {
-        case .Increased, .Long: count = b.op(.Add, .I64, bits, one)
-        case .Decreased:        count = b.op(.Sub, .I64, b.integer(.I64, 16), bits)
-        case .Wraps:            count = b.op(.Sub, .I64, b.integer(.I64, 13), bits)
-        default:                break
-        }
+            var module: IrModule
+            var b       = IrWriter.start(ref module, "dot", .I64, [.I64, .I64, type])
+            let counter = b.value(.I64)
+            let sum     = b.value(.I64)
+            let zero    = b.integer(.I64, 0)
+            let one     = b.integer(.I64, 1)
+            let mask    = b.integer(type, limit == .Long ? 63 : 15)
+            let bits    = b.op(.And, type, 2, mask)
+            var count   = bits
+            switch limit
+            {
+            case .Increased, .Long: count = b.op(.Add, type, bits, b.integer(type, 1))
+            case .Decreased:        count = b.op(.Sub, type, b.integer(type, 16), bits)
+            case .Wraps:            count = b.op(.Sub, type, b.integer(type, 13), bits)
+            default:                break
+            }
 
-        b.copy(counter, zero)
-        b.copy(sum, zero)
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
-        let offset = b.op(.Mul, .I64, counter, b.integer(.I64, 4))
-        let left   = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
-        let right  = b.op(.Load, .I32, b.op(.Add, .I64, 1, offset))
-        let term   = b.op(.Mul, .I64, b.op(.ExtendU, .I64, left), b.op(.ExtendU, .I64, right))
-        b.copy(sum, b.op(.Add, .I64, sum, term))
-        b.copy(counter, b.op(.Add, .I64, counter, one))
-        b.branch(b.op(.LtU, .I64, counter, count), loop, done)
-        b.begin(done)
-        b.ret(sum)
-        Swag.require(verifyModule(ref module).isValid())
-        Swag.require(isVectorized(ref module) == (limit == .Long or limit == .Wraps), Format.toString("%", limit).toString())
+            if type == .I32
+            {
+                count = b.op(.ExtendU, .I64, count)
+            }
+
+            b.copy(counter, zero)
+            b.copy(sum, zero)
+            let loop = b.addBlock()
+            let done = b.addBlock()
+            b.jump(loop)
+            b.begin(loop)
+            let offset = b.op(.Mul, .I64, counter, b.integer(.I64, 4))
+            let left   = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
+            let right  = b.op(.Load, .I32, b.op(.Add, .I64, 1, offset))
+            let term   = b.op(.Mul, .I64, b.op(.ExtendU, .I64, left), b.op(.ExtendU, .I64, right))
+            b.copy(sum, b.op(.Add, .I64, sum, term))
+            b.copy(counter, b.op(.Add, .I64, counter, one))
+            b.branch(b.op(.LtU, .I64, counter, count), loop, done)
+            b.begin(done)
+            b.ret(sum)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(isVectorized(ref module) == (limit == .Long or limit == .Wraps), Format.toString("%", limit).toString())
+        }
     }
 }
 

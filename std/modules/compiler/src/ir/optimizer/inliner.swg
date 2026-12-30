@@ -563,7 +563,10 @@ private impl Inliner
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
 
                     // Constants that remove a third of a function called in two places are worth two versions of it.
-                    chosen = rest <= Math.min(.folded, MaxLoopSize) or (isPair and rest * 3 <= size * 2 and rest <= .asked)
+                    chosen = rest <= Math.min(.folded, MaxLoopSize) or
+                             (isPair and
+                              rest <= .asked and
+                              (rest * 3 <= size * 2 or (depth > 0 and hasByteSum(callee))))
                     if chosen
                     {
                         let left = rest <= Math.min(.folded, MaxLoopSize) ? ref .folded : ref .asked
@@ -1016,4 +1019,20 @@ private func sizeOfSlots(function: *const IrFunction)->u64
     }
 
     return size
+}
+
+// Inlining exposes the allocation behind each row to LoopGuardMover.
+private func hasByteSum(f: *IrFunction)->bool
+{
+    if f.code.count > 128 or makesCalls(f)
+    {
+        return false
+    }
+
+    for block in cast(u32, f.blocks.count) where startsByteSum(f, block)
+    {
+        return true
+    }
+
+    return false
 }

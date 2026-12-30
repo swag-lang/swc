@@ -2653,24 +2653,40 @@ private impl ValueNumbering
         {
         case .Eq, .Ne:
 
+            // The high bits have to match the low part extended the same way.
+            // A sign extension tagged as an index can leave a negative input unspecified.
+            let widened = fact.op == .ExtendU or fact.op == .ExtendS and not fact.imm
+            let inner   = ref .facts[widened ? fact.a : a]
+            var low     = bits
+            if widened
+            {
+                low &= maskOf(inner.result)
+                let extended = fact.op == .ExtendU ? low : cast #bit(u64, signedOf(low, inner.result)) & ones
+                if extended != bits
+                {
+                    return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
+                }
+            }
+
             // OR forces the bits in its mask, AND clears those outside it.
             // A comparison that disagrees on any forced bit is already decided.
-            if fact.op == .And or fact.op == .Or
+            if inner.op == .And or inner.op == .Or
             {
-                let first = .constantOf(fact.a)
-                let mask  = first.isKnown ? first : .constantOf(fact.b)
-                if mask.isKnown and (bits & mask.bits) != (fact.op == .Or ? mask.bits : bits)
+                let first = .constantOf(inner.a)
+                let mask  = first.isKnown ? first : .constantOf(inner.b)
+                if mask.isKnown and (low & mask.bits) != (inner.op == .Or ? mask.bits : low)
                 {
                     return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
                 }
 
                 // The high bit is set exactly when a signed comparison finds the value below zero.
-                if fact.op == .And and
+                if not widened and
+                   inner.op == .And and
                    mask.isKnown and
                    mask.bits == lowest and
                    (bits == 0 or bits == lowest)
                 {
-                    let source = .holderOf(first.isKnown ? fact.b : fact.a)
+                    let source = .holderOf(first.isKnown ? inner.b : inner.a)
                     if source != NoValue
                     {
                         let negative = (inst.op == .Ne) == (bits == 0)

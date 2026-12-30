@@ -2490,7 +2490,21 @@ private impl Vectorizer
 
         if count.kind == .Value and count.value < .firstTemporary
         {
-            let def = .body().onlyDef(count.value)
+            // The loop can count in 64 bits after widening a masked 32-bit limit.
+            var type  = IrType.I64
+            var value = count.value
+            var def   = .body().onlyDef(value)
+            if def and
+               def.op == .ExtendU and
+               def.form == .None and
+               def.flags == .Zero and
+               .body().values[def.a].type == .I32
+            {
+                type  = .I32
+                value = def.a
+                def   = .body().onlyDef(value)
+            }
+
             var a, b: u64
             if def and
                def.op == .Select and
@@ -2501,26 +2515,26 @@ private impl Vectorizer
                 return Math.max(a, b)
             }
 
-            if def and def.type == .I64 and def.form == .None
+            if def and def.type == type and def.form == .None
             {
                 if def.op == .Sub and
                    def.flags == .Zero and
                    .body().constantOf(def.a, ref a) and
-                   .body().mostUnsigned(def.b, .I64) <= a
+                   .body().mostUnsigned(def.b, type) <= a
                 {
                     return a
                 }
 
                 if def.op == .Add and def.flags == .ImmB
                 {
-                    let most = .body().mostUnsigned(def.a, .I64)
+                    let most = .body().mostUnsigned(def.a, type)
                     if most <= Swag.U64.Max - def.imm
                     {
                         return most + def.imm
                     }
                 }
 
-                return .body().mostUnsigned(count.value, .I64)
+                return .body().mostUnsigned(value, type)
             }
         }
 

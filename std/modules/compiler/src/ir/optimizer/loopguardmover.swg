@@ -70,7 +70,12 @@ impl LoopGuardMover
                 isRead = true
             }
 
-            let unit = .unitRow(function, graph, places, loop, entry)
+            var unit = .unitRow(function, graph, places, loop, entry)
+            if not unit.bytes and startsByteSum(function, graph.loops[loop].header)
+            {
+                unit = .byteRows(function, graph, places, loop, entry)
+            }
+
             if unit.bytes
             {
                 growth += size
@@ -391,6 +396,8 @@ private impl LoopGuardMover
 
 private struct RowScan
 {
+    inputs:          [4] u32
+    lines:           u32
     source, dest, base, bias: u32
     bytes, size:     u64
     distance, index: u32     // For a decreasing loop, bias is the address of the addend
@@ -566,7 +573,7 @@ private impl LoopGuardMover
             return {}
         }
 
-        return RowScan{source, dest, row.a, bias, count * 4, places[obj].size}
+        return RowScan{source: source, dest: dest, base: row.a, bias: bias, bytes: count * 4, size: places[obj].size}
     }
 
     // A decreasing index reads a lower element of the same array. The earlier
@@ -1020,6 +1027,282 @@ private impl LoopGuardMover
                function.code[defs.at[value]].imm == bits
     }
 
+    // Version a sliding sum of unsigned bytes. For at most eight terms,
+    // a row of five-bit samples cannot overflow even at an intermediate add.
+    mtd byteRows(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, loop, entry: u32)->RowScan
+    {
+        let header = graph.loops[loop].header
+        let preds  = graph.predecessorsOf(header)
+        if not places.count or preds.count != 2 or f.terminatorOf(entry).op != .Jump
+        {
+            return {}
+        }
+
+        let latch = preds[0] == entry ? preds[1] : preds[0]
+        let last  = f.terminatorOf(latch)
+        let tail  = f.blocks[latch]
+        if last.op != .Branch or last.a != header or graph.isInLoop(last.b, loop) or tail.count < 4
+        {
+            return {}
+        }
+
+        let defs  = graph.describeValues(f)
+        let code  = f.code.storage()
+        let k     = tail.first + tail.count - 4
+        let store = code[k]
+        let index = code[k + 1]
+        let test  = code[k + 2]
+        if store.op != .Store or
+           store.type != .I8 or
+           store.imm or
+           index.op != .Copy or
+           index.type != .I64 or
+           defs.writes[index.dst] != 2 or
+           test.op != .LtS or
+           test.type != .I64 or
+           test.a != index.a or
+           test.dst != last.dst or
+           not defs.isConstant[test.b] or
+           defs.isVariable[test.b] or
+           defs.isVariable[index.a] or
+           defs.at[index.a] == NoValue or
+           defs.isVariable[store.a] or
+           defs.at[store.a] == NoValue
+        {
+            return {}
+        }
+
+        if graph.loopOf[defs.block[index.a]] != loop or graph.loopOf[defs.block[store.a]] != loop
+        {
+            return {}
+        }
+
+        let step = code[defs.at[index.a]]
+        let dest = code[defs.at[store.a]]
+        let end  = code[defs.at[test.b]].imm
+        if step.op != .Add or
+           step.a != index.dst or
+           not isNumber(f, defs, step.b, 1) or
+           dest.op != .Add or
+           dest.b != index.dst or
+           defs.isVariable[dest.a] or
+           defs.at[dest.a] == NoValue or
+           not graph.dominates(defs.block[dest.a], entry) or
+           end < 65 or
+           end > Swag.U32.Max
+        {
+            return {}
+        }
+
+        let start = f.blocks[entry]
+        var seeded: bool
+        for at in start.first until start.first + start.count where code[at].op == .Copy and code[at].dst == index.dst
+        {
+            seeded = isNumber(f, defs, code[at].a, 1)
+        }
+
+        if not seeded
+        {
+            return {}
+        }
+
+        // Only the final store can change a sample.
+        for b in graph.order where graph.loopOf[b] == loop
+        {
+            let block = f.blocks[b]
+            let term  = f.terminatorOf(b)
+            if term.op != .Branch and term.op != .Jump
+            {
+                return {}
+            }
+
+            for at in block.first until block.first + block.count - 1 where at != k and traitsOf(code[at].op) & .Effect
+            {
+                return {}
+            }
+        }
+
+        var row   = RowScan{dest: dest.a, bytes: end + 1}
+        var block = header
+        var sum   = NoValue
+        var guards: [7] u32
+        var count:  u32
+        while count < guards.count
+        {
+            let branch = f.terminatorOf(block)
+            if branch.op != .Branch or not isStop(f, branch.a) or graph.loopOf[branch.b] != loop
+            {
+                break
+            }
+
+            let part = f.blocks[block]
+            if part.count < 3 or (count and graph.predecessorsOf(block).count != 1)
+            {
+                return {}
+            }
+
+            let at    = part.first + part.count - 3
+            let add   = code[at]
+            let check = code[at + 1]
+            if add.op != .Add or
+               add.type != .I8 or
+               defs.isVariable[add.dst] or
+               check.op != .LtU or
+               check.type != .I8 or
+               check.a != add.dst or
+               check.b != add.a or
+               check.dst != branch.dst or
+               (count and add.a != sum)
+            {
+                return {}
+            }
+
+            if not count and not addSample(f, graph, places, defs, ref row, loop, entry, index.dst, add.a)
+            {
+                return {}
+            }
+
+            if not addSample(f, graph, places, defs, ref row, loop, entry, index.dst, add.b)
+            {
+                return {}
+            }
+
+            guards[count] = block
+            count         += 1
+            sum           = add.dst
+            block         = branch.b
+        }
+
+        if count < 3
+        {
+            return {}
+        }
+
+        for i in count
+        {
+            .removed[guards[i]] = true
+        }
+
+        return row
+    }
+
+    // Admit only row[x - 1], row[x] and row[x + 1] from a single known allocation.
+    func addSample(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, defs: *const Definitions, row: *RowScan, loop, entry, index, value: u32)->bool
+    {
+        let code = f.code.storage()
+        if defs.isVariable[value] or
+           defs.at[value] == NoValue or
+           graph.loopOf[defs.block[value]] != loop
+        {
+            return false
+        }
+
+        let load = code[defs.at[value]]
+        if load.op != .Load or
+           load.type != .I8 or
+           load.imm or
+           defs.isVariable[load.a] or
+           defs.at[load.a] == NoValue or
+           graph.loopOf[defs.block[load.a]] != loop
+        {
+            return false
+        }
+
+        let address = code[defs.at[load.a]]
+        if address.op != .Add or
+           address.type != .I64 or
+           defs.isVariable[address.a] or
+           defs.at[address.a] == NoValue or
+           not graph.dominates(defs.block[address.a], entry)
+        {
+            return false
+        }
+
+        if address.b != index
+        {
+            if defs.isVariable[address.b] or
+               defs.at[address.b] == NoValue or
+               graph.loopOf[defs.block[address.b]] != loop
+            {
+                return false
+            }
+
+            let offset = code[defs.at[address.b]]
+            if offset.op != .Add or
+               offset.a != index or
+               not (isNumber(f, defs, offset.b, 1) or isNumber(f, defs, offset.b, Swag.U64.Max))
+            {
+                return false
+            }
+        }
+
+        for i in row.lines where row.inputs[i] == address.a
+        {
+            return true
+        }
+
+        let line = code[defs.at[address.a]]
+        if row.lines == row.inputs.count or
+           line.op != .Add or
+           defs.isVariable[line.a] or
+           defs.at[line.a] == NoValue or
+           (row.lines and line.a != row.base)
+        {
+            return false
+        }
+
+        let root = code[defs.at[line.a]]
+        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
+        {
+            return false
+        }
+
+        let obj = KeptCode.findPlace(places, root.imm)
+        if obj == NoValue or places[obj].offset != root.imm or places[obj].size < row.bytes
+        {
+            return false
+        }
+
+        row.base  = line.a
+        row.size  = places[obj].size
+        row.inputs[row.lines] = address.a
+        row.lines += 1
+        return true
+    }
+
+    mtd readLines(f: *IrFunction, row: RowScan, index, pos: u32)->u32
+    {
+        var all = NoValue
+        for i in row.lines
+        {
+            let at   = index == NoValue ? row.inputs[i] : .emit(f, .Add, .I64, row.inputs[i], index, pos)
+            let data = .emit(f, .Load, .V256, at, NoValue, pos)
+            all = all == NoValue ? data : .lanes(f, .Or, all, data, pos)
+        }
+
+        return all
+    }
+
+    // A row must fit wholly in the allocation. Adding its width to the unsigned
+    // distance puts all overlapping destinations below twice that width.
+    mtd checkLines(f: *IrFunction, row: RowScan, pos: u32)->u32
+    {
+        let limit = .constant(f, .I64, row.size - row.bytes, pos)
+        let width = .constant(f, .I64, row.bytes, pos)
+        var safe  = NoValue
+        for i in row.lines
+        {
+            let offset = .emit(f, .Sub, .I64, row.inputs[i], row.base, pos)
+            let fits   = .emit(f, .LeU, .I64, offset, limit, pos)
+            let gap    = .emit(f, .Sub, .I64, row.dest, row.inputs[i], pos)
+            let apart  = .emit(f, .LeU, .I64, .constant(f, .I64, row.bytes * 2, pos), .emit(f, .Add, .I64, gap, width, pos), pos)
+            let both   = .emit(f, .And, .I8, fits, apart, pos)
+            safe = safe == NoValue ? both : .emit(f, .And, .I8, safe, both, pos)
+        }
+
+        return safe
+    }
+
     mtd lanes(function: *IrFunction, op: IrVector, a, b, pos: u32)->u32
     {
         let detail = packedDetail(op, .I32, true)
@@ -1033,7 +1316,11 @@ private impl LoopGuardMover
     mtd writeRowScan(f: *IrFunction, row: RowScan, needs: [..] const Need, enter, scan, yes, no, pos: u32)
     {
         var safe: u32
-        if row.unit
+        if row.lines
+        {
+            safe = .checkLines(f, row, pos)
+        }
+        else if row.unit
         {
             safe = .emit(f, .LtU, .I32, row.bias, .constant(f, .I32, Swag.U32.Max, pos), pos)
         }
@@ -1076,12 +1363,26 @@ private impl LoopGuardMover
         .endBlock(f, enter)
 
         .code.clear()
-        let scalar = row.unit ? .constant(f, .I32, Swag.U32.Max, pos) : row.descending ? .emit(f, .Load, .I32, row.bias, NoValue, pos) : row.bias
+        var scalar = row.bias
+        if row.lines
+        {
+            // OR all the samples, then test the top three bits of each byte.
+            scalar = .constant(f, .I32, 0xE0E0E0E0, pos)
+        }
+        else if row.unit
+        {
+            scalar = .constant(f, .I32, Swag.U32.Max, pos)
+        }
+        else if row.descending
+        {
+            scalar = .emit(f, .Load, .I32, row.bias, NoValue, pos)
+        }
+
         let bias   = .lanes(f, .Splat, scalar, scalar, pos)
-        let init   = .emit(f, .Load, .V256, row.source, NoValue, pos)
-        let low    = row.unit ? NoValue : f.addValue(.V256)
+        let init   = row.lines ? .readLines(f, row, NoValue, pos) : .emit(f, .Load, .V256, row.source, NoValue, pos)
+        let low    = row.unit or row.lines ? NoValue : f.addValue(.V256)
         let high   = f.addValue(.V256)
-        if not row.unit
+        if not row.unit and not row.lines
         {
             .code.add(IrInst{.Copy, .V256, low, init, NoValue, pos})
         }
@@ -1092,15 +1393,15 @@ private impl LoopGuardMover
         .endBlock(f, scan)
 
         .code.clear()
-        let at   = .emit(f, .Add, .I64, row.source, index, pos)
-        let data = .emit(f, .Load, .V256, at, NoValue, pos)
-        if not row.unit
+        let at   = row.lines ? NoValue : .emit(f, .Add, .I64, row.source, index, pos)
+        let data = row.lines ? .readLines(f, row, index, pos) : .emit(f, .Load, .V256, at, NoValue, pos)
+        if not row.unit and not row.lines
         {
             let lower = .lanes(f, .MinS, low, data, pos)
             .code.add(IrInst{.Copy, .V256, low, lower, NoValue, pos})
         }
 
-        let upper = .lanes(f, row.unit ? IrVector.MaxU : IrVector.MaxS, high, data, pos)
+        let upper = .lanes(f, row.lines ? IrVector.Or : row.unit ? IrVector.MaxU : IrVector.MaxS, high, data, pos)
         .code.add(IrInst{.Copy, .V256, high, upper, NoValue, pos})
         .code.add(IrInst{.Add, .I64, index, index, step, pos})
         let more = .emit(f, .LtU, .I64, index, end, pos)
@@ -1113,7 +1414,14 @@ private impl LoopGuardMover
         // Adding a fixed bias fits throughout a signed interval if it fits at both ends.
         // On failure the original loop writes the prefix and reports the first overflow.
         var bad = NoValue
-        if row.unit
+        if row.lines
+        {
+            let bits = .lanes(f, .And, high, bias, pos)
+            let zero = .lanes(f, .Xor, high, high, pos)
+            let good = .lanes(f, .Eq, bits, zero, pos)
+            bad = .lanes(f, .Eq, good, zero, pos)
+        }
+        else if row.unit
         {
             bad = .lanes(f, .Eq, high, bias, pos)
         }
@@ -1134,4 +1442,36 @@ private impl LoopGuardMover
         .code.add(IrInst{.Branch, .Void, pass, yes, no, pos})
         .endBlock(f, scan + 2)
     }
+}
+
+// A candidate for the row scan. The proof itself runs after the loop invariants move.
+func startsByteSum(f: *IrFunction, header: u32)->bool
+{
+    var block = header
+    for _ in 3
+    {
+        let part = f.blocks[block]
+        if part.count < 3
+        {
+            return false
+        }
+
+        let at     = part.first + part.count - 3
+        let add    = f.code[at]
+        let check  = f.code[at + 1]
+        let branch = f.code[at + 2]
+        if add.op != .Add or
+           add.type != .I8 or
+           check.op != .LtU or
+           check.a != add.dst or
+           branch.op != .Branch or
+           not isStop(f, branch.a)
+        {
+            return false
+        }
+
+        block = branch.b
+    }
+
+    return true
 }

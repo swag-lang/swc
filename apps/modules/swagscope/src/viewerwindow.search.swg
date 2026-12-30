@@ -1148,7 +1148,7 @@ impl ViewerWindow
         // file may have destroyed while the lens stayed open.
         if .lens.isOpen()
         {
-            .lens.refresh()
+            .lens.update()
         }
     }
 

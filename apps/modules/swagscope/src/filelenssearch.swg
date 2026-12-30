@@ -113,7 +113,7 @@ impl FileLensSearch
         }
         else if not .load.started and (.revision != fileIndexRevision() or .warming != fileIndexStatus("").running)
         {
-            window.lens.refresh()
+            window.lens.update()
         }
     }
 
@@ -142,7 +142,7 @@ impl FileLensSearch
 
         if searching
         {
-            window.lens.refresh()
+            window.lens.update()
             if not .restoreArgument.isEmpty() and window.lens.chooseCommand(.restoreCommand, .restoreArgument)
             {
                 .restoreArgument.clear()

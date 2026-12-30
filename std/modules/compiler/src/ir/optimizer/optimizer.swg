@@ -172,6 +172,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    sweeps:    SweepMover
     rows:      RowPairs
     squares:   SquareTail
     tester:    DifferenceTester
@@ -973,6 +974,13 @@ internal impl Optimizer
         }
 
         if .squares.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .sweeps.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()
             discard .cfg.run(function)

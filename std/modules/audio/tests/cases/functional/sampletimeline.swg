@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -122,15 +124,15 @@ using Swag, Core, Core.Errors
 
     let first = expect timeline.place(0, First.count)
     expect writer.addSilence(first.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(ref First[first.discardedFrames], first.acceptedFrames))
+    expect writer.addFrames(First[first.discardedFrames until first.discardedFrames + first.acceptedFrames])
 
     let second = expect timeline.place(4, Second.count)
     expect writer.addSilence(second.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(ref Second[second.discardedFrames], second.acceptedFrames))
+    expect writer.addFrames(Second[second.discardedFrames until second.discardedFrames + second.acceptedFrames])
 
     let third = expect timeline.place(5, Third.count)
     expect writer.addSilence(third.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(ref Third[third.discardedFrames], third.acceptedFrames))
+    expect writer.addFrames(Third[third.discardedFrames until third.discardedFrames + third.acceptedFrames])
     expect writer.addSilence(expect timeline.advanceTo(9))
     expect writer.end()
 

@@ -9,6 +9,9 @@ using Core, Core.Math
 internal struct ViewSceneWork
 {
     scene:       maybe *const Scene     // The scene to extract and upload, or null.
+    cameraScene: maybe *const Scene
+    eye: Vector3
+    allViews: bool
     settings:    RenderSettings         // The settings `scene` uploads with.
     cookGeneration: u64                 // The view cook counters this upload reports to.
     environment: Pixel.Image            // The environment to bake, when `relight`.
@@ -51,6 +54,11 @@ internal impl ViewSceneWork
         let scene = .scene
         if not scene or .extracted
         {
+            if .cameraScene and worlds.extracted.needsDistanceUpdate(.eye, .allViews)
+            {
+                worlds.extracted.updateDistanceBlocks(.cameraScene, .eye, .allViews)
+            }
+
             return
         }
 
@@ -63,7 +71,7 @@ internal impl ViewSceneWork
         // scene without anything to pose never reads.
         if not needsPose(scene)
         {
-            worlds.extracted.extractStill(scene)
+            worlds.extracted.extractCameraScene(scene, .eye, .allViews)
         }
         else
         {
@@ -182,6 +190,11 @@ internal impl ViewWorlds
         {
             renderer.finishFrames()
             .still = not ViewSceneWork.needsPose(scene)
+        }
+        else if work.cameraScene and .extracted.needsDistanceUpdate(work.eye, work.allViews)
+        {
+            // The previous submission can still read this view's direct world.
+            renderer.finishFrames()
         }
 
         .slot = (.slot + 1) % cast(u32, .slots.count)

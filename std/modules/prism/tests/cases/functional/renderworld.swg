@@ -42,6 +42,29 @@ func hierarchy()->Scene
     return result
 }
 
+// Distance-limited instances keep placement indices when the eye crosses a
+// boundary. A view with several cameras restores every placement.
+#test
+{
+    var scene = hierarchy()
+    let node = ref scene.nodes[1]
+    node.instanceEndDistance = 5
+    node.instances.add(Transform3.Identity)
+    node.instances.add(Transform3{{50, 0, 0}, Quaternion.Identity, Vector3.One})
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {2, 0, 0}, false)
+    Swag.require(world.instanceCount() == 2 and world.distanceBlocks.count == 1 and world.still)
+    let first = world.instancesOf(1)[0]
+    Swag.require(world.contains(first) and not world.contains(world.instancesOf(1)[1]))
+    world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
+    Swag.require(world.instanceCount() == 2 and not world.contains(first) and not world.still)
+    Swag.require(world.contains(world.instancesOf(1)[1]))
+    world.updateDistanceBlocks(ref scene, {}, true)
+    Swag.require(world.instanceCount() == 3)
+    world.updateDistanceBlocks(ref scene, {100, 0, 0}, false)
+    Swag.require(world.instanceCount() == 1)
+}
+
 // Returns the planes of a camera at +Z looking at the origin, seeing about a unit around it.
 func frontPlanes()->CullPlanes
 {

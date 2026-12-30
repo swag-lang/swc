@@ -2,6 +2,17 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
+// Compact references into the source instance array. An inactive block owns
+// no transforms in the render world and contributes no casters or ray instances.
+internal struct DistanceBlock
+{
+    node: u32
+    first: u32
+    count: u32
+    centers: Bounds
+    active: bool
+}
+
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
 private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
@@ -428,6 +439,10 @@ struct RenderWorld
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
+    distanceBlocks: Array!{DistanceBlock}
+    distanceEye: Vector3
+    distanceAll: bool
+    distanceView: bool
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
     still:        bool     // Whether nothing edits the world until it is cleared: it has no ring, and its readers keep no copy of what they read.
 }
@@ -444,10 +459,16 @@ impl RenderWorld
     // extraction. The world then keeps no change log, and its readers no copy of its instances.
     internal mtd extractStill(scene: *const Scene)->void => .extractScene(scene, still: true)
 
-    private mtd extractScene(scene: *const Scene, still: bool)
+    internal mtd extractCameraScene(scene: *const Scene, eye: Vector3, all: bool)
+    {
+        .extractScene(scene, still: true, distanceView: true, eye: eye, all: all)
+    }
+
+    private mtd extractScene(scene: *const Scene, still: bool, distanceView = false, eye: Vector3 = {}, all = false)
     {
         .clear()
         .still          = still
+        .distanceView   = distanceView
         .drawAtmosphere = scene.drawAtmosphere
         .environmentIntensity = scene.environmentIntensity
 
@@ -500,6 +521,11 @@ impl RenderWorld
                 .hasNodeHierarchy   = true
                 pending.add(child)
             }
+        }
+
+        if distanceView
+        {
+            .updateDistanceBlocks(scene, eye, all)
         }
 
         // Skins read the world transforms of joints anywhere in the hierarchy.
@@ -971,6 +997,9 @@ impl RenderWorld
         .meshFirst.clear()
         .primitiveBoxes.clear()
         .placements.clear()
+        .distanceBlocks.clear()
+        .distanceView = false
+        .distanceAll = false
         .placementNodes.clear()
         .placementSources.clear()
         .nodePlacements.clear()
@@ -2090,6 +2119,25 @@ private impl RenderWorld
             .queueDeformation(index)
         }
 
+        if .distanceView and .extracting and shown and node.instanceEndDistance > 0 and not node.instances.isEmpty()
+        {
+            let local = .meshBoxes[node.mesh].center
+            for block in (count + StreamPlacementBlockSize - 1) / StreamPlacementBlockSize
+            {
+                let first = block * StreamPlacementBlockSize
+                let end = Math.min(first + StreamPlacementBlockSize, count)
+                var centers: Bounds
+                for instance in node.instances.toSlice()[first until end]
+                {
+                    centers.add(instance.toMatrix4x4().multiplied(world).transformPoint(local))
+                }
+
+                .distanceBlocks.add({index, cast(u32, first), cast(u32, end - first), centers})
+            }
+
+            return count
+        }
+
         let first = .nodePlacements[index]
         let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
         for placement in count
@@ -2122,6 +2170,77 @@ private impl RenderWorld
         }
 
         return count
+    }
+
+    internal mtd const needsDistanceUpdate(eye: Vector3, all: bool)->bool
+        => not .distanceBlocks.isEmpty() and (all != .distanceAll or (not all and (.distanceEye - eye).lengthSquared() > 0))
+
+    // Only the blocks crossing the authored radius need per-instance tests.
+    // Keep source placement indices stable for picking and baked lighting.
+    internal mtd updateDistanceBlocks(scene: *const Scene, eye: Vector3, all: bool)
+    {
+        .distanceEye = eye
+        .distanceAll = all
+        var changed = false
+        for ref block in .distanceBlocks
+        {
+            let node = ref scene.nodes[block.node]
+            let radius2 = node.instanceEndDistance * node.instanceEndDistance
+            let closest = Vector3.max(block.centers.min, Vector3.min(eye, block.centers.max))
+            let touches = all or (closest - eye).lengthSquared() <= radius2
+            if not touches and not block.active
+            {
+                continue
+            }
+
+            let world = .nodeWorlds[block.node]
+            let center = .meshBoxes[node.mesh].center
+            let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
+            block.active = false
+            for i in block.first until block.first + block.count
+            {
+                let entry = .nodePlacements[block.node] + i
+                let handle = .placements[entry]
+                let transform = node.instances[i].toMatrix4x4().multiplied(world)
+                let visible = all or (transform.transformPoint(center) - eye).lengthSquared() <= radius2
+                block.active = block.active or visible
+                if visible == .contains(handle)
+                {
+                    continue
+                }
+
+                // Up to the first actual boundary crossing the world is static.
+                // Readers can omit their motion history and CPU draw mirrors.
+                if .still and not .extracting
+                {
+                    .still = false
+                    .restartChanges(newLifetime: true)
+                    .reserveChanges()
+                }
+
+                changed = true
+                if visible
+                {
+                    let added = .appendInstance(node.mesh, transform, 0, 0)
+                    .placements[entry] = added
+                    if baked
+                    {
+                        discard .updateBakedIrradiance(added.slot, baked)
+                    }
+                }
+                else
+                {
+                    .removeInstance(handle)
+                    .placements[entry] = {}
+                }
+            }
+        }
+
+        if changed and not .extracting
+        {
+            .dropFreeTail()
+            .notePlacementChange()
+        }
     }
 
     // Moves a live slot only when its placement changes, leaving batch revisions to the caller.

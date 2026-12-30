@@ -764,7 +764,7 @@ private impl SceneReader
                 return
             }
 
-            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances)
+            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances, ref target.instanceEndDistance)
             if not instances.isEmpty()
             {
                 .instances       += cast(u32, instances.count)

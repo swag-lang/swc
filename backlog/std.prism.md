@@ -1542,7 +1542,26 @@ window samples the scene texture directly. Headless callers can request CPU read
     a 175 ms frame still drew 193.5 M input primitives. 365 of 729 visible meshes and
     337 of 401 visible textures were missing. Cache progress and coverage differ across
     runs. No sustained frame-time gain established.
-  - Next isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
+  - The current map path bypasses world streaming. Scope hands a Scene to View, which
+    extracts every visible node and activates streams on upload. The actor file windows
+    limit concurrent import reads only. An instrumented camera pass found 124,655
+    placements of one primitive, 30,515 distinct transforms inside the frustum, 22,066
+    projected boxes under a pixel along both axes at 632 × 246, and 16,362 possible
+    occlusions. The CPU proof rejected none. A primitive with no GPU seed now chooses
+    a classic level by screen error. This fallback cannot replace spatial aggregation.
+  - Prioritize spatial selection before individual instance processing. Keep a compact
+    index of static placements outside RenderWorld. Traverse from coarse cells by
+    projected error and screen coverage. Give the camera neighborhood priority, mount
+    distant HLOD parents and admit child catalogs only as measured time and memory allow.
+    Preserve uncooked coverage until its replacement is ready. Carry source identity,
+    baked lighting, wind, material variants and shadow reach across changes. Measure
+    active cells, live slots, parent coverage, missing bases, activation and retirement
+    separately. Test the borrowed and standalone view paths. Exclude animated nodes from
+    static aggregation. The first step honors authored end distances for static instanced
+    nodes (app.scope.model.022). This leaves most of the world active. The next fixed
+    run still reached 202 M input primitives. The measurement harness stopped the run
+    after 25 s as available memory fell to 733 MiB. No speed or memory gate passed.
+  - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these
     repeated draws. Slice the remaining full traced placement rebuild and compare complete

@@ -316,6 +316,9 @@ internal impl BorrowedView
             mirrored = view.handoff != null
         }
 
+        work.cameraScene = ref .scene
+        work.eye = request.camera.position()
+        work.allViews = mirrored
         if view.fallbacks and .backend.usesSoftwareAdapter()
         {
             request.settings = softwareInteractiveSettings(request.settings)

@@ -1856,6 +1856,9 @@ internal impl View
                 shownVariant  = NoVariant
             }
 
+            work.cameraScene = ref scene
+            work.eye = request.camera.position()
+            work.allViews = mirrored or not panes.isEmpty()
             if variant != shownVariant
             {
                 shownVariant = variant

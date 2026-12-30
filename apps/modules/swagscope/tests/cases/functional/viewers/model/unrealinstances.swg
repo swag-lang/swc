@@ -60,6 +60,28 @@ func foliageComponentPayload(wide: bool, modern: bool)->Package
     return #move result
 }
 
+// A component's draw distance is in centimeters, like its translations.
+#test
+{
+    var package = foliageComponentPayload(false, modern: true)
+    package.version = 1013
+    package.names.add(String.from("InstanceEndCullDistance"))
+    package.names.add(String.from("IntProperty"))
+    var original = #move package.data
+    package.data.add(0)
+    for word in [1_u32, 0, 2, 0, 0, 4]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.addLittleEndian(1200_u32)
+    package.data.add(original.toSlice())
+    var distance: f32
+    let instances = expect readMeshInstances(ref package, {size: package.data.count}, 2, ref distance)
+    Swag.require(instances.count == 2 and distance == 12)
+}
+
 #test
 {
     for wide in [false, true]

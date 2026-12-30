@@ -359,6 +359,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.022 — Preserve World Partition placement and selected Data Layers
 
 - Tags: #feature #conformance #3d #streaming
+- Electric Dreams checkpoint. The six external actor packages mentioning
+  `InstanceEndCullDistance` contribute 409,045 placements with a positive end distance.
+  Preserve the field in meters on instanced nodes. A fixed-camera run went from
+  2,006,063 active placements (including ordinary nodes) to 1,717,761. A zero or absent
+  distance on 1,585,233 instances gives no authority to discard them. No external
+  actor file contained the string `WorldPartitionHLOD`. Check for other proxy sources
+  and build missing representations in Prism. See std.prism.210.
 - Evidence: Scope scans the map's `__ExternalActors__` directory and follows saved
   LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
   visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance

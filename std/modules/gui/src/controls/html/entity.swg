@@ -138,6 +138,48 @@ private func htmlNumericReplacement(value: u64)->rune
     return cast(rune, value)
 }
 
+// Resolves the reference to a character by its number, whose semicolon can be missing. A number that no character has
+// stands for the one that replaces what cannot be read.
+private func htmlDecodeNumericEntity(source: string, start: u64)->HtmlEntity
+{
+    var result: #returntype
+    var index       = start + 2
+    let hexadecimal = index < source.count and (source[index] == 'x' or source[index] == 'X')
+    index += hexadecimal ? 1 : 0
+
+    let first = index
+    var number: u64
+    while index < source.count
+    {
+        let digit = Latin1.toLower(source[index])
+        if digit >= '0' and digit <= '9'
+        {
+            number = number * (hexadecimal ? 16 : 10) + digit - '0'
+        }
+        else if hexadecimal and digit >= 'a' and digit <= 'f'
+        {
+            number = number * 16 + digit - 'a' + 10
+        }
+        else
+        {
+            break
+        }
+
+        number = Math.min(number, 0x11_0000)
+        index  += 1
+    }
+
+    if index == first
+    {
+        return result
+    }
+
+    let character = htmlNumericReplacement(number)
+    result.first = number and Utf8.isValidRune(character) ? character : Utf8.RuneError
+    result.eat   = index - start + (index < source.count and source[index] == ';' ? 1 : 0)
+    return result
+}
+
 // Decodes the character reference starting at `start`, which must address an `&`.
 //
 // A reference that cannot be resolved reports `eat == 0`, and the caller keeps the `&` as text.
@@ -149,6 +191,11 @@ func htmlDecodeEntity(source: string, start: u64, inAttribute = false)->HtmlEnti
     if start >= source.count or source[start] != '&'
     {
         return result
+    }
+
+    if start + 1 < source.count and source[start + 1] == '#'
+    {
+        return htmlDecodeNumericEntity(source, start)
     }
 
     // A reference never runs past the longest name the standard lists, plus its `&` and its `;`,
@@ -166,59 +213,6 @@ func htmlDecodeEntity(source: string, start: u64, inAttribute = false)->HtmlEnti
     }
 
     let name = source[start + 1 until close]
-    if name[0] == '#'
-    {
-        if name.count < 2
-        {
-            return result
-        }
-
-        let hexadecimal = name[1] == 'x' or name[1] == 'X'
-        let digits      = hexadecimal ? name[2 to] : name[1 to]
-        if not digits.count
-        {
-            return result
-        }
-
-        var number: u64
-        if hexadecimal
-        {
-            var parseErrorOutcome: Swag.Error
-            var parsed: #decltype(expect StrConv.parseX64(digits))
-            catch { parsed = try StrConv.parseX64(digits) } into parseErrorOutcome
-            let parseError = parseErrorOutcome.value()
-            if parseError != null or parsed.ovf or parsed.eat != digits.count
-            {
-                return result
-            }
-
-            number = parsed.value
-        }
-        else
-        {
-            var parseErrorOutcome: Swag.Error
-            var parsed: #decltype(expect StrConv.parseU64(digits))
-            catch { parsed = try StrConv.parseU64(digits) } into parseErrorOutcome
-            let parseError = parseErrorOutcome.value()
-            if parseError != null or parsed.ovf or parsed.eat != digits.count
-            {
-                return result
-            }
-
-            number = parsed.value
-        }
-
-        let character = htmlNumericReplacement(number)
-        if not Utf8.isValidRune(character) or not number
-        {
-            return result
-        }
-
-        result.first = character
-        result.eat   = close - start + 1
-        return result
-    }
-
     result = htmlNamedEntity(name)
     if not result.first
     {

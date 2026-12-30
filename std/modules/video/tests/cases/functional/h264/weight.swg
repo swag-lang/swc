@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -9,7 +10,7 @@ const WeightValues  = [-128_s32, -1, 0, 1, 23, 127, 128]
 const WeightOffsets = [-128_s32, -1, 0, 1, 127]
 const WeightStride  = 19_u64
 
-func referenceWeightUni(dst: [*] u8, src: [*] u8, width, height, logDenom, weight, offset: s32)
+func referenceWeightUni(dst: [..] u8, src: [..] const u8, width, height, logDenom, weight, offset: s32)
 {
     let rounding = logDenom > 0 ? 1_s32 << cast(u32, (logDenom - 1)) : 0_s32
     for row in cast(u64, height)
@@ -21,7 +22,7 @@ func referenceWeightUni(dst: [*] u8, src: [*] u8, width, height, logDenom, weigh
     }
 }
 
-func referenceWeightBi(dst: [*] u8, src0, src1: [*] u8, width, height, logDenom, weight0, weight1, offset0, offset1: s32)
+func referenceWeightBi(dst: [..] u8, src0, src1: [..] const u8, width, height, logDenom, weight0, weight1, offset0, offset1: s32)
 {
     let rounding = 1_s32 << cast(u32, logDenom)
     let offset   = (offset0 + offset1 + 1) >> 1
@@ -34,7 +35,7 @@ func referenceWeightBi(dst: [*] u8, src0, src1: [*] u8, width, height, logDenom,
     }
 }
 
-func assertWeightUni(src: [*] u8, width, height, logDenom, weight, offset: s32)
+func assertWeightUni(src: [..] const u8, width, height, logDenom, weight, offset: s32)
 {
     var expected: [304] u8
     var actual:   [304] u8
@@ -44,12 +45,12 @@ func assertWeightUni(src: [*] u8, width, height, logDenom, weight, offset: s32)
         actual[index]   = 0xA5
     }
 
-    referenceWeightUni(expected.buffer, src, width, height, logDenom, weight, offset)
+    referenceWeightUni(expected, src, width, height, logDenom, weight, offset)
     H264.weightUni(actual, WeightStride, src[0 until 256], 16, width, height, logDenom, weight, offset)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
-func assertWeightBi(src0, src1: [*] u8, width, height, logDenom, weight0, weight1, offset0, offset1: s32)
+func assertWeightBi(src0, src1: [..] const u8, width, height, logDenom, weight0, weight1, offset0, offset1: s32)
 {
     var expected: [304] u8
     var actual:   [304] u8
@@ -59,9 +60,9 @@ func assertWeightBi(src0, src1: [*] u8, width, height, logDenom, weight0, weight
         actual[index]   = 0x5A
     }
 
-    referenceWeightBi(expected.buffer, src0, src1, width, height, logDenom, weight0, weight1, offset0, offset1)
+    referenceWeightBi(expected, src0, src1, width, height, logDenom, weight0, weight1, offset0, offset1)
     H264.weightBi(actual, WeightStride, src0[0 until 256], src1[0 until 256], 16, width, height, logDenom, weight0, weight1, offset0, offset1)
-    Swag.require(Memory.compare(expected.buffer, actual.buffer, actual.count) == 0)
+    Swag.require(Slice.equals(expected, actual))
 }
 
 #test
@@ -84,8 +85,8 @@ func assertWeightBi(src0, src1: [*] u8, width, height, logDenom, weight0, weight
                 {
                     for offset in WeightOffsets
                     {
-                        assertWeightUni(src0.buffer, width, height, logDenom, weight, offset)
-                        assertWeightBi(src0.buffer, src1.buffer, width, height, logDenom, weight, -weight, offset, -offset)
+                        assertWeightUni(src0, width, height, logDenom, weight, offset)
+                        assertWeightBi(src0, src1, width, height, logDenom, weight, -weight, offset, -offset)
                     }
                 }
             }
@@ -112,8 +113,8 @@ func assertWeightBi(src0, src1: [*] u8, width, height, logDenom, weight0, weight
             {
                 for weight1 in WeightValues
                 {
-                    assertWeightBi(src0.buffer, src1.buffer, width, 8, logDenom, weight0, weight1, -128, 127)
-                    assertWeightBi(src0.buffer, src1.buffer, width, 8, logDenom, weight0, weight1, 127, 127)
+                    assertWeightBi(src0, src1, width, 8, logDenom, weight0, weight1, -128, 127)
+                    assertWeightBi(src0, src1, width, 8, logDenom, weight0, weight1, 127, 127)
                 }
             }
         }

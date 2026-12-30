@@ -512,7 +512,7 @@ struct AppStrings
     ui_PreparingTextures:               string = "Cooking textures"                                                   // Status while the renderer cooks texture resources.
     ui_PreparingFirstFrame:             string = "Rendering the first frame"                                          // Status while the renderer prepares its first visible frame.
     home_Invite:                        string = "Drop a file or a folder to look at it"                              // Invitation beside the home actions, with or without recent files.
-    home_VacantInvite:                  string = "Choose what this cell shows"                                        // Faint sentence above the two direct actions of an empty cell in a tiled tab.
+    home_VacantInvite:                  string = "Drop a file or a folder here"                                       // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_LinkedInvite:                  string = "Double-click a file in Explorer or drop it here"                    // Invitation in an empty linked content pane.
     home_Continue:                      string = "Continue"                                                           // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                    string = "Last Opened"                                                        // Section label of the home card when the last file has nothing to resume.

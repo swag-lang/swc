@@ -843,3 +843,10 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.texture.isValid())
     return host.render(window)
 }
+
+// A point of an empty cell clear of its buttons.
+func emptyCellPoint(workspace: *ViewerWorkspace, cell: u64)->Math.Point
+{
+    let rect = workspace.gridCellRect(unwrap workspace.scene(), cell)
+    return {rect.x + 14, rect.vertCenter()}
+}

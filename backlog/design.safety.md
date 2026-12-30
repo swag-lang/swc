@@ -66,6 +66,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   closure when both captures preserve their exact provenance and the enclosing effect ends the same
   place. Known aliases, missing proofs and escaping closures are still refused
   (`memory.nested_closure_apart.swg`, `memory.nested_closure_apart_rejected.swg`).
+- Decided: when same-type pointer parameters can show the same object, an unresolved call of
+  the same closure field includes the captured effects of an earlier local closure copied there.
+  The checker leaves the target and result of the call unknown
+  (`memory.closure_two_params.swg`, `memory.closure_two_params_result.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
@@ -839,9 +843,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 14 memory fixtures outside the normal strict suite. Eight
-  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
+  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
@@ -877,17 +881,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 52 | |
+  | `runtime` | 27 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 398 | 77 of 328 |
+  | `core` | 61 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 110 of 316 | 146 of 202 |
+  | `video` | 110 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -910,6 +914,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and generic instances. The remaining
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
+- Evidence: `Work` uses the real optional destination type for moved closures, shared with the
+  task and task-group submission paths. Its wait and destruction contracts expose the wait
+  effect to strict callers.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
   injector needs thread isolation and explicit protection for process-wide test state. Error
   transport needs an ownership mark for its drop counters, and the foreign-thread hooks still
@@ -949,6 +956,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
+  to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
+  the scoped temporary allocator need the lifetime contract in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps
@@ -993,6 +1003,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The planar decode fixtures in `selection` and `discard.padding` still fail when their target
   outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
   Clarify the contract for returning or reusing the supplied planes.
+  The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
+  code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
+  block. Give the fixture an existing bounded initialization path, or make active references a
+  bounded field before enabling the marker.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1331,7 +1345,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
@@ -1342,6 +1356,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
   routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
   without the annotation.
+- Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
+  dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
+  natively. Hardware-only script validation remains part of the GPU gate.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

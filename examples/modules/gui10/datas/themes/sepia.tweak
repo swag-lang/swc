@@ -38,7 +38,6 @@ alternate.onGround  0xFFFBF7EF
 link                0xFF2A5A87
 selection           0xFFE4D8BF
 highlight           0xFFF2DE8C
-segment             0xFFFBF7EF
 
 currentMatch.mark      0xFF2C2519
 currentMatch.ground    0xFFF2DE8C

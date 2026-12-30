@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // The CPU reference for the 13-value fill in gpu-compute.swgs.
 #main
 {

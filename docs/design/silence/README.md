@@ -946,10 +946,11 @@ the screen to its work.
   with the session, as their drives answer, except the folders of a private place.
   Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
   navigation updates the tree selection. The file viewer can stay linked on the right.
-- A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
-  two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
-  is the first to give way when the cell is small, and the cell keeps neither history nor
-  folders.
+- An empty pane of a tiled scene has one look, whether it is chosen or not: one faint sentence
+  above its two direct actions, the cross of every pane at the top right, and the link of the pane
+  at the bottom left when an Explorer could drive it. The chosen one takes the focus mark of every
+  other pane. Only a linked pane names the Explorer in its sentence; a click on the struck chain
+  links the empty pane. A small pane gives up the sentence first.
 
 ![A mixed folder](imgs/scope.explorer.mixed.png)
 

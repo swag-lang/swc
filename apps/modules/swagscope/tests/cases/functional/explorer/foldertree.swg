@@ -271,7 +271,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     host.clickWnd(treeExplorer.closeButton)
     Swag.require(scene.views.count == 2 and not treeWindow.isExploring())
     host.finishAnimations()
-    host.clickWnd(treeWindow.home.closePane)
+    host.clickWnd(treeWindow.home.empty!.closePane)
     Swag.require(workspace.folderTreeWindow() == null and scene.views.count == 1 and scene.layout == .Single)
     Swag.require(workspace.activeDocument() == window and Path.equals(explorer.requested, reports))
     Swag.require(window.runCommand(ViewerCommands.FolderTree))
@@ -2074,7 +2074,7 @@ struct OlderScene
     Swag.require(host.dropFiles(target, [inside.toString()]) != .None)
     host.pump()
     completeQueuedViewerFile(ref host, reader)
-    Swag.require(reader.isExploring() and scene.sourceOf(index) == Swag.U64.Max)
+    Swag.require(reader.isExploring() and scene.sourceOf(index) == scene.folderTreeIndex())
     let target2 = reader.explorer
     completeExplorer(ref host, target2)
     Swag.require(Path.equals(target2.listing.path, inside))

@@ -678,15 +678,9 @@ impl ViewerWindow
         }
 
         let menu = MenuCtrl.createPopup(me, owner: me)
-        let self = scene.viewIndex(me)
-        for cell in scene.cellCount()
+        for cell in .paneSourceCells()
         {
-            let index = scene.viewInCell(cell)
-            if index == Swag.U64.Max or index == self or not scene.views[index].isBrowsing()
-            {
-                continue
-            }
-
+            let index    = scene.viewInCell(cell)
             let document = unwrap scene.views[index].document
             let icon     = .theme().icon(.Link, .themeMetrics().menuPopup_IconSize)
             let item     = menu.addItem(Format.toString(appStrings().scene_Following, document.paneName()), PaneCommands.Follow, icon)

@@ -121,11 +121,6 @@ private impl IndexSimplifier
         return true
     }
 
-    mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
-    {
-        return function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: bits})
-    }
-
     // Calls `stmt` for every instruction, to write what replaces it in `code`.
     #[Swag.Macro]
     mtd rewrite(function: *IrFunction, stmt: #code(at: u32, inst: IrInst, block: u32))
@@ -607,7 +602,7 @@ private impl IndexSimplifier
                 {
                     let a    = .widen(function, inst.a, inst.position)
                     let less = .decreaseOf(function, ref inst)
-                    let b    = less ? .constant(function, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
+                    let b    = less ? function.constant(ref .code, .I64, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
                     .wide[inst.dst] = function.compute(ref .code, IrInst{inst.op, .I64, NoValue, a, b, inst.position})
                     found = true
                 }
@@ -631,7 +626,7 @@ private impl IndexSimplifier
         var bits: u64
         if .isConstant(function, value, ref bits)
         {
-            return .constant(function, bits, position)
+            return function.constant(ref .code, .I64, bits, position)
         }
 
         let known = .wide[value]
@@ -1020,7 +1015,7 @@ private impl IndexSimplifier
             return sum
         }
 
-        let last = .constant(function, offset, position)
+        let last = function.constant(ref .code, .I64, offset, position)
         return function.compute(ref .code, IrInst{.Add, .I64, NoValue, sum, last, position})
     }
 
@@ -1095,7 +1090,7 @@ private impl IndexSimplifier
         }
 
         let isShift = isPowerOfTwo(term.factor)
-        let factor  = .constant(function, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
+        let factor  = function.constant(ref .code, .I64, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
         return function.compute(ref .code, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position})
     }
 

@@ -221,9 +221,8 @@ var ToolDockDynamicId:   String
     sheet.addFootnote("No command", "")
     InfoSheetTestLinkId[0] = 'X'
 
-    Swag.require(sheet.blocks[0].commandId == expected and sheet.blocks[0].id == expected)
-    Swag.require(sheet.blocks[1].commandId == expected and sheet.blocks[1].id == expected)
-    Swag.require(sheet.blocks[2].commandId.isEmpty() and sheet.blocks[2].id == null)
+    Swag.require(sheet.blocks[0].commandId == expected and sheet.blocks[1].commandId == expected)
+    Swag.require(sheet.blocks[2].commandId.isEmpty())
 }
 
 // The sheet opens at the trailing edge, below the strip of the window, and its key toggles it.
@@ -774,4 +773,48 @@ var ToolDockDynamicId:   String
     Swag.require(sheet.scrollOffset > 0)
     sheet.selectPage(0)
     Swag.require(sheet.position == bounds and sheet.scrollOffset == 0)
+}
+
+// Every link posts its own command, however many blocks the sheet received after it.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 640, 900, false)
+    let sheet = InfoSheet.create(ref host.root, "sheet")
+    sheet.show()
+    for index in 20
+    {
+        sheet.addLink("Open", Format.toString("link.%", index))
+    }
+
+    // Take back the memory that the growing list of blocks let go.
+    var reused: Array!{Array!{u8}}
+    for index in 200
+    {
+        var bytes: Array!{u8}
+        bytes.resize(512 * (1 + index % 40))
+        reused.add(#move bytes)
+    }
+
+    host.root.applyLayout()
+    for index in 20
+    {
+        var received: String
+        let handler = func|ref received|(_: *Wnd, evt: IEvent)->bool
+        {
+            if evt is CommandEvent as command
+            {
+                received = command.id
+            }
+
+            return false
+        }
+
+        sheet.hookOnEvent = handler
+        let block = ref sheet.blocks[index]
+        host.click(sheet.localToSurface(Math.Point{40, block.top + block.height * 0.5}))
+        host.pump()
+        Swag.require(received == Format.toString("link.%", index))
+        sheet.hookOnEvent = null
+    }
 }

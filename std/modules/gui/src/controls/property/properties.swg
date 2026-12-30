@@ -310,13 +310,19 @@ impl IWnd for Properties
             return
         }
 
-        var scan = cast(maybe *PropertiesItem, item)
+        let generation = .generation
+        var scan       = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and scan.ntfyItf.onPopupCommand(me, item, evt.id)
             {
-                .refreshItem(item)
-                .commitItemChange(item)
+                // The command can also fill the grid again
+                if generation == .generation
+                {
+                    .refreshItem(item)
+                    .commitItemChange(item)
+                }
+
                 evt.accepted = true
                 return
             }
@@ -954,11 +960,22 @@ impl Properties
     }
 
     // Reloads every editor from the data it is bound to.
+    //
+    // The values found then are those that the next edits are undone to.
     mtd refresh()
     {
-        for it in .items
+        .refreshRows()
+        .assignUndoSnapshots(0)
+    }
+
+    // Reloads every row. The rows of a dynamic array are made again when its count changed.
+    internal mtd refreshRows()
+    {
+        var index = 0_u64
+        while index < .items.count
         {
-            .refreshItem(unwrap it)
+            .refreshItem(unwrap .items[index])
+            index += 1
         }
     }
 
@@ -977,6 +994,12 @@ impl Properties
             .propagateField(item)
         }
 
+        .recordItemChange(item)
+    }
+
+    // Records a change that every edited instance already has, and tells it.
+    internal mtd recordItemChange(item: *PropertiesItem)
+    {
         // Record the edit for undo/redo (diff against the row's snapshot). Skipped while a
         // command is itself restoring a value (applyingUndo), so undo/redo don't re-record.
         if not .applyingUndo
@@ -989,9 +1012,11 @@ impl Properties
 
     // The refresh/relayout/notify tail shared by a user edit and by an undo/redo
     // restore (applyUndoValue) — everything except propagation and undo recording.
+    //
+    // The one who listens can fill the grid again, which ends the row: nobody is told after that.
     internal mtd finishItemChange(item: *PropertiesItem)
     {
-        .refresh()
+        .refreshRows()
 
         // A change can add/remove a validation bar (row height) or flip a row's revert marker
         // (row layout): relay out the grid so the rows below shift and the scroll size stays
@@ -1016,16 +1041,29 @@ impl Properties
             .scrollWnd.view.sendResizeEvent()
         }
 
+        let generation = .generation
         .sigValueChanged.call(me, item)
+        if generation != .generation
+        {
+            return
+        }
 
         // Notify the host, then all the hierarchy
         .hostNtfy?.itemHasChanged(me, item)
 
         var scan = cast(maybe *PropertiesItem, item)
-        while scan
+        while scan and generation == .generation
         {
             scan.ntfyItf?.itemHasChanged(me, item)
-            scan = scan.parent
+            if generation == .generation
+            {
+                scan = scan.parent
+            }
+        }
+
+        if generation != .generation
+        {
+            return
         }
 
         if Reflection.hasAttribute(item.typeValue, .RecalcLayout)

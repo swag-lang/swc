@@ -146,7 +146,12 @@ func provesTests(program: *const Program, info: *const FunctionInfo)->bool
 // Tells whether a function has a condition after `when`, and not only clauses.
 func hasConditions(tree: *const SyntaxTree, node: NodeId, slot: u32)->bool
 {
-    for child in tree.listOf(node, slot) where tree.kindOf(child) != .ClauseDecl
+    return hasConditions(tree, tree.listOf(node, slot))
+}
+
+func hasConditions(tree: *const SyntaxTree, children: [..] const NodeId)->bool
+{
+    for child in children where tree.kindOf(child) != .ClauseDecl
     {
         return true
     }

@@ -942,7 +942,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 493 | 98 of 487 |
-  | `gpu` | 64 of 174 | 26 of 174 |
+  | `gpu` | 63 of 175 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 486 of 570 | 356 of 418 |
@@ -1105,8 +1105,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: SoftGpu SPIR-V forwarding decisions and the destination rewrite are strict. A
   regression verifies that a late conflict leaves both records untouched and that a copy onto
   its own slot can be forwarded. The 268 native tests pass in both Release configurations. All
-  4,064 emitted words from four comparison shaders are identical. The alias collection pass
-  still needs a proof that its analysis arrays are apart from the input SPIR-V view.
+  4,064 emitted words from four comparison shaders are identical. The strict alias collection
+  now takes bounded views of the instruction words and tables apart from its three reusable
+  arrays. All 268 ordered native cases are preserved. The 13,100 emitted words from six
+  shaders are identical with and without checks. The decoder owns the remaining call site.
 - Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the

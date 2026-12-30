@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.TomlTree
 
@@ -49,7 +50,7 @@ private struct Parser
     at:      u64
     section: u64 = Swag.U64.Max
     paths:   HashTable!{String, PathRecord}
-    doc:     *Document
+    entries: Array!{Entry}
 }
 
 private func digit(value: u8)->bool   => value >= '0' and value <= '9'
@@ -83,8 +84,9 @@ impl Document
         }
 
         let source = result.spelling(0, size)
-        var parser = Parser{source: source, at: Utf8.startsWith(source, "\uFEFF") ? 3 : 0, doc: ref result}
+        var parser = Parser{source: source, at: Utf8.startsWith(source, "\uFEFF") ? 3 : 0}
         try parser.read()
+        result.entries = #move parser.entries
         return result
     }
 
@@ -436,14 +438,14 @@ private impl Parser
 
     mtd publish(entry: *Entry) fail
     {
-        if .doc.entries.count == EntryLimit or entry.path.count > PathLimit
+        if .entries.count == EntryLimit or entry.path.count > PathLimit
         {
             fail Errors.UnsupportedFormatError{texts().ui_EntryLimit}
         }
 
         // The index distinguishes a named table from implicit prefixes and assigned values.
         let path   = entry.path.toString()
-        let index  = .doc.entries.count
+        let index  = .entries.count
         let table  = entry.kind == .Table
         var quoted = false
         for ink, offset in cast([..] const u8, path)
@@ -460,7 +462,7 @@ private impl Parser
                     let parent = record.value.index
                     if parent != Swag.U64.Max
                     {
-                        if .doc.entries[parent].kind != .Table
+                        if .entries[parent].kind != .Table
                         {
                             fail Errors.InvalidFormatError{texts().ui_Unsupported}
                         }
@@ -502,7 +504,7 @@ private impl Parser
             .paths.add(entry.path, {index: index})
         }
 
-        .doc.entries.add(#move deref entry)
+        .entries.add(#move deref entry)
     }
 
     mtd read() fail
@@ -526,14 +528,14 @@ private impl Parser
             {
                 try .require(']')
                 entry.path = key
-                .section   = .doc.entries.count
+                .section   = .entries.count
             }
             else
             {
                 try .require('=')
                 .space()
                 entry.parent     = .section
-                entry.path       = .section == Swag.U64.Max ? key : Format.toString("%.%", .doc.entries[.section].path, key)
+                entry.path       = .section == Swag.U64.Max ? key : Format.toString("%.%", .entries[.section].path, key)
                 entry.valueStart = .at
                 entry.kind       = try .value(0)
                 entry.valueEnd   = .at

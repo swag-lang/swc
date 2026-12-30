@@ -1633,7 +1633,7 @@ private impl VirtualShadowMaps
     // Returns the box of the instance of slot `slot` in its own space, wind included, and what
     // places it.
     func placementOf(world: *const RenderWorld, slot: u64)->VirtualPlacement
-        => {world.windBox(world.localBoxes[slot], slot), world.transforms[slot]}
+        => {world.windBox(world.localBox(slot), slot), world.transforms[slot]}
 
     // Invalidates the pages along the box `placed` places: the box is
     // cut along its longest axis in pieces about as long as it is wide, at most `MaxPieces`, and

@@ -346,7 +346,7 @@ struct RenderWorld
     irradianceBindingRevision: u64           // Changes when the slots are assigned different baked irradiance.
     liveCount:         u64
     depthRevision:     u64     // Changes when placements, deformation or wind can change scene depth.
-    localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
+    ownBoxes:          HashTable!{u32, WorldBox}     // Box in its own space of each instance that can leave the box of its mesh ([[localBox]]).
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
     deformFirst:    Array!{u32}     // First element of the slot's range.
@@ -632,7 +632,6 @@ impl RenderWorld
             .singular.add(false)
             .moving.add(false)
             .cellFades.add(0)
-            .localBoxes.add({})
             .jointCounts.add(0)
             .jointSkins.add(NoSkin)
             .weightCounts.add(0)
@@ -660,7 +659,6 @@ impl RenderWorld
             .moving[slot] = false
         }
 
-        .localBoxes[slot] = .meshBoxes[mesh]
         .reserveDeformation(slot, jointCount, weightCount)
 
         .generations[slot] += 1
@@ -807,6 +805,11 @@ impl RenderWorld
             .deformationSerials.remove(slot)
         }
 
+        if not .ownBoxes.isEmpty()
+        {
+            .ownBoxes.remove(slot)
+        }
+
         .instancesRevision += 1
         .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
@@ -941,7 +944,7 @@ impl RenderWorld
         .generations.clear()
         .freeSlots.clear()
         .liveCount = 0
-        .localBoxes.clear()
+        .ownBoxes.clear()
         .deformationSerials.clear()
         .deformFirst.clear()
         .deformCapacity.clear()
@@ -1339,7 +1342,6 @@ internal impl RenderWorld
                 world.meshes[slot]         = mesh
                 world.transforms[slot]     = placement.translated(input.offset)
                 world.boxes[slot]          = pose.box
-                world.localBoxes[slot]     = world.meshBoxes[mesh]
                 world.mirrored[slot]       = pose.mirrored
                 world.singular[slot]       = pose.singular
                 world.moving[slot]         = false
@@ -1651,7 +1653,6 @@ internal impl RenderWorld
         .singular.reserve(count)
         .moving.reserve(count)
         .cellFades.reserve(count)
-        .localBoxes.reserve(count)
         .jointCounts.reserve(count)
         .jointSkins.reserve(count)
         .weightCounts.reserve(count)
@@ -1682,7 +1683,6 @@ internal impl RenderWorld
         .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
-        .localBoxes.resize(count)
         .jointCounts.resize(count)
         .jointSkins.resize(count)
         .weightCounts.resize(count)
@@ -2160,7 +2160,7 @@ private impl RenderWorld
         .transforms[slot]     = transform
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
-        .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
+        .boxes[slot]          = .windBox(.localBox(slot), slot).transformed(transform)
     }
 }
 

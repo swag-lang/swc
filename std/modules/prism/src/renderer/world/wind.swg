@@ -217,7 +217,7 @@ impl RenderWorld
 
         for placed, slot in .meshes where placed == mesh
         {
-            .boxes[slot] = .windBox(.localBoxes[slot], slot).transformed(.transforms[slot])
+            .boxes[slot] = .windBox(.localBox(slot), slot).transformed(.transforms[slot])
             .logChange(cast(u32, slot))
         }
 

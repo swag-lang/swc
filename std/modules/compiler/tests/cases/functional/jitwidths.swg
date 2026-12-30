@@ -434,3 +434,64 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// A load can leave a register when it spans other arithmetic. A store
+// between the load and sum still leaves the original word in the sum.
+#test
+{
+    const Position = 139_u32
+    for type in [IrType.I32, IrType.I64]
+    {
+        for mode in 3
+        {
+            let overwrites = mode == 2
+            let spansWork  = mode != 0
+            var module: IrModule
+            var b = IrWriter.start(ref module, "sum", .I64, [.I64, type, type, type])
+            let stop = b.addBlock()
+            let done = b.addBlock()
+            let take = b.op(.Load, type, 0)
+            if overwrites
+            {
+                b.store(type, 0, 3)
+            }
+
+            let operand = spansWork ? b.op(.And, type, b.op(.Mul, type, 1, 1), 2) : 1_u32
+            let sum     = b.op(.Add, type, take, operand)
+            let left    = b.op(.Xor, type, take, sum)
+            let right   = b.op(.Xor, type, operand, sum)
+            let both    = b.op(.And, type, left, right)
+            b.branch(b.op(.LtS, type, both, b.integer(type, 0)), stop, done)
+            b.begin(stop)
+            b.emit({op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow), position: Position})
+            b.begin(done)
+            b.ret(type == .I32 ? b.op(.ExtendS, .I64, sum) : sum)
+            requireValid(ref module)
+
+            let body = bodyOf(ref module)
+            var fused, memory: bool
+            for ref inst in body.insts where inst.op == .Add and inst.form == .Checked
+            {
+                fused  = true
+                memory = (inst.flags & .MemB) != .Zero
+            }
+
+            Swag.require(fused and memory == (spansWork and not overwrites))
+            for variant in VariantCount
+            {
+                let compiled = compileVariant(ref module, variant)
+                let most = maskOf(type) >> 1
+                var word = most - 1
+                let pointer = cast(u64, ref word)
+                Swag.require(compiled.call(0, pointer, 1, maskOf(type), 3) == most)
+                Swag.require(compiled.program.trap().reason == .None)
+                Swag.require(word == (overwrites ? 3 : most - 1))
+                word = most
+                discard compiled.call(0, pointer, 1, maskOf(type), 3)
+                let trapped = compiled.program.trap()
+                Swag.require(trapped.reason == .Trap and trapped.code == .Overflow and trapped.position == Position)
+                Swag.require(word == (overwrites ? 3 : most))
+            }
+        }
+    }
+}

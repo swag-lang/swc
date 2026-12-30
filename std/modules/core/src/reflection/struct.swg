@@ -187,3 +187,29 @@ func hasInterface(type: maybe typeinfo, itf: typeinfo)->bool
 
     return false
 }
+
+// Returns whether `t` is an instance of [[Core.Array]].
+func isDynamicArray(t: maybe typeinfo)->bool
+{
+    if not isStruct(t)
+    {
+        return false
+    }
+
+    let typeStruct   = assume cast(*const TypeInfoStruct, t)
+    let arrayGeneric = assume cast(*const TypeInfoStruct, #typeof(Array!{u8})).fromGeneric
+    return typeStruct.fromGeneric and typeStruct.fromGeneric.fullname == arrayGeneric.fullname
+}
+
+// Returns the element type of a [[Core.Array]] type, or null when `t` is not one.
+func dynamicArrayElementType(t: maybe typeinfo)->maybe typeinfo
+{
+    if not isDynamicArray(t)
+    {
+        return null
+    }
+
+    let typeStruct = assume cast(*const TypeInfoStruct, t)
+    let generics   = unwrap typeStruct.generics
+    return generics[0].pointedType
+}

@@ -98,6 +98,10 @@ enum TypeFlags: u16
 // Bytes that a closure can capture.
 const ClosureCaptureSize = 64_u64
 
+// Place of these bytes in a closure, after the address of its code, and size of the whole.
+const ClosureCaptureStart = #sizeof(u64)
+const ClosureSize         = ClosureCaptureStart + ClosureCaptureSize
+
 // Added to the type of a parameter, in the list of a function type, when its argument is handed over.
 const MovedParam = 0x8000_0000_u32
 
@@ -429,7 +433,7 @@ impl TypeTable
         var list: Array!{u32}
         list.add(.lists.toSlice()[record.index until record.index + listCount(ref record)])
         record.kind  = .Closure
-        record.size  = 8 + ClosureCaptureSize
+        record.size  = ClosureSize
         record.index = cast(u32, .lists.count)
         .lists.add(list.toSlice())
         return .internList(record)

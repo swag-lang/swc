@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Audio
 
@@ -49,7 +50,8 @@ func requireSamples(sound: *const SoundFile, expected: [..] const s16, tolerance
 
 func requirePadding(name: string, expected: [..] const s16, tolerance: s32)
 {
-    var reader = expect Reader.open(videoFixturePath(name))
+    let path   = videoFixturePath(name)
+    var reader = expect Reader.open(path)
     var picture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref picture, 0)
     reader.waitForIndex()

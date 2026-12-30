@@ -400,8 +400,9 @@ private impl BreadcrumbCtrl
             .fitAncestorMenu(menu)
         }
 
+        let area     = .overflowRect    // the menu lays the control out again, which rewrites it
         let selected = anchor ? String.from(menu.doModal(anchor) orelse "") :
-                                .showLevelMenu(menu, .overflowRect, "…", overflow: true)
+                                .showLevelMenu(menu, area, "…", overflow: true)
 
         if anchor and selected == AncestorListCommand
         {

@@ -76,8 +76,7 @@ func buildFrames(code: *const Native.Code)->FrameTable
     const PositionRelative = 0x1B_u8
     let start = beginRecord(bytes, 0)
     bytes.add(1_u8)
-    bytes.add(cast([..] const u8, "zR"))
-    bytes.add(0_u8)
+    Native.addTerminated(bytes, "zR")
     addUnsigned(bytes, 1)
     addSigned(bytes, -WordSize)
     bytes.add(ReturnAddress)

@@ -51,13 +51,7 @@ func loadBuild(program: *Program)->bool
     discard addLibrary(program, "build", cast(string, BuildSource), RootSymbol)
     library.isMerging = false
     discard addLibrary(program, "build.text", BuildText, RootSymbol)
-    if program.isFlushing
-    {
-        // The statement that is being applied can need the methods of these types.
-        collectBlocks(program, first)
-    }
-
-    flushPostponed(program)
+    finishLibrary(program, first)
     return true
 }
 

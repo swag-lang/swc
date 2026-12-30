@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Part Two ---
 You just finish implementing your winning light pattern when you realize you mistranslated Santa's message from Ancient Nordic Elvish.
@@ -20,16 +21,15 @@ toggle 0,0 through 999,999 would increase the total brightness by 2000000.
 
 using Core
 
-func day6B()
+func day6B(instructions: [..] const Day6Instruction)
 {
     // Time.Stopwatch.scopeMeasure()
 
-    day6EnsureInstructions()
     var lights: Array!{s32}
     lights.resize(DAY6_GRID_SIZE * DAY6_GRID_SIZE)
-    let lightsBuf = lights.storage()
+    let cells = lights.toSlice()
 
-    for instruction in day6Instructions
+    for instruction in instructions
     {
         let x0         = cast(u64, instruction.x0)
         let y0         = cast(u64, instruction.y0)
@@ -41,37 +41,33 @@ func day6B()
         case .TurnOn:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    scan[0] += 1
-                    scan    += 1
+                    deref cell += 1
                 }
             }
 
         case .TurnOff:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    if scan[0]
+                    if deref cell
                     {
-                        scan[0] -= 1
+                        deref cell -= 1
                     }
-
-                    scan += 1
                 }
             }
 
         case .Toggle:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    scan[0] += 2
-                    scan    += 1
+                    deref cell += 2
                 }
             }
         }

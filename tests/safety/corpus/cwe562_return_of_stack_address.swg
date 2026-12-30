@@ -56,7 +56,7 @@ func storeAddressInGlobal()
 }
 
 // A closure that captures by address, and itself escapes, carries the frame with it.
-func returnClosureOverLocal()->func||()->s32
+func returnClosureOverLocal()->(func||()->s32)
 {
     var value = 42_s32
     let captured: func||()->s32 = func|ref value|()->s32 { return value }

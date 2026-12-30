@@ -35,7 +35,7 @@ internal func setNamed(button: *Button)
     button.onClick = ref clearAll     // swc-expected-error {{strict_err_missing_clause}}
 }
 
-internal func handler()->func||(*Window)
+internal func handler()->(func||(*Window))
 {
     return func||(window)     // swc-expected-error {{strict_err_missing_clause}}
     {

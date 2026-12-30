@@ -310,7 +310,7 @@ func givesWhatItReceivedInAnother(action: func||())
     runs(func|ref action|() { action() })     // swc-expected-error {{strict_err_effect}}
 }
 
-func makes()->func||()
+func makes()->(func||())
     where never writes => func||() {}
 
 func givesWhatAnotherMade()

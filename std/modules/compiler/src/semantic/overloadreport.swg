@@ -539,7 +539,7 @@ func signatureOf(program: *const Program, index: u32)->String
     if info.returnType != Native.Void and info.returnType != Native.Invalid
     {
         result.append("->")
-        result.append(program.typeName(info.returnType).toString())
+        result.append(program.typeName(info.returnType, inReturnType: true).toString())
     }
 
     result.append(info.isFallible ? " fail" : "")

@@ -3251,7 +3251,7 @@ impl Wnd
     // window there. The event reaches [[Gui.IWnd.onTaskEvent]] on the GUI thread during a later
     // frame, and is dropped once the window's destruction has completed. The window must be on a
     // surface.
-    mtd taskNotifier(task: *const Swag.TaskState)->func||()
+    mtd taskNotifier(task: *const Swag.TaskState)->(func||())
         where result from me or task
     {
         let app = .surface!.app

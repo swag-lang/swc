@@ -880,7 +880,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 28 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 398 | 77 of 328 |
+  | `core` | 61 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
@@ -949,6 +949,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
+  to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
+  the scoped temporary allocator need the lifetime contract in design.safety.032.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps

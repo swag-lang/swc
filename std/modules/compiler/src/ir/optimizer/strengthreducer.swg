@@ -283,13 +283,12 @@ private impl StrengthReducer
     {
         .code.clear()
         .blocks.clear()
-        for ref block, i in function.blocks
+        rebuildBlocks(function, ref .code, ref .blocks)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst    = function.code[at]
-                let product = .replacementOf(function, ref function.code[at], cast(u32, i))
+                let product = .replacementOf(function, ref function.code[at], cast(u32, index))
                 if product != NoValue
                 {
                     .code.add(IrInst{op: inst.type == .I64 ? .Copy : .Truncate, type: inst.type, dst: inst.dst, a: product, position: inst.position})
@@ -299,15 +298,10 @@ private impl StrengthReducer
                 .code.add(inst)
                 if writesValue(ref inst) and inst.dst < .firstOf.count
                 {
-                    .follow(function, ref inst, cast(u32, i))
+                    .follow(function, ref inst, cast(u32, index))
                 }
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
-
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
     }
 
     // Returns the variable that holds the product `inst` computes, or `NoValue`.

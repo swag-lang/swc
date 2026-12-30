@@ -250,15 +250,7 @@ private impl LoopRotator
             return false
         }
 
-        for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
-        {
-            for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
-            {
-                return true
-            }
-        }
-
-        return false
+        return isWrittenIn(function, graph, loop, value)
     }
 
     // Lists the blocks in their new order.

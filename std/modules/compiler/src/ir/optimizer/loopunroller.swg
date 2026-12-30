@@ -727,15 +727,7 @@ private impl LoopUnroller
             }
 
             // The counters of the loops around stay the same.
-            for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
-            {
-                for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
-                {
-                    return UnknownStep
-                }
-            }
-
-            return 0
+            return isWrittenIn(function, graph, loop, value) ? UnknownStep : 0
         }
 
         if at == NoValue or not graph.isInLoop(.definitions.block[value], loop)
@@ -913,17 +905,7 @@ private impl LoopUnroller
     {
         for at in first until cast(u32, .code.count)
         {
-            let inst = ref .code[at]
-            if traitsOf(inst.op) & .ReadsList
-            {
-                let from = inst.b
-                inst.b = cast(u32, function.arguments.count)
-                for i in inst.imm
-                {
-                    let value = function.arguments[from + i]
-                    function.arguments.add(value)
-                }
-            }
+            separateArguments(function, ref .code[at])
         }
     }
 

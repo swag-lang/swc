@@ -330,16 +330,24 @@ private impl TurnChecker
         }
     }
 
+    // Adds a write in what a captured storage shows.
+    mtd addShownBy(at: u32, form: TurnForm)
+    {
+        let function = unwrap .function
+        var shown    = form
+        shown.isShown = true
+        .accesses.add({form: shown, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
+    }
+
     // Adds what an element of a captured storage shows, when a call that receives this element can write there. Two elements can show the
     // same thing.
     mtd addBehind(at: u32, address: IrValue)
     {
         let function = unwrap .function
-        var form     = .formOf(address)
+        let form     = .formOf(address)
         if form.isStorage and not isSharedCapture(function, form.capture)
         {
-            form.isShown = true
-            .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
+            .addShownBy(at, form)
         }
     }
 
@@ -479,14 +487,13 @@ private impl TurnChecker
                 }
 
                 .addShown(at, inst.b, canWrite)
-                var form = .formOf(inst.b)
+                let form = .formOf(inst.b)
                 if canWrite and
                    form.isStorage and
                    not isSharedCapture(function, form.capture) and
                    not isConstCapture(function, form.capture)
                 {
-                    form.isShown = true
-                    .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
+                    .addShownBy(at, form)
                 }
             }
         }

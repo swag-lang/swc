@@ -2033,17 +2033,23 @@ func isExported(program: *const Program, info: *const FunctionInfo)->bool
     return true
 }
 
-// Returns whether a type is a lock of the runtime.
-func isLock(program: *const Program, type: TypeId)->bool
+// Returns the name of a struct of the runtime, or an empty one for any other type.
+func runtimeName(program: *const Program, type: TypeId)->string
 {
     if program.types.kindOf(type) != .Struct
     {
-        return false
+        return ""
     }
 
     let symbol = ref program.symbols[program.types.structOf(type).symbol]
-    let name   = program.names.get(symbol.name)
-    return (name == "Mutex" or name == "RWLock") and program.names.get(program.symbols[symbol.parent].name) == "Swag"
+    return program.names.get(program.symbols[symbol.parent].name) == "Swag" ? program.names.get(symbol.name) : ""
+}
+
+// Returns whether a type is a lock of the runtime.
+func isLock(program: *const Program, type: TypeId)->bool
+{
+    let name = runtimeName(program, type)
+    return name == "Mutex" or name == "RWLock"
 }
 
 // Returns whether a name is the one of a type of the runtime that every task can use at the same time.

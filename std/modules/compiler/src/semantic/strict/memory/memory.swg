@@ -920,11 +920,7 @@ impl MemoryChecker
             if k != 0
             {
                 let word = .graph.wordAt(result.region, result.first, ref .types)
-                result.base   = NoValue
-                result.holder = result.region
-                result.from   = .graph.words[word].offset
-                result.region = .graph.words[word].target
-                result.first  = .graph.words[word].shift
+                .goBehind(ref result, word)
             }
 
             result.first = shifted(result.first, step.first)
@@ -933,6 +929,16 @@ impl MemoryChecker
 
         result.type = place.type
         return result
+    }
+
+    // Moves a place to what one of its words shows.
+    private mtd const goBehind(place: *MemoryPlace, word: u32)
+    {
+        place.base   = NoValue
+        place.holder = place.region
+        place.from   = .graph.words[word].offset
+        place.region = .graph.words[word].target
+        place.first  = .graph.words[word].shift
     }
 
     mtd globalRegion(symbol: SymbolId)->u32

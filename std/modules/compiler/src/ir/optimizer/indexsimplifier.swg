@@ -132,20 +132,13 @@ private impl IndexSimplifier
     {
         .code.clear()
         .blocks.clear()
-        for i in cast(u32, function.blocks.count)
+        rebuildBlocks(function, ref .code, ref .blocks)
         {
-            let old   = function.blocks[i]
-            let first = cast(u32, .code.count)
-            for at in old.first until old.first + old.count
+            for at in block.first until block.first + block.count
             {
-                #inject(stmt, at = at, inst = function.code[at], block = i)
+                #inject(stmt, at = at, inst = function.code[at], block = cast(u32, index))
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
-
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
     }
 }
 

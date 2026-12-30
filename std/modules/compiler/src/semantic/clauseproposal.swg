@@ -787,12 +787,17 @@ private func isInside(program: *const Program, info: *const FunctionInfo, owner:
     return program.symbols[owner].unit == info.unit or isImplementer(program, owner, info.unit)
 }
 
+// Returns the number of the generic instance that the struct of a method is, or zero.
+func instanceAround(program: *const Program, info: *const FunctionInfo)->u32
+{
+    let isStruct = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
+    return isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0
+}
+
 // Returns whether a type is a generic argument of a function, or of the type that it belongs to.
 func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId)->bool
 {
-    let isStruct = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
-    let owner    = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
-    for instance in [info.bindings, owner] where instance != 0
+    for instance in [info.bindings, instanceAround(program, info)] where instance != 0
     {
         let item  = ref program.instances[instance - 1]
         let count = program.generics[item.generic].paramCount

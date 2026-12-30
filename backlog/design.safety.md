@@ -844,6 +844,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #refactor #test #safety #language
 - Evidence: the table counts tracked files still without a file-level `Swag.StrictSafety` annotation,
   across both platforms. It counts `module.swg` separately. An annotation in `module.swg` covers that file.
+  An annotation inside a compiler test fixture string does not cover the test driver that contains it.
   Marked files also need semantic checks on their targets, exercise of their generic instances and review
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
@@ -858,10 +859,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 77 of 160 | 29 of 167 | |
-  | `video` | 120 of 315 | 156 of 202 | 1 |
-  | `gui` | 215 of 281 | 333 of 358 | 1 |
-  | `compiler` | 533 of 534 | 372 of 387 | 1 |
+  | `gpu` | 76 of 160 | 29 of 167 | |
+  | `video` | 118 of 315 | 156 of 202 | 1 |
+  | `gui` | 214 of 281 | 333 of 358 | 1 |
+  | `compiler` | 533 of 534 | 386 of 387 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -935,6 +936,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   makes the closure proves the two apart. It cannot prove it for an allocator that it read from the context, which it must
   take as a parameter instead (`compress/deflate/parallel.swg`). A call of a method of the captured interface itself after
   the list changed is still refused.
+- Waiting in `gpu`: the shader buffer accessors of `canvas/resources.swg` need a bound at their
+  public boundary. The generic `Elements.opIndexPtr` and `ConstElements.opIndex` are instantiated by
+  Pixel parallel dispatch when consumers such as Video compile. The portable GPU tests alone miss
+  these instantiations. Windows also needs the Vulkan slot tests to reborrow the device after
+  `createHeap` ends a view, before the full GPU test check can pass.
+- Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
+  The encoder retains bounded byte views for final assembly, and the decoder writes through a
+  reflected destination. Check the clipboard envelope and Capture copy and paste together with
+  Core named serialization. `undomgr.swg` needs an owning erased command or a transfer contract
+  that carries its destructor. Check redo-tail truncation, grouped commands and manager drop.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.
@@ -1230,9 +1241,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module files and
-  all 764 application test files remain unmarked. Vault still has application-level trust around
-  platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. Two module files and
+  761 of 764 application test files remain unmarked. Vault setup and three Vault test files are
+  strict. The eight selected tests passed natively on Linux and passed the Windows target check.
+  Vault still has application-level trust around platform calls. Window creation and stored callbacks
+  depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation

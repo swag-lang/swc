@@ -993,9 +993,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
-- Evidence: the runtime string equality entry is strict. It compares the counted inputs before
-  entering the existing byte kernels. The erased slice comparison and the raw byte kernels
-  still need checked bounds at their runtime boundary.
+- Evidence: the embedded runtime string equality entry is strict. It compares the counted inputs
+  before entering the existing byte kernels. The native fixture takes its address and calls it
+  through that function value, covering the embedded declaration alongside intrinsic calls.
+  The erased slice comparison and raw byte kernels still need checked bounds.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and

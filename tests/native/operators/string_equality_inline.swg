@@ -22,7 +22,12 @@ func equal(left, right: string)->bool => left == right
 func different(left, right: string)->bool => left != right
 
 #[Swag.NoInline]
-func runtimeEqual(left, right: maybe string)->bool => Swag.stringCmp(left, right)
+func runtimeEqual(left, right: maybe string)->bool
+{
+    // Taking its address requires the embedded declaration even if direct calls have an intrinsic fallback.
+    let compare = ref Swag.stringCmp
+    return compare(left, right)
+}
 
 // Equal and unequal lengths, a shared buffer, separate buffers, and the empty string, across
 // every size class the byte comparison handles (1 to 3, 4 to 7, 8 to 15, 16 to 32, over 32).

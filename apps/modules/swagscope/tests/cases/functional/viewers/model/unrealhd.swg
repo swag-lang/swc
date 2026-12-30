@@ -84,6 +84,31 @@ func packTexture(path: string, width, height: u32, color: [4] u8)->StoredTexture
     Swag.require(alone.pixels[1] == 20 and alone.pixels[2] == 255)
 }
 
+// The graph and its two textures stay in the packages until the image is cooked.
+#test
+{
+    let root = Gui.Testing.tempFilePath("scope-ue-textures-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let firstPath = Path.combine(root, "First.uasset")
+    var first     = packTexture(firstPath, 512, 256, [0, 0, 51, 255])
+    var second    = packTexture(Path.combine(root, "Second.uasset"), 256, 256, [0, 0, 102, 255])
+    first.srgb  = false
+    second.srgb = false
+
+    var graph: TexelProgram
+    graph.nodes.add({operator: .Sample, width: 4, a: 0})
+    graph.nodes.add({operator: .Sample, width: 4, a: 1})
+    graph.nodes.add({operator: .Add, width: 3, a: 0, b: 1})
+    graph.result = 2
+    let program = TextureProgram.texels([TextureProgram.fromSource(ref first), TextureProgram.fromSource(ref second)], ref graph, .Data)
+    let bytes   = expect File.readAllBytes(firstPath)
+    let file    = expect program.toImageFile("Sum")
+    let image   = expect file.decoder.decode(bytes[24 until 24 + first.payload.size])
+    Swag.require(image.width == 512 and image.height == 256)
+    Swag.require(image.pixels[0] == 153 and image.pixels[1] == 0)
+}
+
 #test
 {
     let root = Gui.Testing.tempFilePath("scope-ue-project-", "")

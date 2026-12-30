@@ -35,6 +35,7 @@ struct SurfaceValue
     flatten:       f32
     blend:         Array!{SurfaceValue}
     blendWeight:   Vector4
+    texels:        TexelProgram     // Computes the image, when it is not one texture.
 }
 
 enum SurfaceOperator
@@ -103,14 +104,16 @@ struct MaterialShaderSource
 
 struct SurfaceSource
 {
-    values:      [SurfaceInputCount] SurfaceValue
-    shader: MaterialShaderSource
-    phong:       PhongInputs
-    alphaMode:   Prism.AlphaMode
-    cutoff:      f32 = 0.33333
-    doubleSided: bool
-    unlit:       bool
-    approximate: bool
+    values:            [SurfaceInputCount] SurfaceValue
+    specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
+    problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
+    shader:            MaterialShaderSource
+    phong:             PhongInputs
+    alphaMode:         Prism.AlphaMode
+    cutoff:            f32 = 0.33333
+    doubleSided:       bool
+    unlit:             bool
+    approximate:       bool
     unavailableParent: String
 }
 
@@ -123,11 +126,12 @@ struct Parameter
 
 struct MaterialParameters
 {
-    samples:    Array!{Parameter}
-    scalars:    Array!{Parameter}
-    colors:     Array!{Parameter}
-    switches:   Array!{Parameter}
-    blendColor: bool
+    samples:        Array!{Parameter}
+    scalars:        Array!{Parameter}
+    colors:         Array!{Parameter}
+    switches:       Array!{Parameter}
+    masks:          Array!{Parameter}
+    blendColor:     bool
     skyDirectional: bool
     skyDirection:   Vector3
 }
@@ -144,14 +148,16 @@ private enum SurfaceSetting: u8
 
 private struct SurfaceSettings
 {
-    known:       SurfaceSetting
+    known:                 SurfaceSetting
     useMaterialAttributes: bool
-    alphaMode:   Prism.AlphaMode
-    cutoff:      f32 = 0.33333
-    doubleSided: bool
-    unlit:       bool
-    isSky:       bool
-    tangentNormal: bool = true
+    alphaMode:             Prism.AlphaMode
+    blend:                 String
+    cutoff:                f32  = 0.33333
+    doubleSided:           bool
+    unlit:                 bool
+    model:                 String
+    isSky:                 bool
+    tangentNormal:         bool = true
 }
 
 func isSurfaceClass(name: string)->bool
@@ -306,23 +312,27 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
             var value = Archive{bytes: property.data}
             switch package.name(property.nameIndex)
             {
-            case "Parent": parent = try value.number!{s32}()
+            case "Parent":                 parent = try value.number!{s32}()
             case "TextureParameterValues": try readParameterArray(package, ref value, ref parameters.samples, .Texture)
             case "ScalarParameterValues":  try readParameterArray(package, ref value, ref parameters.scalars, .Scalar)
             case "VectorParameterValues":  try readParameterArray(package, ref value, ref parameters.colors, .Color)
             case "BasePropertyOverrides":  try readOverrides(package, ref value, settings)
+            case "StaticParameters", "StaticParametersRuntime": try readStaticParameters(package, ref value, parameters)
+            default:                       break
+            }
+        }
 
-            case "StaticParameters", "StaticParametersRuntime": var tag = Property{}
-                while try package.readProperty(ref value, ref tag)
-                {
-                    if package.name(tag.nameIndex) == "StaticSwitchParameters"
-                    {
-                        var switches = Archive{bytes: tag.data}
-                        try readParameterArray(package, ref switches, ref parameters.switches, .Switch)
-                    }
-                }
-
-            default: break
+        // Recent packages keep the masks with the other data of the editor.
+        for editor in package.exports
+            where editor.outer > 0 and
+                  cast(u64, editor.outer) <= package.exports.count and
+                  package.exports[cast(u64, editor.outer - 1)].offset == object.offset and
+                  package.className(editor) == "MaterialInstanceEditorOnlyData"
+        {
+            var saved = Archive{bytes: try landscapeExpressionProperty(package, editor, "StaticParameters")}
+            if saved.bytes.count
+            {
+                try readStaticParameters(package, ref saved, parameters)
             }
         }
 
@@ -407,6 +417,11 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         result.approximate = result.approximate or (inputs.approximate & ~result.shader.outputs) != 0
     }
 
+    if result.approximate and not result.phong.present
+    {
+        try applyBake(ref result, mounts, package, object, parameters, settings)
+    }
+
     // Disconnected graph inputs use Unreal's defaults. Look for useful texture
     // parameters when a connected expression could not be reduced to PBR.
     if result.approximate
@@ -423,6 +438,44 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     }
 
     return #move result
+}
+
+// Replaces the inputs whose graph evaluates to constants and texels. A front material replaces
+// them all. The other materials keep their reading unless the whole graph evaluates.
+private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *const MaterialParameters, settings: *SurfaceSettings) fail
+{
+    var baked = catch bakeMaterial(mounts, package, object, parameters, {settings.alphaMode, settings.blend, settings.model, settings.useMaterialAttributes, settings.tangentNormal}) as error
+    {
+        try checkCancellation()
+        result.problems.add(Errors.message(error))
+        return
+    }
+
+    let isExact = baked.bake.problems.isEmpty()
+    if not isExact and not baked.front
+    {
+        result.problems = #move baked.bake.problems
+        return
+    }
+
+    if baked.front
+    {
+        for slot in SurfaceInputCount
+        {
+            result.values[slot] = {}
+        }
+    }
+
+    for slot in SurfaceInputCount where baked.bake.known & (1_u32 << slot)
+    {
+        result.values[slot] = #move baked.bake.values[slot]
+    }
+
+    result.shader      = {}
+    result.specular    = #move baked.bake.specular
+    result.problems    = #move baked.bake.problems
+    result.approximate = not isExact
+    settings.unlit     = settings.unlit or baked.bake.unlit
 }
 
 // Landscape material attributes are reduced to the PBR inputs of each named paint layer.
@@ -894,12 +947,28 @@ private func addDefaultSamples(package: *const Package, parameters: *MaterialPar
     }
 }
 
+private func readStaticParameters(package: *const Package, reader: *Archive, parameters: *MaterialParameters) fail
+{
+    var property = Property{}
+    while try package.readProperty(reader, ref property)
+    {
+        var value = Archive{bytes: property.data}
+        switch package.name(property.nameIndex)
+        {
+        case "StaticSwitchParameters":        try readParameterArray(package, ref value, ref parameters.switches, .Switch)
+        case "StaticComponentMaskParameters": try readParameterArray(package, ref value, ref parameters.masks, .Mask)
+        default: break
+        }
+    }
+}
+
 private enum ParameterKind
 {
     Texture
     Scalar
     Color
     Switch
+    Mask     // One lane per channel.
 }
 
 private func readParameterArray(package: *const Package, reader: *Archive, list: *Array!{Parameter}, kind: ParameterKind) fail
@@ -908,8 +977,8 @@ private func readParameterArray(package: *const Package, reader: *Archive, list:
     for _ in count
     {
         var parameter: Parameter
-        var overrides = kind != .Switch
-        if kind == .Switch
+        var overrides = kind != .Switch and kind != .Mask
+        if not overrides
         {
             parameter.value = uniform(0)
         }
@@ -937,6 +1006,19 @@ private func readParameterArray(package: *const Package, reader: *Archive, list:
             case "bOverride":
                 overrides = property.truth
 
+            case "R", "G", "B", "A":
+                if kind == .Mask
+                {
+                    let share = property.truth ? 1_f32 : 0
+                    switch package.name(property.nameIndex)
+                    {
+                    case "R": parameter.value.factor.x = share
+                    case "G": parameter.value.factor.y = share
+                    case "B": parameter.value.factor.z = share
+                    default:  parameter.value.factor.w = share
+                    }
+                }
+
             case "Value":
                 if kind == .Switch
                 {
@@ -957,7 +1039,7 @@ private func readParameterArray(package: *const Package, reader: *Archive, list:
                 case .Color:
                     parameter.value = {factor: try linearColor(ref value), present: true}
 
-                case .Switch:
+                case .Switch, .Mask:
                     break
                 }
 
@@ -1011,7 +1093,8 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
             }
 
         case "BlendMode":
-            values.alphaMode = try readBlendMode(package, ref value)
+            values.blend     = try package.readNumberedName(ref value)
+            values.alphaMode = readBlendMode(values.blend)
 
         case "TwoSided":
             values.doubleSided = property.truth
@@ -1020,7 +1103,8 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
             values.cutoff = Math.saturate(try finiteFloat(ref value))
 
         case "ShadingModel":
-            values.unlit = (try package.readNumberedName(ref value)) == "MSM_Unlit"
+            values.model = try package.readNumberedName(ref value)
+            values.unlit = values.model == "MSM_Unlit"
 
         default:
             break
@@ -1030,6 +1114,7 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
     if mask & 1 and not settings.known.has(.Blend)
     {
         settings.alphaMode = values.alphaMode
+        settings.blend     = values.blend
         settings.known     |= .Blend
     }
 
@@ -1047,6 +1132,7 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
 
     if mask & 8 and not settings.known.has(.Shading)
     {
+        settings.model = values.model
         settings.unlit = values.unlit
         settings.known |= .Shading
     }
@@ -1067,7 +1153,8 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             if not settings.known.has(.Blend)
             {
                 settings.known     |= .Blend
-                settings.alphaMode = try readBlendMode(package, ref value)
+                settings.blend     = try package.readNumberedName(ref value)
+                settings.alphaMode = readBlendMode(settings.blend)
             }
 
         case "TwoSided":
@@ -1089,7 +1176,8 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             if not settings.known.has(.Shading)
             {
                 settings.known |= .Shading
-                settings.unlit = (try package.readNumberedName(ref value)) == "MSM_Unlit"
+                settings.model = try package.readNumberedName(ref value)
+                settings.unlit = settings.model == "MSM_Unlit"
             }
 
         case "bTangentSpaceNormal", "TangentSpaceNormal":
@@ -1128,9 +1216,11 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                     links.approximate |= bit
                 }
             }
-            else if (name == "FrontMaterial" or
-                     name == "WorldPositionOffset" or
-                     name == "PixelDepthOffset") and
+            else if name == "FrontMaterial"
+            {
+                result.approximate = result.approximate or try hasFrontMaterial(package, property.data)
+            }
+            else if (name == "WorldPositionOffset" or name == "PixelDepthOffset") and
                     property.data.count >= 4 and
                     Math.readLittleEndian!{s32}(property.data, 0) != 0
             {
@@ -1188,15 +1278,15 @@ private func surfaceInput(name: string)->SurfaceInput
     }
 }
 
-private func readBlendMode(package: *const Package, reader: *Archive)->Prism.AlphaMode fail
+private func readBlendMode(mode: string)->Prism.AlphaMode
 {
-    let mode = try package.readNumberedName(reader)
-    switch mode.toString()
+    switch mode
     {
     case "BLEND_Masked": return .Mask
 
     case "BLEND_Translucent", "BLEND_Additive", "BLEND_Modulate",
-         "BLEND_AlphaComposite", "BLEND_AlphaHoldout":
+         "BLEND_AlphaComposite", "BLEND_AlphaHoldout",
+         "BLEND_TranslucentGreyTransmittance", "BLEND_TranslucentColoredTransmittance":
         return .Blend
 
     default: return .Opaque

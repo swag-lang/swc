@@ -10,6 +10,7 @@ private enum TextureStep: u8
     Channel        // One channel copied to all colors.
     RoughMetal     // Two images packed as roughness and metalness.
     Blend          // The weighted sum of two tinted colors.
+    Texels         // The graph of a material over its textures.
 }
 
 enum ImageUsage
@@ -108,6 +109,37 @@ impl TextureProgram
         result.put(value.blend[1].factor)
         result.put(value.blendWeight)
         result.putInputs(first, second)
+        return #move result
+    }
+
+    func texels(inputs: [..] const TextureProgram, graph: *const TexelProgram, usage: ImageUsage)->TextureProgram
+    {
+        var result = TextureProgram{width: 1, height: 1}
+        result.put(cast(u8, TextureStep.Texels))
+        result.put(cast(u32, usage))
+        result.put(cast(u32, inputs.count))
+        result.put(graph.result)
+        result.put(cast(u32, graph.nodes.count))
+        for ref node in graph.nodes
+        {
+            result.put(cast(u8, node.operator))
+            result.put(node.width)
+            result.put(node.offset)
+            result.put(node.lanes)
+            result.put(node.a)
+            result.put(node.b)
+            result.put(node.c)
+            result.put(node.value)
+        }
+
+        for ref input in inputs
+        {
+            result.width  = Math.max(result.width, input.width)
+            result.height = Math.max(result.height, input.height)
+            result.steps.add(input.steps.toSlice())
+            result.sources.add(input.sources.toSlice())
+        }
+
         return #move result
     }
 
@@ -213,6 +245,7 @@ private impl ProgramRun
         case cast(u8, TextureStep.Channel):    return try .channel()
         case cast(u8, TextureStep.RoughMetal): return try .roughMetal()
         case cast(u8, TextureStep.Blend):      return try .blend()
+        case cast(u8, TextureStep.Texels):     return try .texels()
         default:                               fail InvalidFormatError{"Unknown Unreal texture step."}
         }
     }
@@ -309,6 +342,70 @@ private impl ProgramRun
         }
 
         return {image: try packRoughMetal(present & 1 ? ref rough.image : null, present & 2 ? ref metal.image : null, roughChannel, metalChannel)}
+    }
+
+    mtd texels()->SourceTexture fail
+    {
+        let usage  = try .steps.count(cast(u32, ImageUsage.Normal))
+        let images = try .steps.number!{u32}()
+        var graph: TexelProgram
+        graph.result = try .steps.number!{u32}()
+        for index in try .steps.number!{u32}()
+        {
+            var node: TexelNode
+            let operator = try .steps.number!{u8}()
+            if operator > cast(u8, TexelOperator.Append)
+            {
+                fail InvalidFormatError{"Unknown Unreal texel operation."}
+            }
+
+            node.operator = cast #bit(TexelOperator, operator)
+            node.width    = try .steps.number!{u8}()
+            node.offset   = try .steps.number!{u8}()
+            for lane in 4
+            {
+                node.lanes[lane] = try .steps.number!{u8}()
+                if node.lanes[lane] > NoTexelLane
+                {
+                    fail InvalidFormatError{"Unknown Unreal texel lane."}
+                }
+            }
+
+            node.a     = try .steps.number!{u32}()
+            node.b     = try .steps.number!{u32}()
+            node.c     = try .steps.number!{u32}()
+            node.value = try .vector()
+            let isLeaf = node.operator == .Constant or node.operator == .Sample
+            if node.width > 4 or
+               node.offset > 4 or
+               (node.operator == .Sample and node.a >= images) or
+               (not isLeaf and Math.max(node.a, Math.max(node.b, node.c)) >= index)
+            {
+                fail InvalidFormatError{"Invalid Unreal texel graph."}
+            }
+
+            graph.nodes.add(node)
+        }
+
+        if graph.result >= graph.nodes.count
+        {
+            fail InvalidFormatError{"Invalid Unreal texel graph."}
+        }
+
+        var textures: Array!{SourceTexture}
+        for _ in images
+        {
+            var texture = try .next()
+            if texture.image.pixelFormat != .RGBA8
+            {
+                texture.image = texture.image.convertedSamplesTo(.RGBA8)
+            }
+
+            textures.add(#move texture)
+        }
+
+        let kind = cast #bit(ImageUsage, usage)
+        return {image: try computeTexels(ref graph, textures.toSlice(), kind), srgb: kind == .Color}
     }
 
     mtd blend()->SourceTexture fail

@@ -122,7 +122,7 @@ impl MemoryChecker
         let program = unwrap .program
         if params.count == 0 or
            info.symbol == 0 or
-           program.names.get(program.symbols[info.symbol].name) != "opPostCopy"
+           program.simpleName(info.symbol) != "opPostCopy"
         {
             return false
         }

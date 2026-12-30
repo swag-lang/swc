@@ -1055,7 +1055,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     for item, j in kept
     {
         let index = program.symbols[item].index
-        let name  = program.names.get(program.symbols[item].name)
+        let name  = program.simpleName(item)
         let place = list + j * Size
         writeValue(program, place, name, types[j])
         if not program.function(index).hasConstraints
@@ -1166,7 +1166,7 @@ private func nameInside(program: *const Program, symbol: SymbolId, hidesModule: 
         parent = program.symbols[parent].parent
     }
 
-    var name: String = program.names.get(program.symbols[symbol].name)
+    var name: String = program.simpleName(symbol)
     if program.symbols[symbol].kind == .Struct and program.symbols[symbol].index != 0
     {
         // An instance is named by its arguments.

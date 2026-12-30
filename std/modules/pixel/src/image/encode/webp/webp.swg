@@ -124,11 +124,26 @@ private func buildResidualCodes!{GREEN: bool, Count: u32, ZeroBiased: bool = fal
     return result
 }
 
-private const WEBP_ENCODE_RESIDUAL_PAIR_BITS       = 27
-private const WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES = #run buildResidualGreenRedCodes!{false}()
-private const WEBP_ENCODE_NARROW_GREEN_RED_CODES   = #run buildResidualGreenRedCodes!{true}()
+private const WEBP_ENCODE_RESIDUAL_PAIR_BITS = 27
 
-private func buildResidualGreenRedCodes!{NarrowChroma: bool}()->[65536] u32
+// The codes of a green and a red together, made for the first image that needs them: the program does not hold these
+// tables of 256 KB.
+private struct GreenRedCodes
+{
+    codes: [65536] u32
+}
+
+private var g_ResidualGreenRedCodes: Swag.Once!{GreenRedCodes}
+private var g_NarrowGreenRedCodes:   Swag.Once!{GreenRedCodes}
+
+private func greenRedCodes(isNarrow: bool)->*const GreenRedCodes
+{
+    return isNarrow
+           ? g_NarrowGreenRedCodes.get(func()->GreenRedCodes => buildResidualGreenRedCodes!{true}())
+           : g_ResidualGreenRedCodes.get(func()->GreenRedCodes => buildResidualGreenRedCodes!{false}())
+}
+
+private func buildResidualGreenRedCodes!{NarrowChroma: bool}()->GreenRedCodes
 {
     var result: #returntype
     for green in 256
@@ -142,8 +157,8 @@ private func buildResidualGreenRedCodes!{NarrowChroma: bool}()->[65536] u32
 
             // A green code uses at most 15 bits and a red code at most 12.
             Swag.assert(length <= WEBP_ENCODE_RESIDUAL_PAIR_BITS)
-            result[(green << 8) | red] = (greenCode & 0xFFFF) |
-                                         ((redCode & 0xFFFF) << greenBits) | (length << WEBP_ENCODE_RESIDUAL_PAIR_BITS)
+            result.codes[(green << 8) | red] = (greenCode & 0xFFFF) |
+                                               ((redCode & 0xFFFF) << greenBits) | (length << WEBP_ENCODE_RESIDUAL_PAIR_BITS)
         }
     }
 
@@ -1193,6 +1208,11 @@ impl Encoder
             let colorWidth = prepareChannel(ref alphaCodes, channels.alpha, alphaShift)
         }
 
+        #static if RESIDUAL and not GRAY
+        {
+            let pairCodes = greenRedCodes(NarrowChroma)
+        }
+
         #static if ALPHA
         {
             let alphaTable = predictedAlphaCodes[0 until LOSSLESS_LITERAL_CODES]
@@ -1268,13 +1288,13 @@ impl Encoder
                 else if NarrowChroma
                 {
                     discard green
-                    let greenRed = WEBP_ENCODE_NARROW_GREEN_RED_CODES[pixel & 0xFFFF]
+                    let greenRed = pairCodes.codes[pixel & 0xFFFF]
                     let blueCode = WEBP_ENCODE_NARROW_CHROMA_CODES[blue]
                 }
                 else
                 {
                     discard green
-                    let greenRed = WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES[pixel & 0xFFFF]
+                    let greenRed = pairCodes.codes[pixel & 0xFFFF]
                     let blueCode = WEBP_ENCODE_RESIDUAL_COLOR_CODES[blue]
                 }
 

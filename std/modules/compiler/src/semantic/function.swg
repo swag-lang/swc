@@ -252,7 +252,7 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
-    if info.unit == 0 and program.names.get(program.symbols[info.symbol].name) == "textsOf"
+    if info.unit == 0 and program.simpleName(info.symbol) == "textsOf"
     {
         program.texts = index + 1
         if program.isLoaded
@@ -831,7 +831,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
         }
         else
         {
-            let name = program.names.get(program.symbols[info.symbol].name)
+            let name = program.simpleName(info.symbol)
             body.report(.SemaErrMissingReturn, type != 0 ? type : info.node, {"sym", name}, result)
         }
 

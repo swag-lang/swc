@@ -42,7 +42,7 @@ func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
     if info.kind != .Normal or
        info.isLambda or
        info.symbol == 0 or
-       isLifetimeName(program.names.get(program.symbols[info.symbol].name)) or
+       isLifetimeName(program.simpleName(info.symbol)) or
        info.attributes.flags & Expanded
     {
         return false
@@ -425,7 +425,7 @@ private impl ClauseCheck
         {
             if isMe
             {
-                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", fact.source.root == .Global ? .program.names.get(.program.symbols[fact.source.index].name) : .nameOf(info, fact.source.index))
+                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", fact.source.root == .Global ? .program.simpleName(fact.source.index) : .nameOf(info, fact.source.index))
             }
 
             .add(function, method, text)
@@ -776,7 +776,7 @@ private impl ClauseCheck
             return (place.count == 0 or .walk(place.type, place.steps[0], text, isEnd, false)) and isSeen
 
         case .Global:
-            text.append(program.names.get(program.symbols[place.index].name))
+            text.append(program.simpleName(place.index))
             return place.index == 0 or
                    isPublicSymbol(program, place.index) or
                    .shown.contains(symbolKey(program, place.index))

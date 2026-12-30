@@ -103,7 +103,7 @@ impl StructFacts
                           lifetimeOf(program, layout.type) & .Drop != .Zero
 
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
-            let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
+            let name    = layout.symbol != 0 ? program.simpleName(layout.symbol) : ""
             let isTable = name == "HandleSlot"
 
             // The address in a lock is what the system keeps of it.
@@ -1161,9 +1161,9 @@ impl MemoryTypes
         return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use, isList and use == .Owned, isItem}
     }
 
-    // Returns the address that the cases of a union have at `rest` in it. When each case has a view or no address there, what holds
-    // the union owns nothing through that word. Without a tag the view has no known type, and selecting a field still requires its own check.
-    // Any other mix is unknown.
+    // Returns the address that the cases of a union have at `rest` in it. There is none when no case has one, as for the two ways to read a
+    // number. With a tag, it is a view when each case has a view or no address there: a number owns nothing, and the end of what holds
+    // the union ends nothing that such a place shows. Any other mix is unknown.
     private mtd const readUnionWord(item: TypeId, offset, rest: u64)->AddressWord
     {
         let types  = ref .program!.types
@@ -1184,7 +1184,7 @@ impl MemoryTypes
                 continue
             }
 
-            if word.use != .View
+            if word.use != .View or layout.tag == Native.Invalid
             {
                 return unsure
             }
@@ -1200,12 +1200,6 @@ impl MemoryTypes
                 result        = word
                 result.offset = offset
             }
-        }
-
-        if layout.tag == Native.Invalid
-        {
-            result.target = Native.Invalid
-            result.type   = Native.Invalid
         }
 
         return result

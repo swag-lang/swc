@@ -559,7 +559,7 @@ private func chooseAttribute(body: *Body, site: *CallSite, first: SymbolId)->Sym
     }
     else
     {
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
+        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.simpleName(first)})
     }
 
     return 0

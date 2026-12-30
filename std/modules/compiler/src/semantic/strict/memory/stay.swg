@@ -335,9 +335,8 @@ impl MemoryChecker
 
         let program = unwrap .program
         let symbol  = program.functions[callee].symbol
-        let name    = symbol != 0 ? program.names.get(program.symbols[symbol].name) : ""
-        return program.functions[callee].hook & .Drop or name == "opDrop" or
-               .signatures.of(callee).isRuntime and Utf8.startsWith(name, "__guard")
+        let name    = symbol != 0 ? program.simpleName(symbol) : ""
+        return program.functions[callee].hook & .Drop or name == "opDrop" or .signatures.of(callee).isRuntime and Utf8.startsWith(name, "__guard")
     }
 
     // Returns whether an address is that of a constant, which owns nothing.
@@ -426,7 +425,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let symbol  = program.functions[callee].symbol
-        return program.functions[callee].hook & LifetimeFlags.PostCopy or symbol != 0 and program.names.get(program.symbols[symbol].name) == "opPostCopy"
+        return program.functions[callee].hook & LifetimeFlags.PostCopy or symbol != 0 and program.simpleName(symbol) == "opPostCopy"
     }
 
     private mtd judgeCopyOut(slot: u32, target: IrValue)

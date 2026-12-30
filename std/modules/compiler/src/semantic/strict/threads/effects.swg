@@ -589,7 +589,7 @@ impl ThreadEffects
         let layout = ref program.types.structs[record.index]
         if layout.symbol != 0 and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
         {
-            let name = program.names.get(program.symbols[layout.symbol].name)
+            let name = program.simpleName(layout.symbol)
             for item in SharedTypes where item == name
             {
                 return true
@@ -2000,7 +2000,7 @@ func isRuntimeFunction(program: *const Program, info: *const FunctionInfo, name:
     return info.symbol != 0 and
            info.receiver == Native.Invalid and
            moduleOf(program, info.unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == name
+           program.simpleName(info.symbol) == name
 }
 
 // Returns whether code outside of the source of a function can call it by its name.
@@ -2011,7 +2011,7 @@ func isExported(program: *const Program, info: *const FunctionInfo)->bool
     if info.kind != .Normal or
        info.isLambda or
        info.symbol == 0 or
-       isLifetimeName(program.names.get(program.symbols[info.symbol].name))
+       isLifetimeName(program.simpleName(info.symbol))
     {
         return false
     }
@@ -2042,7 +2042,7 @@ func runtimeName(program: *const Program, type: TypeId)->string
     }
 
     let symbol = ref program.symbols[program.types.structOf(type).symbol]
-    return program.names.get(program.symbols[symbol.parent].name) == "Swag" ? program.names.get(symbol.name) : ""
+    return program.simpleName(symbol.parent) == "Swag" ? program.names.get(symbol.name) : ""
 }
 
 // Returns whether a type is a lock of the runtime.
@@ -2189,14 +2189,14 @@ private func isEndOfOwn(program: *const Program, info: *const FunctionInfo)->boo
 {
     if info.symbol == 0 or
        program.types.kindOf(info.receiver) != .Struct or
-       program.names.get(program.symbols[info.symbol].name) != "opDrop"
+       program.simpleName(info.symbol) != "opDrop"
     {
         return false
     }
 
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     return program.names.get(holder.name) == "Own" and
-           program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and
+           program.simpleName(spaceOf(program, holder)) == "Core" and
            program.types.structOf(info.receiver).fieldCount != 0
 }
 
@@ -2212,7 +2212,7 @@ func isOfAllocator(program: *const Program, function: u32)->bool
     var at = info.symbol
     while at != 0
     {
-        if program.names.get(program.symbols[at].name) == "IAllocator"
+        if program.simpleName(at) == "IAllocator"
         {
             return true
         }
@@ -2227,7 +2227,7 @@ func isOfAllocator(program: *const Program, function: u32)->bool
 private func nameOfReceiver(program: *const Program, function: u32)->string
 {
     let type = program.functions[function].receiver
-    return program.types.kindOf(type) == .Struct ? program.names.get(program.symbols[program.types.structOf(type).symbol].name) : ""
+    return program.types.kindOf(type) == .Struct ? program.simpleName(program.types.structOf(type).symbol) : ""
 }
 
 // Returns what a function of the runtime does with an atomic value, by its name.
@@ -2238,10 +2238,10 @@ private func atomicUseOf(program: *const Program, info: *const FunctionInfo)->At
         return .None
     }
 
-    let name    = program.names.get(program.symbols[info.symbol].name)
+    let name    = program.simpleName(info.symbol)
     let isRead  = Utf8.startsWith(name, "load")
     let isWrite = Utf8.startsWith(name, "store")
-    if not isRead and not isWrite or program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name) != "AtomicValue"
+    if not isRead and not isWrite or program.simpleName(program.types.structOf(info.receiver).symbol) != "AtomicValue"
     {
         return .None
     }
@@ -2259,8 +2259,8 @@ private func callNamed(program: *const Program, info: *const FunctionInfo)->Thre
         return .None
     }
 
-    let name = isDrop ? "opDrop" : program.names.get(program.symbols[info.symbol].name)
-    let type = holder == 0 ? "" : program.names.get(program.symbols[holder].name)
+    let name = isDrop ? "opDrop" : program.simpleName(info.symbol)
+    let type = holder == 0 ? "" : program.simpleName(holder)
     for item in CallNames where item.name == name and item.type == type
     {
         return item.call

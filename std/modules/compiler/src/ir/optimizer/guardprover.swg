@@ -88,6 +88,23 @@ private struct WrittenTable
     filled: u32     // Block containing the final store
 }
 
+private struct RecordField
+{
+    index: u32
+    first: u64
+    base: u64
+    stride: u64
+    count: u64
+}
+
+private struct RecordFilter
+{
+    field: RecordField
+    width: u64
+    bits:  u64
+    equal: bool
+}
+
 private struct TableWrite
 {
     block:  u32
@@ -1429,6 +1446,13 @@ private impl GuardProver
             {
             case .Truncate, .ShrU, .RemU:
                 .addDerived(def.a, i)
+
+            case .Load:
+                let field = .recordField(def)
+                if field.count
+                {
+                    .addDerived(field.index, i)
+                }
 
             case .DivU:
                 .addDerived(def.a, i)
@@ -2929,6 +2953,16 @@ private impl GuardProver
             }
 
             let def = unwrap .definitionOf(name)
+            if def.op == .Load
+            {
+                if .recordSelectsIndex(name, def, question, moment)
+                {
+                    return true
+                }
+
+                continue
+            }
+
             if def.op == .DivU and def.a != question.value
             {
                 continue
@@ -4903,6 +4937,224 @@ private impl GuardProver
         return cast(u32, .written.count - 1)
     }
 
+    // Describes one field at the same offset in every record of an immutable table.
+    mtd recordField(load: *const IrInst)->RecordField
+    {
+        if .places.count == 0 or not isInteger(load.type)
+        {
+            return {}
+        }
+
+        let address = .definitionOf(load.a)
+        if not address or address.op != .Add
+        {
+            return {}
+        }
+
+        let base  = .definitionOf(address.a)
+        let scale = .definitionOf(address.b)
+        if not base or base.op != .GlobalAddress or base.detail != 1 or base.a == WholeData or
+           not scale or scale.op != .Shl or scale.type != .I64
+        {
+            return {}
+        }
+
+        let bits  = .constantOf(scale.b)
+        let place = KeptCode.findPlace(.places, base.imm)
+        if not bits.isKnown or bits.bits >= 63 or place == NoValue or .places[place].offset != base.imm
+        {
+            return {}
+        }
+
+        let stride = 1_u64 << cast(u32, bits.bits)
+        let width  = sizeOf(load.type)
+        let bytes  = .places[place].size - 1
+        if width > stride or load.imm > stride - width or bytes % stride != 0 or
+           bytes > .data.count or base.imm > .data.count - bytes
+        {
+            return {}
+        }
+
+        let count = bytes / stride
+        if count == 0 or count > TableWords
+        {
+            return {}
+        }
+
+        return {.beforeCopy(scale.a), base.imm + load.imm, base.imm, stride, count}
+    }
+
+    mtd readRecord(field: RecordField, index, width: u64)->u64
+    {
+        var bits = 0_u64
+        Swag.memcpy(cast(*u8, ref bits), ref .data[field.first + index * field.stride], width)
+        return bits
+    }
+
+    // Only the part of the index interval already established for this loop can
+    // be narrowed by a test of a field. In particular, a load outside the table
+    // cannot tell anything about the index.
+    mtd recordSelectsIndex(name: u32, load: *const IrInst, question: Question, moment: Moment)->bool
+    {
+        if question.isLeast or question.base != NoValue or question.offset.high != 0 or .active.isEmpty()
+        {
+            return false
+        }
+
+        let field = .recordField(load)
+        if field.count == 0 or field.index != question.value or .loop != NoValue
+        {
+            return false
+        }
+
+        for ref assumed in .active where assumed.value == field.index and
+                                          assumed.base == NoValue and not assumed.isLeast and
+                                          not assumed.isSigned and assumed.offset.high == 0 and
+                                          assumed.offset.low < field.count
+        {
+            if assumed.offset.low <= question.offset.low
+            {
+                return true
+            }
+
+            var at = .names[name].facts
+            while at != NoValue
+            {
+                let fact = ref .facts[at]
+                at = fact.next
+                if (fact.relation != .Equal and fact.relation != .Different) or not .holdsAt(fact, moment)
+                {
+                    continue
+                }
+
+                let target = fact.other == NoValue ? Folded{true, fact.bits} : .constantOf(fact.other)
+                if not target.isKnown
+                {
+                    continue
+                }
+
+                var excluded = true
+                for index in question.offset.low + 1 to assumed.offset.low
+                {
+                    let bits = .readRecord(field, index, sizeOf(load.type))
+                    if (bits == target.bits) == (fact.relation == .Equal)
+                    {
+                        excluded = false
+                        break
+                    }
+                }
+
+                if excluded
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    mtd provenRecordEnd(load: *const IrInst, moment: Moment, depth: u32)->Wide
+    {
+        let field = .recordField(load)
+        if field.count == 0 or depth <= 1 or .loop != NoValue
+        {
+            return limitOf(.I64, false, false)
+        }
+
+        for ref active in .active where active.value == field.index and active.base == NoValue and
+                                         not active.isLeast and not active.isSigned and
+                                         active.offset.high == 0 and active.offset.low < field.count
+        {
+            return {active.offset.low * field.stride, 0}
+        }
+
+        if .readsOffset
+        {
+            return limitOf(.I64, false, false)
+        }
+
+        .readsOffset = true
+        defer .readsOffset = false
+        let question = Question{value: field.index, base: NoValue, offset: {field.count - 1, 0}}
+        if .prove(question, moment, depth - 1)
+        {
+            return {(field.count - 1) * field.stride, 0}
+        }
+
+        return limitOf(.I64, false, false)
+    }
+
+    // A known test of one field can rule out records when loading another.
+    mtd recordFilters(field: RecordField, moment: Moment, filters: [..] RecordFilter)->u32
+    {
+        if field.count == 0
+        {
+            return 0
+        }
+
+        var used = 0_u32
+        var item = .names[field.index].maker
+        while item != NoValue and used < filters.count
+        {
+            let name = .derived[item].name
+            item = .derived[item].next
+            let def = .definitionOf(name)
+            if not def or def.op != .Load or .names[name].facts == NoValue or
+               not .graph!.dominates(.names[name].block, moment.block)
+            {
+                continue
+            }
+
+            let other = .recordField(def)
+            if other.base != field.base or other.count != field.count or other.stride != field.stride or other.index != field.index
+            {
+                continue
+            }
+
+            let first = used
+            var at = .names[name].facts
+            while at != NoValue
+            {
+                let fact = ref .facts[at]
+                at = fact.next
+                if (fact.relation != .Equal and fact.relation != .Different) or not .holdsAt(fact, moment)
+                {
+                    continue
+                }
+
+                let target = fact.other == NoValue ? Folded{true, fact.bits} : .constantOf(fact.other)
+                if target.isKnown and fact.relation == .Equal
+                {
+                    filters[first] = {other, sizeOf(def.type), target.bits, true}
+                    used = first + 1
+                    break
+                }
+
+                if target.isKnown and used < filters.count
+                {
+                    filters[used] = {other, sizeOf(def.type), target.bits, false}
+                    used += 1
+                }
+            }
+        }
+
+        return used
+    }
+
+    mtd recordReaches(index: u64, filters: [..] const RecordFilter)->bool
+    {
+        for ref filter in filters
+        {
+            if (.readRecord(filter.field, index, filter.width) == filter.bits) != filter.equal
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // A checked index can only fetch one of the known words in a table. Read all
     // possible entries, keeping a shifted index on the same field of every record.
     mtd tableBound(load: *const IrInst, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
@@ -5013,7 +5265,14 @@ private impl GuardProver
             }
         }
 
-        let last = .rangeOf(address.b, false, false, moment, depth - 1)
+        var field: RecordField
+        var last = .rangeOf(address.b, false, false, moment, depth - 1)
+        if last.high != 0 or last.low > size - displacement - width
+        {
+            last = .provenRecordEnd(load, moment, MaxDepth)
+            field = .recordField(load)
+        }
+
         if last.high != 0 or last.low > size - displacement - width
         {
             return limit
@@ -5034,9 +5293,19 @@ private impl GuardProver
         }
 
         .entries -= cast(u32, count)
-        var bound = limitOf(load.type, isSigned, not isLeast)
-        for i in count
+        var filters: [12] RecordFilter
+        let used = .recordFilters(field, {.names[load.dst].block}, filters[until filters.count])
+        if count * used > .entries
         {
+            return limit
+        }
+
+        .entries -= cast(u32, count * used)
+        var bound = limitOf(load.type, isSigned, not isLeast)
+        var found = false
+        for i in count where .recordReaches(i, filters[until used])
+        {
+            found = true
             var bits = 0_u64
             let at   = base.imm + displacement + i * stride
             if written != NoValue
@@ -5061,7 +5330,7 @@ private impl GuardProver
             }
         }
 
-        return bound
+        return found ? bound : limit
     }
 
     // Returns `c` when `def` is `x - x / c * c`, where `c` is positive, or zero.

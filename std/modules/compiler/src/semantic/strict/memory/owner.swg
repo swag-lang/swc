@@ -65,7 +65,7 @@ impl MemoryChecker
     // Returns whether the function is the end of the object that has a field.
     private mtd isLastUse(word: *const OwnedWord)->bool =>
         .info!.symbol != 0 and
-        .program!.names.get(.program.symbols[.info.symbol].name) == "opDrop" and
+        .program!.simpleName(.info.symbol) == "opDrop" and
         .info.paramCount != 0 and
         .graph.find(.paramPlace[0].region) == word.region
 

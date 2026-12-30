@@ -392,7 +392,7 @@ func countsBytes(program: *const Program, info: *const FunctionInfo)->bool
 
     let symbol = ref program.symbols[info.symbol]
     let space  = ref program.symbols[symbol.parent]
-    if program.names.get(space.name) != "Memory" or program.names.get(program.symbols[space.parent].name) != "Core"
+    if program.names.get(space.name) != "Memory" or program.simpleName(space.parent) != "Core"
     {
         return false
     }

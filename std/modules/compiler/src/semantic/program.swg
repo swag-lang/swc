@@ -1105,6 +1105,10 @@ impl Program
             cast([*] const Parameter, .params.storage() + info.firstParam), cast(u64, info.paramCount))
     }
 
+    // Returns the name of a symbol alone, such as `area`, valid until the next name is added.
+    mtd const simpleName(symbol: SymbolId)->string
+        where never writes => .names.get(.symbols[symbol].name)
+
     // Returns the full name of a symbol, such as `Shapes.Circle.area`.
     mtd const fullName(symbol: SymbolId)->String
     {

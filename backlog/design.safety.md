@@ -1141,6 +1141,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
+  read that observes the existing terminator without changing it. `text/format.borrowed.swg`
+  needs the contract that formatting reads the borrowed arguments before replacement ends them.
+- `src/diagnostics/log.swg` needs independent lifetimes for its writer list and builder buffer,
+  plus a checked Console write that balances the nested lock without changing callback order.
+- `diagnostics/safety.boundcheck-disabled.swg` deliberately disables `BoundCheck`, which strict
+  code forbids. Keep the suppression behavior exercised separately.
 - `collections/list.lifecycle.swg` needs precise lifetime effects: removing one node must
   preserve views of the other nodes, `clear` must permit refill, and the moved-from list's
   empty state must remain observable for its reset test.

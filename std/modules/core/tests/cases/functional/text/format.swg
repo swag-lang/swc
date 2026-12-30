@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -93,60 +94,22 @@ struct ShortestFloatCase
 {
     let minimumBinary = Format.toString("%{B}", Swag.S64.Min)
     Swag.require(minimumBinary.count == 65)
-    Swag.require(minimumBinary.storage()[0] == '-')
-    Swag.require(minimumBinary.storage()[1] == '1')
+    Swag.require(minimumBinary.toSlice()[0] == '-')
+    Swag.require(minimumBinary.toSlice()[1] == '1')
     for index in 2 until minimumBinary.count
     {
-        Swag.require(minimumBinary.storage()[index] == '0')
+        Swag.require(minimumBinary.toSlice()[index] == '0')
     }
 
     Swag.require(Format.toString("%{X}", Swag.S64.Min) == "-8000000000000000")
 
     let wide = Format.toString("%{D0255}", 7)
     Swag.require(wide.count == 255)
-    Swag.require(wide.storage()[0] == '0' and wide.storage()[254] == '7')
+    Swag.require(wide.toSlice()[0] == '0' and wide.toSlice()[254] == '7')
 
     let wideSigned = Format.toString("%{+D0255}", 7)
     Swag.require(wideSigned.count == 255)
-    Swag.require(wideSigned.storage()[0] == '+' and wideSigned.storage()[254] == '7')
-}
-
-#test
-{
-    var dest: String
-    Format.replaceString(ref dest, "fresh %", "value")
-    Swag.require(isExactString(dest, "fresh value"))
-    Swag.require(dest.storage()[dest.count] == 0)
-}
-
-#test
-{
-    var dest: String = "small"
-    Format.replaceString(ref dest, "a replacement larger than inline storage: %", 42)
-    Swag.require(isExactString(dest, "a replacement larger than inline storage: 42"))
-    Swag.require(dest.storage()[dest.count] == 0)
-}
-
-#test
-{
-    var dest: String = "original"
-    let borrowed     = dest.toString()
-    Format.replaceString(ref dest, "[%] %", borrowed, borrowed)
-    Swag.require(isExactString(dest, "[original] original"))
-}
-
-#test
-{
-    var dest: String = "abcdefghijklmnopqrstuvwxyz"
-    let storage      = dest.buffer
-    Format.replaceString(ref dest, "%", "short")
-    Swag.require(isExactString(dest, "short"))
-    Swag.require(dest.buffer == storage)
-    Swag.require(dest.storage()[dest.count] == 0)
-    Format.replaceString(ref dest, "")
-    Swag.require(dest.isEmpty())
-    Swag.require(dest.buffer == storage)
-    Swag.require(dest.storage()[0] == 0)
+    Swag.require(wideSigned.toSlice()[0] == '+' and wideSigned.toSlice()[254] == '7')
 }
 
 #test
@@ -214,6 +177,7 @@ struct ShortestFloatCase
 }
 
 // 'byteSize' scales through the 1024-based units and keeps three significant digits.
+// Rounding neither adds a digit nor writes 1024 of a unit.
 #test
 {
     Swag.require(Format.byteSize(0) == "0 B")
@@ -321,22 +285,6 @@ struct ShortestFloatCase
     Swag.require(isExactString(Format.toString("%", functions), "[?]"))
 }
 
-// An empty text is terminated, in the storage that the string has and in a new one.
-#test
-{
-    var text: String
-    Format.replaceString(ref text, "")
-    Swag.require(text.toString() == "" and text.storage()[0] == 0)
-
-    text = "some text that needs a block of its own, longer than what is inline"
-    Format.replaceString(ref text, "")
-    Swag.require(text.toString() == "" and text.storage()[0] == 0)
-
-    Format.replaceString(ref text, "-%", 12)
-    Swag.require(text.toString() == "-12" and text.storage()[3] == 0)
-}
-
-// Rounding neither adds a digit nor writes 1024 of a unit.
 #test
 {
     Swag.require(Format.byteSize(10_235) == "10.0 KB")

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -290,7 +291,7 @@ else owns, is accepted.
     Swag.require(a.x == 666 and a.y == 666 and a.z == 666)     // 'a' reset to defaults after move.
 }
 
-var g_forwardCopies: s32
+tls var g_forwardCopies: s32
 
 struct Forwarded
 {
@@ -315,6 +316,7 @@ impl Forwarded
 
     func make(value: s32)->Forwarded => {value: value}
 
+    g_forwardCopies = 0
     var stored: Forwarded
     keep(ref stored, Forwarded{1})     // A struct literal: no copy.
     keep(ref stored, {2})              // An untyped literal takes the parameter type: no copy.

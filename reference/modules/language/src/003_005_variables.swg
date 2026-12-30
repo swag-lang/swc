@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -167,25 +168,25 @@ groupshared var Shared: [4] u32
 /**
 ## Global Variables
 
-Write a visibility modifier before a storage modifier, as in `public global var count: u32`.
+Write a visibility modifier before a storage modifier, as in `public global var count: Swag.AtomicValue!{u32}`.
 
 A local variable can be marked with `global` to make it global within
 its function’s scope. It behaves similarly to 'static' variables in C/C++,
-retaining its value between function calls.
+retaining its value between function calls. A function-local global still has one
+shared value, so this counter updates it atomically.
 */
 
 #test
 {
-    func toto()->s32
+    func nextCount()->s32
     {
-        global var G1 = 0
-        G1 += 1
-        return G1
+        global var count: Swag.AtomicValue!{s32}
+        return count.add(1) + 1
     }
 
-    Swag.require(toto() == 1)
-    Swag.require(toto() == 2)
-    Swag.require(toto() == 3)
+    Swag.require(nextCount() == 1)
+    Swag.require(nextCount() == 2)
+    Swag.require(nextCount() == 3)
 }
 
 /**
@@ -195,9 +196,9 @@ Global variables marked with '#[Swag.Compiler]' exist only during compile time
 and are excluded from the final runtime code.
 */
 #[Swag.Compiler]
-var G2 = 0
+var compileCount: Swag.AtomicValue!{s32}
 
 #run
 {
-    G2 += 5     // Executes at compile time
+    discard compileCount.add(5)     // Executes at compile time
 }

@@ -9,32 +9,32 @@ func rgbMatrixProfile()->[280] u8
     const MatrixTags: [3] u32    = [0x7258595A, 0x6758595A, 0x6258595A]
     const GammaTags:  [3] u32    = [0x72545243, 0x67545243, 0x62545243]
     var bytes: [280] u8
-    putBigEndianWord(bytes.buffer, 0, bytes.count)
+    putBigEndianWord(bytes, 0, bytes.count)
     bytes[8] = 2
-    putBigEndianWord(bytes.buffer, 16, 0x52474220)     // RGB
-    putBigEndianWord(bytes.buffer, 20, 0x58595A20)     // XYZ
-    putBigEndianWord(bytes.buffer, 36, 0x61637370)     // acsp
-    putBigEndianWord(bytes.buffer, 128, 6)
+    putBigEndianWord(bytes, 16, 0x52474220)     // RGB
+    putBigEndianWord(bytes, 20, 0x58595A20)     // XYZ
+    putBigEndianWord(bytes, 36, 0x61637370)     // acsp
+    putBigEndianWord(bytes, 128, 6)
     for component in 3_u32
     {
         let entry   = 132 + component * 12
         let payload = 204 + component * 20
-        putBigEndianWord(bytes.buffer, entry, MatrixTags[component])
-        putBigEndianWord(bytes.buffer, entry + 4, payload)
-        putBigEndianWord(bytes.buffer, entry + 8, 20)
-        putBigEndianWord(bytes.buffer, payload, 0x58595A20)
+        putBigEndianWord(bytes, entry, MatrixTags[component])
+        putBigEndianWord(bytes, entry + 4, payload)
+        putBigEndianWord(bytes, entry + 8, 20)
+        putBigEndianWord(bytes, payload, 0x58595A20)
         for channel in 3_u32
         {
-            putBigEndianWord(bytes.buffer, payload + 8 + channel * 4, Colorants[component][channel])
+            putBigEndianWord(bytes, payload + 8 + channel * 4, Colorants[component][channel])
         }
 
-        putBigEndianWord(bytes.buffer, entry + 36, GammaTags[component])
-        putBigEndianWord(bytes.buffer, entry + 40, 264)
-        putBigEndianWord(bytes.buffer, entry + 44, 14)
+        putBigEndianWord(bytes, entry + 36, GammaTags[component])
+        putBigEndianWord(bytes, entry + 40, 264)
+        putBigEndianWord(bytes, entry + 44, 14)
     }
 
-    putBigEndianWord(bytes.buffer, 264, 0x63757276)     // curv
-    putBigEndianWord(bytes.buffer, 272, 1)
+    putBigEndianWord(bytes, 264, 0x63757276)     // curv
+    putBigEndianWord(bytes, 272, 1)
     bytes[276] = 2
     bytes[277] = 51
     return bytes

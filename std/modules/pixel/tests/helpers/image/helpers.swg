@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag, Core
@@ -47,13 +48,14 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
 }
 
 // Stores a big-endian 32-bit word at the byte `offset`, as an ICC profile lays it out.
-func putBigEndianWord(buffer: [*] u8, offset: u64, value: u32)
+func putBigEndianWord(buffer: [..] u8, offset: u64, value: u32)
 {
-    deref cast(*u32, buffer + offset) = Math.nativeToBigEndian(value)
+    Math.writeBigEndian!{u32}(buffer, offset, value)
 }
 
 // Checks that decoding `bytes` as `name` fails because they do not follow the format.
 func requireInvalidImage(name: string, bytes: [..] const u8)
+    where waits
 {
     var error: Swag.Error
     discard catch Image.decode(name, bytes) into error

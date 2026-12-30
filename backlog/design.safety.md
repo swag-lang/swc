@@ -1249,9 +1249,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. Two module files and
-  761 of 764 application test files remain unmarked. Vault setup and three Vault test files are
-  strict. The eight selected tests passed natively on Linux and passed the Windows target check.
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
+  setup files are strict. Of 764 application test files, 761 remain unmarked. The three strict
+  Vault test files passed their eight tests natively on Linux and passed the Windows target check.
   Vault still has application-level trust around platform calls. Window creation and stored callbacks
   depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library

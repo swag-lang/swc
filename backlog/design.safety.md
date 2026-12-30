@@ -81,6 +81,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
+- Decided: the variadic argument array of a call ends with its statement. A new pack in a loop
+  does not inherit ended references from the previous pack, even when it has too many elements
+  to track separately. An ended view kept outside the loop is still refused when it goes into
+  the new pack (`memory.variadic_loop.swg`, `memory.any_view.swg`).
 - Decided: an end in an object that the function made, where nothing was put since, leaves what is older than this object (`memory.new_end.swg`).
 - Decided: when an unshifted pointer is read only by a return, the checker keeps the regions of its
   alternatives distinct. A method can replace `.next` and return `.next orelse me` with `ends .next`

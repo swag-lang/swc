@@ -470,7 +470,8 @@ impl FunctionBuilder
         where ends .marks.places
         where ends .marks.strict
     {
-        let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
+        let isTemporary = kind == .Temporary or kind == .VariadicPack
+        let extent      = isTemporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
         .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
         .markType(value, type)
     }

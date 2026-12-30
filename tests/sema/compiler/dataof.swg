@@ -31,24 +31,24 @@ func semaTest001()
     var arr0: [3] s32
     var a:    [..] s32 = arr0
     var b = a.buffer
-    #assert(#typeof(b) == [*] s32)
+    #assert(#typeof(b) == #type [*] s32)
 
     var c: string = "x"
     var d         = c.buffer
-    #assert(#typeof(d) == [*] const u8)
+    #assert(#typeof(d) == #type [*] const u8)
 
     var ebuf: [2] u8  = ['x'_u8, 0]
     var e:    cstring = cast(cstring, ref ebuf[0])
     var f = e.buffer
-    #assert(#typeof(f) == [*] const u8)
+    #assert(#typeof(f) == #type [*] const u8)
 
     var g: [5] s32
     var h = g.buffer
-    #assert(#typeof(h) == [*] s32)
+    #assert(#typeof(h) == #type [*] s32)
 
     var i: any = 0_s32
     var j      = i.buffer
-    #assert(#typeof(j) == [*] void)
+    #assert(#typeof(j) == #type [*] void)
 }
 
 func semaTest002()
@@ -73,7 +73,7 @@ func semaTest004()
 {
     var s: maybe string = null
     var p = s.buffer
-    #assert(#typeof(p) == [*] const u8)
+    #assert(#typeof(p) == #type [*] const u8)
 }
 
 func semaTest005()
@@ -112,7 +112,7 @@ func semaTest009()
 {
     var value: DataOfSpecBuffer = DataOfSpecBuffer{data: [4, 5, 6]}
     var p = value.buffer
-    #assert(#typeof(p) == [*] s32)
+    #assert(#typeof(p) == #type [*] s32)
     p[1] = 42
     Swag.assert(value.data[0] == 4)
     Swag.assert(value.data[1] == 42)
@@ -123,7 +123,7 @@ func semaTest010()
 {
     const value: ConstDataOfSpecBuffer = ConstDataOfSpecBuffer{data: [7_u8, 9_u8]}
     let p = value.buffer
-    #assert(#typeof(p) == [*] const u8)
+    #assert(#typeof(p) == #type [*] const u8)
     Swag.assert(deref p == 7_u8)
     Swag.assert(p[1] == 9_u8)
 }

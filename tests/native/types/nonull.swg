@@ -7,7 +7,7 @@ struct NativeNonNullItem
 
 // Materialize the array type before its element declaration is semantically complete.
 const NATIVE_NONULL_FORWARD_ARRAY_REQUIRES_INIT =
-    (#typeof([2] NativeNonNullForwardHolder).flags & Swag.TypeInfoFlags.RequiresExplicitInit) != 0
+    (#typeof(#type [2] NativeNonNullForwardHolder).flags & Swag.TypeInfoFlags.RequiresExplicitInit) != 0
 
 struct NativeNonNullForwardHolder
 {
@@ -147,8 +147,8 @@ func nativeNonNullConstruction()->bool
     #assert(#typeof(aliasReadOnly) == *const NativeNonNullItem)
     #assert(#typeof(aliasRequired) == *const NativeNonNullItem)
     #assert(#typeof(direct) == *NativeNonNullItem)
-    #assert(#typeof(block) == [*] NativeNonNullItem)
-    #assert(#typeof(slice) == [..] NativeNonNullItem)
+    #assert(#typeof(block) == #type [*] NativeNonNullItem)
+    #assert(#typeof(slice) == #type [..] NativeNonNullItem)
     #assert(#typeof(text) == string)
     #assert(#typeof(ctext) == cstring)
     #assert(#typeof(boxed) == any)
@@ -178,8 +178,8 @@ func nativeNonNullConstruction()->bool
 
     let holderType           = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullHolder))
     let nestedType           = #typeof(NativeNonNullNested)
-    let holderArrayType      = #typeof([2] NativeNonNullHolder)
-    let pointerArrayType     = #typeof([2] *NativeNonNullItem)
+    let holderArrayType      = #typeof(#type [2] NativeNonNullHolder)
+    let pointerArrayType     = #typeof(#type [2] *NativeNonNullItem)
     let defaultContainerType = #typeof(NativeNonNullDefaultContainer)
     let genericRequiredType  = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{*NativeNonNullItem}))
     let genericDefaultType   = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{NativeNonNullStringDefault}))
@@ -238,8 +238,8 @@ func nativeNonNullConstruction()->bool
         }
 
     #assert(#typeof(families.valuePointer) == *NativeNonNullItem)
-    #assert(#typeof(families.blockPointer) == [*] NativeNonNullItem)
-    #assert(#typeof(families.slice) == [..] NativeNonNullItem)
+    #assert(#typeof(families.blockPointer) == #type [*] NativeNonNullItem)
+    #assert(#typeof(families.slice) == #type [..] NativeNonNullItem)
     #assert(#typeof(families.text) == string)
     #assert(#typeof(families.ctext) == cstring)
     #assert(#typeof(families.boxed) == any)
@@ -247,7 +247,7 @@ func nativeNonNullConstruction()->bool
     #assert(#typeof(pointerArray[0]) == *NativeNonNullItem)
     #assert(#typeof(aliasedHolder) == NativeNonNullHolder)
     #assert(#typeof(aliasedHolder.required) == *NativeNonNullItem)
-    #assert(#typeof(pointerDefault.required) == [*] const u8)
+    #assert(#typeof(pointerDefault.required) == #type [*] const u8)
     #assert(#typeof(moveDefaultSource.required) == string)
     #assert(#typeof(moveDefaultTarget.required) == string)
 

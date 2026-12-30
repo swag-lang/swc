@@ -25,7 +25,7 @@ func semaPresentEmptySlices()
     let fromCString: [..] const u8 = cast([..] const u8, ctext)
     var fromDefault: SemaPresentEmptySliceDefault
 
-    #assert(#typeof(direct) == [..] const u8)
-    #assert(#typeof(fromCString) == [..] const u8)
-    #assert(#typeof(fromDefault.value) == [..] const u8)
+    #assert(#typeof(direct) == #type [..] const u8)
+    #assert(#typeof(fromCString) == #type [..] const u8)
+    #assert(#typeof(fromDefault.value) == #type [..] const u8)
 }

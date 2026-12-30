@@ -13,14 +13,14 @@ func nextSlice()->[..] s32
 #[Swag.Inline]
 func explicitSlice(values: [..] s32)->u64
 {
-    #assert(#typeof(values) == [..] s32)
+    #assert(#typeof(values) == #type [..] s32)
     values[1] += 10
     return values.count
 }
 
 func automaticSlice(values: [..] s32)->u64
 {
-    #assert(#typeof(values) == [..] s32)
+    #assert(#typeof(values) == #type [..] s32)
     values[1] += 10
     return values.count
 }
@@ -53,7 +53,7 @@ func singleBuffer(values: [..] s32)
 #[Swag.Inline]
 func constBuffer(values: [..] const s32)->s32
 {
-    #assert(#typeof(values.buffer) == [*] const s32)
+    #assert(#typeof(values.buffer) == #type [*] const s32)
     return values.buffer[0]
 }
 
@@ -79,7 +79,7 @@ func constBuffer(values: [..] const s32)->s32
 #[Swag.Inline]
 func genericSlice!{T}(values: [..] T)->u64
 {
-    #assert(#typeof(values) == [..] T)
+    #assert(#typeof(values) == #type [..] T)
     return values.count
 }
 

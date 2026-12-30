@@ -264,7 +264,7 @@ private func readChunk(source: *ByteSource, end: u64)->Chunk fail
         fail InvalidFormatError{"AVI chunk header runs past the end of its list"}
     }
 
-    let header = try source.readNative!{[2] u32}()
+    let header = try source.readNative!{#type [2] u32}()
     var result: #returntype
     result.id   = Math.littleEndianToNative(header[0])
     result.size = cast(u64, Math.littleEndianToNative(header[1]))
@@ -1459,7 +1459,7 @@ private impl Decoder
         var probed: bool
         for entry in table.count
         {
-            let record = try source.readNative!{[2] u32}()
+            let record = try source.readNative!{#type [2] u32}()
             let offset = cast(u64, Math.littleEndianToNative(record[0]))
             let flags  = Math.littleEndianToNative(record[1])
             let size   = cast(u64, flags & ~OpenDmlNonKeyFlag)

@@ -214,6 +214,11 @@ impl TypeWriter
         {
             .writeArgument(tree.slot(node, 0))
         }
+        else if kind == .CompilerTypeExpr
+        {
+            .result.append("#type ")
+            .write(tree.slot(node, 0))
+        }
         else if found and .reader.table.decls[found].kind == .Constant
         {
             let value = evaluateInteger(.reader.table, .reader.file, .place, node)

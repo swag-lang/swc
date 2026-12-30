@@ -604,7 +604,7 @@ namespace Fluid
         var pressure: DoubleImage
         pressure.now  = try canvas.createImage!{.Rgba16F}(Width, Height)
         pressure.next = try canvas.createImage!{.Rgba16F}(Width, Height)
-        var gainTexels: Array!{[4] u16}
+        var gainTexels: Array!{#type [4] u16}
         gainTexels.resize(Cells)
         for ref texel, index in gainTexels
         {
@@ -883,7 +883,7 @@ namespace Fluid
 
             // Small exact half-floats give both nontrivial borders and exact comparisons.
             const Halves: [4] u16 = [0x0000, 0x3C00, 0x4000, 0x4200]
-            var values: Array!{[4] u16}
+            var values: Array!{#type [4] u16}
             for y in height
             {
                 for x in width
@@ -1694,7 +1694,7 @@ namespace Coral
         // Exact half values exercise both concentrations and the accumulated history.
         // Each run starts from this same upload with natural seeding and pointer input disabled.
         var seed: Array!{F32x4}
-        var upload: Array!{[4] u16}
+        var upload: Array!{#type [4] u16}
         for y in Rows
         {
             for x in TestWidth
@@ -1748,7 +1748,7 @@ namespace Coral
             try gpu.wait(try gpu.submit({lists: [list]}))
             let result = try gpu.readTextureTexels({texture: observed})
             Swag.require(result.width == TestWidth and result.height == Rows and result.format == .Rgba16Float)
-            Swag.require(result.bytes.count == seed.count * #sizeof([4] u16))
+            Swag.require(result.bytes.count == seed.count * #sizeof(#type [4] u16))
             let texels = unwrap result.bytes.buffer
             let expected = referenceReaction(seed.toSlice(), rounds, exact)
             var widest: [3] f32
@@ -1773,7 +1773,7 @@ namespace Coral
             if Env.variable("SWAG_TEST_CORAL_TRACE") == "1"
             {
                 Console.printf("coral rounds=% dispatches=% texture_transitions=% batch_copies=% batch_submissions=1 batch_waits=1 uploads=1 uploaded_bytes=% terminal_observations=1 terminal_bytes=% nearest_half=% max_interval_width=%\n",
-                               rounds, dispatches, transitions, copies, upload.count * #sizeof([4] u16), result.bytes.count, exact, widest)
+                               rounds, dispatches, transitions, copies, upload.count * #sizeof(#type [4] u16), result.bytes.count, exact, widest)
             }
         }
     }

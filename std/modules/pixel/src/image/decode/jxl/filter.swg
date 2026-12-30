@@ -263,7 +263,7 @@ func runFilter(plan: *const FilterWork, colors: *ColorPlanes, border: u32)
     let height = (deref colors)[0].height
     let lanes  = groupLanes(cast(u64, width) * height, Math.max(height / 32, 1))
     let rows   = rowsByLane(height, lanes)
-    var rings: Array!{[3] RowRing}
+    var rings: Array!{#type [3] RowRing}
     rings.resize(divideUp(height, rows))
     for ref lane, index in rings
     {

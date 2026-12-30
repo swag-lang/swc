@@ -973,7 +973,7 @@ private struct ShadingApproximation
 {
     channels: u64
     bounds:   Array!{f64}
-    values:   Array!{[4] f64}     // The value at each end of each piece: piece `i` runs from `values[i]` to `values[i + 1]`.
+    values:   Array!{#type [4] f64}     // The value at each end of each piece: piece `i` runs from `values[i]` to `values[i + 1]`.
 }
 
 private const MaxApproximatePieces = 256_u64

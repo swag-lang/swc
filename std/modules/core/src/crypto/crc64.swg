@@ -343,7 +343,7 @@ private impl Crc64
         #static if Reflected
         {
             discard prepared
-            lanes       = Slice.loadAt!{[4] Pair}(bytes)
+            lanes       = Slice.loadAt!{#type [4] Pair}(bytes)
             lanes[0][0] ^= initial
         }
         else

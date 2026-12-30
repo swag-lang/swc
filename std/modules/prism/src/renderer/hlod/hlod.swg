@@ -92,7 +92,7 @@ internal func readHlodSource(file: *const PrimitiveFile)->Primitive fail
         }
     }
 
-    var ranges: Array!{[..] const u8}
+    var ranges: Array!{#type [..] const u8}
     for bytes in owned
     {
         ranges.add(bytes.toSlice())

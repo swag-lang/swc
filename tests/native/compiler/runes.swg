@@ -14,7 +14,7 @@ func secondRune(text: [..] const rune)->rune
 
 #test
 {
-    #assert(#typeof(Token) == [..] const rune)
+    #assert(#typeof(Token) == #type [..] const rune)
     Swag.require(Token.count == 3)
     Swag.require(Token[0] == 'A'_rune)
     Swag.require(Token[1] == '😀'_rune)

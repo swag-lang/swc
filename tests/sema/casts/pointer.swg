@@ -26,7 +26,7 @@ func semaTest002()
     #assert(#typeof(v2) == *s32)
 
     var b3 = cast([*]s32, x)
-    #assert(#typeof(b3) == [*]s32)
+    #assert(#typeof(b3) == #type [*]s32)
 }
 
 func semaTest003()
@@ -50,7 +50,7 @@ func semaTest005()
     var ax: s32
     var x = cast([*]s32, ref ax)
     var y = cast([*]u8, x)
-    #assert(#typeof(y) == [*]u8)
+    #assert(#typeof(y) == #type [*]u8)
 }
 
 func semaTest006()
@@ -99,7 +99,7 @@ func semaTest011()
     var ax: s32
     var x = cast([*] const s32, ref ax)
     var y = cast([*] const u8, x)
-    #assert(#typeof(y) == [*] const u8)
+    #assert(#typeof(y) == #type [*] const u8)
 }
 
 func semaTest012()
@@ -116,7 +116,7 @@ struct RawPointerCast
 
 func acceptConstVoidPointer(ptr: [*] const void)
 {
-    #assert(#typeof(ptr) == [*] const void)
+    #assert(#typeof(ptr) == #type [*] const void)
 }
 
 func semaTest013()
@@ -146,7 +146,7 @@ func semaTest015()
 {
     let text = "hello"
     let ptr  = cast([*] const u8, text)
-    #assert(#typeof(ptr) == [*] const u8)
+    #assert(#typeof(ptr) == #type [*] const u8)
 }
 
 func semaTest016()

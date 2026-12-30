@@ -1122,7 +1122,7 @@ private impl ReverseIndex
     {
         var result: #returntype
         var visited: HashSet!{u64}
-        var pending: Array!{[..] const u64}
+        var pending: Array!{#type [..] const u64}
         pending.add(roots)
         while not pending.isEmpty()
         {

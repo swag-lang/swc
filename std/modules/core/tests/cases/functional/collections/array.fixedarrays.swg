@@ -18,7 +18,7 @@ using Swag
 
         dirty.free()
 
-        var counters: Array!{[33] u32}
+        var counters: Array!{#type [33] u32}
         counters.resize(3)
         for i in 3
         {
@@ -32,7 +32,7 @@ using Swag
 
 #test
 {
-    var names: Array!{[3] String}
+    var names: Array!{#type [3] String}
     names.resize(2)
     for i in 2
     {
@@ -57,7 +57,7 @@ using Swag
 
 #test
 {
-    var names: StaticArray!{[2] String, 4}
+    var names: StaticArray!{#type [2] String, 4}
     names.resize(3)
     names[1][0] = "first"
     names[1][1] = "second"

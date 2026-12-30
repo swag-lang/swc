@@ -218,11 +218,11 @@ public impl Face
         let locations = .glyphLocations.of(.fontBytes())
         if .indexToLocFormat == 0
         {
-            let entry = Slice.loadAt!{[2] u16}(locations, cast(u64, glyphIndex) * 2)
+            let entry = Slice.loadAt!{#type [2] u16}(locations, cast(u64, glyphIndex) * 2)
             return {cast(u32, Math.bigEndianToNative(entry[0])) * 2, cast(u32, Math.bigEndianToNative(entry[1])) * 2}
         }
 
-        let entry = Slice.loadAt!{[2] u32}(locations, cast(u64, glyphIndex) * 4)
+        let entry = Slice.loadAt!{#type [2] u32}(locations, cast(u64, glyphIndex) * 4)
         return {Math.bigEndianToNative(entry[0]), Math.bigEndianToNative(entry[1])}
     }
 
@@ -321,7 +321,7 @@ func findTable(face: *const Face, tag: u32)->TableRecord
     let target    = Math.nativeToBigEndian(tag)
     for index in directory.count / 16
     {
-        let entry = Slice.loadAt!{[4] u32}(directory, index * 16)
+        let entry = Slice.loadAt!{#type [4] u32}(directory, index * 16)
         if entry[0] == target
         {
             return {tag: tag, offset: Math.bigEndianToNative(entry[2]), length: Math.bigEndianToNative(entry[3])}

@@ -469,7 +469,7 @@ impl X11Capture
         let frame = .property(window, "_NET_FRAME_EXTENTS", 32, 16)
         if frame.count == 16
         {
-            let extents = Slice.loadAt!{[4] u32}(frame.toSlice())
+            let extents = Slice.loadAt!{#type [4] u32}(frame.toSlice())
 
             // Window-manager decorations belong to the captured window. Ignore malformed
             // client properties rather than allowing an unbounded selection rectangle.

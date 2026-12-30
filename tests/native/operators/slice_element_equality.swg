@@ -116,11 +116,11 @@ var g_text:  [2] [2] u8
     let b: [2] f32            = [-0.0, 1]
     let c: [1] [..] const f32 = [a]
     let d: [1] [..] const f32 = [b]
-    check!{[..] const f32}(c, d, true)
+    check!{#type [..] const f32}(c, d, true)
 
     let e: [1] [2] f32 = [a]
     let f: [1] [2] f32 = [b]
-    check!{[2] f32}(e, f, true)
+    check!{#type [2] f32}(e, f, true)
 
     let g = ("k", SliceBox!{f32}{a})
     let h = ("k", SliceBox!{f32}{b})

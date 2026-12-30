@@ -289,7 +289,7 @@ private func foreignFunction(library, name: string)->*const void
 struct RunOutput
 {
     text:    StrConv.StringBuilder     // Stays first: the printing functions receive its address
-    memory:  Array!{[..] u8}
+    memory:  Array!{#type [..] u8}
     running: u64     // Address of the machine code that runs, or zero
 }
 

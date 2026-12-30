@@ -46,7 +46,7 @@ func semaTest001()
     var raw:     [2] u8 = ['x'_u8, 'y'_u8]
     let primary: maybe [..] const u8 = null
     let resolved        = primary orelse raw
-    #assert(#typeof(resolved) == [..] const u8)
+    #assert(#typeof(resolved) == #type [..] const u8)
     Swag.assert(resolved.count == 2)
 }
 

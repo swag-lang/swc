@@ -45,7 +45,7 @@ private func loadSha2Digest!{DigestSize: u64}(digest: *const ([DigestSize] u8))-
     }
     else
     {
-        let last = Slice.loadAt!{[3] u32}(deref digest, 16)
+        let last = Slice.loadAt!{#type [3] u32}(deref digest, 16)
         let high: Simd.U32x4 = [last[0], last[1], last[2], 0]
     }
 

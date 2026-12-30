@@ -52,7 +52,7 @@
     let str         = Swag.makeString(ref buf[0], 6)
     let bytes       = cast([..] const u8, str)
 
-    #assert(#typeof(bytes) == [..] const u8)
+    #assert(#typeof(bytes) == #type [..] const u8)
     Swag.require(bytes.count == 6)
     Swag.require(bytes[0] == 's'_u8)
     Swag.require(bytes[5] == '2'_u8)

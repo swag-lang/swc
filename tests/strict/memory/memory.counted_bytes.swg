@@ -69,7 +69,7 @@ func clearsWhole(packet: *Packet)
 
 func copiesWhole(target, source: *Header)
 {
-    Memory.copy(ref target.parts, ref source.parts, #sizeof([4] u16))
+    Memory.copy(ref target.parts, ref source.parts, #sizeof(#type [4] u16))
 }
 
 func copiesWholeByName(target, source: *Header)

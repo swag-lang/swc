@@ -56,7 +56,7 @@ struct RuntimeSliceHolder
     var box   = RuntimeSliceBox{values: [10, 20, 30, 40, 50]}
     let slice = box[1 to 3]
 
-    #assert(#typeof(slice) == [..] s32)
+    #assert(#typeof(slice) == #type [..] s32)
     Swag.require(slice.count == 3)
     Swag.require(slice[0] == 20)
     Swag.require(slice[1] == 30)

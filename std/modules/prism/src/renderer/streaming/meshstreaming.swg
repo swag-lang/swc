@@ -2370,7 +2370,7 @@ internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.So
 
     let merge = func(context: *Streaming.DecodeContext) fail
     {
-        var parts: Array!{[..] const u8}
+        var parts: Array!{#type [..] const u8}
         parts.reserve(context.dependencyCount())
         for part in context.dependencyCount()
         {
@@ -2474,7 +2474,7 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
 // dependencies of the decode in the order of the file's ranges.
 internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const PrimitiveFile) fail
 {
-    var ranges: Array!{[..] const u8}
+    var ranges: Array!{#type [..] const u8}
     ranges.reserve(context.dependencyCount())
     for index in context.dependencyCount()
     {

@@ -25,7 +25,7 @@ struct Source
 struct Job
 {
     source:  Source
-    sources: Array!{[*] const u8}
+    sources: Array!{#type [*] const u8}
     planes:  Array!{Plane}
 }
 

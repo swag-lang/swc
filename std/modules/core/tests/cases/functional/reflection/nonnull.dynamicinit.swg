@@ -61,7 +61,7 @@ func testCoreNonNullDynamicInitialization()->bool
     }
 
     let zeroAliasType = #typeof(CoreNonNullZeroUnionAlias)
-    let zeroArrayType = #typeof([2] CoreNonNullZeroUnion)
+    let zeroArrayType = #typeof(#type [2] CoreNonNullZeroUnion)
     let zeroTupleType = #typeof({value: CoreNonNullZeroUnion{bits: 0}})
     if Reflection.canDefaultInit(zeroType) or
        Reflection.canDefaultInit(zeroAliasType) or
@@ -83,7 +83,7 @@ func testCoreNonNullDynamicInitialization()->bool
                              not zeroArray.count and
                              not zeroArray.capacity
 
-    let defaultArrayType = #typeof([2] CoreNonNullRuntimeDefault)
+    let defaultArrayType = #typeof(#type [2] CoreNonNullRuntimeDefault)
     let defaultAliasType = #typeof(CoreNonNullRuntimeDefaultAlias)
     if defaultArrayType.kind != Swag.TypeInfoKind.Array or defaultAliasType.kind != Swag.TypeInfoKind.Alias
     {
@@ -114,7 +114,7 @@ func testCoreNonNullDynamicInitialization()->bool
     let initializedNewAlias = allocatedAliasValue != null and allocatedAliasValue.value == "fallback"
     Memory.free(cast(maybe [*] void, allocatedAlias), cast(u64, defaultAliasType.sizeof))
 
-    let nestedAliasArrayType = #typeof([3] CoreNonNullRuntimeDefaultPair)
+    let nestedAliasArrayType = #typeof(#type [3] CoreNonNullRuntimeDefaultPair)
     if not Reflection.canDefaultInit(nestedAliasArrayType)
     {
         return false
@@ -127,7 +127,7 @@ func testCoreNonNullDynamicInitialization()->bool
                                       nestedAliasValues[5].value == "fallback"
     Memory.free(cast(maybe [*] void, allocatedNestedAliasArray), cast(u64, nestedAliasArrayType.sizeof))
 
-    let nestedArrayType = #typeof([3][2] CoreNonNullRuntimeDefault)
+    let nestedArrayType = #typeof(#type [3][2] CoreNonNullRuntimeDefault)
     if not Reflection.canDefaultInit(nestedArrayType)
     {
         return false

@@ -19,3 +19,8 @@ struct S {}
     var a = 42
     a()     // swc-expected-error {{sema_err_not_callable}}
 }
+
+#test
+{
+    discard [1](4)     // swc-expected-error {{sema_err_not_callable}}
+}

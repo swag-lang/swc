@@ -77,7 +77,7 @@ func variadicAnyWideIntArray(values: ...)->bool
     {
         return false
     }
-    if Swag.kindOf(values[0]) != [2] s64
+    if Swag.kindOf(values[0]) != #type [2] s64
     {
         return false
     }

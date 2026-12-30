@@ -50,7 +50,7 @@ struct LanePacker
         touched: Array!{u32}      // Values that have some
         nodes:   Array!{LaneNode}
         tried:   Array!{u64}         // Shapes that did not make a vector
-        pairs:   Array!{[2] u32}     // Results that two lanes do not pay for alone
+        pairs:   Array!{#type [2] u32}     // Results that two lanes do not pay for alone
         code:    Array!{IrInst}
         packed:  Array!{IrInst}
         outside: Array!{IrInst}       // What goes before the loop

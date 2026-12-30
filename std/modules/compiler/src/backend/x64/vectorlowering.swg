@@ -199,7 +199,7 @@ private impl VectorLowering
             if isWide or
                isMasked or
                (op.shape == .Index and size != .base) or
-               (op.shape == .Narrow and op.type == .F32)
+               op.shape == .Convert
             {
                 .isInterleaved = false
             }
@@ -331,7 +331,7 @@ private impl VectorLowering
                 .moved[i - .first] = .absorbed[i - .first] ? op.a : .widen(op)
                 continue
 
-            case .Narrow:
+            case .Narrow, .Convert:
                 .moved[i - .first] = .narrow(op)
                 continue
 
@@ -505,7 +505,7 @@ private impl VectorLowering
         thin.level         = from.level - 1
         thin.isInterleaved = .isInterleaved
         thin.isSigned      = from.isMask
-        if from.type != .I64 and op.type != .F32 and not from.isMask
+        if from.type != .I64 and op.shape != .Convert and not from.isMask
         {
             // Packing saturates: only what fits may reach it.
             thin.a = .cut(op.a, op.type)

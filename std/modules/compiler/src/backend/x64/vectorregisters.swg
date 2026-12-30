@@ -195,7 +195,7 @@ private impl Vectorizer
                 }
             }
 
-            let needsTemp = op.shape == .MulHigh or (op.shape == .Narrow and op.type == .F32)
+            let needsTemp = op.shape == .MulHigh or op.shape == .Convert
             if needsTemp
             {
                 if not .take(op, 0, ref free, ref used)
@@ -236,7 +236,7 @@ private impl Vectorizer
                     }
                 }
 
-            case .Narrow:
+            case .Narrow, .Convert:
                 for k in registers
                 {
                     .release(op, i, k * 2, copies, ref free)

@@ -355,7 +355,7 @@ private impl Emitter
         for c in registers
         {
             let dst = op.regs[c]
-            let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
+            let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow or op.shape == .Convert ? NoReg : ops[op.a].register(c)
             switch op.shape
             {
             case .Constant, .ByteTable, .Broadcast, .Accumulator, .Index:
@@ -367,7 +367,7 @@ private impl Emitter
                     .emitWiden(op, c)
                 }
 
-            case .Narrow:
+            case .Narrow, .Convert:
                 .emitNarrow(op, c)
 
             case .Accumulate:
@@ -722,16 +722,18 @@ private impl Emitter
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
         let isOne  = .isFewer and not op.level     // The second register has nothing
-        if op.type == .F32
+        if op.shape == .Convert
         {
-            // Conversion gives four singles from each register of doubles. Take the
+            let opcode = op.type == .F32 ? 0x5A_u8 : 0xE6
+
+            // Conversion gives four lanes from each register of doubles. Take the
             // high input first since the result can occupy either of the two.
             if not isOne
             {
-                asm.vex(not .isHalfStep, .P66, .Op0F, 0x5A, op.temp, NoReg, second)
+                asm.vex(not .isHalfStep, .P66, .Op0F, opcode, op.temp, NoReg, second)
             }
 
-            asm.vex(not .isHalfStep, .P66, .Op0F, 0x5A, dst, NoReg, regOperand(first))
+            asm.vex(not .isHalfStep, .P66, .Op0F, opcode, dst, NoReg, regOperand(first))
             if not isOne
             {
                 if .isHalfStep

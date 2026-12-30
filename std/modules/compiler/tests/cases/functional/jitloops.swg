@@ -142,6 +142,50 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// Truncate toward zero at both signed limits and on either side of zero.
+// Invalid conversions give the same indefinite dword as scalar cvttsd2si.
+#test
+{
+    var input: [68] f64
+    for i in 68_u32
+    {
+        input[i] = cast(f64, i) * 0.75 - 23.125
+    }
+
+    input[0] = -2147483648.875
+    input[1] = 2147483647.875
+    input[2] = -0.999
+    input[3] = 0.999
+    input[4] = -1.999
+    input[5] = 1.999
+    input[6] = 2147483648.0
+    input[7] = Swag.F64.Inf
+    var module: IrModule
+    buildLoop(ref module, 4, func(b, offset)
+    {
+        let from = b.op(.Add, .I64, offset, offset)
+        let x    = b.op(.Load, .F64, b.op(.Add, .I64, 1, from))
+        b.store(.I32, b.op(.Add, .I64, 0, offset), b.op(.FloatToIntS, .I32, x))
+        b.store(.F64, b.op(.Add, .I64, 2, from), x)
+    })
+
+    Swag.require(isVectorized(ref module))
+    let program = expect JitProgram.compile(ref module)
+    for count in 1_u64 until 68
+    {
+        var out:  [68] s32
+        var copy: [68] f64
+        cast(Loop, program.address(0))(ref out, ref input, ref copy, count)
+        for i in count
+        {
+            let expected = i == 0 or i == 6 or i == 7 ? Swag.S32.Min : cast(s32, input[i])
+            Swag.require(out[i] == expected and copy[i] == input[i])
+        }
+
+        Swag.require(out[count] == 0 and copy[count] == 0)
+    }
+}
+
 // Two registers of doubles become one of singles in input order. Check rounding
 // at a midpoint and its neighbors and keep the original doubles for a second use.
 #test

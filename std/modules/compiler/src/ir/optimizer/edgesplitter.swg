@@ -184,7 +184,7 @@ private impl EdgeSplitter
             return false
         }
 
-        let test = .homeOf(function.terminatorOf(header).dst)
+        let test = .definitions!.homeOf(function.terminatorOf(header).dst)
         if test == NoValue or not .isInside(function, header, test)
         {
             return false
@@ -227,7 +227,7 @@ private impl EdgeSplitter
 
     mtd readsFrom(function: *IrFunction, header, one, other: u32)->bool
     {
-        let at = .homeOf(function.code[one].b)
+        let at = .definitions!.homeOf(function.code[one].b)
         if at == NoValue or not .isInside(function, header, at)
         {
             return false

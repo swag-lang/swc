@@ -1047,6 +1047,24 @@ impl Loader
         return {.None, ""}
     }
 
+    // A source cook must not hold its workspace while its first input
+    // cannot even enter staging. An idle loader admits one oversized read.
+    internal mtd canStageSource(bytes: u64)->bool
+    {
+        .lock()
+        defer .unlock()
+        let shared = .sharedStaging
+        let charged = shared ? StagingArena.capacityFor(bytes) : bytes
+        let used = .statistics.stagingBytes
+        let limit = .options.stagingBudget
+        if used and charged > limit - Math.min(used, limit)
+        {
+            return false
+        }
+
+        return not shared or charged <= shared.room()
+    }
+
     // Leave room for normal reads while lookups await consumption by the renderer.
     internal mtd const lookupStagingRoom(used: u64)->u64
     {

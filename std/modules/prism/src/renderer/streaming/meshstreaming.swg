@@ -1085,6 +1085,13 @@ internal impl MeshStreaming
             }
         }
 
+        let reuse = verify and file.ranges.count == 1 and retained.isValid()
+        if not reuse and file.ranges.count and not .loader.canStageSource(file.ranges[0].size)
+        {
+            .waitForCook(streamed, true)
+            return
+        }
+
         let cookMemory = .reserveDecode(bytes)
         .waitForCook(streamed, not cookMemory.hasValue())
         if streamed.waitingCook
@@ -1099,7 +1106,6 @@ internal impl MeshStreaming
         }
 
         var ranges: Array!{Streaming.Request}
-        let reuse = verify and file.ranges.count == 1 and retained.isValid()
         ranges.reserve(file.ranges.count)
         for ref range, number in file.ranges
         {

@@ -74,18 +74,31 @@ func cookHeadroom(configured: u64)->u64
     return Math.min(configured, processMemory.available)
 }
 
-// The smallest budget of the participating cooks applies to their aggregate.
-// This also covers a synchronous cook that only borrows a scene, without a cache.
-func claimProcessCookMemory(bytes, limit: u64)->bool
+private func remainingCookMemory(limit: u64)->u64
 {
-    Sync.scopedLock(ref processMemory.mutex)
     updateCookHeadroom()
     var room = Math.min(limit, processMemory.available)
     for active in processMemory.limits
     {
         room = Math.min(room, active)
     }
-    if not bytes or bytes > room - Math.min(room, processMemory.used)
+    return room - Math.min(room, processMemory.used)
+}
+
+// Snapshot for planning a retry. The decoder still claims its workspace
+// under the same lock once the source has arrived.
+func availableCookMemory(limit: u64)->u64
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    return remainingCookMemory(limit)
+}
+
+// The smallest budget of the participating cooks applies to their aggregate.
+// This also covers a synchronous cook that only borrows a scene, without a cache.
+func claimProcessCookMemory(bytes, limit: u64)->bool
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    if not bytes or bytes > remainingCookMemory(limit)
     {
         return false
     }

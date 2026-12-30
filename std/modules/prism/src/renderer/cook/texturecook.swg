@@ -1060,8 +1060,10 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         return true
     }
 
-    // The memory of a device prerequisite is not counted in the process: nothing would wake it.
-    if not cache.options.devicePrerequisite and Cook.holdsProcessCookMemory()
+    // A streamed image can return its source staging before the next
+    // admission. Keeping that input while waiting for a cook charge can
+    // block the very mesh reads that must complete to release the charge.
+    if not admission and not cache.options.devicePrerequisite and Cook.holdsProcessCookMemory()
     {
         context.retryAfterCookMemory(revision)
         return false

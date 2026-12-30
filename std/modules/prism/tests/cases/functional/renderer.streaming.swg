@@ -1364,6 +1364,23 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     cook.key = cook.recipe("", 0, 0).sourceKey(digests, [])
     let directory = CookDirectory.create("temporary-texture")
     let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    // A competing source can be waiting for this input's staging space.
+    // Deliver a retry receipt without blocking the loader on that source.
+    scope
+    {
+        let budget = bytes.count * 2 + 256 * 256 * 32
+        var cache: Cook.Cache
+        cache.open({tiers: tiers, cookMemoryBudget: budget})
+        var competing = cache.reserveCookMemory(budget)
+        Swag.require(competing.hasValue() and Cook.availableCookMemory(budget) == 0)
+        var context = Streaming.DecodeContext{input: bytes.toSlice()}
+        discard expect decodeCooked(ref context, cook, ref cache, null)
+        let head = readLevelsHeader(context.output.toSlice())
+        Swag.require(not context.retryMemory and not head.width and head.retryBytes != 0)
+        competing = {}
+        Swag.require(Cook.availableCookMemory(budget) >= head.retryBytes)
+    }
+
     for stride in [20_u64, 24_u64, 32_u64]
     {
         var cache: Cook.Cache

@@ -1633,6 +1633,13 @@ window samples the scene texture directly. Headless callers can request CPU read
     (124 ms light upload) vs 1.92 s previously. RAM guard at 33 s. A 2.04 GiB
     cook reservation and 160 queued textures were unchanged for over ten seconds
     without an active cook. Check for a staging and cook admission cycle.
+  - Release source staging for streamed texture retries and sample the remaining
+    shared cook allowance. This drained the queue but left one 2.04 GiB reservation
+    for an unread mesh. Check staging before claiming a mesh workspace as well.
+    On repeat at 35 s no reservation remained, 23 visible textures lacked pixels
+    and 80 needed another cook. At 28 s without the mesh check 353 lacked pixels.
+    The guard stopped the repeat at 35.5 s with 9.72 GiB private and 740 MiB free.
+    Recheck starvation for large sources and account for retained scene memory.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

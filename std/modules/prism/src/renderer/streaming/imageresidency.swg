@@ -185,10 +185,7 @@ internal impl ImageStreaming
                     if not sampled
                     {
                         sampled = true
-                        if not Cook.holdsProcessCookMemory()
-                        {
-                            room = .cache.cookMemoryLimit()
-                        }
+                        room = Cook.availableCookMemory(.cache.options.cookMemoryBudget)
                     }
 
                     if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .need(image) > .need(ref .images[retryIndex]))

@@ -895,7 +895,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 401 | 75 of 331 |
+  | `core` | 61 of 401 | 75 of 332 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -1059,9 +1059,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   public boundary. The generic `Elements.opIndexPtr` and `ConstElements.opIndex` are instantiated by
   Pixel parallel dispatch when consumers such as Video compile. The portable GPU tests alone miss
   these instantiations.
-- Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
-  as already ended. A local temporary and explicit provenance from the sink buffer did not remove
-  the refusal. Preserve the in-place write and check both memory and file output when fixing it.
+- Evidence: `ByteSink.reserveMemory` appends a contiguous reservation without ending the active
+  buckets and returns a bounded view of its backing buffer. The strict fixture grows the buffer
+  and checks that the first reservation is still valid.
+- Waiting in `video`: Y4M can use the memory reservation in strict code. Several successive
+  file-sink writes still invalidate its borrowed receiver in the checker. Preserve the original
+  write order, including position and failure behavior, when migrating the file path.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

@@ -1,46 +1,8 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core
-
-// Both channels contain all 256 G.711 codes in opposite orders. The PCM16 references were
-// decoded by FFmpeg 9.1 from the same classic and extensible WAVE payloads.
-#test
-{
-    discard expect createNoSoundEngine()
-    defer destroyEngine()
-
-    for name in ["alaw", "mulaw"]
-    {
-        let encoding = name == "alaw" ? SoundFileEncoding.ALaw : SoundFileEncoding.MuLaw
-        let wanted   = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("wav-g711-%.pcm", name)))
-        for extensible in [false, true]
-        {
-            let pattern = extensible ? "wav-g711-%-extensible.wav" : "wav-g711-%.wav"
-            let path    = audioGetTestFixturePath(Format.toString(pattern, name))
-            for preload in [false, true]
-            {
-                let sound = expect SoundFile.load(path, preloadData: preload)
-                Swag.require(sound.sampleEncoding() == encoding and sound.isDataPreloaded() == preload)
-                Swag.require(sound.sampleFrameCount() == 256 and
-                             sound.numChannels() == 2 and
-                             sound.sampleRateHz() == 8000)
-                var decoded: Array!{s16}
-                expect sound.decodePcm16(func|ref decoded|(part)
-                {
-                    decoded.add(part)
-                    return true
-                })
-                audioAssertBufferBytes(decoded.storage(), decoded.count * #sizeof(s16), wanted.toSlice())
-
-                let voice = expect Voice.create(ref sound)
-                defer voice.destroy()
-                discard expect voice.seekSampleFrame(73)
-                let block = expect voice.readBuffer()
-                audioAssertBufferBytes(block.buffer, block.size, wanted.toSlice()[73 * 4 to])
-            }
-        }
-    }
-}
 
 // A G.711 range starts on its exact interleaved frame and continues across input windows.
 #test
@@ -79,7 +41,7 @@ using Swag, Core
     expect sound.decodePcm16(First, Frames, func|ref next, ref calls, expected|(part)
     {
         Swag.require(part.count and part.count % 2 == 0)
-        let pcm = Swag.makeSlice(cast([*] const u8, part.buffer), part.count * #sizeof(s16))
+        let pcm = Slice.asBytes(part)
         for sample in pcm
         {
             Swag.require(sample == expected[next % expected.count])

@@ -768,7 +768,7 @@ impl Machine
             .checkAtomic(mod, lane, d, a, 1, 0, false, true)
 
         case Ins.Int64:
-            .checkInt64(mod, lane, rec)
+            .checkInt64(mod, lane, mod.code.toSlice()[at until at + 7])
 
         case Ins.Atomic64:
             let kind    = cast(Atomic64Kind, rec[1])
@@ -848,7 +848,7 @@ impl Machine
             lane.killed = true
 
         case Ins.Img:
-            .checkImage(mod, lane, rec)
+            .checkImage(mod, lane, mod.code.toSlice()[at until at + ImgLen])
 
         case Ins.RayQuery:
             .checkRay(mod, lane, rec)
@@ -871,64 +871,6 @@ impl Machine
 
         default:
             break
-        }
-    }
-
-    // Checks an `Ins.Int64` instruction, `[op, sub, d, a, b, lanes, bStride]`.
-    mtd checkInt64(mod: *const Module, lane: *Lane, rec: [*] u32)
-        where ends .faults
-    {
-        let op     = cast(Wide, rec[1])
-        let d      = rec[2]
-        let a      = rec[3]
-        let b      = rec[4]
-        let bStep  = rec[6]
-        let mem    = lane.mem.storage()
-        let unset  = lane.unset.storage()
-        let narrow = op == Wide.ZeroExtend or op == Wide.SignExtend or op == Wide.FToS or op == Wide.FToU
-        let unary  = narrow or
-                     op == Wide.Neg or
-                     op == Wide.SAbs or
-                     op == Wide.SSign or
-                     op == Wide.BitCount or
-                     op == Wide.Truncate or
-                     op == Wide.SToF or
-                     op == Wide.UToF
-        let compare = op >= Wide.IEq and op <= Wide.SLe
-        let short   = compare or op == Wide.BitCount or op == Wide.Truncate or op == Wide.SToF or op == Wide.UToF
-        for i in rec[5]
-        {
-            var mask = narrow ? unset[a + i] : anyUnset(unset, a + i * 2, 2)
-            if not unary
-            {
-                mask |= anyUnset(unset, b + i * bStep, bStep)
-            }
-
-            if mask == 0
-            {
-                switch op
-                {
-                case Wide.UDiv, Wide.UMod, Wide.SDiv, Wide.SRem, Wide.SMod:
-                    let y      = get64(mem, b + i * bStep)
-                    let signed = op != Wide.UDiv and op != Wide.UMod
-                    .checkDivision(mod, lane, y == 0, signed and y == Swag.U64.Max and get64(mem, a + i * 2) == 0x8000_0000_0000_0000)
-
-                case Wide.Shl, Wide.ShrL, Wide.ShrA:
-                    .checkShift(mod, lane, bStep == 2 ? get64(mem, b + i * 2) : mem[b + i], 64)
-
-                default:
-                    break
-                }
-            }
-
-            if short
-            {
-                unset[d + i] = spread(mask)
-            }
-            else
-            {
-                fillUnset(unset + d + i * 2, 2, spread(mask))
-            }
         }
     }
 
@@ -1052,123 +994,6 @@ impl Machine
                 }
 
                 fault.detail += " outside its domain"
-            }
-        }
-    }
-
-    // Checks an image instruction, see imageops.swg. The coordinates of the neighbors that an
-    // implicit level of detail reads are those of [[Gpu.SoftGpu.Spirv.Machine.checkQuad]].
-    mtd checkImage(mod: *const Module, lane: *Lane, rec: [*] u32)
-        where ends .faults
-    {
-        let unset    = lane.unset.storage()
-        let op       = cast(SpvOp, rec[ImgSpvOp])
-        let handle   = ref mod.types[rec[ImgImageType]]
-        let combined = handle.kind == .SampledImage
-        let image    = combined ? ref mod.types[handle.elem] : handle
-        let dims     = dimensionComponents(image.imageDim)
-        var mask     = anyUnset(unset, rec[ImgImage], combined ? 4 : 2)
-
-        // The coordinate can carry components that the image does not read.
-        if rec[ImgCoord] != NoValue
-        {
-            mask |= anyUnset(unset, rec[ImgCoord], Math.min(rec[ImgCoordWords], dims + (image.imageArrayed != 0 ? 1 : 0)))
-            if op == SpvOp.ImageSampleProjImplicitLod or
-               op == SpvOp.ImageSampleProjExplicitLod or
-               op == SpvOp.ImageSampleProjDrefImplicitLod or
-               op == SpvOp.ImageSampleProjDrefExplicitLod
-            {
-                mask |= unset[rec[ImgCoord] + rec[ImgCoordWords] - 1]
-            }
-        }
-
-        let single = [rec[ImgDref], rec[ImgComponent], rec[ImgBias], rec[ImgLod], rec[ImgSample], rec[ImgMinLod]]
-        for slot in single where slot != NoValue
-        {
-            mask |= unset[slot]
-        }
-
-        if rec[ImgGradX] != NoValue
-        {
-            mask |= anyUnset(unset, rec[ImgGradX], dims) | anyUnset(unset, rec[ImgGradY], dims)
-        }
-
-        let offsets = [rec[ImgOffset], rec[ImgConstOffset]]
-        for slot in offsets where slot != NoValue
-        {
-            mask |= anyUnset(unset, slot, rec[ImgOffsetWords])
-        }
-
-        if op != SpvOp.ImageWrite
-        {
-            fillUnset(unset + rec[ImgDst], rec[ImgDstWords], spread(mask))
-            return
-        }
-
-        if mask != 0
-        {
-            .reportUnset(mod, lane, "writes at an address that was never set")
-        }
-        else if anyUnset(unset, rec[ImgTexel], Math.min(rec[ImgDstWords], imageChannels(image.imageFormat))) != 0
-        {
-            .reportUnset(mod, lane, "writes a value that was never set to an image")
-        }
-    }
-
-    // Checks an instruction at `pc` that reads the values of the four lanes of a quad.
-    //
-    // Its result depends on every lane, and is undefined when one of them took another path.
-    mtd checkQuad(mod: *const Module, pc: u32)
-        where ends .faults
-    {
-        let rec = mod.code.storage() + pc
-        let ins = cast(Ins, rec[0])
-        if not .quad or (ins != Ins.Deriv and ins != Ins.Img)
-        {
-            return
-        }
-
-        var reached = 0_u32
-        for ref lane in .lanes where lane.blocked and lane.pc == pc and not lane.killed
-        {
-            reached += 1
-        }
-
-        if reached != 4
-        {
-            for ref lane in .lanes where lane.blocked and lane.pc == pc and not lane.killed and not lane.helper
-            {
-                if let fault = .report(mod, lane, .Derivative)
-                {
-                    fault.detail = Format.toString("reached by % of the 4 lanes of the quad", reached)
-                }
-
-                break
-            }
-        }
-
-        // One lane without a value leaves the result of the others without one.
-        let derivative = ins == Ins.Deriv
-        let first      = derivative ? rec[2] : rec[ImgCoord]
-        let words      = derivative ? rec[3] : 1
-        for i in words
-        {
-            var mask = 0_u32
-            for ref lane in .lanes where lane.blocked and lane.pc == pc and not lane.killed
-            {
-                mask |= derivative ? lane.unset[first + i] : lane.unset[rec[ImgDst]]
-            }
-
-            for ref lane in .lanes where lane.blocked and lane.pc == pc
-            {
-                if derivative
-                {
-                    lane.unset[rec[1] + i] = spread(mask)
-                }
-                else if mask != 0
-                {
-                    fillUnset(lane.unset.storage() + rec[ImgDst], rec[ImgDstWords], NoValue)
-                }
             }
         }
     }

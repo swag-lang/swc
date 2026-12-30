@@ -27,7 +27,12 @@ struct GuardProver
         checksPrefix: bool
         slotBounds:  Array!{SlotBound}
         writes:      Array!{TableWrite}
+        byteWrites:  Array!{TableWrite}
+        byteBlocks:  Array!{bool}
+        byteWork:    Array!{u32}
+        checksBytes: bool
         missedWrite: bool
+        knowsWrites: bool
         readsOffset: bool
         readsChoice: bool
         readsRatio:  bool
@@ -93,6 +98,9 @@ private struct WrittenTable
     overwrite: u32 = NoValue
     overwriteBlock: u32 = NoValue
     words:  [TableWords] u64
+    copied: bool
+    bytePaths: bool
+    filledOnEntry: bool
     filled: u32     // Block containing the final store
 }
 
@@ -324,6 +332,96 @@ impl GuardProver
         .steps   = steps
         .entries = steps * 4
         .ranges.clear()
+    }
+
+    mtd foldByteShifts(function: *IrFunction, graph: *FlowGraph, data: [..] const u8, places: [..] const KeptPlace)->bool
+    {
+        if places.count == 0 or function.code.count > MaxTableCode
+        {
+            return false
+        }
+
+        var hasShift = false
+        var hasByte  = false
+        for ref inst in function.code
+        {
+            hasShift = hasShift or (inst.op == .Trap and inst.imm == cast(u8, IrTrap.BadShift))
+            hasByte  = hasByte or (inst.op == .Load and inst.type == .I8)
+        }
+
+        if not hasShift or not hasByte
+        {
+            return false
+        }
+
+        graph.build(function)
+        .data   = data
+        .places = places
+        .start(function, graph)
+        .passes.clear()
+        for block in graph.order
+        {
+            let last = function.terminatorOf(block)
+            if last.op != .Branch
+            {
+                continue
+            }
+
+            let stop = function.terminatorOf(last.a)
+            if stop.op != .Trap or stop.imm != cast(u8, IrTrap.BadShift) or function.blocks[last.a].count != 1
+            {
+                continue
+            }
+
+            let cmp = .definitionOf(last.dst)
+            if not cmp or cmp.op != .LeU or not .countsFromByte(cmp.b)
+            {
+                continue
+            }
+
+            .beginProof(MaxSteps)
+            if .decide(last.dst, false, {block}, MaxDepth)
+            {
+                .passes.add(Pass{block, last.b})
+            }
+        }
+
+        for pass in .passes
+        {
+            let last = function.terminatorOf(pass.block)
+            deref last = {op: .Jump, dst: NoValue, a: pass.target, b: NoValue, position: last.position}
+        }
+
+        return .passes.count != 0
+    }
+
+    // Before rotating a short loop, a checked shift may be the only
+    // branch that prevents it from being unrolled.
+    private mtd countsFromByte(value: u32)->bool
+    {
+        var input = value
+        for _ in 4
+        {
+            let inst = .definitionOf(input)
+            if not inst
+            {
+                return false
+            }
+
+            if inst.op == .Load
+            {
+                return inst.type == .I8
+            }
+
+            if inst.op != .Copy and inst.op != .ExtendU and inst.op != .ShrU
+            {
+                return false
+            }
+
+            input = inst.a
+        }
+
+        return false
     }
 
     // Improves `function`, and tells whether it changed. `graph` must be built.
@@ -1056,6 +1154,7 @@ impl GuardProver
         .slotBounds.clear()
         .writes.clear()
         .missedWrite = false
+        .knowsWrites = false
         .indexReads.clear()
         .function    = function
         .graph       = graph
@@ -5398,7 +5497,7 @@ private impl GuardProver
             return false
         }
 
-        if .slotBounds.count != 0 or .written.count != 0 or .matrices.count != 0 or .writes.count != 0
+        if .knowsWrites
         {
             return true
         }
@@ -5460,6 +5559,7 @@ private impl GuardProver
         }
 
         .missedWrite = false
+        .knowsWrites = true
         return true
     }
 
@@ -5644,6 +5744,107 @@ private impl GuardProver
         return {}
     }
 
+    // A header test can also stop the initialization before its first store.
+    // Its only normal exit then leaves one byte at every index.
+    mtd readByteFill(table: *WrittenTable, write: *const TableWrite, header: u32)->bool
+    {
+        let function = unwrap .function
+        let graph    = unwrap .graph
+        let latch    = write.block
+        let test     = function.terminatorOf(header)
+        let paths    = graph.predecessorsOf(header)
+        if test.op != .Branch or test.a == test.b or paths.count != 2 or (paths[0] != latch and paths[1] != latch) or
+           graph.predecessorsOf(test.b).count != 1
+        {
+            return false
+        }
+
+        var current = latch
+        for _ in 16
+        {
+            if current == test.a
+            {
+                break
+            }
+
+            let preds = graph.predecessorsOf(current)
+            if preds.count != 1
+            {
+                return false
+            }
+
+            let end = function.terminatorOf(preds[0])
+            if end.op != .Branch or not isStop(function, end.a == current ? end.b : end.a)
+            {
+                return false
+            }
+
+            current = preds[0]
+        }
+
+        if current != test.a or graph.predecessorsOf(current).count != 1
+        {
+            return false
+        }
+
+        let cmp = .definitionOf(test.dst)
+        if not cmp or not isIntegerLess(cmp.op)
+        {
+            return false
+        }
+
+        let place = .places[table.place]
+        let count = place.size - 1
+        let last  = .constantOf(cmp.b)
+        let phi   = .names[cmp.a]
+        if not last.isKnown or last.bits != count or phi.block != header or phi.input == NoValue
+        {
+            return false
+        }
+
+        let back  = paths[0] == latch ? 0_u32 : 1
+        let seed  = .constantOf(.beforeCopy(.inputs[phi.input + 1 - back]))
+        let value = .beforeCopy(.inputs[phi.input + back])
+        let step  = .definitionOf(value)
+        if not seed.isKnown or seed.bits != 0 or not step or step.op != .Add or step.a != cmp.a or
+           .names[value].block != latch
+        {
+            return false
+        }
+
+        let one     = .constantOf(step.b)
+        let store   = ref .code[write.at]
+        let address = .definitionOf(store.a)
+        if not one.isKnown or one.bits != 1 or store.imm != 0 or not address or address.op != .Add
+        {
+            return false
+        }
+
+        let base = .definitionOf(address.a)
+        if not base or base.op != .GlobalAddress or base.a == WholeData or base.imm != place.offset
+        {
+            return false
+        }
+
+        for i in count
+        {
+            var steps = 32_u32
+            let offset = .tableWord(address.b, cmp.a, i, ref steps)
+            let word   = .tableWord(store.b, cmp.a, i, ref steps)
+            if not offset.isKnown or offset.bits != i or not word.isKnown
+            {
+                return false
+            }
+
+            table.known |= 1_u64 << i
+            table.words[i] = word.bits
+        }
+
+        table.filled        = test.b
+        table.filledOnEntry = true
+        return true
+    }
+
     // A turn must write one word and return until every word is set.
     // The checks on the way to the store may still end the program.
     mtd readTableLoop(table: *WrittenTable, write: *const TableWrite)->bool
@@ -5676,6 +5877,11 @@ private impl GuardProver
                     break
                 }
             }
+        }
+
+        if .checksBytes and table.type == .I8 and jump.op == .Jump
+        {
+            return .readByteFill(table, write, jump.a)
         }
 
         if jump.op != .Branch or jump.a == jump.b
@@ -5813,13 +6019,144 @@ private impl GuardProver
         return true
     }
 
+    // Find every effect that can precede a byte read from this object.
+    // Calls made after the last such read cannot change these values.
+    mtd findByteWrites(place: u32)->bool
+    {
+        let function = unwrap .function
+        let graph    = unwrap .graph
+        .finder.prepare(function)
+        .byteWrites.clear()
+        .byteWork.clear()
+        reset(ref .byteBlocks, function.blocks.count, false)
+        for block in graph.order
+        {
+            let home = function.blocks[block]
+            for at in home.first until home.first + home.count - 1
+            {
+                let inst = ref function.code[at]
+                if inst.op == .Load and inst.type == .I8
+                {
+                    let source = .finder.placeOf(function, .places, inst)
+                    if source.object == .Variable and source.number == place
+                    {
+                        .byteBlocks[block] = true
+                        .byteWork.add(block)
+                        break
+                    }
+                }
+            }
+        }
+
+        for i in function.blocks.count
+        {
+            if i == .byteWork.count
+            {
+                break
+            }
+
+            for pred in graph.predecessorsOf(.byteWork[i]) where not .byteBlocks[pred]
+            {
+                .byteBlocks[pred] = true
+                .byteWork.add(pred)
+            }
+        }
+
+        for block in graph.order where .byteBlocks[block]
+        {
+            let home = function.blocks[block]
+            for at in home.first until home.first + home.count - 1
+            {
+                let inst = ref function.code[at]
+                if not (traitsOf(inst) & (.Effect | .ReadsList))
+                {
+                    continue
+                }
+
+                if inst.op != .Store and inst.op != .MemZero and inst.op != .MemCopy
+                {
+                    return false
+                }
+
+                let target = .finder.placeOf(function, .places, inst)
+                if target.object == .Unknown
+                {
+                    return false
+                }
+
+                if target.object == .Variable and target.number == place
+                {
+                    .byteWrites.add(TableWrite{block, at, target})
+                }
+            }
+        }
+
+        return true
+    }
+
+    // A copy from a fully initialized object keeps its stored bytes
+    // within the range established by initialization.
+    mtd copiesByte(table: *const WrittenTable, write: *const TableWrite)->bool
+    {
+        if table.type != .I8 or not table.filled
+        {
+            return false
+        }
+
+        let value = .beforeCopy(.code[write.at].b)
+        let load  = .definitionOf(value)
+        let block = .names[value].block
+        let graph = unwrap .graph
+        if not load or load.op != .Load or load.type != .I8 or
+           (block == table.filled and not table.filledOnEntry) or not graph.dominates(table.filled, block)
+        {
+            return false
+        }
+
+        let place = .places[table.place]
+        let size  = place.size - 1
+        let addr  = .definitionOf(load.a)
+        if not addr or load.imm >= size
+        {
+            return false
+        }
+
+        if addr.op == .GlobalAddress
+        {
+            return addr.a != WholeData and addr.imm == place.offset
+        }
+
+        if addr.op != .Add
+        {
+            return false
+        }
+
+        let base = .definitionOf(addr.a)
+        if not base or base.op != .GlobalAddress or base.a == WholeData or base.imm != place.offset
+        {
+            return false
+        }
+
+        let steps   = .steps
+        let entries = .entries
+        let reading = .readsOffset
+        defer .steps = steps
+        defer .entries = entries
+        defer .readsOffset = reading
+        .steps       = MaxSteps * 2
+        .entries     = MaxSteps * 4
+        .readsOffset = true
+        let offset = .rangeOf(addr.b, false, false, {block}, MaxRange)
+        return offset.high == 0 and offset.low < size - load.imm
+    }
+
     // Accept fixed entry stores or one complete fill loop. The load
     // must come after the stores, in a different block they dominate.
-    mtd readWrittenTable(table: *WrittenTable)->bool
+    mtd readWrittenTable(table: *WrittenTable, writes: [..] const TableWrite)->bool
     {
         let place = .places[table.place]
         let width = sizeOf(table.type)
-        for ref write in .writes where write.target.object == .Variable and write.target.number == table.place
+        for ref write in writes where write.target.object == .Variable and write.target.number == table.place
         {
             let inst   = ref .code[write.at]
             let target = write.target
@@ -5830,6 +6167,12 @@ private impl GuardProver
 
             if table.filled != 0
             {
+                if .checksBytes and .copiesByte(table, write)
+                {
+                    table.copied = true
+                    continue
+                }
+
                 if write.block != table.overwriteBlock or table.overwrite != NoValue or
                    inst.a != table.primaryAddress or inst.imm != 0
                 {
@@ -5873,27 +6216,48 @@ private impl GuardProver
         return true
     }
 
-    mtd writtenTable(place: u32, type: IrType)->u32
+    mtd isByteTableLoad(place, at: u32)->bool
+    {
+        let inst = ref .function!.code[at]
+        if inst.op != .Load or inst.type != .I8
+        {
+            return false
+        }
+
+        let source = .finder.placeOf(.function, .places, inst)
+        return source.object == .Variable and source.number == place
+    }
+
+    mtd writtenTable(place: u32, type: IrType, at: u32)->u32
     {
         for ref table, i in .written where table.place == place and table.type == type
         {
-            return cast(u32, i)
+            return table.bytePaths and not .isByteTableLoad(place, at) ? NoValue : cast(u32, i)
         }
 
-        if .written.count >= MaxTables or not .findTableWrites()
+        if .written.count >= MaxTables or .checksBytes
         {
             return NoValue
         }
 
-        let table = append(ref .written)
-        deref table = WrittenTable{place, type: type}
-        if not .readWrittenTable(table)
+        let checksBytes = type == .I8 and .places[place].size - 1 <= TableWords and
+                          not .readsOffset and .active.count == 0 and .assumed.count == 0
+        if checksBytes ? not .findByteWrites(place) or not .isByteTableLoad(place, at) : not .findTableWrites()
         {
-            table.source = NoValue
-            table.known  = 0
+            return NoValue
         }
 
-        return cast(u32, .written.count - 1)
+        .checksBytes = checksBytes
+        defer .checksBytes = false
+        let index = cast(u32, .written.count)
+        .written.add(WrittenTable{place, type: type, bytePaths: checksBytes})
+        var table = WrittenTable{place, type: type, bytePaths: checksBytes}
+        if .readWrittenTable(ref table, checksBytes ? .byteWrites.toSlice() : .writes.toSlice())
+        {
+            .written[index] = table
+        }
+
+        return index
     }
 
     // Describes one field at the same offset in every record of an immutable table.
@@ -6283,7 +6647,7 @@ private impl GuardProver
                 return limit
             }
 
-            written = .writtenTable(place, load.type)
+            written = .writtenTable(place, load.type, .names[load.dst].at)
             if written == NoValue or
                (.written[written].known == 0 and .written[written].source == NoValue) or
                .written[written].filled == block or
@@ -6319,6 +6683,30 @@ private impl GuardProver
 
             let overwrite = .rangeOf(table.overwrite, true, isLeast, {table.overwriteBlock}, MaxRange)
             return nearest(first, overwrite, not isLeast)
+        }
+
+        if written != NoValue and .written[written].copied
+        {
+            let table = ref .written[written]
+            let count = .places[place].size - 1
+            let all = count == 64 ? Swag.U64.Max : (1_u64 << count) - 1
+            if table.known != all or count > .entries
+            {
+                return limit
+            }
+
+            .entries -= cast(u32, count)
+            var bound = limitOf(load.type, isSigned, not isLeast)
+            for i in count
+            {
+                let value = numberOf(table.words[i], .I8, isSigned)
+                if value.isBelow(bound) == isLeast
+                {
+                    bound = value
+                }
+            }
+
+            return bound
         }
 
         let count = last.low / stride + 1

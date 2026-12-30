@@ -56,7 +56,13 @@ func trustedGeneric!{Count: u64}(values: [*] const u32)->Array!{u32}
     return result
 }
 
-func usesGeneric(values: [4] u32)->u64 => trustedGeneric!{4}(values.buffer).count
+func usesGeneric(values: [4] u32)->u64
+{
+    #[Swag.Trusted("'values' is an array of exactly four elements")]
+    {
+        return trustedGeneric!{4}(values.buffer).count
+    }
+}
 
 // Right: a slice knows its bound.
 func bounded(values: [..] u32, index: u64)->u32 => values[index]

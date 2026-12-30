@@ -242,13 +242,34 @@ func isBareAddress(types: *const TypeTable, type: TypeId)->bool
 // Returns whether nothing tells how much is at an address of this type.
 func isOpenAddress(types: *const TypeTable, type: TypeId)->bool => types.storageKind(type) == .BlockPointer or isBareAddress(types, type)
 
-// Tells the same of a function that says why its callers answer for the call.
-func markDanger(body: *Body, function: u32, node: NodeId)
+const TrustedBlockExtent = "the block length this function assumes"
+
+// A trusted implementation may use the extent of a block pointer given by its caller.
+func needsBlockTrust(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if isTrustedWhole(info) and program.units[info.unit].isStrict
+    {
+        for param in program.paramsOf(info) where program.types.storageKind(param.type) == .BlockPointer
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Marks a call or function address whose use needs trust.
+func markDanger(body: *Body, function: u32, node: NodeId, takesAddress = false)
 {
     let program = body.program
-    if program.rareOf(ref program.function(function).attributes).danger != 0
+    let info    = program.function(function)
+    if program.rareOf(ref info.attributes).danger != 0
     {
         markRaw(body, .Danger, node, function)
+    }
+    else if body.builder.isStrict and needsBlockTrust(program, info) and (takesAddress or not countsBytes(program, info))
+    {
+        markRaw(body, .BlockExtent, node)
     }
 }
 

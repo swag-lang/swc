@@ -721,3 +721,91 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         }
     }
 }
+
+// A crown of separate leaves, each two triangles and four seam-free corners, is all border: it does
+// not reduce until it is relaxed. It then reduces leaf by leaf, for an error of about the size of a
+// leaf, and a corner that the caller locked stays.
+#test
+{
+    const Leaves = 1024_u32
+    const Size   = 0.01_f32
+    var positions: Array!{Vector3}
+    var indices:   Array!{u32}
+    var locked:    Array!{bool}
+    for leaf in Leaves
+    {
+        let first  = cast(u32, positions.count)
+        let corner = Vector3{cast(f32, leaf % 32), cast(f32, leaf / 32), cast(f32, leaf % 7)} * 0.05
+        positions.add(corner)
+        positions.add(corner + {Size, 0, 0})
+        positions.add(corner + {Size, Size, 0})
+        positions.add(corner + {0, Size, 0})
+        indices.add([first, first + 1, first + 2, first, first + 2, first + 3])
+    }
+
+    locked.resize(positions.count)
+    locked[400] = true
+    let target     = indices.count / 24 * 3
+    var simplifier = MeshSimplifier.createUnique(positions.toSlice(), indices.toSlice(), locked.toSlice())
+    Swag.require(not simplifier.reduce(target, 1) and simplifier.triangles().count == indices.count)
+    Swag.require(simplifier.isAggregate())
+
+    simplifier.relax()
+    discard simplifier.reduce(target, Size / 10)
+    Swag.require(simplifier.triangles().count == indices.count, "a leaf vanishes for less than its size")
+    Swag.require(simplifier.reduce(target, 1), "the leaves do not reduce")
+    Swag.require(simplifier.error() > Size / 4 and simplifier.error() < Size * 2)
+    Swag.require(simplifier.triangles().count >= target / 2, "the reduction goes far past its target")
+
+    // Down to nothing but what holds the locked corner.
+    discard simplifier.reduce(0, 1)
+    for index in simplifier.triangles()
+    {
+        Swag.require(index / 4 == 100)
+    }
+}
+
+// Two halves of a strip share the positions of a seam with other coordinates. Relaxed, a position
+// of the seam moves whole, and each triangle keeps the vertices of its own half.
+#test
+{
+    const Rows = 16_u32
+    var positions: Array!{Vector3}
+    var indices:   Array!{u32}
+    for side in 2_u32
+    {
+        for row in Rows + 1
+        {
+            positions.add({cast(f32, side), cast(f32, row), 0})
+            positions.add({cast(f32, side) + 1, cast(f32, row), 0})
+        }
+    }
+
+    for side in 2_u32
+    {
+        for row in Rows
+        {
+            let at = side * (Rows + 1) * 2 + row * 2
+            indices.add([at, at + 1, at + 3, at, at + 3, at + 2])
+        }
+    }
+
+    var simplifier = MeshSimplifier.create(positions.toSlice(), indices.toSlice())
+    Swag.require(not simplifier.isAggregate(), "a strip in one piece counts as many")
+    simplifier.relax()
+    discard simplifier.reduce(12, 0.001)
+    let triangles = simplifier.triangles()
+    Swag.require(triangles.count and triangles.count <= 24, "a flat strip keeps the vertices along its border")
+    var area = 0.0_f32
+    for triangle in triangles.count / 3
+    {
+        let a = triangles[triangle * 3]
+        let b = triangles[triangle * 3 + 1]
+        let c = triangles[triangle * 3 + 2]
+        let half = (Rows + 1) * 2
+        Swag.require(a / half == b / half and b / half == c / half, "a triangle takes a vertex of the other half")
+        area += (positions[b] - positions[a]).cross(positions[c] - positions[a]).length() / 2
+    }
+
+    Swag.require(Math.abs(area - 2 * Rows) < 0.001, "the strip loses surface")
+}

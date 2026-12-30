@@ -696,14 +696,14 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
     {
         let width   = widthOf(type) * 8
         let signBit = 1_u64 << cast(u32, width - 1)
-        for shift in [2_u64, 6, 31]
+        for shift in [1_u64, 2, 6, 31]
         {
             for kind in Bias
             {
                 var module: IrModule
                 var b     = IrWriter.start(ref module, "roundShift", .I64, [type, type, .I64, .I64])
                 let sign  = b.op(.ShrS, type, 0, b.integer(type, cast(s64, width - 1)))
-                let count = width - shift + (kind == .OtherCount ? 1_u64 : 0)
+                let count = kind != .OtherCount ? width - shift : (shift == 1 ? width - 2 : width - shift + 1)
                 let bias  = b.op(.ShrU, type, sign, b.integer(type, cast(s64, count)))
                 if kind == .Changed
                 {
@@ -731,14 +731,26 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
 
                 b.ret(type == .I64 ? result : b.op(.ExtendU, .I64, result))
                 Swag.require(verifyModule(ref module).isValid())
-                let body = bodyOf(ref module)
+                let body  = bodyOf(ref module)
                 var found = false
                 for ref inst in body.insts where inst.form == .RoundShift
                 {
                     found = true
                 }
 
-                Swag.require(found == (kind == .Plain or kind == .Reversed or kind == .TestBit))
+                let plain = kind == .Plain or kind == .Reversed or kind == .TestBit
+                Swag.require(found == (shift > 1 and plain))
+                if shift == 1 and plain
+                {
+                    var direct = false
+                    for ref inst in body.insts where inst.op == .ShrU and inst.a == 0
+                    {
+                        direct = true
+                    }
+
+                    Swag.require(direct)
+                }
+
                 let variant = compileVariant(ref module, 0)
                 for x in [0_u64, 1, 2, 31, 255, signBit - 1, signBit, signBit + 1, Swag.U64.Max - 63, Swag.U64.Max]
                 {

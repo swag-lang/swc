@@ -216,11 +216,27 @@ impl Texture
         return ref .slots[cast(u64, level) * .layers + layer]
     }
 
-    // Returns the address of a texel's bytes inside the data, for a format stored texel by texel.
-    internal mtd const texelAddress(slot: *const ImageSlot, x, y, z, sample: u32)->[*] u8
+    #[Swag.Inline]
+    private mtd const texelOffset(slot: *const ImageSlot, x, y, z, sample: u32)->u64
     {
         let index = ((cast(u64, z) * slot.height + y) * slot.width + x) * .samples + sample
-        return unwrap .data.buffer + slot.offset + index * .texelBytes
+        return slot.offset + index * .texelBytes
+    }
+
+    #[Swag.Inline]
+    private mtd const texelData(slot: *const ImageSlot, x, y, z, sample: u32)->[..] const u8
+        where result from .data
+    {
+        let first = .texelOffset(slot, x, y, z, sample)
+        return .data.toSlice()[first until first + .texelBytes]
+    }
+
+    #[Swag.Inline]
+    private mtd texelData(slot: *const ImageSlot, x, y, z, sample: u32)->[..] u8
+        where result from .data
+    {
+        let first = .texelOffset(slot, x, y, z, sample)
+        return .data.toSlice()[first until first + .texelBytes]
     }
 
     // Reports whether a texel coordinate, level, layer and sample are inside the texture.
@@ -265,7 +281,7 @@ impl Texture
             return .decoded[image.decodedOffset + cast(u64, y) * image.width + x]
         }
 
-        return .format.decode(.texelAddress(image, x, y, z, sample))
+        return .format.decodeTexel(.texelData(image, x, y, z, sample))
     }
 
     // Reads a texel as four unsigned integers.
@@ -288,7 +304,7 @@ impl Texture
         }
 
         let image = unwrap slot
-        return .format.decodeUint(.texelAddress(image, cast(u32, x), cast(u32, y), cast(u32, z), sample))
+        return .format.decodeTexelUint(.texelData(image, cast(u32, x), cast(u32, y), cast(u32, z), sample))
     }
 
     // Writes a texel from four floats, converting to the format as [[Gpu.SoftGpu.Image.Format.encode]] does.
@@ -302,7 +318,7 @@ impl Texture
             return
         }
 
-        .format.encode(.texelAddress(unwrap slot, cast(u32, x), cast(u32, y), cast(u32, z), sample), value)
+        .format.encodeTexel(.texelData(unwrap slot, cast(u32, x), cast(u32, y), cast(u32, z), sample), value)
     }
 
     // Writes a texel from four unsigned integers, converting as [[Gpu.SoftGpu.Image.Format.encodeUint]] does.
@@ -316,7 +332,7 @@ impl Texture
             return
         }
 
-        .format.encodeUint(.texelAddress(unwrap slot, cast(u32, x), cast(u32, y), cast(u32, z), sample), value)
+        .format.encodeTexelUint(.texelData(unwrap slot, cast(u32, x), cast(u32, y), cast(u32, z), sample), value)
     }
 
     // Sets every texel and sample of one image to a value, converted to the format.
@@ -329,7 +345,7 @@ impl Texture
         }
 
         var texel: [16] u8
-        .format.encode(texel.buffer, value)
+        .format.encodeTexel(texel, value)
         .fillImage(slot, texel[0 until texel.count])
     }
 
@@ -343,7 +359,7 @@ impl Texture
         }
 
         var texel: [16] u8
-        .format.encodeUint(texel.buffer, value)
+        .format.encodeTexelUint(texel, value)
         .fillImage(slot, texel[0 until texel.count])
     }
 

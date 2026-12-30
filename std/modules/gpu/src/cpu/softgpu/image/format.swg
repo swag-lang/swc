@@ -138,59 +138,7 @@ impl Format
     // format has no texel layout and reads as transparent black.
     mtd decode(texel: [*] const u8)->Math.Vector4
     {
-        switch me
-        {
-        case .Rgba8: return {
-            unorm8ToFloat(cast(u32, texel[0])),
-            unorm8ToFloat(cast(u32, texel[1])),
-            unorm8ToFloat(cast(u32, texel[2])),
-            unorm8ToFloat(cast(u32, texel[3]))}
-
-        case .Bgra8: return {
-            unorm8ToFloat(cast(u32, texel[2])),
-            unorm8ToFloat(cast(u32, texel[1])),
-            unorm8ToFloat(cast(u32, texel[0])),
-            unorm8ToFloat(cast(u32, texel[3]))}
-
-        case .Rgba8Srgb: return {
-            srgbToLinear(cast(u32, texel[0])),
-            srgbToLinear(cast(u32, texel[1])),
-            srgbToLinear(cast(u32, texel[2])),
-            unorm8ToFloat(cast(u32, texel[3]))}
-
-        case .Rgba16Float: return halvesToFloats(Math.readLittleEndian!{u64}(texel))
-
-        case .Rgba32Float: return {
-            readF32(texel),
-            readF32(texel + 4),
-            readF32(texel + 8),
-            readF32(texel + 12)}
-
-        case .Rg16Float: return {halfToFloat(readU16(texel)), halfToFloat(readU16(texel + 2)), 0, 1}
-        case .Depth32Float, .R32Float: return {readF32(texel), 0, 0, 1}
-        case .R8:        return {unorm8ToFloat(cast(u32, texel[0])), 0, 0, 1}
-        case .R16Float:  return {halfToFloat(readU16(texel)), 0, 0, 1}
-        case .R16Unorm:  return {cast(f32, readU16(texel)) / 65535, 0, 0, 1}
-        case .Rg32Float: return {readF32(texel), readF32(texel + 4), 0, 1}
-        case .R32Uint:   return {cast(f32, Math.readLittleEndian!{u32}(texel)), 0, 0, 1}
-        case .Rg32Uint:  return {cast(f32, Math.readLittleEndian!{u32}(texel)), cast(f32, Math.readLittleEndian!{u32}(texel + 4)), 0, 1}
-
-        case .Rg11B10Float: let word = Math.readLittleEndian!{u32}(texel)
-            return {
-                decodeSmallFloat(word & 0x7FF, 6),
-                decodeSmallFloat((word >> 11) & 0x7FF, 6),
-                decodeSmallFloat(word >> 22, 5),
-                1}
-
-        case .Rgb10A2: let word = Math.readLittleEndian!{u32}(texel)
-            return {
-                cast(f32, word & 0x3FF) / 1023,
-                cast(f32, (word >> 10) & 0x3FF) / 1023,
-                cast(f32, (word >> 20) & 0x3FF) / 1023,
-                cast(f32, word >> 30) / 3}
-
-        default: return {0, 0, 0, 0}
-        }
+        return me.decodeTexel(texel[until me.bytesPerTexel()])
     }
 
     // Writes one texel of a format stored texel by texel from four floats.
@@ -202,81 +150,7 @@ impl Format
     // A compressed format ignores the write.
     mtd encode(texel: [*] u8, value: Math.Vector4)
     {
-        switch me
-        {
-        case .Rgba8:
-            texel[0] = cast #wrap (u8, toUnorm(value.x, 255))
-            texel[1] = cast #wrap (u8, toUnorm(value.y, 255))
-            texel[2] = cast #wrap (u8, toUnorm(value.z, 255))
-            texel[3] = cast #wrap (u8, toUnorm(value.w, 255))
-
-        case .Bgra8:
-            texel[0] = cast #wrap (u8, toUnorm(value.z, 255))
-            texel[1] = cast #wrap (u8, toUnorm(value.y, 255))
-            texel[2] = cast #wrap (u8, toUnorm(value.x, 255))
-            texel[3] = cast #wrap (u8, toUnorm(value.w, 255))
-
-        case .Rgba8Srgb:
-            texel[0] = cast #wrap (u8, linearToSrgb(value.x))
-            texel[1] = cast #wrap (u8, linearToSrgb(value.y))
-            texel[2] = cast #wrap (u8, linearToSrgb(value.z))
-            texel[3] = cast #wrap (u8, toUnorm(value.w, 255))
-
-        case .Rgba16Float:
-            writeU16(texel, floatToHalf(value.x))
-            writeU16(texel + 2, floatToHalf(value.y))
-            writeU16(texel + 4, floatToHalf(value.z))
-            writeU16(texel + 6, floatToHalf(value.w))
-
-        case .Rgba32Float:
-            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
-            Math.writeLittleEndian!{u32}(texel + 4, cast #bit (u32, value.y))
-            Math.writeLittleEndian!{u32}(texel + 8, cast #bit (u32, value.z))
-            Math.writeLittleEndian!{u32}(texel + 12, cast #bit (u32, value.w))
-
-        case .Rg16Float:
-            writeU16(texel, floatToHalf(value.x))
-            writeU16(texel + 2, floatToHalf(value.y))
-
-        case .Depth32Float, .R32Float:
-            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
-
-        case .R8:
-            texel[0] = cast #wrap (u8, toUnorm(value.x, 255))
-
-        case .R16Float:
-            writeU16(texel, floatToHalf(value.x))
-
-        case .R16Unorm:
-            writeU16(texel, cast(u16, toUnorm(value.x, 65535)))
-
-        case .Rg32Float:
-            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
-            Math.writeLittleEndian!{u32}(texel + 4, cast #bit (u32, value.y))
-
-        case .R32Uint:
-            Math.writeLittleEndian!{u32}(texel, toUint(value.x))
-
-        case .Rg32Uint:
-            Math.writeLittleEndian!{u32}(texel, toUint(value.x))
-            Math.writeLittleEndian!{u32}(texel + 4, toUint(value.y))
-
-        case .Rg11B10Float:
-            let red   = encodePackedChannel(value.x, 6)
-            let green = encodePackedChannel(value.y, 6)
-            let blue  = encodePackedChannel(value.z, 5)
-            Math.writeLittleEndian!{u32}(texel, red | (green << 11) | (blue << 22))
-
-        case .Rgb10A2:
-            let red   = toUnorm(value.x, 1023)
-            let green = toUnorm(value.y, 1023)
-            let blue  = toUnorm(value.z, 1023)
-            let alpha = toUnorm(value.w, 3)
-            Math.writeLittleEndian!{u32}(texel, red | (green << 10) | (blue << 20) | (alpha << 30))
-
-        default:
-            break
-        }
+        me.encodeTexel(texel[until me.bytesPerTexel()], value)
     }
 
     // Reads one texel as four unsigned integers.
@@ -285,22 +159,7 @@ impl Format
     // other format returns the bit patterns of the floats [[Gpu.SoftGpu.Image.Format.decode]] reads.
     mtd decodeUint(texel: [*] const u8)->[4] u32
     {
-        switch me
-        {
-        case .R32Uint:
-            return [Math.readLittleEndian!{u32}(texel), 0, 0, 1]
-
-        case .Rg32Uint:
-            return [Math.readLittleEndian!{u32}(texel), Math.readLittleEndian!{u32}(texel + 4), 0, 1]
-
-        default:
-            let value = me.decode(texel)
-            return [
-                cast #bit (u32, value.x),
-                cast #bit (u32, value.y),
-                cast #bit (u32, value.z),
-                cast #bit (u32, value.w)]
-        }
+        return me.decodeTexelUint(texel[until me.bytesPerTexel()])
     }
 
     // Writes one texel from four unsigned integers.
@@ -309,20 +168,6 @@ impl Format
     // patterns and stores them as [[Gpu.SoftGpu.Image.Format.encode]] does.
     mtd encodeUint(texel: [*] u8, value: [4] u32)
     {
-        switch me
-        {
-        case .R32Uint: Math.writeLittleEndian!{u32}(texel, value[0])
-
-        case .Rg32Uint: Math.writeLittleEndian!{u32}(texel, value[0])
-            Math.writeLittleEndian!{u32}(texel + 4, value[1])
-
-        default: let components: Math.Vector4 = {
-            cast #bit (f32, value[0]),
-            cast #bit (f32, value[1]),
-            cast #bit (f32, value[2]),
-            cast #bit (f32, value[3])}
-
-            me.encode(texel, components)
-        }
+        me.encodeTexelUint(texel[until me.bytesPerTexel()], value)
     }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -28,6 +29,7 @@ private struct MarkSlot
 impl MarkTable
 {
     mtd clear()
+        where ends .slots
     {
         .count = 0
         if .stamp == Swag.U32.Max

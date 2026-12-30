@@ -89,10 +89,10 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  rows[3].value.text == strings.ui_QualityHigh)
     Swag.require(rows[4].kind == .Action and
                  rows[4].label.text == strings.ui_RendererOptions and
-                 rows[5].closesSheet)
+                 rows[4].closesSheet)
     Swag.require(rows[5].kind == .Action and
                  rows[5].label.text == strings.cmd_ResetModelOptions and
-                 rows[6].closesSheet)
+                 rows[5].closesSheet)
 
     var inspect: OptionSheet.Page
     rows[1].buildLink(ref inspect)
@@ -136,7 +136,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  lightRows[8].label.text == strings.ui_Exposure)
 
     var quality: OptionSheet.Page
-    rows[4].buildLink(ref quality)
+    rows[3].buildLink(ref quality)
     let qualityRows = quality.rows.toSlice()
     Swag.require(quality.isChoiceList() and qualityRows.count == 4)
     Swag.require(qualityRows[2].label.text == strings.ui_QualityHigh and qualityRows[2].checked)

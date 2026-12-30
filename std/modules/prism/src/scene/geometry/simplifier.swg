@@ -22,7 +22,8 @@ using Core, Core.Math
 // position held by more than two vertices, where seams meet, never moves. A collapse is refused when
 // it would turn a triangle over or join two parts of the surface that only meet at the collapsed
 // edge, so a closed, consistently oriented surface stays closed and oriented, and its topology does
-// not change.
+// not change. A cook that needs fewer triangles than that allows relaxes these rules
+// ([[MeshSimplifier.relax]]).
 //
 // Collapses only move a vertex onto one of its neighbours: the result keeps the vertices of the
 // source, and its indices name them. The work is deterministic: the same mesh gives the same
@@ -36,6 +37,8 @@ struct MeshSimplifier
     canonical: Array!{u32}      // First vertex of each vertex's position, in position order.
     wedges:    Array!{u32}      // The other vertex of a position two vertices hold, `NoWedge` otherwise.
     locked:    Array!{bool}     // Whether each canonical vertex may not move.
+    pinned:    Array!{bool}     // Those the caller locked, which stay locked once relaxed; empty for none.
+    relaxed:   bool             // Whether borders move and pieces of the surface can vanish ([[relax]]).
     quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
     largest:   f64              // Largest error of a collapse made, squared.
 
@@ -204,7 +207,15 @@ impl MeshSimplifier
 internal impl MeshSimplifier
 {
     // Part of the cache key for cooks that use this simplifier.
-    const CookVersion = 3_u32
+    const CookVersion = 4_u32
+
+    // Weight of the plane that holds a border in place against that of a face, per squared length.
+    const BorderWeight = 10.0_f64
+
+    // Most triangles a piece of the surface has on average, and fewest pieces, for the surface to
+    // count as an aggregate of small pieces ([[isAggregate]]).
+    const PieceTriangles = 128_u64
+    const MinPieces      = 8_u64
 
     // Cookers can use the canonical positions to decide whether to weld
     // identical attributes before supplying the triangles.
@@ -231,6 +242,77 @@ internal impl MeshSimplifier
 
         result.initTriangles(indices, locked)
         return result
+    }
+
+    // Reports whether the current triangles are many small separate pieces, as leaves and grass are.
+    // A surface of few pieces, as a tile of terrain, has to keep its border: a neighbour may meet it.
+    mtd const isAggregate()->bool
+    {
+        var parents: Array!{u32}
+        parents.resize(.positions.count)
+        for ref parent, vertex in parents
+        {
+            deref parent = cast(u32, vertex)
+        }
+
+        // Each triangle joins at most two pairs of the pieces its corners belong to.
+        var used:   Array!{bool}
+        var pieces: u64
+        used.resize(.positions.count)
+        for triangle in .indices.count / 3
+        {
+            var root = MeshSimplifier.NoWedge
+            for corner in 3_u64
+            {
+                var at = .canonical.isEmpty() ? .indices[triangle * 3 + corner] : .canonical[.indices[triangle * 3 + corner]]
+                if not used[at]
+                {
+                    used[at] = true
+                    pieces += 1
+                }
+
+                while parents[at] != at
+                {
+                    parents[at] = parents[parents[at]]
+                    at          = parents[at]
+                }
+
+                if root == MeshSimplifier.NoWedge
+                {
+                    root = at
+                }
+                else if at != root
+                {
+                    parents[at] = root
+                    pieces      -= 1
+                }
+            }
+        }
+
+        return pieces >= MinPieces and .indices.count / 3 <= pieces * PieceTriangles
+    }
+
+    // Lets the next reductions move borders and seams and join or drop pieces of the surface, for
+    // what [[Prism.MeshSimplifier.reduce]] cannot reduce further: leaves and grass are many small
+    // pieces that are all border. A plane through each border, square to its triangle, makes such a
+    // move cost the distance it moves the border: a piece vanishes only once its size is within the
+    // error. The positions the caller locked never move.
+    mtd relax()
+    {
+        if .relaxed
+        {
+            return
+        }
+
+        .relaxed = true
+        if .sharedPositions
+        {
+            .releaseBorders!{true}()
+        }
+        else
+        {
+            .releaseBorders!{false}()
+        }
     }
 
     // Also locks every position marked by the caller, including its attribute wedges.
@@ -291,6 +373,12 @@ private impl MeshSimplifier
         .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
+            if .pinned.isEmpty()
+            {
+                .pinned.resize(positions.count)
+            }
+
+            .pinned[.canonical[vertex]] = true
             .locked[.canonical[vertex]] = true
         }
 
@@ -647,6 +735,144 @@ private impl MeshSimplifier
         }
     }
 
+    // Unlocks what the caller did not lock, and holds the borders of the current triangles with
+    // planes instead.
+    mtd releaseBorders!{Shared: bool}()
+    {
+        for ref fixed, vertex in .locked
+        {
+            deref fixed = not .pinned.isEmpty() and .pinned[vertex]
+        }
+
+        var edges: Array!{u64}
+        edges.reserve(.indices.count)
+        for triangle in .indices.count / 3
+        {
+            for corner in 3_u64
+            {
+                let a = .representative!{Shared}(.indices[triangle * 3 + corner])
+                let b = .representative!{Shared}(.indices[triangle * 3 + (corner + 1) % 3])
+                edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
+            }
+        }
+
+        var sorted: Array!{u64}
+        sorted.add(edges.toSlice())
+        Slice.sort(sorted.toSlice())
+        for edge, at in edges
+        {
+            let first = firstPositionKey(sorted.toSlice(), edge)
+            if first + 1 < sorted.count and sorted[first + 1] == edge
+            {
+                continue
+            }
+
+            let triangle = at / 3
+            let a        = cast(u32, edge >> 32)
+            let b        = cast(u32, edge & 0xFFFF_FFFF)
+            let p        = .positions[.indices[triangle * 3]]
+            let normal   = (.positions[.indices[triangle * 3 + 1]] - p).cross(.positions[.indices[triangle * 3 + 2]] - p)
+            let along    = .positions[b] - .positions[a]
+            let size     = normal.length()
+            if size == 0
+            {
+                continue
+            }
+
+            // A triangle of the plane through the border, whose area weighs it.
+            let square  = normal * (cast(f32, 2 * BorderWeight) * along.length() / size)
+            let quadric = SimplifyQuadric.of(.positions[a], .positions[b], .positions[a] + square, .quadricOrigin)
+            .quadrics[a].add(quadric)
+            .quadrics[b].add(quadric)
+        }
+    }
+
+    // Lists the neighbours of `from` in `ringA`, and returns how many triangles its collapse onto
+    // `onto` removes.
+    mtd sharedTriangles!{Shared: bool}(from, onto: u32)->u32
+    {
+        .ringA.clear()
+        var shared = 0_u32
+        for triangle in .around(from)
+        {
+            for corner in 3
+            {
+                let vertex = .representative!{Shared}(.indices[triangle * 3 + corner])
+                shared += vertex == onto ? 1 : 0
+                if vertex != from and not .ringB[vertex]
+                {
+                    .ringB[vertex] = 1
+                    .ringA.add(vertex)
+                }
+            }
+        }
+
+        for vertex in .ringA
+        {
+            .ringB[vertex] = 0
+        }
+
+        return shared
+    }
+
+    // Moves every vertex at the position `from` onto the one its own triangles hold at the position
+    // `onto`, so that each keeps the attributes of its side. Returns false, and moves nothing, when
+    // one has no such vertex: it would take the attributes of another side.
+    mtd collapseAll(from, onto: u32)->bool
+    {
+        for triangle in .around(from)
+        {
+            var moved  = NoWedge
+            var target = NoWedge
+            for corner in 3
+            {
+                let index = .indices[triangle * 3 + corner]
+                if .canonical[index] == from
+                {
+                    moved = index
+                }
+                else if .canonical[index] == onto
+                {
+                    target = index
+                }
+            }
+
+            if target != NoWedge
+            {
+                .collapse[moved] = target
+            }
+        }
+
+        var complete = true
+        for triangle in .around(from)
+        {
+            for corner in 3
+            {
+                let index = .indices[triangle * 3 + corner]
+                complete = complete and (.canonical[index] != from or .collapse[index] != index)
+            }
+        }
+
+        if complete
+        {
+            return true
+        }
+
+        for triangle in .around(from)
+        {
+            for corner in 3
+            {
+                let index = .indices[triangle * 3 + corner]
+                if .canonical[index] == from
+                {
+                    .collapse[index] = index
+                }
+            }
+        }
+
+        return false
+    }
+
     // Lists the triangles around each canonical vertex.
     mtd buildAdjacency!{Shared: bool}()
     {
@@ -811,7 +1037,7 @@ private impl MeshSimplifier
         }
 
         let other = .wedges[from]
-        if other == NoWedge
+        if .relaxed or other == NoWedge
         {
             return true
         }
@@ -1175,10 +1401,22 @@ private impl MeshSimplifier
             let from      = cast(u32, candidate >> 32)
             let vertex    = cast(u32, candidate & 0xFFFF_FFFF)
             let onto      = .representative!{Shared}(vertex)
-            if .touched[from] or
-               .touched[onto] or
-               not .keepsTopology!{Shared}(from, onto) or
-               .flips!{Shared}(from, onto)
+            if .touched[from] or .touched[onto]
+            {
+                continue
+            }
+
+            var lost = 2_u64
+            if .relaxed
+            {
+                lost = .sharedTriangles!{Shared}(from, onto)
+            }
+            else if not .keepsTopology!{Shared}(from, onto)
+            {
+                continue
+            }
+
+            if .flips!{Shared}(from, onto)
             {
                 continue
             }
@@ -1187,7 +1425,14 @@ private impl MeshSimplifier
             // the position stay as they are for the rest of the pass, so that each check above
             // sees the triangles the collapses produce.
             let other = Shared ? .wedges[from] : NoWedge
-            if other == NoWedge
+            if Shared and .relaxed
+            {
+                if not .collapseAll(from, onto)
+                {
+                    continue
+                }
+            }
+            else if other == NoWedge
             {
                 .collapse[from] = vertex
             }
@@ -1206,7 +1451,7 @@ private impl MeshSimplifier
             .largest = Math.max(.largest, .quadrics[from].error(.positions[vertex], .quadricOrigin))
             .quadrics[onto].add(.quadrics[from])
             collapsed = true
-            removed   += 2
+            removed   += lost
             if removed >= removable
             {
                 break
@@ -1228,7 +1473,10 @@ private impl MeshSimplifier
 
         #static if Shared
         {
-            .buildSeams()
+            if not .relaxed
+            {
+                .buildSeams()
+            }
         }
 
         .buildCandidates!{Shared}()

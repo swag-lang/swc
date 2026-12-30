@@ -313,7 +313,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 - Evidence: Seven sources are not strict: `audio.swg`, `voice.swg`, `voice.decode.swg` and the drivers
   `driver.swg`, `faudio.linux.swg`, `nosound.swg` and `xaudio2.swg`. Every task writes the global `g_Driver`, `Bus`
   and `Voice` keep views of each other, the drivers cast handles without a type, and `ICodec` and `IPacketCodec`
-  have no release method. The remaining 24 test files lack the file attribute. The open test work includes views
+  have no release method. The remaining 22 test files lack the file attribute. The open test work includes views
   without a proven count (`Swag.makeSlice`), byte operations on addresses and views ended by helpers without
   clauses. The Windows test bodies still need native validation as described in design.safety.033.
 - Evidence: `Voice.readBuffer` reaches codec storage again after decode has ended the receiver view.

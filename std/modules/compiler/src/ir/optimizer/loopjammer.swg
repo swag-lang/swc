@@ -35,6 +35,11 @@ struct LoopJammer
         limit:    u64
         turns:    u64
         firstEnd: u32              // First instruction of `inner` that writes a variable that all turns share
+        packed:   bool
+        carries:  Array!{u32}
+        initial:  Array!{u32}
+        vectorOf: Array!{u32}
+        seen:     Array!{bool}
         triangle: u32              // Shift that computes a triangular number, or NoValue
         store:    u32              // The only store of `inner`, or `NoValue`
         isIn:     Array!{bool}     // The value is written in the blocks
@@ -113,6 +118,7 @@ impl LoopJammer
                 continue
             }
 
+            .packed   = .check != NoValue and .packEarlyFloats(function)
             .triangle = .findTriangle(function, graph, indices)
             .rebuild(function)
             return true
@@ -728,6 +734,98 @@ private impl LoopJammer
         return true
     }
 
+    // Floating point state can stay packed while all four turns continue.
+    // The integer limit is synchronized, and the tail only needs integers.
+    mtd packEarlyFloats(function: *IrFunction)->bool
+    {
+        if function.isStrictFloat
+        {
+            return false
+        }
+
+        let inner = function.blocks[.inner]
+        let check = function.blocks[.check]
+        let stop  = function.code[check.first + check.count - 2]
+        if stop.type != .F64 or inner.count + check.count < 9
+        {
+            return false
+        }
+
+        .carries.clear()
+        .initial.clear()
+        reset(ref .seen, function.values.count, false)
+        reset(ref .vectorOf, function.values.count, NoValue)
+        for block in [.inner, .check]
+        {
+            let item = function.blocks[block]
+            let end  = item.first + item.count - (block == .inner ? 3_u32 : 2_u32)
+            for at in item.first until end
+            {
+                let inst = ref function.code[at]
+                if inst.op == .Nop
+                {
+                    continue
+                }
+
+                if inst.type != .F64
+                {
+                    return false
+                }
+
+                switch inst.op
+                {
+                case .Const, .Copy, .AddF, .SubF, .MulF, .NegF, .MulAddF: break
+                default: return false
+                }
+
+                visitReads(function, inst)
+                {
+                    let v = deref operand
+                    if function.values[v] != .F64
+                    {
+                        return false
+                    }
+
+                    if not .seen[v]
+                    {
+                        .initial.add(v)
+                        .seen[v] = true
+                    }
+                }
+
+                .seen[inst.dst] = true
+            }
+        }
+
+        for v in [stop.a, stop.b] where not .seen[v]
+        {
+            .initial.add(v)
+            .seen[v] = true
+        }
+
+        for v in .initial where .isIn[v]
+        {
+            // A scalar continuation starts after the vector comparison.
+            // Every value it reads before writing keeps the current lane.
+            .carries.add(v)
+        }
+
+        let tail = function.blocks[.tail]
+        for at in tail.first until tail.first + tail.count
+        {
+            visitReads(function, ref function.code[at])
+            {
+                let v = deref operand
+                if function.values[v] == .F64 and .isIn[v]
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
     // Finds the values that are the same in every turn of the loop around, and checks that no turn reads what
     // another one computed.
     mtd classValues(function: *IrFunction, indices: *IndexSimplifier)->bool
@@ -1338,7 +1436,7 @@ private impl LoopJammer
     mtd rebuild(function: *IrFunction)
     {
         // With two exits each turn gets a branch and both blocks to resume on its own.
-        let added = .width != NoValue ? 5_u32 : .check == NoValue ? 3_u32 : 4 + 3 * Copies
+        let added = .width != NoValue ? 5_u32 : .check == NoValue ? 3_u32 : (.packed ? 6_u32 : 4_u32) + 3 * Copies
         let old   = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: added}
 
         let isAll = .width == NoValue and .turns % Copies == 0
@@ -1393,11 +1491,20 @@ private impl LoopJammer
         }
 
         .copyTurns(function, .head, NoValue)
+        if .packed
+        {
+            .writeInitialVectors(function)
+        }
+
         .code.add(IrInst{op: .Jump, dst: NoValue, a: head + 1, position: .position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
 
         // The loop inside.
-        if .check != NoValue
+        if .packed
+        {
+            .writePackedUntilExit(function, head + 1, place + old.added - 1)
+        }
+        else if .check != NoValue
         {
             .writeUntilExit(function, head + 1, place + old.added - 1)
         }
@@ -1445,6 +1552,147 @@ private impl LoopJammer
             let remains = function.addValue(.I8)
             .code.add(IrInst{op: .LtU, type: type, dst: remains, a: .counter, b: bound, position: .position})
             .branch(first, remains, place + old.added, old.targetOf(.tail, .exit))
+        }
+    }
+
+    mtd writeInitialVectors(function: *IrFunction)
+    {
+        for v in .initial
+        {
+            let first = .nameOf(function, v, 0)
+            var vector = function.compute(ref .code, packedInst(packedDetail(.Splat, .F64, true), first, first, .position))
+            if .isIn[v]
+            {
+                for lane in 1 until Copies
+                {
+                    let scalar = .nameOf(function, v, lane)
+                    vector = function.compute(ref .code, packedInst(packedDetail(.Insert, .F64, true, cast(u8, lane)), vector, scalar, .position))
+                }
+            }
+
+            .vectorOf[v] = vector
+        }
+    }
+
+    mtd writeFloatPart(function: *IrFunction, block, end: u32)
+    {
+        let home = function.blocks[block]
+        for at in home.first until home.first + home.count - end
+        {
+            let inst = function.code[at]
+            if inst.op == .Nop
+            {
+                continue
+            }
+
+            var next: IrInst
+            switch inst.op
+            {
+            case .Const:
+                let value = .constant(function, .F64, inst.imm)
+                next = packedInst(packedDetail(.Splat, .F64, true), value, value, inst.position)
+
+            case .Copy:
+                next = {op: .Copy, type: .V256, a: .vectorOf[inst.a], position: inst.position}
+
+            case .MulAddF:
+                next = packedInst(packedDetail(.MulAdd, .F64, true), .vectorOf[inst.b], .vectorOf[inst.imm], inst.position)
+                next.imm = .vectorOf[inst.a]
+
+            case .NegF:
+                let sign = .constant(function, .I64, 1_u64 << 63)
+                let bits = function.compute(ref .code, packedInst(packedDetail(.Splat, .I64, true), sign, sign, inst.position))
+                next = packedInst(packedDetail(.Xor, .I64, true), .vectorOf[inst.a], bits, inst.position)
+
+            default:
+                let op = inst.op == .AddF ? IrVector.Add : inst.op == .SubF ? IrVector.Sub : IrVector.Mul
+                next = packedInst(packedDetail(op, .F64, true, isRounded(ref inst) ? RoundedLanes : 0_u8), .vectorOf[inst.a], .vectorOf[inst.b], inst.position)
+            }
+
+            if .vectorOf[inst.dst] == NoValue
+            {
+                .vectorOf[inst.dst] = function.addValue(.V256)
+            }
+
+            next.dst = .vectorOf[inst.dst]
+            .code.add(next)
+        }
+    }
+
+    mtd writePackedUntilExit(function: *IrFunction, start, done: u32)
+    {
+        let body  = function.blocks[.inner]
+        let end   = body.first + body.count - 1
+        let first = cast(u32, .code.count)
+        .writeFloatPart(function, .inner, 3)
+        .copy(function, end - 2, 0)
+        .copy(function, end - 1, 0)
+        let more = .nameOf(function, function.code[end].dst, 0)
+        .branch(first, more, start + 1, start + 2)
+
+        let next  = cast(u32, .code.count)
+        let check = function.blocks[.check]
+        let cmp   = function.code[check.first + check.count - 2]
+        .writeFloatPart(function, .check, 2)
+        let op    = cmp.op == .LeF ? IrVector.Ge : IrVector.Gt
+        let lanes = function.compute(ref .code, packedInst(packedDetail(op, .F64, true), .vectorOf[cmp.b], .vectorOf[cmp.a], cmp.position))
+        let mask  = function.compute(ref .code, packedInst(packedDetail(.SignMask, .I64, true), lanes, lanes, cmp.position))
+        let full  = .constant(function, .I32, (1_u64 << Copies) - 1)
+        let all   = function.compute(ref .code, IrInst{op: .Eq, type: .I32, a: mask, b: full, position: cmp.position})
+        .branch(next, all, start, start + 3)
+
+        let leave = cast(u32, .code.count)
+        .sharePackedCount(function, function.code[end - 2].dst)
+        .code.add(IrInst{op: .Jump, dst: NoValue, a: done, position: cmp.position})
+        .blocks.add(IrBlock{leave, cast(u32, .code.count) - leave})
+
+        let resume = cast(u32, .code.count)
+        .sharePackedCount(function, function.code[end - 2].dst)
+        for v in .carries
+        {
+            for lane in Copies
+            {
+                let vector = .vectorOf[v]
+                var pick   = packedInst(packedDetail(.Extract, .F64, true, cast(u8, lane)), vector, vector, cmp.position)
+                pick.dst   = .nameOf(function, v, lane)
+                .code.add(pick)
+            }
+        }
+
+        .code.add(IrInst{op: .Jump, dst: NoValue, a: start + 4, position: cmp.position})
+        .blocks.add(IrBlock{resume, cast(u32, .code.count) - resume})
+
+        for lane in Copies
+        {
+            let here = cast(u32, .blocks.count)
+            let begin = cast(u32, .code.count)
+            let bit   = .constant(function, .I32, 1_u64 << lane)
+            let zero  = .constant(function, .I32, 0)
+            let live  = function.compute(ref .code, IrInst{op: .And, type: .I32, a: mask, b: bit, position: cmp.position})
+            let keep  = function.compute(ref .code, IrInst{op: .Ne, type: .I32, a: live, b: zero, position: cmp.position})
+            .branch(begin, keep, here + 1, here + 3)
+            for block in [.inner, .check]
+            {
+                let before = cast(u32, .code.count)
+                let item   = function.blocks[block]
+                for at in item.first until item.first + item.count - 1
+                {
+                    .copy(function, at, lane)
+                }
+
+                let test = .nameOf(function, function.terminatorOf(block).dst, lane)
+                .branch(before, test, block == .inner ? here + 2 : here + 1, here + 3)
+            }
+        }
+    }
+
+    mtd sharePackedCount(function: *IrFunction, value: u32)
+    {
+        let original = .nameOf(function, value, 0)
+        for lane in 1 until Copies
+        {
+            let scalar = .nameOf(function, value, lane)
+            .code.add(IrInst{op: .Copy, dst: scalar, type: function.values[value], a: original, position: .position})
         }
     }
 

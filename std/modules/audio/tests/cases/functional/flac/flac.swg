@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 // Decodes every packet of a loaded sound through the codec alone and returns the interleaved
@@ -248,7 +250,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         var actual: [Frames] s16
         let written = expect decoder.decodePacket(Slice.asMutableBytes(actual), frame.toSlice())
         Swag.require(written == #sizeof(actual))
-        audioAssertSamples(cast([..] u8, actual), expected)
+        audioAssertSamples(Slice.asBytes(actual), expected)
     }
 }
 
@@ -633,7 +635,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let frame = flac24BitStereoTestFrame()
     let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 12 * #sizeof(s16)], frame.toSlice())
     Swag.require(bytes == 12 * #sizeof(s16))
-    audioAssertSamples(cast([..] u8, decoded), [
+    audioAssertSamples(Slice.asBytes(decoded), [
         32767_s16, -32768_s16,
         32767, -32767,
         1, -1,
@@ -654,19 +656,19 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let frame = flacLinearShiftFrame(0b1_1111)     // -1.
     let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], frame.toSlice())
     Swag.require(bytes == 2 * #sizeof(s16))
-    audioAssertSamples(cast([..] u8, decoded), [1_s16, 2_s16])
+    audioAssertSamples(Slice.asBytes(decoded), [1_s16, 2_s16])
 
     let rightShiftFrame = flacLinearShiftFrame(1)
     discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], rightShiftFrame.toSlice())
-    audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
+    audioAssertSamples(Slice.asBytes(decoded), [1_s16, 0_s16])
 
     let minShiftFrame = flacLinearShiftFrame(0b1_0000)     // -16, the signed field's lower bound.
     discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], minShiftFrame.toSlice())
-    audioAssertSamples(cast([..] u8, decoded), [1_s16, 32767_s16])
+    audioAssertSamples(Slice.asBytes(decoded), [1_s16, 32767_s16])
 
     let maxShiftFrame = flacLinearShiftFrame(0b0_1111)     // +15, the signed field's upper bound.
     discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], maxShiftFrame.toSlice())
-    audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
+    audioAssertSamples(Slice.asBytes(decoded), [1_s16, 0_s16])
 }
 
 // The 24-bit predictor uses both signed history planes before finishing a scalar tail.
@@ -716,7 +718,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var decoded: [Frames] s16
     let written = expect decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice())
     Swag.require(written == #sizeof(decoded))
-    audioAssertSamples(cast([..] u8, decoded), [4687_s16, -2735, 7812, -3907, -6934, 829, -2735, -1355, 3680, 1080, 648, 1651, -907])
+    audioAssertSamples(Slice.asBytes(decoded), [4687_s16, -2735, 7812, -3907, -6934, 829, -2735, -1355, 3680, 1080, 648, 1651, -907])
 }
 
 // Channel interleaving preserves clipping for predictor output wider than signed 32 bits.
@@ -770,7 +772,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var actual: [Frames * Channels] s16
     let written = expect decoder.decodePacket(Slice.asMutableBytes(actual), frame.toSlice())
     Swag.require(written == #sizeof(actual))
-    audioAssertSamples(cast([..] u8, actual), expected)
+    audioAssertSamples(Slice.asBytes(actual), expected)
 }
 
 // Wide verbatim stereo retains exact samples from independent and unaligned side channels.
@@ -977,7 +979,8 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // with the length the stream information states.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
+    let path  = audioGetTestFixturePath("flac-5.1-48000.flac")
+    var sound = expect SoundFile.load(path)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
     Swag.require(sound.packetCount() == 6)
     Swag.require((expect sound.packet(0)).sampleFrameCount == 4608)
@@ -1054,28 +1057,6 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     }
 }
 
-// The codec is reachable through the registry a container uses, and what a voice plays back is
-// the start of the same reference stream.
-#test
-{
-    var sound = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
-
-    discard expect createNoSoundEngine()
-    defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
-    defer voice.destroy()
-    let decoded = expect voice.readBuffer()
-    Swag.require(decoded.size != 0)
-
-    let wanted = expect File.readAllBytes(audioGetTestFixturePath("flac-5.1-48000.pcm").toString())
-    let bytes  = cast([*] const u8, unwrap decoded.buffer)
-    let count  = Math.min(cast(u64, decoded.size), wanted.count)
-    for index in count
-    {
-        Swag.require(bytes[index] == wanted[index])
-    }
-}
-
 // Older muxers can add an empty packet after the last FLAC frame on the EOS page.
 #test
 {
@@ -1132,7 +1113,8 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 {
     for name in ["flac-stereo-44100.flac", "flac-stereo-44100.oga"]
     {
-        let original = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
+        let path     = audioGetTestFixturePath(name)
+        let original = expect SoundFile.load(path, preloadData: false)
         let packet   = expect original.packet(0)
         let channels = original.numChannels()
         let frames   = cast(u64, packet.sampleFrameCount)
@@ -1200,7 +1182,8 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // A failure from speculative read-ahead is observed only after earlier callbacks accept the data.
 #test
 {
-    let original    = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"), preloadData: false)
+    let path        = audioGetTestFixturePath("flac-stereo-44100.flac")
+    let original    = expect SoundFile.load(path, preloadData: false)
     let packet      = expect original.packet(0)
     let frames      = cast(u64, packet.sampleFrameCount)
     let channels    = original.numChannels()

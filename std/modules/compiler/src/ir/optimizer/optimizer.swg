@@ -370,6 +370,13 @@ internal impl Optimizer
             discard .forwardSlots(module, function)
         }
 
+        if level == .Full and .guards.foldByteShifts(function, ref .graph, module.data.toSlice(), .plan.places.toSlice())
+        {
+            changed = true
+            .graph.forgetValues()
+            discard .cfg.run(function)
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -1059,6 +1066,14 @@ internal impl Optimizer
 
         .jamLoops(module, function)
         if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        var prefix: MinPrefix
+        if not .mover.isForDevice and prefix.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()
             discard .cfg.run(function)

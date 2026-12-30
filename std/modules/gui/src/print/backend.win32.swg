@@ -75,9 +75,13 @@ private func interactiveQueues()->HashSet!{String}
     }
 
     let entries = assume cast([*] PRINTER_INFO_5W, storage.buffer)
-    for i in count where needsDriverDialog(entries[i])
+    for i in count
     {
-        discard result.add(printerName(entries[i].pPrinterName))
+        let entry = ref entries[i]
+        if entry.Attributes & PRINTER_ATTRIBUTE_FAX or needsPortDialog(printerName(entry.pPortName))
+        {
+            discard result.add(printerName(entry.pPrinterName))
+        }
     }
 
     return result
@@ -122,18 +126,19 @@ private func isUnattendedQueue(printer: HANDLE)->bool
     }
 
     let info = assume cast(*const PRINTER_INFO_5W, storage.buffer)
-    return not needsDriverDialog(deref info) and not printerName(info.pPortName).isEmpty()
-}
-
-private func needsDriverDialog(info: PRINTER_INFO_5W)->bool
-{
     if info.Attributes & PRINTER_ATTRIBUTE_FAX
     {
-        return true
+        return false
     }
 
-    // These ports ask the spooler to open a Windows file picker from StartDoc.
     var ports = printerName(info.pPortName)
+    return not ports.isEmpty() and not needsPortDialog(#move ports)
+}
+
+// These ports ask the spooler to open a Windows file picker from StartDoc.
+private func needsPortDialog(owned: #move String)->bool
+{
+    var ports = #move owned
     ports.makeUpper()
     for port in Tokenize.split(ports, ','_u8)
     {

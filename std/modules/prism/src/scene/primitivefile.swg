@@ -191,6 +191,40 @@ impl PrimitiveFile
 
         return try .recipe.decode(ranges)
     }
+
+    // Decodes a temporary clustered surface from the single range of a primitive whose
+    // importer implements [[Prism.IPrimitivePreviewDecoder]]. Each axis of its box is
+    // divided into `side` cells. The total cell count must fit in a 16-bit index.
+    // Fails on unsupported input, invalid geometry or a layout different from the source.
+    mtd const decodePreview(source: [..] const u8, side: u32)->Primitive fail
+    {
+        if .decoder.isEmpty() or .ranges.count != 1 or source.count != .ranges[0].size or
+           side < 2 or side > Swag.U16.Max or cast(u64, side) * side * side > Swag.U16.Max
+        {
+            fail Errors.BadParameterError{"invalid external mesh preview request"}
+        }
+
+        let decoder = Swag.makeInterface(null, unwrap .decoder.selection.type, IPrimitivePreviewDecoder)
+        if not decoder
+        {
+            fail Errors.UnsupportedFormatError{"the primitive decoder has no reduced decode"}
+        }
+
+        var result = try decoder.decodePrimitivePreview(source, .decoder.parameters.toSlice(), .bounds, side)
+        let cells = cast(u64, side) * side * side
+        if result.positions.count > cells or result.indices.count > 12 * cells
+        {
+            fail Errors.InvalidFormatError{"invalid mesh preview size"}
+        }
+
+        try .validateExternal(ref result)
+        if .generatesTangents()
+        {
+            discard result.makeTangents(.recipe.tangentSet, 1)
+        }
+
+        return #move result
+    }
 }
 
 internal impl PrimitiveFile
@@ -203,7 +237,13 @@ internal impl PrimitiveFile
     mtd const decodeExternal(ranges: [..] const ([..] const u8))->Primitive fail
     {
         var result = try .decoder.decode(ranges)
-        let count  = result.positions.count
+        try .validateExternal(ref result)
+        return #move result
+    }
+
+    private mtd const validateExternal(result: *const Primitive) fail
+    {
+        let count = result.positions.count
         if not count or
            count > Swag.U32.Max or
            result.indices.isEmpty() or
@@ -225,8 +265,6 @@ internal impl PrimitiveFile
         {
             fail Errors.InvalidFormatError{"an external decoder delivered an index beyond its vertices"}
         }
-
-        return #move result
     }
 
     // Reports whether decode can split vertices while making tangents.

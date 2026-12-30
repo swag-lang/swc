@@ -13,6 +13,8 @@ using Core, Core.Math
     vertices[3].position = {-0.75, -1, 0}
     let indices: [12] u32 = [3, 1, 2, 1, 2, 0, 3, 0, 2, 2, 1, 0]
     let proxy = DistantMesh.build(GeometryView{vertices: vertices, indices: indices}, {})
+    let finer = DistantMesh.build(GeometryView{vertices: vertices, indices: indices}, {}, 10)
+    Swag.require(finer.error == 0 and finer.indices.count == indices.count)
     let expected: [6] u32 = [0, 1, 2, 2, 1, 0]
     Swag.require(proxy.error == 0.25 and proxy.indices.count == expected.count)
     for index, i in proxy.indices

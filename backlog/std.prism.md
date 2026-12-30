@@ -1650,6 +1650,17 @@ window samples the scene texture directly. Headless callers can request CPU read
     At 45 s and later the median frame took 74 and 89 ms respectively. The second
     still lacked 44 meshes, with 34 million triangles in the G-buffer. Neither
     opening qualifies as a complete first frame.
+  - External single-range decoders can now supply a temporary mesh when the normal
+    cook does not fit. Unreal welds corners inside each material slot and Prism
+    produces a sequence of increasingly coarse cuts delivered in reverse order.
+    One provisional level alone reached 321 million G-buffer triangles late in
+    the trial. Two levels left a large jump on cliffs. With intermediate cuts
+    and workspace accounting, the 45-65 s median was 30 million, 22 ms in the
+    G-buffer and 104 ms per frame with 19 of 720 meshes missing. All 459 visible
+    images had pixels. Peak sampled scene transition was 1.84 s. The preview
+    still reads the description arrays, can smear attributes at seams and only
+    retries full geometry on reactivation. Replace with adaptive range reads,
+    preserve seams and allow live recovery before closing this item.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

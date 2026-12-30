@@ -16,6 +16,16 @@ interface IPrimitiveDecoder
     mtd decodePrimitive(ranges: [..] const ([..] const u8), parameters: [..] const u8)->Primitive fail
 }
 
+// Optional reduced decode for a static primitive stored in a single file range.
+// The decoder must be stateless like [[Prism.IPrimitiveDecoder]]. The preview is never cached.
+interface IPrimitivePreviewDecoder
+{
+    // Builds a coarse primitive with the original vertex layout. Keep at most one vertex
+    // per cell of the bounding box divided into `side` cells per axis and at most four
+    // triangles per cell overall. Fail on malformed data or if no surface survives.
+    mtd decodePrimitivePreview(source, parameters: [..] const u8, bounds: Bounds, side: u32)->Primitive fail
+}
+
 // The vertex streams a decoder delivers. A renderer selects its shaders from them before it
 // reads the geometry.
 struct PrimitiveLayout

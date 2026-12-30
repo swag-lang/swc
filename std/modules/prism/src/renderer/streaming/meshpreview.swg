@@ -6,11 +6,28 @@ private const PreviewGrid = 32_u32
 private const PreviewCells = PreviewGrid * PreviewGrid * PreviewGrid
 private const PreviewFaces = 128 * 1024_u64
 
-// A bounded, unpublished first mesh for plain static glTF triangles. The full
-// mesh's source-to-cell map is two bytes per vertex. Accessor windows are small
-// and reused, and an occupied cell keeps only one source vertex.
+// A temporary first mesh for external decoders or plain static glTF triangles.
+// An occupied cell keeps only one source vertex. No preview enters the cache.
 func meshPreviewBytes(file: *const PrimitiveFile)->u64
 {
+    if not file.decoder.isEmpty()
+    {
+        if file.ranges.count != 1 or file.bounds.isEmpty() or
+           not Swag.makeInterface(null, unwrap file.decoder.selection.type, IPrimitivePreviewDecoder)
+        {
+            return 0
+        }
+
+        let side = cast(u64, previewSide(file))
+        // Charge the mapped input, decoder workspace, the worst case vertex and face
+        // streams, their hash tables and both copies of the geometric level series.
+        let input = Cook.addWorkingBytes(file.decoder.workingBytes, file.ranges[0].size, 1)
+        let stride = #sizeof(Vertex) + (4 + 2 * file.hlodSets) * #sizeof(f32)
+        let indices = 12 * #sizeof(u32)
+        let vertices = file.generatesTangents() ? 12_u64 : 1_u64
+        return Cook.addWorkingBytes(input, side * side * side, 512 + 6 * (vertices * stride + indices))
+    }
+
     let source = ref file.recipe.primitive
     if file.flagsStreams() or file.bounds.isEmpty() or file.recipe.dracoDecoder.type or
        source.mode != Gltf.TrianglesMode or source.targets.count or source.attributes.joints0 != Gltf.Missing
@@ -152,11 +169,52 @@ func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const Primitive
     var delivery: CookedMesh
     delivery.infos.add({bytes.count, cast(u32, primitive.indices.count), 0})
     delivery.levels.add(#move bytes)
+    if not file.decoder.isEmpty()
+    {
+        // A temporary mesh can itself be instanced thousands of times. Deliver its
+        // distant cut first, with the measured deviation driving normal refinement.
+        var side = previewSide(file)
+        while side > 3 and delivery.levels.count < MeshCook.MaxLevels
+        {
+            side = Math.max(3_u32, side / 2)
+            let proxy = DistantMesh.build(view, head.center, side)
+            let previous = delivery.infos.back()
+            if proxy.indices.count and proxy.indices.count * 2 < previous.indexCount
+            {
+                var coarse: Array!{u8}
+                encodeLevel(ref coarse, head, streams, proxy.indices.toSlice())
+                delivery.infos.add({coarse.count, cast(u32, proxy.indices.count), Math.max(previous.error, proxy.error)})
+                delivery.levels.add(#move coarse)
+            }
+        }
+    }
+
     appendCookedMesh(ref context.output, delivery, false)
+}
+
+// Scale the linear resolution with the fourth root of source complexity. A surface
+// then has roughly square-root complexity. Cell indices fit in a 16-bit face key.
+private func previewSide(file: *const PrimitiveFile)->u32
+{
+    var side = 2_u64
+    while side * side * side * side < file.vertexCount and (side + 1) * (side + 1) * (side + 1) <= Swag.U16.Max
+    {
+        side += 1
+    }
+
+    return cast(u32, side)
 }
 
 private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *const PrimitiveFile)->Primitive fail
 {
+    if not file.decoder.isEmpty()
+    {
+        let range = ref file.ranges[0]
+        var source = try File.MappedFile.open(range.path, share: .Read | .Delete)
+        let region = try source.map(range.offset, range.size)
+        return try file.decodePreview(region.bytes(), previewSide(file))
+    }
+
     let source = ref file.recipe.primitive
     let attributes = ref source.attributes
     var positions: PreviewAccessor

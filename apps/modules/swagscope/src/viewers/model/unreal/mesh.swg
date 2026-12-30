@@ -818,7 +818,8 @@ private impl MeshDescription
     }
 
     // Builds the triangles of `groups`, or all of them when it is empty.
-    mtd const part(groups: [..] const u32)->Prism.Primitive fail
+    // The preview welds corners by spatial cell before allocating the output streams.
+    mtd const part(groups: [..] const u32, side = 0_u32, bounds: Prism.Bounds = {})->Prism.Primitive fail
     {
         const None = Swag.U32.Max
         var result: Prism.Primitive
@@ -826,7 +827,9 @@ private impl MeshDescription
 
         // The vertices already made for each position, as chains: a position has few of them.
         var first, next: Array!{u32}
-        first.resize(.positions.count)
+        let cells = cast(u64, side) * side * side
+        var faces: HashTable!{u64, bool}
+        first.resize(side ? cells : .positions.count)
         for ref link in first
         {
             deref link = None
@@ -861,7 +864,8 @@ private impl MeshDescription
                 }
             }
 
-            for corner in .triangles.toSlice()[triangle * 3 until (triangle + 1) * 3]
+            var corners: [3] u32
+            for corner, lane in .triangles.toSlice()[triangle * 3 until (triangle + 1) * 3]
             {
                 if corner >= .vertices.count or .vertices[corner] >= .positions.count
                 {
@@ -870,8 +874,10 @@ private impl MeshDescription
 
                 // Corners with the same attributes share a vertex.
                 let position = .vertices[corner]
-                var vertex   = first[position]
-                while vertex != None and not .isCorner(ref result, vertex, corner)
+                let point    = prismMeshVector(.positions[position], 0.01)
+                let key      = side ? previewCell(point, bounds, side) : position
+                var vertex   = first[key]
+                while not side and vertex != None and not .isCorner(ref result, vertex, corner)
                 {
                     vertex = next[vertex]
                 }
@@ -879,9 +885,9 @@ private impl MeshDescription
                 if vertex == None
                 {
                     vertex = cast(u32, next.count)
-                    next.add(first[position])
-                    first[position] = vertex
-                    result.positions.add(prismMeshVector(.positions[position], 0.01))
+                    next.add(first[key])
+                    first[key] = vertex
+                    result.positions.add(point)
                     if not .normals.isEmpty()
                     {
                         result.normals.add(prismMeshVector(.normals[corner], 1))
@@ -898,8 +904,41 @@ private impl MeshDescription
                     }
                 }
 
-                result.indices.add(vertex)
+                corners[lane] = vertex
             }
+
+            if side
+            {
+                let a = corners[0]
+                let b = corners[1]
+                let c = corners[2]
+                if a == b or b == c or a == c
+                {
+                    continue
+                }
+
+                // Preserve opposite winding. Collapse cyclic permutations of the same face.
+                let start = a < b and a < c ? 0_u32 : (b < c ? 1_u32 : 2_u32)
+                let face = (cast(u64, corners[start]) << 32) | (cast(u64, corners[(start + 1) % 3]) << 16) | corners[(start + 2) % 3]
+                if faces.tryFind(face)
+                {
+                    continue
+                }
+
+                if faces.count == 4 * cells
+                {
+                    fail UnsupportedFormatError{"Too many distinct faces for the mesh preview."}
+                }
+
+                faces.add(face, true)
+            }
+
+            result.indices.add(corners)
+        }
+
+        if side and result.indices.isEmpty()
+        {
+            fail UnsupportedFormatError{"No triangle survives the mesh preview."}
         }
 
         return #move result
@@ -942,6 +981,25 @@ private impl MeshDescription
     }
 }
 
+private func previewCell(point: Vector3, bounds: Prism.Bounds, side: u32)->u32
+{
+    func axis(value, low, high: f32, count: u32)->u32
+    {
+        if high <= low
+        {
+            return 0
+        }
+
+        let unit = (cast(f64, value) - low) / (cast(f64, high) - low)
+        return cast(u32, Math.clamp(unit * count, 0.0, cast(f64, count - 1)))
+    }
+
+    let x = axis(point.x, bounds.min.x, bounds.max.x, side)
+    let y = axis(point.y, bounds.min.y, bounds.max.y, side)
+    let z = axis(point.z, bounds.min.z, bounds.max.z, side)
+    return (z * side + y) * side + x
+}
+
 private impl MeshSource
 {
     // Change it with the geometry a decode builds.
@@ -964,6 +1022,11 @@ private impl MeshSource
         if .form == .Legacy or .form == .Raw
         {
             working += .payload.rawSize
+        }
+        else
+        {
+            // A read can straddle two compressed block windows.
+            working += 2 * PayloadReader.ReadBytes
         }
 
         // Seams and hard edges split a quarter of the positions of a dense mesh or fewer. The
@@ -988,49 +1051,68 @@ impl Prism.IPrimitiveDecoder for MeshPrimitiveDecoder
 {
     mtd impl decodePrimitive(ranges: [..] const ([..] const u8), parameters: [..] const u8)->Prism.Primitive fail
     {
-        var reader  = Archive{bytes: parameters}
-        let form    = try reader.count(cast(u32, MeshForm.Raw))
-        let storage = try reader.count(cast(u32, PayloadStorage.ZLib))
-        let rawSize = try reader.number!{u64}()
-        var lightmap: LightmapLayoutSettings
-        Memory.copy(ref lightmap, (try reader.read(#sizeof(LightmapLayoutSettings))).buffer, #sizeof(LightmapLayoutSettings))
-        var groups: Array!{u32}
-        let count = try reader.number!{u32}()
-        for _ in count
-        {
-            groups.add(try reader.number!{u32}())
-        }
-
-        if ranges.count != 1
-        {
-            fail InvalidFormatError{"An Unreal mesh is stored in one range."}
-        }
-
-        var description: MeshDescription
-        let kind = cast #bit(MeshForm, cast(u8, form))
-        if kind == .Description or kind == .CountedDescription
-        {
-            description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false)
-        }
-        else
-        {
-            scope
-            {
-                let bytes = try decodePayload(ranges[0], cast #bit(PayloadStorage, cast(u8, storage)), rawSize)
-                description = try readLegacyForm(bytes.toSlice(), kind, lightmap)
-            }
-
-            discard description.prepareLightmapUv(lightmap)
-            try description.summarize()
-        }
-
-        if description.uv.count > Prism.PrimitiveDecoder.MaxTexCoordSets
-        {
-            description.uv.resize(Prism.PrimitiveDecoder.MaxTexCoordSets)
-        }
-
-        return try description.part(groups.toSlice())
+        return try decodeMeshPart(ranges, parameters, {}, 0)
     }
+}
+
+impl Prism.IPrimitivePreviewDecoder for MeshPrimitiveDecoder
+{
+    mtd impl decodePrimitivePreview(source, parameters: [..] const u8, bounds: Prism.Bounds, side: u32)->Prism.Primitive fail
+    {
+        if side < 2 or side > Swag.U16.Max or cast(u64, side) * side * side > Swag.U16.Max or
+           bounds.isEmpty() or not bounds.min.isFinite() or not bounds.max.isFinite()
+        {
+            fail InvalidFormatError{"Invalid mesh preview grid."}
+        }
+
+        return try decodeMeshPart([source], parameters, bounds, side)
+    }
+}
+
+private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..] const u8, bounds: Prism.Bounds, side: u32)->Prism.Primitive fail
+{
+    var reader  = Archive{bytes: parameters}
+    let form    = try reader.count(cast(u32, MeshForm.Raw))
+    let storage = try reader.count(cast(u32, PayloadStorage.ZLib))
+    let rawSize = try reader.number!{u64}()
+    var lightmap: LightmapLayoutSettings
+    Memory.copy(ref lightmap, (try reader.read(#sizeof(LightmapLayoutSettings))).buffer, #sizeof(LightmapLayoutSettings))
+    var groups: Array!{u32}
+    let count = try reader.number!{u32}()
+    for _ in count
+    {
+        groups.add(try reader.number!{u32}())
+    }
+
+    if ranges.count != 1
+    {
+        fail InvalidFormatError{"An Unreal mesh is stored in one range."}
+    }
+
+    var description: MeshDescription
+    let kind = cast #bit(MeshForm, cast(u8, form))
+    if kind == .Description or kind == .CountedDescription
+    {
+        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false)
+    }
+    else
+    {
+        scope
+        {
+            let bytes = try decodePayload(ranges[0], cast #bit(PayloadStorage, cast(u8, storage)), rawSize)
+            description = try readLegacyForm(bytes.toSlice(), kind, lightmap)
+        }
+
+        discard description.prepareLightmapUv(lightmap)
+        try description.summarize()
+    }
+
+    if description.uv.count > Prism.PrimitiveDecoder.MaxTexCoordSets
+    {
+        description.uv.resize(Prism.PrimitiveDecoder.MaxTexCoordSets)
+    }
+
+    return try description.part(groups.toSlice(), side, bounds)
 }
 
 private func requireFinite(values: [..] const Vector3) fail

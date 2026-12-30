@@ -1293,15 +1293,15 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
         return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", describeType(body.program, value.type)})
 
     case .Generic:
-        let name = body.program.names.get(body.program.symbols[value.first].name)
+        let name = body.program.simpleName(value.first)
         return body.reject(.SemaErrGenericStructNeedsArgs, node, {"sym", name})
 
     case .Scope:
-        let name = body.program.names.get(body.program.symbols[value.first].name)
+        let name = body.program.simpleName(value.first)
         return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a namespace"})
 
     case .Functions:
-        let name = body.program.names.get(body.program.symbols[value.first].name)
+        let name = body.program.simpleName(value.first)
         return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a function"}, {"value", name})
 
     default:

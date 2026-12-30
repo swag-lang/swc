@@ -144,7 +144,7 @@ private func addPlace(program: *const Program, place: *const ClausePlace, item: 
     }
 
     let outer = types.kindOf(place.type) == .Struct ? program.symbols[types.structOf(place.type).symbol].parent : RootSymbol
-    let space = program.names.get(program.symbols[outer].name)
+    let space = program.simpleName(outer)
     item.full.add(space.count != 0 ? Format.toString("%.%", space, plain) : String.from(plain))
     item.plain.add(#move plain)
 }

@@ -36,7 +36,7 @@ func markRequest(body: *Body, info: FunctionInfo)
             continue
         }
 
-        let name = program.names.get(program.symbols[info.symbol].name)
+        let name = program.simpleName(info.symbol)
         let kind = name == "free" ? RequestKind.Release : name == "alloc" or name == "realloc" ? RequestKind.Make : RequestKind.None
         body.builder.markRequest(kind, field.offset)
         return

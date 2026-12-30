@@ -103,7 +103,7 @@ impl StructFacts
                           lifetimeOf(program, layout.type) & .Drop != .Zero
 
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
-            let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
+            let name    = layout.symbol != 0 ? program.simpleName(layout.symbol) : ""
             let isTable = name == "HandleSlot"
 
             // The address in a lock is what the system keeps of it.

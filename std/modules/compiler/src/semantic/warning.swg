@@ -455,7 +455,7 @@ func warnRedundantTry(body: *Body, node: NodeId)
     if body.propagates and body.errors.count == body.errorStart and not body.isInferring
     {
         let symbol = program.function(body.function).symbol
-        discard warnToken(body, .SemaWarnRedundantTry, node, {"sym", program.names.get(program.symbols[symbol].name)})
+        discard warnToken(body, .SemaWarnRedundantTry, node, {"sym", program.simpleName(symbol)})
     }
 }
 

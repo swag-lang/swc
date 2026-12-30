@@ -130,7 +130,7 @@ private func nameOfChange(program: *Program, function, at: u32)->string
         let symbol = program.function(program.owners[inst.a]).symbol
         if symbol != 0
         {
-            return program.names.get(program.symbols[symbol].name)
+            return program.simpleName(symbol)
         }
     }
 

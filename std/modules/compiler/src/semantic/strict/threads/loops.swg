@@ -1374,14 +1374,14 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
     if info.symbol == 0 or
        info.paramCount != 2 or
        program.types.kindOf(info.receiver) != .Struct or
-       program.names.get(program.symbols[info.symbol].name) != "opIndexPtr"
+       program.simpleName(info.symbol) != "opIndexPtr"
     {
         return false
     }
 
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     let name   = program.names.get(holder.name)
-    return program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and (name == "Array" or name == "StaticArray")
+    return program.simpleName(spaceOf(program, holder)) == "Core" and (name == "Array" or name == "StaticArray")
 }
 
 // Returns whether a call receives something as an argument that it only reads.
@@ -1405,7 +1405,7 @@ func readsArgument(program: *const Program, inst: *const IrInst, index: u32)->bo
 // Returns whether a function is `opIndex` of a type of the runtime that gives each index a part of its own.
 private func isIndexOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
 {
-    return isMethodOf(program, info, type) and program.names.get(program.symbols[info.symbol].name) == "opIndex"
+    return isMethodOf(program, info, type) and program.simpleName(info.symbol) == "opIndex"
 }
 
 // Returns whether a function gives something of a part that a splitter gave: a row of a tile, or a tile of a run.
@@ -1431,7 +1431,7 @@ private func isIndexedPart(program: *const Program, info: *const FunctionInfo)->
 private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     return isIndexedPart(program, info) or
-           (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
+           (isMethodOf(program, info, "Parts") and program.simpleName(info.symbol) == "fromEnd")
 }
 
 // Returns whether a function is a method of a type of the runtime.
@@ -1444,7 +1444,7 @@ func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string
         return false
     }
 
-    return program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name) == type
+    return program.simpleName(program.types.structOf(info.receiver).symbol) == type
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)

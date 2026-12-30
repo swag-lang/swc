@@ -362,7 +362,7 @@ private func tableAddress(body: *Body, table: u32, index: IrValue)->IrValue
 func callDevice(body: *Body, function: u32, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
 {
     let program = body.program
-    let name    = program.names.get(program.symbols[program.function(function).symbol].name)
+    let name    = program.simpleName(program.function(function).symbol)
     let builder = ref body.builder
     body.locate(site.node)
     if not program.machine.isDevice

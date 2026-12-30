@@ -44,8 +44,7 @@ func endsReceiver(program: *const Program, target: u32)->bool
     }
 
     let info = ref program.functions[program.owners[target]]
-    return info.kind == .Hook and info.hook == .Drop or
-           info.isMethod and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop"
+    return info.kind == .Hook and info.hook == .Drop or info.isMethod and info.symbol != 0 and program.simpleName(info.symbol) == "opDrop"
 }
 
 // Returns whether a function takes over the value that its argument `index` shows: the one that it ends, or one that a caller gives with

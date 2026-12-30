@@ -332,13 +332,15 @@ impl StrictSignatures
             item.isKnown   = true
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
-                             Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
+                             Utf8.startsWith(program.simpleName(info.symbol), "__")
             if item.isRuntime
             {
-                item.context = contextRoleOf(program.names.get(program.symbols[info.symbol].name))
+                item.context = contextRoleOf(program.simpleName(info.symbol))
             }
 
-            if info.container == runtime and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "ownerOf"
+            if info.container == runtime and
+               info.symbol != 0 and
+               program.simpleName(info.symbol) == "ownerOf"
             {
                 .ownerOf = cast(u32, i)
             }

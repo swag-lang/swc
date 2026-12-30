@@ -95,7 +95,7 @@ func requireHandler(body: *Body, info: FunctionInfo, node: NodeId)->bool
         return true
     }
 
-    body.report(.SemaErrFallibleCallRequiresHandler, node, {"sym", body.program.names.get(body.program.symbols[info.symbol].name)})
+    body.report(.SemaErrFallibleCallRequiresHandler, node, {"sym", body.program.simpleName(info.symbol)})
     noteFunction(body, info)
     return false
 }

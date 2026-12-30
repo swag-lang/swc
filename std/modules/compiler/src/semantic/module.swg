@@ -84,7 +84,7 @@ func withoutModule(program: *const Program, symbol: SymbolId, name: string)->Str
         outer = program.symbols[outer].name != 0 ? program.symbols[outer].parent : 0
     }
 
-    let count = outer != 0 ? program.names.get(program.symbols[outer].name).count + 1 : 0_u64
+    let count = outer != 0 ? program.simpleName(outer).count + 1 : 0_u64
     return String.from(name[count until name.count])
 }
 
@@ -103,7 +103,7 @@ func moduleName(program: *Program, unit: u32)->String
     let module = program.units[unit].module
     if module != NoModule and program.modules[module].space != RootSymbol
     {
-        return String.from(program.names.get(program.symbols[program.modules[module].space].name))
+        return String.from(program.simpleName(program.modules[module].space))
     }
 
     let source = program.units.count > 1 ? ref program.units[1] : ref program.units[0]
@@ -209,7 +209,7 @@ func isForeign(body: *const Body, layout: *const StructLayout, field: *const Fie
 
     // The access to a union without a name is the one of the field that has it as its type.
     let program = body.program
-    return not Utf8.startsWith(cast([..] const u8, program.names.get(program.symbols[layout.symbol].name)), "anonymous_union_")
+    return not Utf8.startsWith(cast([..] const u8, program.simpleName(layout.symbol)), "anonymous_union_")
 }
 
 // Returns whether a declaration belongs to another module.

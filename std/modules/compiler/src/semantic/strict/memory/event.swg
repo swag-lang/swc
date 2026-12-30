@@ -2100,7 +2100,7 @@ impl MemoryChecker
         if signature.needsResult and not signature.isInferred and .info!.symbol != 0
         {
             let info = unwrap .info
-            .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.names.get(.program.symbols[info.symbol].name))})
+            .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.simpleName(info.symbol))})
         }
 
         .judged.clear()
@@ -3358,7 +3358,7 @@ impl MemoryChecker
 
             if not .saysGlobal(goal, ref place, root.index)
             {
-                let kept = String.from(.program!.names.get(.program.symbols[root.index].name))
+                let kept = String.from(.program!.simpleName(root.index))
                 .reportKept(store.at, goal, kept)
                 return
             }
@@ -3486,7 +3486,7 @@ impl MemoryChecker
 
         if not text.isEmpty()
         {
-            let name = info.symbol != 0 ? .program.names.get(.program.symbols[info.symbol].name) : "function"
+            let name = info.symbol != 0 ? .program.simpleName(info.symbol) : "function"
             .report(.StrictErrMissingClause, at, {"sym", String.from(name)}, {"tok", text})
         }
     }
@@ -3903,7 +3903,7 @@ impl MemoryChecker
         }
 
         let symbol = .program!.types.structOf(info.receiver).symbol
-        return .program.names.get(.program.symbols[symbol].name) == "Children"
+        return .program.simpleName(symbol) == "Children"
     }
 
     // Returns the regions that an event ends.
@@ -4538,7 +4538,7 @@ impl MemoryChecker
 
         if root.flags == .Global
         {
-            return String.from(root.index != 0 ? .program!.names.get(.program.symbols[root.index].name) : "tls")
+            return String.from(root.index != 0 ? .program!.simpleName(root.index) : "tls")
         }
 
         if root.index >= info.paramCount
@@ -4566,7 +4566,7 @@ impl MemoryChecker
             let symbol = .program!.functions[event.callee].symbol
             if symbol != 0
             {
-                return .program.names.get(.program.symbols[symbol].name)
+                return .program.simpleName(symbol)
             }
         }
 

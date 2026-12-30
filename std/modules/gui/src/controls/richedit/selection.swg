@@ -53,34 +53,10 @@ private impl RichEditCtrl
         return true
     }
 
-    mtd deleteSelectionPrivate(posStart, posEnd: RichEditCursor, selRect: bool)
-    {
-        let undo = Memory.new!{RichEditUndo}()
-        undo.type = .Delete
-        var range = .textRangeData(posStart, posEnd)
-        undo.runes      = #move range.text
-        undo.styles     = #move range.styles
-        undo.selBeg     = .selBeg
-        undo.cursorPos  = .cursorPos
-        undo.hasSelRect = selRect
-        undo.serial     = 0
-        .resetUndo()
-        .toUndo.add(undo)
-        .deleteTextPrivate(posStart, posEnd, selRect)
-    }
+    // Whether the selection is a caret on each of several lines: a rectangle without width.
+    mtd isColumnCaret()->bool => .hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine
 
-    mtd undoRestoreSelection()
-    {
-        let undo = Memory.new!{RichEditUndo}()
-        undo.type      = .Selection
-        undo.selBeg    = .selBeg
-        undo.cursorPos = .cursorPos
-        undo.serial    = 0
-        .resetUndo()
-        .toUndo.add(undo)
-    }
-
-    mtd computeRectangularSelection(beg, end: RichEditCursor)
+    mtd computeRectangularSelection()
     {
         if not .hasSelRect
         {
@@ -89,8 +65,8 @@ private impl RichEditCtrl
 
         let size = .xGlyphSize()
 
-        var ptBeg = .cursorDisplayPosition(beg)
-        var ptEnd = .cursorDisplayPosition(end)
+        var ptBeg = .cursorDisplayPosition(.selBeg)
+        var ptEnd = .cursorDisplayPosition(.cursorPos)
 
         if ptBeg.x > ptEnd.x
         {
@@ -278,10 +254,10 @@ impl RichEditCtrl
             .cursorPos.charPosInLine = back.length()
         }
 
-        .computeRectangularSelection(.selectionStart(), .selectionEnd())
+        .computeRectangularSelection()
     }
 
-    // Deletes the current selection and returns whether text was removed.
+    // Deletes the selected text, as one undoable step.
     mtd deleteSelection()
         where drops RichEditUndo
     {
@@ -296,22 +272,42 @@ impl RichEditCtrl
         }
 
         .pushUndo()
-        let cp = .selectionStart()
-        .deleteSelectionPrivate(cp, .selectionEnd(), .hasSelRect)
-        .computeScrollY()
-
+        let begin = .selectionStart()
+        let end   = .selectionEnd()
         if .hasSelRect
         {
-            .cursorPos.charPosInLine = Math.min(.cursorPos.charPosInLine, .selBeg.charPosInLine)
-            .selBeg.charPosInLine    = .cursorPos.charPosInLine
+            .computeRectangularSelection()
+
+            var column = begin.charPosInLine
+            for lineIndex in begin.lineIndex to end.lineIndex
+            {
+                var rankBeg, rankEnd: u64
+                if .selectionRectRange(lineIndex, ref rankBeg, ref rankEnd)
+                {
+                    .recordDeletion({lineIndex, rankBeg}, {lineIndex, rankEnd})
+                }
+            }
+
+            // The caret stays on every line of the rectangle, in a column that its two ends have.
+            column = Math.min(column, .lines[.selBeg.lineIndex]!.length(), .lines[.cursorPos.lineIndex]!.length())
+            .selBeg.charPosInLine    = column
+            .cursorPos.charPosInLine = column
         }
         else
         {
-            .cursorPos = cp
-            .selBeg    = cp
+            .recordDeletion(begin, end)
+            .cursorPos = begin
+            .selBeg    = begin
         }
 
+        let changed = not .toUndo.isEmpty()
         .popUndo()
+        .computeScrollY()
+        if changed
+        {
+            .setModified(true)
+        }
+
         .reportCaretMove()
     }
 
@@ -319,21 +315,20 @@ impl RichEditCtrl
     mtd deleteLeft()
         where drops RichEditUndo
     {
+        if .isReadOnly()
+        {
+            return
+        }
+
         .pushUndo()
 
         if .isSelectionEmpty()
         {
             .moveCursorLeft(ref .cursorPos)
         }
-        else if .hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine
+        else if .isColumnCaret() and .cursorPos.charPosInLine
         {
-            var cp = .cursorPos
-            .moveCursorLeft(ref cp)
-            if cp.lineIndex == .cursorPos.lineIndex
-            {
-                .cursorPos = cp
-                .computeRectangularSelection(.selectionStart(), .selectionEnd())
-            }
+            .cursorPos.charPosInLine -= 1
         }
 
         .deleteSelection()
@@ -344,11 +339,19 @@ impl RichEditCtrl
     mtd deleteRight()
         where drops RichEditUndo
     {
+        if .isReadOnly() or .lines.isEmpty()
+        {
+            return
+        }
+
         .pushUndo()
-        if .isSelectionEmpty() or (.hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine)
+        if .isSelectionEmpty()
         {
             .moveCursorRight(ref .selBeg)
-            .computeRectangularSelection(.selectionStart(), .selectionEnd())
+        }
+        else if .isColumnCaret() and .selBeg.charPosInLine < .lines[.selBeg.lineIndex]!.length()
+        {
+            .selBeg.charPosInLine += 1
         }
 
         .deleteSelection()
@@ -360,9 +363,18 @@ impl RichEditCtrl
         where ends .undoMgr
         where drops RichEditUndo
     {
+        if .isReadOnly()
+        {
+            return
+        }
+
         .pushUndo()
-        .deleteSelection()
-        .moveCursorWordLeft(ref .cursorPos)
+        if .isSelectionEmpty() or .isColumnCaret()
+        {
+            .clearSelection()
+            .moveCursorWordLeft(ref .cursorPos)
+        }
+
         .deleteSelection()
         .clearSelection()
         .popUndo()
@@ -373,9 +385,18 @@ impl RichEditCtrl
         where ends .undoMgr
         where drops RichEditUndo
     {
+        if .isReadOnly()
+        {
+            return
+        }
+
         .pushUndo()
-        .deleteSelection()
-        .moveCursorWordRight(ref .cursorPos, true)
+        if .isSelectionEmpty() or .isColumnCaret()
+        {
+            .clearSelection()
+            .moveCursorWordRight(ref .cursorPos, true)
+        }
+
         .deleteSelection()
         .clearSelection()
         .popUndo()
@@ -394,7 +415,7 @@ impl RichEditCtrl
             return
         }
 
-        let res = .textRangeData(.selectionStart(), .selectionEnd())
+        let res = .selectionData()
 
         .registerClipboardFormat()
         if .clipFormat
@@ -417,10 +438,16 @@ impl RichEditCtrl
         .pushUndo()
         .deleteSelection()
 
+        // The styles are used only with the text they were copied with, one for each rune.
+        var txtStyles: Array!{u8}
         if .clipFormat and Clipboard.hasFormat(.clipFormat)
         {
-            let st = Clipboard.getTypedData(.clipFormat, null)
-            .insertText(txt, st)
+            txtStyles = Clipboard.getTypedData(.clipFormat, null)
+        }
+
+        if not txtStyles.isEmpty() and txtStyles.count == Utf8.countRunes(txt)
+        {
+            .insertText(txt, txtStyles)
         }
         else
         {
@@ -435,7 +462,7 @@ impl RichEditCtrl
     mtd deleteLine()
         where drops RichEditUndo
     {
-        if .lines.isEmpty()
+        if .isReadOnly() or .lines.isEmpty()
         {
             return
         }
@@ -450,8 +477,9 @@ impl RichEditCtrl
 
         beg.charPosInLine = 0
         end.charPosInLine = .lines[end.lineIndex]!.length()
-        .selBeg           = beg
-        .cursorPos        = end
+        .setRectangularSelection(false)
+        .selBeg    = beg
+        .cursorPos = end
         .moveCursorRight(ref .cursorPos)
         .copyToClipboard()
         .deleteSelection()

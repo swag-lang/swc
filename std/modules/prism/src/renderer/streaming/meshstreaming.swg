@@ -525,6 +525,7 @@ internal struct MeshStreaming
     retirementPlan:  u32                           // Demand batch when the scan began.
     retirementPending: bool                       // A bounded pass left older pages to service.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
+    neededBytes:     u64                           // Bytes of the levels and roots every plan keeps, besides `wholeBytes`.
     plans:           u32                           // Plans of cluster demand since the upload.
     clusterRetries:  bool                          // Whether some mesh waits to read its clusters again.
     retention:       u32 = RetainedPlans           // Plans a resident cluster no view needs stays resident.
@@ -2119,6 +2120,7 @@ internal impl MeshStreaming
         where ends .planScratch.steps
     {
         .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
+        .neededBytes   = .planScratch.needed
     }
 
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the

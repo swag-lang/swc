@@ -18,32 +18,6 @@ private func runtimeTypeAlignment(size: u32)->u32
     return size & (~size + 1)
 }
 
-// Returns whether `t` is an instance of [[Core.Array]].
-func isDynamicArray(t: maybe typeinfo)->bool
-{
-    if not isStruct(t)
-    {
-        return false
-    }
-
-    let typeStruct   = assume cast(*const TypeInfoStruct, t)
-    let arrayGeneric = assume cast(*const TypeInfoStruct, #typeof(Array!{u8})).fromGeneric
-    return typeStruct.fromGeneric and typeStruct.fromGeneric.fullname == arrayGeneric.fullname
-}
-
-// Returns the element type of a [[Core.Array]] type, or null when `t` is not one.
-func dynamicArrayElementType(t: maybe typeinfo)->maybe typeinfo
-{
-    if not isDynamicArray(t)
-    {
-        return null
-    }
-
-    let typeStruct = assume cast(*const TypeInfoStruct, t)
-    let generics   = unwrap typeStruct.generics
-    return generics[0].pointedType
-}
-
 // Reserves storage for a runtime-typed [[Core.Array]], keeping its count and existing elements.
 // `newCapacity` is measured in elements of `elementType`.
 internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo, newCapacity: u64)

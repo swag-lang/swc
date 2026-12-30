@@ -80,6 +80,22 @@ impl DriverWorkspace
         let actual = .run(command)
         Swag.require(actual == expected, actual.toString(), loc)
     }
+
+    // Requires that `app` is the same file with what the compiler kept and with nothing.
+    mtd requireSameFile(command: string, loc = #callerlocation)
+    {
+        let actual = .run(command)
+        Swag.require(actual.endsWith("exit 0\n"), actual.toString(), loc)
+        let cache = .options.cacheDirectory
+        .options.cacheDirectory = ""
+        let plain = .run(Format.toString("% -od plain", command).toString())
+        .options.cacheDirectory = cache
+        Swag.require(plain.endsWith("exit 0\n"), plain.toString(), loc)
+        let name  = #os == Swag.TargetOs.Windows ? "app.exe" : "app"
+        let left  = expect File.readAllBytes(Path.combine(.directory, "out", name))
+        let right = expect File.readAllBytes(Path.combine(.directory, "plain", name))
+        Swag.require(left.toSlice() == right.toSlice(), "another file", loc)
+    }
 }
 
 // Returns once the wall clock reads a later time, which the files written from now on carry too. A file

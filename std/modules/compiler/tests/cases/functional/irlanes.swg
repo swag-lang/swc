@@ -59,6 +59,28 @@ impl TreeWriter
 
     mtd byte()->u32 => .bits[(.choose(6) + (.choose(3) != 0 ? .lane : 0)) % 6]
 
+    // Writes the numbers and the bits that the trees read, and reads them. The numbers can have a part after the point.
+    mtd fillMemory(hasParts: bool)
+    {
+        let b = ref .b
+        .memory = b.op(.SlotAddress, .I64, b.slot(64, 16))
+        .bytes  = b.op(.SlotAddress, .I64, b.slot(8))
+        for i in 12_u32
+        {
+            let mixed = b.op(.ShrU, .I64, b.op(.Mul, .I64, i % 4, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)), b.integer(.I64, i * 4))
+            let small = b.op(.And, .I32, b.op(.Truncate, .I32, mixed), b.integer(.I32, 31))
+            let value = b.op(.IntToFloatS, .F32, b.op(.Sub, .I32, small, b.integer(.I32, 13)))
+            b.store(.F32, .memory, hasParts ? b.op(.MulF, .F32, value, b.float32(0.25)) : value, i * 4)
+        }
+
+        b.store(.I64, .bytes, b.op(.Mul, .I64, 1, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)))
+        for i in 6
+        {
+            .numbers[i] = b.op(.Load, .F32, .memory, imm: i * 4 + 16)
+            .bits[i]    = b.op(.Load, .I8, .bytes, imm: i)
+        }
+    }
+
     mtd condition()->u32
     {
         if .choose(3) == 0
@@ -134,23 +156,7 @@ private func buildLanes(seed: u64)->IrModule
     var module: IrModule
     var w = TreeWriter{b: IrWriter.start(ref module, "lanes", .I64, [.I64, .I64, .I64, .I64]), dice: IrDice{seed}}
     let b = ref w.b
-    w.memory = b.op(.SlotAddress, .I64, b.slot(64, 16))
-    w.bytes  = b.op(.SlotAddress, .I64, b.slot(8))
-    for i in 12_u32
-    {
-        let mixed = b.op(.ShrU, .I64, b.op(.Mul, .I64, i % 4, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)), b.integer(.I64, i * 4))
-        let small = b.op(.And, .I32, b.op(.Truncate, .I32, mixed), b.integer(.I32, 31))
-        let value = b.op(.IntToFloatS, .F32, b.op(.Sub, .I32, small, b.integer(.I32, 13)))
-        b.store(.F32, w.memory, b.op(.MulF, .F32, value, b.float32(0.25)), i * 4)
-    }
-
-    b.store(.I64, w.bytes, b.op(.Mul, .I64, 1, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)))
-    for i in 6
-    {
-        w.numbers[i] = b.op(.Load, .F32, w.memory, imm: i * 4 + 16)
-        w.bits[i]    = b.op(.Load, .I8, w.bytes, imm: i)
-    }
-
+    w.fillMemory(true)
     let total = b.value(.F32)
     b.copy(total, b.float32(1))
     let depth = 2 + w.dice.below(6)
@@ -216,22 +222,7 @@ private func buildPairs(seed: u64)->IrModule
     var module: IrModule
     var w = TreeWriter{b: IrWriter.start(ref module, "pairs", .I64, [.I64, .I64, .I64, .I64]), dice: IrDice{seed + 70_000}}
     let b = ref w.b
-    w.memory = b.op(.SlotAddress, .I64, b.slot(64, 16))
-    w.bytes  = b.op(.SlotAddress, .I64, b.slot(8))
-    for i in 12_u32
-    {
-        let mixed = b.op(.ShrU, .I64, b.op(.Mul, .I64, i % 4, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)), b.integer(.I64, i * 4))
-        let small = b.op(.And, .I32, b.op(.Truncate, .I32, mixed), b.integer(.I32, 31))
-        b.store(.F32, w.memory, b.op(.IntToFloatS, .F32, b.op(.Sub, .I32, small, b.integer(.I32, 13))), i * 4)
-    }
-
-    b.store(.I64, w.bytes, b.op(.Mul, .I64, 1, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)))
-    for i in 6
-    {
-        w.numbers[i] = b.op(.Load, .F32, w.memory, imm: i * 4 + 16)
-        w.bits[i]    = b.op(.Load, .I8, w.bytes, imm: i)
-    }
-
+    w.fillMemory(false)
     let total = b.value(.F32)
     b.copy(total, b.float32(1))
     let isBoth     = w.dice.chance(70)

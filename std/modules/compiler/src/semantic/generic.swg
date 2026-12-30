@@ -1636,12 +1636,7 @@ private func deduceLambda(body: *Body, deduction: *Deduction, pattern, node: Nod
 // when the parameter takes no code.
 private func codeResult(tree: *const SyntaxTree, pattern: NodeId)->NodeId
 {
-    var item = pattern
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, pattern)
     return tree.kindOf(item) == .CodeType ? tree.child(item, Slot.CodeType.Type) : NoValue
 }
 
@@ -1695,12 +1690,7 @@ func lookAt(body: *Body, node: NodeId)->Operand
 
 private func variadicElement(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
-    var item = node
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, node)
     return tree.kindOf(item) == .TypedVariadicType ? tree.slot(item, 0) : item
 }
 

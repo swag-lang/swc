@@ -337,12 +337,7 @@ impl Body
     mtd const isVariadicType(node: NodeId)->bool
     {
         let tree = .tree()
-        var item = node
-        while tree.kindOf(item) == .NamedType
-        {
-            item = tree.slot(item, 0)
-        }
-
+        let item = unnamedType(tree, node)
         return tree.kindOf(item) == .TypedVariadicType or tree.kindOf(item) == .VariadicType
     }
 

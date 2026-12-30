@@ -66,17 +66,7 @@ func dateOf(work: *const DriverWorkspace)->Time.DateTime
 func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = #callerlocation)->Time.DateTime
 {
     work.add("app/src/app.swg", text)
-    let actual = work.run(command)
-    Swag.require(actual.endsWith("exit 0\n"), actual.toString(), loc)
-    let cache = work.options.cacheDirectory
-    work.options.cacheDirectory = ""
-    let plain = work.run(Format.toString("% -od plain", command).toString())
-    work.options.cacheDirectory = cache
-    Swag.require(plain.endsWith("exit 0\n"), plain.toString(), loc)
-    let name  = #os == Swag.TargetOs.Windows ? "app.exe" : "app"
-    let left  = expect File.readAllBytes(Path.combine(work.directory, "out", name))
-    let right = expect File.readAllBytes(Path.combine(work.directory, "plain", name))
-    Swag.require(left.toSlice() == right.toSlice(), "another file", loc)
+    work.requireSameFile(command, loc)
     return dateOf(work)
 }
 

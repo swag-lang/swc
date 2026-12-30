@@ -135,6 +135,7 @@ enum InstForm: u8
     Packed          // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled          // `Add`: `a + (b << imm)`
     SwapBytes       // `Load` and `Store`: the first byte is the highest one
+    RoundShift      // Signed right shift that rounds toward zero
     BoundedDiv      // The divisor cannot be minus one
     ShortDiv        // Both operands fit an unsigned 32-bit integer
     CheckedDiv      // Trap at position `imm` if signed division overflows
@@ -357,6 +358,14 @@ impl Body
         .rootPairer.run(me, ref .packer)
         .packer.run()
         .joiner.run(me, ref .packer, isLast: true)
+        for block in .blocks
+        {
+            for at in block.first until block.end where .insts[at].op == .ShrS
+            {
+                .roundShift(at, block.first)
+            }
+        }
+
         .unroller.run(me)
         .switcher.run(me)
         .splitter.run(me)
@@ -1390,6 +1399,89 @@ private impl Body
     {
         .addresses.add(address)
         return cast(u32, .addresses.count - 1)
+    }
+
+    // After vectorization, replace (x + ((x >> sign) >>> (width - k))) >> k.
+    // The correction need only be selected for a negative input.
+    mtd roundShift(at, first: u32)
+    {
+        let inst = ref .insts[at]
+        if inst.form != .None or
+           inst.flags != .ImmB or
+           inst.imm <= 1 or
+           inst.imm > 31 or
+           (inst.type != .I32 and inst.type != .I64)
+        {
+            return
+        }
+
+        let add = .onlyDef(inst.a)
+        if not add or
+           add.dst != inst.a or
+           add.op != .Add or
+           add.flags != .Zero or
+           add.form != .None or
+           add.type != inst.type or
+           .values[inst.a].uses != 1
+        {
+            return
+        }
+
+        let width = sizeOf(inst.type) * 8
+        for swapped in [false, true]
+        {
+            let value      = swapped ? add.b : add.a
+            let bias       = swapped ? add.a : add.b
+            let correction = .onlyDef(bias)
+            if not correction or
+               correction.dst != bias or
+               correction.op != .ShrU or
+               correction.imm != width - inst.imm or
+               correction.form != .None or
+               correction.flags != .ImmB or
+               correction.type != inst.type or
+               .values[bias].uses != 1
+            {
+                continue
+            }
+
+            let sign = .onlyDef(correction.a)
+            if not sign or
+               sign.dst != correction.a or
+               sign.op != .ShrS or
+               sign.imm != width - 1 or
+               sign.form != .None or
+               sign.flags != .ImmB or
+               sign.a != value or
+               sign.type != inst.type or
+               .values[correction.a].uses != 1 or
+               .values[correction.a].lastDef <= first
+            {
+                continue
+            }
+
+            // The input can be a loop variable. Neither the add nor the
+            // final shift may read a different value from the sign test.
+            let start = .values[correction.a].lastDef
+            if start >= .values[bias].lastDef or
+               .values[bias].lastDef >= .values[inst.a].lastDef or
+               .values[inst.a].lastDef > at or
+               at - start > 16
+            {
+                return
+            }
+
+            for i in start until at where .insts[i].dst == value
+            {
+                return
+            }
+
+            .values[value].uses += 1
+            .release(inst.a)
+            inst.a    = value
+            inst.form = .RoundShift
+            return
+        }
     }
 
     mtd simplifyExtension(inst: *Inst)
@@ -2984,6 +3076,7 @@ private impl Body
 
             let isShift = inst.op == .ShrU or inst.op == .ShrS
             return isShift and
+                   inst.form != .RoundShift and
                    (inst.flags & .ImmB) and
                    inst.a == compare.a and
                    inst.dst != compare.a and

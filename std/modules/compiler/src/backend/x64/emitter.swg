@@ -2480,6 +2480,19 @@ private impl Emitter
         {
             let left   = .regOf(inst.a)
             let amount = cast(u8, inst.imm)
+            if inst.form == .RoundShift
+            {
+                let input  = .registerOf(inst.a, R11)
+                let dstReg = .intTarget(inst.dst)
+                let target = dstReg == input ? (input == R10 ? R11 : R10) : dstReg
+                .asm.lea(wide, target, Mem{base: input, disp: cast(s32, (1_u32 << amount) - 1)})
+                .asm.test(wide, input, input)
+                .asm.cmov(.NoSign, wide, target, regOperand(input))
+                .asm.shiftImm(.Sar, wide, regOperand(target), amount)
+                .storePlace(inst.dst, target)
+                return
+            }
+
             if what == .Shl and amount <= 3 and dst != NoReg and left != NoReg and dst != left
             {
                 .asm.lea(wide, dst, amount == 1 ? Mem{base: left, index: left} : Mem{index: left, scale: amount})

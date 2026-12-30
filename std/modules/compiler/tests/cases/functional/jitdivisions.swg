@@ -645,3 +645,89 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// The bias for division by a power of two uses the original sign.
+// A changed input, another count or a shared bias keeps the full sequence.
+#test
+{
+    enum Bias
+    {
+        Plain
+        Reversed
+        Changed
+        ChangedLate
+        OtherCount
+        Shared
+        TestBit
+    }
+
+    for type in [IrType.I32, .I64]
+    {
+        let width   = widthOf(type) * 8
+        let signBit = 1_u64 << cast(u32, width - 1)
+        for shift in [2_u64, 6, 31]
+        {
+            for kind in Bias
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "roundShift", .I64, [type, type, .I64, .I64])
+                let sign  = b.op(.ShrS, type, 0, b.integer(type, cast(s64, width - 1)))
+                let count = width - shift + (kind == .OtherCount ? 1_u64 : 0)
+                let bias  = b.op(.ShrU, type, sign, b.integer(type, cast(s64, count)))
+                if kind == .Changed
+                {
+                    b.copy(0, 1)
+                }
+
+                let sum = kind == .Reversed ? b.op(.Add, type, bias, 0) : b.op(.Add, type, 0, bias)
+                if kind == .ChangedLate
+                {
+                    b.copy(0, 1)
+                }
+
+                let quotient = b.op(.ShrS, type, sum, b.integer(type, cast(s64, shift)))
+                var result   = quotient
+                if kind == .Shared
+                {
+                    result = b.op(.Xor, type, result, bias)
+                }
+                else if kind == .TestBit
+                {
+                    let bit  = b.op(.And, type, 0, b.integer(type, 1_s64 << cast(u32, shift - 1)))
+                    let flag = b.op(.Ne, type, bit, b.integer(type, 0))
+                    result = b.op(.Xor, type, result, b.op(.ExtendU, type, flag))
+                }
+
+                b.ret(type == .I64 ? result : b.op(.ExtendU, .I64, result))
+                Swag.require(verifyModule(ref module).isValid())
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found = false
+                for ref inst in body.insts where inst.form == .RoundShift
+                {
+                    found = true
+                }
+
+                Swag.require(found == (kind == .Plain or kind == .Reversed or kind == .TestBit))
+                let variant = compileVariant(ref module, 0)
+                for x in [0_u64, 1, 2, 31, 255, signBit - 1, signBit, signBit + 1, Swag.U64.Max - 63, Swag.U64.Max]
+                {
+                    let correction = (x & signBit) ? maskOf(type) >> cast(u32, count) : 0_u64
+                    let total      = (kind == .Changed ? 7_u64 : x) + correction
+                    var expected   = foldBinary(.ShrS, type, clip(type, total), shift).bits
+                    if kind == .Shared
+                    {
+                        expected ^= correction
+                    }
+                    else if kind == .TestBit
+                    {
+                        expected ^= (x >> cast(u32, shift - 1)) & 1
+                    }
+
+                    let actual = variant.call(0, x, 7, 0, 0)
+                    Swag.require(variant.program.trap().reason == .None and actual == expected)
+                }
+            }
+        }
+    }
+}

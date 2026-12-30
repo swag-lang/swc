@@ -24,6 +24,12 @@ Indexing UTF-8 by byte is appropriate for ASCII delimiters and encoded storage,
 but not for counting displayed characters. Decode runes when character boundaries
 matter, and keep byte offsets when slicing the original UTF-8 value.
 
+[[Core.Utf8.RuneIndex]] and [[Core.Utf8.ByteOffset]] distinguish positions in
+decoded text from offsets in its UTF-8 bytes.
+[[Core.Utf8.visitRunes]] and [[Core.String.runes]] supply both units.
+Pass the rune index to [[Core.Utf8.byteIndex]] to locate it in another UTF-8
+view of the same text. Cast a byte offset to `u64` when slicing the bytes.
+
 Formatting creates text for display; parsing converts text back to typed values.
 Keep machine-readable formats independent of locale unless a declaration
 explicitly accepts globalization settings.

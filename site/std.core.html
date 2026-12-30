@@ -116,7 +116,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">328</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">330</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Core_CommandLine_FieldResult">CommandLine.FieldResult</a></li>
@@ -439,6 +439,8 @@
 <li><a href="#Core_Time_Ticks">Time.Ticks</a></li>
 <li><a href="#Core_Time_Timer">Time.Timer</a></li>
 <li><a href="#Core_Time_Timestamp">Time.Timestamp</a></li>
+<li><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></li>
+<li><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></li>
 <li><a href="#Core_Serialization_Write_Json">Write.Json</a></li>
 <li><a href="#Core_Serialization_Write_JsonOptions">Write.JsonOptions</a></li>
 <li><a href="#Core_Serialization_Write_TagBin">Write.TagBin</a></li>
@@ -3400,6 +3402,7 @@ work.<span class="SFct">push</span>(<span class="SNum">10</span>)
 </tbody>
 </table>
 <p>Indexing UTF-8 by byte is appropriate for ASCII delimiters and encoded storage, but not for counting displayed characters. Decode runes when character boundaries matter, and keep byte offsets when slicing the original UTF-8 value.</p>
+<p><a href="#Core_Utf8_RuneIndex">Core.Utf8.RuneIndex</a> and <a href="#Core_Utf8_ByteOffset">Core.Utf8.ByteOffset</a> distinguish positions in decoded text from offsets in its UTF-8 bytes. <a href="#Core_Utf8_visitRunes">Core.Utf8.visitRunes</a> and <a href="#Core_String_runes">Core.String.runes</a> supply both units. Pass the rune index to <a href="#Core_Utf8_byteIndex">Core.Utf8.byteIndex</a> to locate it in another UTF-8 view of the same text. Cast a byte offset to <span class="code-inline">u64</span> when slicing the bytes.</p>
 <p>Formatting creates text for display; parsing converts text back to typed values. Keep machine-readable formats independent of locale unless a declaration explicitly accepts globalization settings.</p>
 <p>A direct call to <span class="code-inline">Format.toString</span>, <span class="code-inline">Format.replaceString</span>, <span class="code-inline">Format.append</span>, <span class="code-inline">String.appendFormat</span> or <span class="code-inline">StrConv.StringBuilder.appendFormat</span> checks the arguments when the format and argument count are known at compile time. <span class="code-inline">%</span> takes the next argument, <span class="code-inline">%%</span> writes a literal percent, and <span class="code-inline">%{#n}</span> selects the argument at zero-based index <span class="code-inline">n</span>. An indexed placeholder can reuse an argument and leaves the next sequential position unchanged. For example, <span class="code-inline">Format.toString("%{#1} (%{#0})", code, name)</span> puts the name first.</p>
 <p><span class="code-inline">Text.decode</span> keeps any byte-order mark in the decoded text. <span class="code-inline">Text.encode</span> writes one only when <span class="code-inline">includeBom</span> is true. Windows-1252 encoding fails when the text contains a character that code page cannot represent.</p>
@@ -4319,6 +4322,10 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Time_Timer">Time.Timer</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a timer that invokes a callback on a dedicated worker thread.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Time_Timestamp">Time.Timestamp</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores a calendar instant as 100-nanosecond ticks since 0001-01-01 00:00:00.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based position in a sequence of decoded runes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Write_Json">Write.Json</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Writes declaration-driven JSON.</p>
 </td></tr>
@@ -9075,7 +9082,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_beautifyName">Utf8.beautifyName</a></td><td><p>Returns a camel-case identifier as capitalized, space-separated words for display.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
+<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_compare">Utf8.compare</a></td><td><p>Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.</p>
 </td></tr>
@@ -13404,13 +13411,23 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 </tbody>
 </table>
+<h3 id="namespace_Core_Utf8_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Utf8_ByteOffset">Utf8.ByteOffset</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Utf8_RuneIndex">Utf8.RuneIndex</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>A zero-based position in a sequence of decoded runes.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="namespace_Core_Utf8_functions">Functions</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Core_Utf8_beautifyName">Utf8.beautifyName</a></td><td><p>Returns a camel-case identifier as capitalized, space-separated words for display.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
+<tr><td class="code-type"><a href="#Core_Utf8_byteIndex">Utf8.byteIndex</a></td><td><p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Utf8_compare">Utf8.compare</a></td><td><p>Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.</p>
 </td></tr>
@@ -22125,6 +22142,18 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 </td></tr>
 </tbody>
 </table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Core_Utf8_ByteOffset" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Utf8.ByteOffset</span> <a class="api-item-permalink" href="#Core_Utf8_ByteOffset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L19">src</a></div>
+<p>A zero-based offset measured in bytes from the start of a UTF-8 view.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Strict">Strict</a>]</span>
+<span class="SKwd">alias</span> <span class="SCst">ByteOffset</span> = <span class="STpe">u64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Core_Utf8_RuneIndex" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Utf8.RuneIndex</span> <a class="api-item-permalink" href="#Core_Utf8_RuneIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L15">src</a></div>
+<p>A zero-based position in a sequence of decoded runes.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Strict">Strict</a>]</span>
+<span class="SKwd">alias</span> <span class="SCst">RuneIndex</span> = <span class="STpe">u64</span></span></div>
+</section>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Core_Serialization_Write_Json" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Write.Json</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Json" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/json.swg#L22">src</a></div>
 <p>Writes declaration-driven JSON.</p>
@@ -38921,8 +38950,8 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="api-item api-item-func"><span id="Core_StringRunes_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StringRunes.opVisit</span> <a class="api-item-permalink" href="#Core_StringRunes_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L28">src</a></div>
 <p>Visits each decoded rune with its zero-based character index and UTF-8 byte offset.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Macro">Macro</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CalleeReturn">CalleeReturn</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(value: <span class="STpe">rune</span>, charIndex: <span class="STpe">u64</span>, byteIndex: <span class="STpe">u64</span>))
-    <span class="SLgc">where</span> <span class="SLgc">not</span> ptr</span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(value: <span class="STpe">rune</span>, charIndex: <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>, byteIndex: <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>))
+    when <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Sync_scopedLock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sync.scopedLock</span> <a class="api-item-permalink" href="#Core_Sync_scopedLock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/sync.swg#L7">src</a></div>
@@ -39861,10 +39890,10 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">beautifyName</span>(name: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_byteIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.byteIndex</span> <a class="api-item-permalink" href="#Core_Utf8_byteIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L901">src</a></div>
-<p>Returns the byte offset of the rune at index <span class="code-inline">charIndex</span> in <span class="code-inline">buffer</span>.</p>
-<p><span class="code-inline">success</span> is false when <span class="code-inline">buffer</span> holds <span class="code-inline">charIndex</span> runes or fewer.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteIndex</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, charIndex: <span class="STpe">u64</span>)-&gt;{ index: <span class="STpe">u64</span>, success: <span class="STpe">bool</span> }</span></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_byteIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.byteIndex</span> <a class="api-item-permalink" href="#Core_Utf8_byteIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L909">src</a></div>
+<p>Returns the byte offset of the rune at <span class="code-inline">runeIndex</span> in <span class="code-inline">buffer</span>.</p>
+<p>If the index reaches or exceeds the rune count, returns the buffer's byte length with <span class="code-inline">success</span> false. Each byte of an invalid sequence counts as one rune.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteIndex</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, runeIndex: <span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>)-&gt;<span class="SKwd">struct</span> { index: <span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>, success: <span class="STpe">bool</span> }</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Utf8_compare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.compare</span> <a class="api-item-permalink" href="#Core_Utf8_compare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/utf8.swg#L1521">src</a></div>
@@ -40006,7 +40035,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <li><span class="code-inline">byteIdx</span>, the byte offset of the rune in <span class="code-inline">buffer</span>.</li>
 </ul>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Macro">Macro</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">visitRunes</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, stmt: <span class="SItr">#code</span>(c: <span class="STpe">rune</span>, charIdx: <span class="STpe">u64</span>, byteIdx: <span class="STpe">u64</span>))</span></div>
+<span class="SKwd">func</span> <span class="SFct">visitRunes</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, stmt: <span class="SItr">#code</span>(c: <span class="STpe">rune</span>, charIdx: <span class="SCst"><a href="#Core_Utf8_RuneIndex">RuneIndex</a></span>, byteIdx: <span class="SCst"><a href="#Core_Utf8_ByteOffset">ByteOffset</a></span>))</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Serialization_Value_addEntry" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Value.addEntry</span> <a class="api-item-permalink" href="#Core_Serialization_Value_addEntry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/value.swg#L686">src</a></div>
@@ -42699,6 +42728,8 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "s|Core.Serialization.Encoder|Core_Serialization_Encoder|Encodes reflected Swag values through a format backend such as Core.Serialization.Write.TagBin or Core.Seriali...",
 "v|Core.Serialization.Encoder.errorIfUnknown|Core_Serialization_Encoder_errorIfUnknown|Whether a value of an unsupported type fails the write instead of being skipped",
 "v|Core.Serialization.Encoder.serializer|Core_Serialization_Encoder_serializer|Serializer associated with this value.",
+"a|Core.Utf8.ByteOffset|Core_Utf8_ByteOffset|A zero-based offset measured in bytes from the start of a UTF-8 view.",
+"a|Core.Utf8.RuneIndex|Core_Utf8_RuneIndex|A zero-based position in a sequence of decoded runes.",
 "s|Core.Serialization.Write.Json|Core_Serialization_Write_Json|Writes declaration-driven JSON.",
 "v|Core.Serialization.Write.Json.options|Core_Serialization_Write_Json_options|Formatting options.",
 "s|Core.Serialization.Write.JsonOptions|Core_Serialization_Write_JsonOptions|Options for customizing JSON formatting.",
@@ -46113,7 +46144,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.Utf16.lengthZeroTerminated|Core_Utf16_lengthZeroTerminated|Returns the number of UTF-16 units before the first zero in unbounded native storage.",
 "f|Core.Utf16.toZeroTerminated|Core_Utf16_toZeroTerminated|Returns the UTF-16 conversion of src followed by a zero unit, which count includes.",
 "f|Core.Utf8.beautifyName|Core_Utf8_beautifyName|Returns a camel-case identifier as capitalized, space-separated words for display.",
-"f|Core.Utf8.byteIndex|Core_Utf8_byteIndex|Returns the byte offset of the rune at index charIndex in buffer.",
+"f|Core.Utf8.byteIndex|Core_Utf8_byteIndex|Returns the byte offset of the rune at runeIndex in buffer.",
 "f|Core.Utf8.compare|Core_Utf8_compare|Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.",
 "f|Core.Utf8.contains|Core_Utf8_contains|Returns whether src contains the text what.",
 "f|Core.Utf8.countBytesAt|Core_Utf8_countBytesAt|Returns the number of bytes that encode the first rune of buffer.",

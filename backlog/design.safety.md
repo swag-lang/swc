@@ -894,7 +894,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 61 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
-  | `audio` | 8 of 140 | 24 of 97 |
+  | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |

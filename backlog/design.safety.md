@@ -867,8 +867,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   471 sources and runs eight test bodies in both configurations on Linux.
 - Evidence: ten fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
-  expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
+  expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` one and
   `given_count` one. `arena.later` and `pin.later` depend on the unfinished arena and pin rules.
+- Evidence: calling an opaque returned closure can end the owned content the factory
+  received. The code search follows that closure through a field, another call argument and
+  a nested capture. `memory.closure_returned_owner.swg` checks those effects, and preserves
+  a view acquired after the call or taken from an unrelated owner. The normal corpus passes
+  472 sources and eight test bodies in both Linux configurations. The 13 standard modules pass
+  semantic analysis for Linux and Windows. All ten remaining open fixtures have matching
+  diagnostics on the two targets. A handler that might have
+  captured the very object that stores it is still covered by `memory.closure_stored.swg` in `open`.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.

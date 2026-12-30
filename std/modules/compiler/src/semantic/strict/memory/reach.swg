@@ -50,6 +50,14 @@ struct ParamCodeWrite
     source:   MemoryClosure
 }
 
+// Source of a capture of a closure whose code comes from a result.
+struct ReturnedCapture
+{
+    code:   u32
+    at:     u32
+    source: MemoryPlace
+}
+
 // Holds what a search found.
 struct CodeFound
 {
@@ -68,6 +76,7 @@ struct CodeSearch
     state:     u64     // Grows with the graph: what it was when `backs` was read, or 0
     runs:      Array!{CodeRun}
     paramWrites: Array!{ParamCodeWrite}
+    returnedCaptures: Array!{ReturnedCapture}
     writeOnlySlots: MarkTable     // By stack slot: all uses are whole writes, or zero
     madeAt:    MarkTable     // By function: the first instruction that makes a closure of it
     lists:     HashTable!{u64, CodeFound}     // By place: what the last searches found, as long as `backs` holds
@@ -137,7 +146,8 @@ impl MemoryChecker
 
             if .graph.regions[target].firstCode != NoValue
             {
-                if not .areKept(step.region, item.offset, target)
+                if not .areKept(step.region, item.offset, target) or
+                   (not .codeSearch.returnedCaptures.isEmpty() and .graph.hasUnknownCode(target))
                 {
                     addClosure(found, {step.region, item.offset})
                 }
@@ -369,7 +379,7 @@ impl MemoryChecker
         let target = .codeOf(ref closure)
         if target == NoValue or not .graph.isKnownCode(target)
         {
-            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize})
+            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize}, hasLoops: true)
         }
 
         if target == NoValue
@@ -437,6 +447,7 @@ impl CodeSearch
         .state = 0
         .runs.clear()
         .paramWrites.clear()
+        .returnedCaptures.clear()
         .writeOnlySlots.clear()
         .madeAt.clear()
     }

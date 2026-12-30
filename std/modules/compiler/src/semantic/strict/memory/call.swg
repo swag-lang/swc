@@ -387,7 +387,7 @@ impl MemoryChecker
                                    .graph.find(region) == .graph.find(.result) and
                                    program.types.plainOf(info.returnType) == program.types.plainOf(.info!.returnType) and
                                    .types.hasUnion(info.returnType, isTagged: false)
-                .showIn(region, first, info.returnType, shown.toSlice(), 0, writesResult ? at : NoValue)
+                .showIn(region, first, info.returnType, shown.toSlice(), 0, writesResult ? at : NoValue, returnedBy: callee)
                 .isOnlyNumbers = false
                 if isMade
                 {
@@ -1782,7 +1782,7 @@ impl MemoryChecker
     }
 
     // Tells what the addresses of a new value show.
-    private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32, returnAt = NoValue)
+    private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32, returnAt = NoValue, returnedBy = NoValue)
     {
         if depth == 0
         {
@@ -1816,6 +1816,12 @@ impl MemoryChecker
                 }
 
                 .showBehind(shown, 0, word.target, sources, 0)
+                if word.isCode and returnedBy != NoValue and not .givesElement(returnedBy) and
+                   .graph.regions[.graph.find(shown)].firstCode == NoValue
+                {
+                    .rememberReturnedCode(shown, sources)
+                }
+
                 if checksStore
                 {
                     // Each call can write a different view into the same result.

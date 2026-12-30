@@ -25,6 +25,7 @@ struct AddressWord
     use:    AddressUse
     isList: bool     // It shows the elements of a list that owns the objects of its pointers
     isItem: bool     // It is a pointer of such a list, and its object ends with the list
+    isCode: bool     // The first word of a closure
 }
 
 // Holds a struct that a cast can find from the address of one of its parts.
@@ -1780,7 +1781,7 @@ impl MemoryTypes
             // What it captured has no type here: each address of it can be anywhere.
             for i in types.sizeOf(item) / 8
             {
-                words.add({offset == AnyOffset ? AnyOffset : offset + i * 8, 8, Native.Invalid, Native.Invalid, .View})
+                words.add({offset == AnyOffset ? AnyOffset : offset + i * 8, 8, Native.Invalid, Native.Invalid, .View, isCode: i == 0})
             }
 
         default:

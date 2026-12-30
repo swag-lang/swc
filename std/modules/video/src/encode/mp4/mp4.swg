@@ -4,6 +4,7 @@
 //! Role: This file owns box emission, sample tables, timestamps, and top-level encoding.
 //
 #global namespace Mp4
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel, Audio.Mp4
 
@@ -28,34 +29,55 @@ private struct EncodedFrame
 }
 
 // Appends one byte.
-internal func writeU8(sink: *ByteSink, value: u8) fail => try sink.writeByte(value)
+internal func writeU8(sink: *ByteSink, value: u8) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream => try sink.writeByte(value)
 
 // Appends a big-endian 16-bit integer.
-internal func writeU16(sink: *ByteSink, value: u16) fail => try sink.writeBigEndian(value)
+internal func writeU16(sink: *ByteSink, value: u16) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream => try sink.writeBigEndian(value)
 
 // Appends a big-endian 32-bit integer.
-internal func writeU32(sink: *ByteSink, value: u32) fail => try sink.writeBigEndian(value)
+internal func writeU32(sink: *ByteSink, value: u32) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream => try sink.writeBigEndian(value)
 
 // Appends a big-endian 64-bit integer.
-internal func writeU64(sink: *ByteSink, value: u64) fail => try sink.writeBigEndian(value)
+internal func writeU64(sink: *ByteSink, value: u64) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream => try sink.writeBigEndian(value)
 
 // Rewrites a big-endian 32-bit integer.
 internal func patchU32(sink: *ByteSink, offset: u64, value: u32) fail
+    where ends sink.buffer
+    where ends sink.stream
 {
-    let stored = Math.nativeToBigEndian(value)
-    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u32)))
+    var bytes: [#sizeof(u32)] u8
+    Math.writeBigEndian(bytes, 0, value)
+    try sink.patch(offset, bytes)
 }
 
 // Rewrites a big-endian 64-bit integer.
 internal func patchU64(sink: *ByteSink, offset: u64, value: u64) fail
+    where ends sink.buffer
+    where ends sink.stream
 {
-    let stored = Math.nativeToBigEndian(value)
-    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u64)))
+    var bytes: [#sizeof(u64)] u8
+    Math.writeBigEndian(bytes, 0, value)
+    try sink.patch(offset, bytes)
 }
 
 // Starts a compact box and returns its stream offset.
 #[Swag.Propagate]
 internal func beginBox(sink: *ByteSink, kind: u32)->u64 fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream
 {
     let start = sink.position()
     writeU32(sink, 0)
@@ -65,6 +87,8 @@ internal func beginBox(sink: *ByteSink, kind: u32)->u64 fail
 
 // Finishes a compact box by patching its size.
 internal func endBox(sink: *ByteSink, start: u64) fail
+    where ends sink.buffer
+    where ends sink.stream
 {
     let size = sink.position() - start
     if size > Swag.U32.Max
@@ -78,6 +102,9 @@ internal func endBox(sink: *ByteSink, start: u64) fail
 // Writes the version and 24-bit flags of a full box.
 #[Swag.Propagate]
 internal func writeFullBox(sink: *ByteSink, version: u8, flags: u32) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream
 {
     writeU8(sink, version)
     writeU8(sink, cast(u8, ((flags >> 16) & 0xFF)))
@@ -87,6 +114,9 @@ internal func writeFullBox(sink: *ByteSink, version: u8, flags: u32) fail
 
 // Writes the identity transform used by movie and track headers.
 internal func writeIdentityMatrix(sink: *ByteSink) fail
+    where ends sink.buffer
+    where ends sink.pending
+    where ends sink.stream
 {
     const Matrix: [9] u32 = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000]
     for value in Matrix
@@ -117,17 +147,24 @@ impl IEncoder for Encoder
     mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov"}
 
     mtd impl begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
+        where ends me
+        where me apart from sink, options
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, options
     {
         if info.width > MaxFrameSide or info.height > MaxFrameSide
         {
             fail UnsupportedFormatError{"MP4 frame dimensions exceed what the visual sample entry can describe"}
         }
 
-        .info = info
+        .info.width     = info.width
+        .info.height    = info.height
+        .info.frameRate = info.frameRate
         if options.buffer != null
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
-            .options = deref cast(*const EncodeOptions, unwrap options.buffer)
+            .options = assume cast(EncodeOptions, options)
         }
 
         if (.options.pixelAspectWidth == 0) != (.options.pixelAspectHeight == 0)
@@ -149,6 +186,14 @@ impl IEncoder for Encoder
     }
 
     mtd impl addFrame(sink: *ByteSink, image: Image) fail
+        where ends me
+        where me apart from sink, image
+        where lends me
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, image
+        where lends sink
+        where waits
     {
         if .frames.count >= Swag.U32.Max
         {
@@ -170,6 +215,11 @@ impl IEncoder for Encoder
 
     #[Swag.Propagate]
     mtd impl end(sink: *ByteSink) fail
+        where ends me
+        where me apart from sink
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me
     {
         if .frames.isEmpty()
         {

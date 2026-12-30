@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -18,9 +19,13 @@ private func requireLocation(source: *SourceFile, offset, line, column: u32, loc
         Swag.require(source.path == "a.swg")
         Swag.require(source.count() == text.count)
         Swag.require(source.text() == text)
-        for i in SourceFile.Padding
+        let bytes   = source.bytes.toSlice()
+        let padding = bytes[text.count until]
+        Swag.require(source.start() == bytes.buffer)
+        Swag.require(padding.count == SourceFile.Padding)
+        for byte in padding
         {
-            Swag.require(source.start()[text.count + i] == 0)
+            Swag.require(byte == 0)
         }
     }
 }
@@ -109,6 +114,14 @@ private func requireLocation(source: *SourceFile, offset, line, column: u32, loc
     }
 }
 
+// A CRLF can straddle two vectors, and the final CR still starts a line.
+#test
+{
+    let source = SourceFile.fromText("a.swg", "0123456789abcde\r\nx\ry\nz\r")
+    let lines  = indexLines(ref source)
+    Swag.require(Slice.equals(lines.toSlice(), [0_u32, 17, 19, 21, 23]))
+}
+
 // A file reads back, and an absent one fails.
 #test
 {
@@ -118,6 +131,7 @@ private func requireLocation(source: *SourceFile, offset, line, column: u32, loc
     let source = expect SourceFile.fromFile(file.path())
     Swag.require(source.path == file.path())
     Swag.require(source.text() == "let a = 1\n")
-    Swag.require(source.start()[source.count()] == 0)
+    let padded = source.bytes.toSlice()
+    Swag.require(source.start() == padded.buffer and padded[source.count()] == 0)
     requireError(try SourceFile.fromFile("absent/source.swg"))
 }

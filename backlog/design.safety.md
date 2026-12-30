@@ -909,16 +909,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 59 of 406 | 76 of 334 |
+  | `core` | 59 of 407 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 68 of 168 | 28 of 171 |
+  | `pixel` | 43 of 487 | 110 of 485 |
+  | `gpu` | 67 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 502 of 565 | 357 of 408 |
+  | `compiler` | 500 of 566 | 354 of 410 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
@@ -1532,7 +1532,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 108 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback

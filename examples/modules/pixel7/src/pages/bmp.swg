@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 #[Swag.Propagate]
 func buildBmpPage() fail
+    where waits
 {
     let source = loadSource("rocket.bmp")
     encodeCard(ref g_Cards[PageBmp][0],

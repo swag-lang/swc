@@ -128,3 +128,37 @@ impl Module
         return Latin1.trim(text[start until end])
     }
 }
+
+// Builds the owned description of a fault before the interpreter adds it to its log.
+func makeFault(mod: *const Module, lane: *const Lane, stage: Stage, kind: FaultKind, detail: string, values: ...)->Fault
+{
+    let site = ref mod.sites[lane.site]
+    var fault: #returntype
+    fault.kind       = kind
+    fault.stage      = stage
+    fault.operation  = site.name()
+    if values.count != 0
+    {
+        fault.detail = Format.toString(detail, values)
+    }
+    else
+    {
+        fault.detail = detail
+    }
+
+    fault.line       = site.line
+    fault.invocation = lane.invocation
+    fault.count      = 1
+    fault.site       = lane.site
+    if site.file != NoValue
+    {
+        fault.file = mod.files[site.file]
+    }
+
+    if site.line and site.file == mod.sourceFile
+    {
+        fault.source = mod.sourceLine(site.line)
+    }
+
+    return fault
+}

@@ -375,11 +375,12 @@ struct ThemeColors
         tabItem_SelectedText:             Color     // Label of the selected tab.
         tabItem_HotText:                  Color     // Label of a hovered tab.
         tabItem_Text:                     Color     // Label of a tab at rest.
+        choice_Border: Color     // Hairline round the value in force of a choice shown side by side.
+
         tabItem_FlatSelected:             Color     // Underline of the selected flat tab.
         tabItem_FlatHot:                  Color     // Underline of a hovered flat tab.
-        tabItem_RoundSelected:            Color     // Ground of the chosen segment of a round bar.
-        tabItem_RoundLift:                Color     // Soft shadow lifting the chosen segment off its frame, transparent where it is not lifted.
-        tabItem_RoundHot:                 Color     // Ground of a hovered segment of a round bar.
+        tabItem_RoundSelected:            Color     // Ground of the chosen tab of a round bar.
+        tabItem_RoundHot:                 Color     // Ground of a hovered tab of a round bar.
         tabItem_ButtonSelected:           Color     // Ground of the selected button tab.
         tabItem_ButtonHot:                Color     // Ground of a hovered button tab.
         tabItem_PushButtonSelected:       Color     // Ground of the selected push-button tab.
@@ -393,7 +394,7 @@ struct ThemeColors
         tabItem_PushButtonBorder:         Color     // Border of a push-button tab at rest.
         tabBar_FlatBk:                    Color     // Ground of a flat tab bar.
         tabBar_FlatLine:                  Color     // Hairline under a flat tab bar.
-        tabBar_RoundBk:                   Color     // Raised frame of a round tab bar, which holds segments.
+        tabBar_RoundBk:                   Color     // Ground of a round tab bar.
         tabView_FlatBk:                   Color     // Ground of the page under a flat tab bar.
         tabView_RoundBk:                  Color     // Ground of the page under a round tab bar.
 
@@ -574,10 +575,6 @@ impl ThemeColors
     // How faint the Arc ring of a chosen tool or a button that is on stays: found, not noticed.
     private const ChosenRingAlpha = 0x73_u8
 
-    // Strength of the soft shadow under a chosen segment that is lifted off its frame: enough to
-    // separate a white chip from a pale frame, never enough to read as a floating surface.
-    private const SegmentLiftAlpha = 0x1A_u8
-
     // Strength of the ground laid over the work while the lens is open: the document behind
     // reads at about a sixth of its strength, present but out of the way.
     private const LensDimAlpha = 0xD6_u8
@@ -716,10 +713,6 @@ impl ThemeColors
         let disabled     = Color.lerpRgb(p.ground, p.text, DisabledMix)
         let iconDisabled = Color.lerpRgb(p.ground, p.text, IconDisabledMix)
         let faintLine    = Color.lerpRgb(p.ground, p.line, DisabledLineMix)
-
-        // A chosen segment is lifted when it is an opaque chip lighter than the raised frame it
-        // stands in, as Papier's white one is; a wash, as on Encre, lies flat in its frame.
-        let segmentLifted = p.segment.a == 0xFF and p.segment.relativeLuminance() > p.raised.relativeLuminance()
 
         .richColor1 = p.rich1
         .richColor2 = p.rich2
@@ -1076,16 +1069,16 @@ impl ThemeColors
         .circular_RangeArc       = alternate.mark
 
         // Tabs are words: faint at rest, the active one in body ink over a two-pixel Arc underline.
-        // A round bar is a segment group: a raised frame with the chosen segment on its own ground.
+        // A round bar has no frame: the chosen tab stands on the selection ground, as in every choice.
         .tabItem_SelectedText             = p.text
         .tabItem_HotText                  = p.softText
         .tabItem_Text                     = p.faintText
+        .choice_Border                    = chosenRing
         .tabItem_FlatSelected             = alternate.mark
         .tabItem_FlatHot                  = .transparent
-        .tabItem_RoundSelected            = p.segment
-        .tabItem_RoundLift                = segmentLifted ? p.shadow.withAlpha(SegmentLiftAlpha) : .transparent
+        .tabItem_RoundSelected            = p.selection
         .tabItem_RoundHot                 = .transparent
-        .tabItem_ButtonSelected           = p.segment
+        .tabItem_ButtonSelected           = p.selection
         .tabItem_ButtonHot                = p.raised
         .tabItem_PushButtonSelected       = p.selection
         .tabItem_PushButtonSelectedText   = alternate.mark
@@ -1098,7 +1091,7 @@ impl ThemeColors
         .tabItem_PushButtonBorder         = p.line
         .tabBar_FlatBk                    = .transparent
         .tabBar_FlatLine                  = p.line
-        .tabBar_RoundBk                   = p.raised
+        .tabBar_RoundBk                   = .transparent
         .tabView_FlatBk                   = .transparent
         .tabView_RoundBk                  = p.surface
 
@@ -1280,7 +1273,6 @@ impl ThemeColors
         result.link      = 0xFF7DD3FC
         result.selection = 0x2938BDF8     // Arc at 16 percent.
         result.highlight = 0x38F7F900     // Voltage at 22 percent.
-        result.segment   = result.selection
 
         result.currentMatch = ThemeTone.from(Voltage, ground)
         result.tip.mark     = result.line
@@ -1352,9 +1344,6 @@ impl ThemeColors
         result.link      = 0xFF0A6FA0
         result.selection = 0xFFDCEFFA
         result.highlight = 0xFFFBF68A
-
-        // On paper the chosen segment is lifted white rather than washed in Arc.
-        result.segment = result.surface
 
         // The current occurrence keeps the highlight ground and is underlined in ink, and a tip
         // is ink with paper text: a white note on white paper would vanish.

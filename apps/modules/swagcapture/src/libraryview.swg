@@ -314,49 +314,21 @@ impl IWnd for LibraryView
                 .addItem(ActionLibSel.Favorite)
 
                 let metrics     = .themeMetrics()
-                let ratingNames = [appStrings().act_NoRating,
-                                   appStrings().act_Rating1,
-                                   appStrings().act_Rating2,
-                                   appStrings().act_Rating3,
-                                   appStrings().act_Rating4,
-                                   appStrings().act_Rating5]
-                with let ratingChoices = StackLayoutCtrl.create(menu, .HorizontalCenter)
+                with let ratingChoices = ComboBox.create(menu, flags: .Segmented)
                 {
-                    .backgroundStyle = .Transparent
-                    .spacing         = metrics.menuPopup_SpaceLines
-                }
-
-                for rating in 0 until ratingNames.count
-                {
-                    with let button = IconButton.create(ratingChoices,
-                                                        .theme().icon(.Star, metrics.menuPopup_IconSize),
-                                                        {0, 0, 0, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines * 0.75},
-                                                        flags: .Radio)
+                    .focusPolicy    = .None
+                    .segmentContent = .GlyphsAndWords
+                    for rating in RatingCommandIds.count
                     {
-                        .preferredSize.x = 0
-                        .padding         = metrics.btnIcon_Padding * 0.5
-                        .setIconSize(metrics.menuPopup_IconSize, metrics.menuPopup_IconSize)
-                        .setText(Format.toString("%", rating))
-                        .setTextPosition(.Right)
-                        .setForm(.RoundedRectangle)
-                        .setCheckIndicator(.Frame)
-                        .setChecked(focusedCapture and focusedCapture.rating == rating)
-                        .toolTip = ratingNames[rating]
+                        discard .addItem(Format.toString("%", rating), icon: .theme().icon(.Star, metrics.menuPopup_IconSize))
                     }
 
-                    button.sigCheckedChanged += func|toolbar = ratingChoices, rating|(wnd)
+                    if focusedCapture
                     {
-                        let selected = assume cast(*IconButton, wnd)
-                        for child in toolbar.children
-                        {
-                            if child is IconButton as other
-                            {
-                                other.setChecked(other == selected)
-                            }
-                        }
-
-                        selected.postCommandEvent(RatingCommandIds[rating])
+                        .setSelectedIndex(focusedCapture.rating, notify: false)
                     }
+
+                    .sigChanged += func(choices, index) { choices.postCommandEvent(RatingCommandIds[index]) }
                 }
 
                 menu.addWidget(ratingChoices, fullWidth: true)

@@ -1307,12 +1307,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 121 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
-- Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
+- Evidence: the five remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
   bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an

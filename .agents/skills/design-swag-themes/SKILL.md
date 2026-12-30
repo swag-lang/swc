@@ -45,7 +45,7 @@ The charter's token table maps onto the code like this:
 | Critical, Caution, information | `critical`, `caution`, `info` (tones) | `critical`/`criticalBk`, `caution`/`cautionBk`, `info`/`infoBk` |
 | Live | `live` | `live` |
 | Kinds of file | `kindImage` … `kindFolder` | `fileKind_*`, read through `Theme.fileGlyph`. Folder also tints the thumbnail silhouette. |
-| Chosen segment, tool tip | `segment`, `tip` | segment and tool-tip parts |
+| Tool tip | `tip` | tool-tip parts |
 | Floating shadow, dim, veils | `shadow`, `veil` | `floating_Shadow`, `lens_Dim`, `veilSoft`/`Medium`/`Strong` |
 
 [`theme.colors.swg`](../../../std/modules/gui/tests/cases/functional/theme/theme.colors.swg) pins the

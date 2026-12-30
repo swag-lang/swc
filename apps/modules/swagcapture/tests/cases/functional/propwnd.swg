@@ -58,6 +58,28 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     return result
 }
 
+// Collects the choices of the head of the panel whose first value is named `name`.
+func testCollectStyleChoices(wnd: *Wnd, name: string, result: *Array!{*ComboBox})
+{
+    for child in wnd.children
+    {
+        if child is ComboBox as choice where not choice.items.isEmpty() and choice.items[0]!.name.text == name
+        {
+            result.add(choice)
+        }
+
+        testCollectStyleChoices(child, name, result)
+    }
+}
+
+func testFindStyleChoice(prop: *PropWnd, name: string)->*ComboBox
+{
+    var result: Array!{*ComboBox}
+    testCollectStyleChoices(prop.topLayout, name, ref result)
+    Swag.require(result.count == 1)
+    return result[0]
+}
+
 // The shape inspector aligns its style choices and routes scrollbar input away from the resize edge.
 #test
 {
@@ -69,15 +91,14 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     prop.selectionHasChanged()
     f.gui.pump()
 
-    let dashes = testFindStyleButtons(prop, appStrings().ui_PropDash)
-    Swag.require(dashes.count == 4)
-    for kind, index in FormShapeKindValues
+    let dashes = testFindStyleChoice(prop, appStrings().ui_PropDash)
+    let shapes = testFindStyleChoice(prop, shapeChoiceName(FormShapeKindValues[0]))
+    Swag.require(dashes.items.count == 4 and shapes.items.count == FormShapeKind.count)
+    Swag.require(shapes.surfaceRect().x == dashes.surfaceRect().x)
+    for index in cast(u32, FormShapeKind.count)
     {
-        let shapes = testFindStyleButtons(prop, shapeChoiceName(kind))
-        Swag.require(shapes.count == 1)
-        let shape = shapes[0].surfaceRect()
-        let dash  = dashes[index].surfaceRect()
-        Swag.require(shape.x == dash.x and shape.width == dash.width)
+        Swag.require(shapes.segmentBounds(index).x == dashes.segmentBounds(index).x)
+        Swag.require(shapes.segmentBounds(index).width == dashes.segmentBounds(index).width)
     }
 
     let body = unwrap prop.parent
@@ -289,18 +310,14 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     f.gui.pump()
 
     // One glyph per line end, the current one checked.
-    let starts = testFindStyleButtons(prop, appStrings().ui_PropStart)
-    Swag.require(starts.count == LineCapStyle.count)
-    Swag.require(starts[cast(u64, LineCapStyle.SquareAnchor)].isChecked)
-    Swag.require(not starts[cast(u64, LineCapStyle.ArrowAnchor)].isChecked)
+    let starts = testFindStyleChoice(prop, appStrings().ui_PropStart)
+    Swag.require(starts.items.count == LineCapStyle.count and starts.selectedIndex == cast(u32, LineCapStyle.SquareAnchor))
 
     // The panel rebuilds after a choice, since a line end decides which size rows it shows.
-    f.gui.clickWnd(starts[cast(u64, LineCapStyle.ArrowAnchor)])
+    testClickSegment(ref f.gui, starts, cast(u32, LineCapStyle.ArrowAnchor))
     f.gui.pump()
     Swag.require(arrow.beginCap == .ArrowAnchor)
-    let rebuilt = testFindStyleButtons(prop, appStrings().ui_PropStart)
-    Swag.require(rebuilt[cast(u64, LineCapStyle.ArrowAnchor)].isChecked)
-    Swag.require(not rebuilt[cast(u64, LineCapStyle.SquareAnchor)].isChecked)
+    Swag.require(testFindStyleChoice(prop, appStrings().ui_PropStart).selectedIndex == cast(u32, LineCapStyle.ArrowAnchor))
 }
 
 // The dashes are a row of glyphs like the line ends: every style but `Pattern`, which takes its
@@ -319,15 +336,13 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     f.gui.pump()
 
     // The glyphs are None, Dot, Dash, DashDot: the second one is Dot.
-    let dashes = testFindStyleButtons(prop, appStrings().ui_PropDash)
-    Swag.require(dashes.count == DashStyle.count - 1)
-    Swag.require(dashes[3].isChecked)
+    let dashes = testFindStyleChoice(prop, appStrings().ui_PropDash)
+    Swag.require(dashes.items.count == DashStyle.count - 1 and dashes.selectedIndex == 3)
 
-    f.gui.clickWnd(dashes[1])
+    testClickSegment(ref f.gui, dashes, 1)
     f.gui.pump()
     Swag.require(line.dashStyle == .Dot)
-    let rebuilt = testFindStyleButtons(prop, appStrings().ui_PropDash)
-    Swag.require(rebuilt[1].isChecked and not rebuilt[3].isChecked)
+    Swag.require(testFindStyleChoice(prop, appStrings().ui_PropDash).selectedIndex == 1)
 }
 
 // A selected text form generates the full grid: retargeted outline slider, joins combo
@@ -755,32 +770,6 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     Swag.require(prop.getSelectedForm!{FormText}() != null)
 }
 
-// Returns the value the first row of `count` glyph choices under `wnd` has checked, as the
-// kind of a shape is; the maximum when no glyph is checked.
-func testFirstCheckedChoice(wnd: *Wnd, count: u64)->u64
-{
-    for child in wnd.children
-    {
-        if child.itf is IconButton as glyph where glyph.flags.has(.Radio) and wnd.children.count == count
-        {
-            for other in wnd.children where (assume cast(*IconButton, other)).isChecked
-            {
-                return cast(u64, other.userData)
-            }
-
-            return Swag.U64.Max
-        }
-
-        let found = testFirstCheckedChoice(child, count)
-        if found != Swag.U64.Max - 1
-        {
-            return found
-        }
-    }
-
-    return Swag.U64.Max - 1
-}
-
 // The first frame makes the first preset of each set the model of its tool: the properties of
 // the inspector follow, rather than showing the model as it was before.
 #test
@@ -793,11 +782,11 @@ func testFirstCheckedChoice(wnd: *Wnd, count: u64)->u64
     f.main.mdlFormShape.kind = .Ellipse
     prop.selectionHasChanged()
     f.gui.pump()
-    Swag.require(testFirstCheckedChoice(prop, FormShapeKind.count) == cast(u64, FormShapeKind.Ellipse))
+    Swag.require(testFindStyleChoice(prop, shapeChoiceName(FormShapeKindValues[0])).selectedIndex == cast(u32, FormShapeKind.Ellipse))
 
     (assume cast(*FormShape, f.main.quickWnd.qsShape.forms[0])).kind = .Rectangle
     f.main.quickWnd.setDefault()
     f.gui.pump()
     Swag.require(f.main.mdlFormShape.kind == .Rectangle)
-    Swag.require(testFirstCheckedChoice(prop, FormShapeKind.count) == cast(u64, FormShapeKind.Rectangle))
+    Swag.require(testFindStyleChoice(prop, shapeChoiceName(FormShapeKindValues[0])).selectedIndex == cast(u32, FormShapeKind.Rectangle))
 }

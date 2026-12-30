@@ -227,7 +227,7 @@ func settleValue(body: *Body, operand: Operand, node: NodeId, expected: TypeId)-
 
 private func evaluateNumber(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
-    let text = body.program.tokenText(body.unit, body.tree().node(node).token)
+    let text = body.textOf(node)
     switch body.tree().kindOf(node)
     {
     case .FloatLiteral:
@@ -332,7 +332,7 @@ func isTooLarge(body: *Body, node: NodeId)->bool
     var value: WideInteger
     let tree = body.tree()
     return tree.kindOf(node) == .IntegerLiteral and
-           (not parseInteger(body.program.tokenText(body.unit, tree.node(node).token), ref value) or value.high != 0)
+           (not parseInteger(body.textOf(node), ref value) or value.high != 0)
 }
 
 // Returns whether a type is a pointer to a struct that knows the whole it is in.

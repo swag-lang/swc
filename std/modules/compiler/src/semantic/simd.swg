@@ -594,7 +594,7 @@ func integerOf(type: IrType)->IrType => type == .F32 ? .I32 : type == .F64 ? .I6
 
 private func rejectOperator(body: *Body, type: TypeId, node: NodeId)->Operand
 {
-    let word = body.program.tokenText(body.unit, body.tree().node(node).token)
+    let word = body.textOf(node)
     return body.rejectToken(.SemaErrSimdOperator, node, {"type", body.program.typeName(type)}, {"tok", word})
 }
 

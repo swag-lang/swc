@@ -319,7 +319,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let type = value.type
     let kind = program.types.storageKind(type)
-    let word = program.tokenText(body.unit, body.tree().node(node).token)
+    let word = body.textOf(node)
     switch operator
     {
     case .KwdDeref:
@@ -1396,12 +1396,13 @@ private func testsZero(body: *Body, call, other: NodeId)->NodeId
     let form    = tree.kindOf(literal)
     var number: WideInteger
     return (form == .IntegerLiteral or form == .HexaLiteral or form == .BinaryLiteral) and
-           parseInteger(body.program.tokenText(body.unit, tree.node(literal).token), ref number) and number.isZero() ? call : 0
+           parseInteger(body.textOf(literal), ref number) and
+           number.isZero() ? call : 0
 }
 
 func evaluateRelational(body: *Body, node: NodeId)->Operand
 {
-    let tree      = body.tree()
+    let tree = body.tree()
     let {left: leftNode, right: rightNode} = tree.relationalExpr(node)
 
     // A side without a type of its own takes it from the other one, which `null` does not have.
@@ -1988,7 +1989,7 @@ private func equalityOf(program: *Program, type: TypeId)->u32
 func lowerEquality(program: *Program, index: u32)
 {
     let info = deref program.function(index)
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     let name = Format.toString("%.==", program.typeName(info.receiver).toString())
     body.builder.start(name.toString(), .I8)
     let left  = body.builder.newValue(.I64)
@@ -2458,7 +2459,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
            first.type != Native.Invalid and
            second.type != Native.Invalid
         {
-            let word = body.program.tokenText(body.unit, tree.node(node).token)
+            let word = body.textOf(node)
             body.program.reportToken(body.unit, .SemaErrBinaryOperandType, tree.node(node).token, {"tok", word}, {"left", body.program.typeName(first.type)}, {"right", body.program.typeName(second.type)})
         }
 

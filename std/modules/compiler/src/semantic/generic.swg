@@ -1249,7 +1249,7 @@ func specializeWith(program: *Program, index: u32, bits: [..] const u64)->u32
 {
     let info    = deref program.function(index)
     let first   = program.generics[info.generic - 1].firstParam
-    var body    = Body.forConstants(program, info.unit, info.container)
+    var body    = Body.forConstants(program, ref info)
     var request = GenericRequest{node: info.node}
     for value, i in bits
     {
@@ -1272,7 +1272,7 @@ func checkErased(program: *Program, index: u32)
     }
 
     let decl    = deref ref program.generics[info.generic - 1]
-    var body    = Body.forConstants(program, info.unit, info.container)
+    var body    = Body.forConstants(program, ref info)
     var request = GenericRequest{node: info.node}
     for ref param in program.paramsOf(ref decl) where param.isValue or param.type == 0
     {
@@ -1375,7 +1375,7 @@ func hasConditions(program: *Program, index: u32)->bool
     if info.hasConstraints and info.verdict != .Done and info.generic == 0
     {
         let tried = beginAttempt(program)
-        var body  = Body.forConstants(program, info.unit, info.container)
+        var body  = Body.forConstants(program, ref info)
         discard acceptsConstraints(ref body, index, info.node)
         endAttempt(program, tried)
     }
@@ -1454,7 +1454,7 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
         {
             if param.init != 0 and not param.isVariadic
             {
-                var inner = Body.forConstants(program, info.unit, info.container)
+                var inner = Body.forConstants(program, ref info)
                 let tried = beginAttempt(program)
                 let value = evaluate(ref inner, param.init)
                 endAttempt(program, tried)

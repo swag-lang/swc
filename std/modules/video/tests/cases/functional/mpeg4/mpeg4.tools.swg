@@ -68,6 +68,27 @@ const Mpeg4Cases = [
     }
 }
 
+// Field prediction measures time in frames, which the first B-plane between two anchors tells. The
+// B-planes left out after a seek have a single anchor, and tell nothing.
+#test
+{
+    let path   = videoFixturePath("ffmpeg-mpeg4-interlaced-groups.m4v")
+    var reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() == 13)
+
+    var pictures: Array!{Image}
+    for index in reader.frameCount()
+    {
+        pictures.add(expect reader.decodeFrame(index))
+    }
+
+    for index in [8_u64, 1, 10, 7, 2, 11]
+    {
+        let image = expect reader.decodeFrame(index)
+        Swag.require(image.pixels.toSlice() == pictures[index].pixels.toSlice())
+    }
+}
+
 // The content names a bare stream, and never takes a stream of another codec for one.
 #test
 {

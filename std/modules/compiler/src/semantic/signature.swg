@@ -55,7 +55,7 @@ func resolveSignature(program: *Program, index: u32)
     let tree      = program.treeOf(info.unit)
     let isPlain   = info.kind != .Attribute
     let flags     = isPlain ? tree.node(info.node).flags : 0
-    var body      = Body.forConstants(program, info.unit, info.container)
+    var body      = Body.forConstants(program, ref info)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
     body.takesCode = info.attributes.flags & Expanded != .Zero
@@ -422,7 +422,7 @@ private func describeHost(program: *Program, index: u32)
 {
     let info = deref program.function(index)
     var host: IrHostFunction
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     host.name       = program.fullName(info.symbol)
     host.returnType = returnsInMemory(program, info.returnType) ? IrType.Void : info.returnType == Native.Void ? IrType.Void : body.irType(info.returnType)
     if returnsInMemory(program, info.returnType)

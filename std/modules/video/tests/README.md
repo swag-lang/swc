@@ -2137,6 +2137,11 @@ ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvi
   14,396 bytes, SHA-256: `9a84bbbcaf5714421fe1684808a3459a53832468efeeb3d13d9527f8e6b36ff6`.
 - `ffmpeg-mpeg4-stream.m4v`: the pictures of the previous file as a bare stream, `-c copy -f m4v`.
   7,837 bytes, SHA-256: `838f5adb6f8aa9c240f19fd3d1e0fd33b45f0c491a2237a6174f60b5eb99dfa4`.
+- `ffmpeg-mpeg4-interlaced-groups.m4v`: 13 synthetic pictures of 80x64 at 25 fps, a checker of random
+  colors that moves between the two fields. The `mpeg4` encoder of libavcodec 63.24.100 wrote them with
+  `-b:v 150000 -bf 2 -g 6 -mbd 2 -flags +mv4+ildct+ilme+bitexact`, so that two B-planes are stored
+  after each I-plane and shown before it.
+  21,179 bytes, SHA-256: `aa1f6757372c743488bc609da76102f7bf8850aef9014ebae6c94b23cbbb279b`.
 - `ffmpeg-libxvid-packed.m4e`: `ffmpeg-libxvid-packed.avi` copied the same way, with the empty planes
   that pad its packed pictures.
   21,058 bytes, SHA-256: `df3ef3d3d9d9fb7030e43007c80b086e93a8d4a7c620cc5e7483752794521947`.

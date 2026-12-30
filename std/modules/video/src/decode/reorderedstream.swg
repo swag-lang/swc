@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode a picture format.
 //! Role: This file owns an indexed track of MPEG-4 Part 2 or VC-1 pictures.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Pixel
@@ -53,6 +54,9 @@ impl ReorderedStream
 {
     // Configures the decoder from a container's setup headers and installs the samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, slotTimestamps = false) fail
+        where ends .decoder
+        where ends .frames
+        where ends .sampleAtRank
     {
         try .decoder.configure(config)
         let layout = .decoder.layout()
@@ -69,6 +73,7 @@ impl ReorderedStream
     // sample it adds is later than the ones already there, so the order of those does not move.
     // Rebuilding it must therefore not disturb a decode already in flight.
     mtd rebuildOrder()
+        where ends .sampleAtRank
     {
         .sampleAtRank.clear()
         if .slotTimestamps
@@ -90,6 +95,8 @@ impl ReorderedStream
 
     // Installs a window and starts over from its first picture.
     mtd installFrames(frames: #move Array!{SampleEntry})
+        where ends .frames
+        where ends .sampleAtRank
     {
         .frames         = #move frames
         .firstRepeatEnd = 1
@@ -111,6 +118,8 @@ impl ReorderedStream
 
     // Replaces the container window while keeping the configured decoder.
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
+        where ends .frames
+        where ends .sampleAtRank
     {
         .installFrames(#move frames)
     }
@@ -120,6 +129,8 @@ impl ReorderedStream
     // Nothing about the decode in flight changes: the added samples are later than every one the
     // decoder has read, so the anchors it holds stay the anchors they were.
     mtd appendFrames(frames: [..] const SampleEntry) fail
+        where ends .frames
+        where ends .sampleAtRank
     {
         if not frames.count
         {
@@ -160,6 +171,10 @@ impl ReorderedStream
     //
     // The first picture held then is still right when it is shown before the damaged one.
     mtd fill(source: *ByteSource)
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
     {
         if .damage.isEmpty()
         {
@@ -212,6 +227,10 @@ impl ReorderedStream
 
     // Reads samples until enough pictures are held to know which of them comes first.
     private mtd readAhead(source: *ByteSource) fail
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
     {
         let lookahead = .lowDelay ? 1_u64 : 2_u64
         while .queue.count < lookahead and .nextDecode < .frames.count
@@ -235,14 +254,17 @@ impl ReorderedStream
             .decoder.beginSample()
             let sample = try .readSample(source, entry)
             .nextDecode += 1
-            while try .decoder.nextPicture(sample.bytes)
+            #[Swag.Trusted("The sample is in the payload of this stream or in the bytes of the source, and the decoder holds neither")]
             {
-                if .queue.count >= HeldPictures
+                while try .decoder.nextPicture(sample.bytes)
                 {
-                    break
-                }
+                    if .queue.count >= HeldPictures
+                    {
+                        break
+                    }
 
-                .enqueuePicture()
+                    .enqueuePicture()
+                }
             }
 
             if sample.borrowed
@@ -253,6 +275,11 @@ impl ReorderedStream
     }
 
     private mtd readSample(source: *ByteSource, entry: SampleEntry)->struct {bytes: [..] const u8, borrowed: bool} fail
+        where result from .payload or source
+        where ends .payload
+        where ends source.window
+        where source.window apart from me
+        where .payload apart from source
     {
         // AVI stores the complete sample. A memory source can lend it while the decoder reads it.
         if .slotTimestamps and not .prefix.count and not source.path().count
@@ -273,6 +300,10 @@ impl ReorderedStream
     }
 
     private mtd startAtRank(source: *ByteSource)
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
     {
         var start = .decodeStartRank(.nextRank)
         .crossesSync = false
@@ -320,6 +351,10 @@ impl ReorderedStream
 
     // Decodes forward until the picture of the current rank is reconstructed.
     private mtd nextDisplaySlot(source: *ByteSource)->u64 fail
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
     {
         if .nextRank >= .frames.count
         {
@@ -359,6 +394,13 @@ impl ReorderedStream
 
     // Reads only the independent picture named by a container sync slot.
     mtd decodeSyncPicture(source: *ByteSource, rank: u64, target: *Image)->bool fail
+        where ends me
+        where ends source.window
+        where ends target
+        where source.window apart from me
+        where me apart from source
+        where lends target
+        where target apart from me
     {
         .started     = false
         .queue.count = 0
@@ -366,7 +408,12 @@ impl ReorderedStream
         let entry  = .frames[.sampleIndex(rank)]
         let sample = try .readSample(source, entry)
         .decoder.beginSample()
-        let decoded = try .decoder.nextPicture(sample.bytes)
+        var decoded: bool
+        #[Swag.Trusted("The sample is in the payload of this stream or in the bytes of the source, and the decoder holds neither")]
+        {
+            decoded = try .decoder.nextPicture(sample.bytes)
+        }
+
         if sample.borrowed
         {
             try source.skip(entry.size)
@@ -386,13 +433,18 @@ impl ReorderedStream
 internal impl IPictureTrack for ReorderedStream
 {
     mtd impl replace(frames, _: [..] const SampleEntry) fail
+        where ends .frames
+        where ends .sampleAtRank
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)
         try .replaceFrames(#move owned)
     }
 
-    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+    mtd impl append(frames, _: [..] const SampleEntry) fail
+        where ends .frames
+        where ends .sampleAtRank
+            => try .appendFrames(frames)
 
     mtd const impl frameCount()->u64 => .frames.count
 
@@ -445,6 +497,11 @@ internal impl IPictureDecoder for ReorderedStream
     mtd const impl geometry()->PictureGeometry => .decoder.layout().geometry
 
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where source.window apart from me
+        where me apart from source
     {
         let at = try .nextDisplaySlot(source)
         .givePicture(at, target)
@@ -453,6 +510,13 @@ internal impl IPictureDecoder for ReorderedStream
 
     // Convert the queued planes in place so the slot keeps its storage for the next picture.
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where lends target
+        where target apart from me
+        where source.window apart from me
+        where me apart from source
     {
         let at = try .nextDisplaySlot(source)
         .queue.pictures[at].view().convertToRgb(target)
@@ -460,5 +524,16 @@ internal impl IPictureDecoder for ReorderedStream
         .nextRank += 1
     }
 
-    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends source.window
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
+        where source.window apart from me
+        where me apart from source
+    {
+        try decodeWidened(me, source, target)
+    }
 }

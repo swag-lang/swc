@@ -292,7 +292,14 @@ impl MeshCook
                 break
             }
 
-            let reachedTarget = simplifier.reduce(target, maxError)
+            var reachedTarget = simplifier.reduce(target, maxError)
+            if not reachedTarget and simplifier.isAggregate()
+            {
+                // Pieces that are all border, as leaves, only reduce by moving it.
+                simplifier.relax()
+                reachedTarget = simplifier.reduce(target, maxError)
+            }
+
             let indices       = simplifier.triangles()
             if cast(f32, indices.count) > cast(f32, previous) * LevelShare or indices.count < MinTriangles * 3
             {

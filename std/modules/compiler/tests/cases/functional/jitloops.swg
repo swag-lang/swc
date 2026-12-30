@@ -182,6 +182,59 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A byte store needs no wider lanes for a product or a shift of an unsigned byte.
+// The high bits of a product shifted to the right, however, cannot be discarded.
+#test
+{
+    var input, out: [259] u8
+    for i in 259_u32
+    {
+        input[i] = cast(u8, (i + 127) & 255)
+    }
+
+    for mode in 4_u32
+    {
+        var module: IrModule
+        buildLoop(ref module, 1, func|mode|(w, offset)
+        {
+            let x     = w.op(.Load, .I8, w.op(.Add, .I64, 1, offset))
+            var value = w.op(.ExtendU, .I32, x)
+            if mode >= 2
+            {
+                value = w.op(.Mul, .I32, value, w.integer(.I32, 113))
+            }
+
+            if mode != 2
+            {
+                value = w.op(mode == 0 ? .Shl : .ShrU, .I32, value, w.integer(.I32, 3))
+            }
+
+            w.store(.I8, w.op(.Add, .I64, 0, offset), w.op(.Truncate, .I8, value))
+        })
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count != 0)
+        var narrow: bool
+        for op in body.vectorOps where op.shape == .Store
+        {
+            narrow = op.type == .I8
+        }
+
+        Swag.require(mode == 3 or narrow, Format.toString("mode %", mode).toString())
+
+        let program = expect JitProgram.compile(ref module)
+        cast(Loop, program.address(0))(ref out, ref input, ref input, 259)
+        for i in 259
+        {
+            let x        = cast(u32, input[i])
+            let value    = mode >= 2 ? x * 113 : x
+            let expected = mode == 2 ? value : mode == 0 ? value << 3 : value >> 3
+            Swag.require(out[i] == cast(u8, expected & 255))
+        }
+    }
+}
+
 // A full product keeps both cross terms. Squares share one and small factors lose one.
 #test
 {

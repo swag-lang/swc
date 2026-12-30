@@ -952,7 +952,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 494 | 98 of 487 |
-  | `gpu` | 63 of 175 | 26 of 174 |
+  | `gpu` | 63 of 176 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 491 of 578 | 359 of 424 |
@@ -1132,6 +1132,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   now takes bounded views of the instruction words and tables apart from its three reusable
   arrays. All 268 ordered native cases are preserved. The 13,100 emitted words from six
   shaders are identical with and without checks. The decoder owns the remaining call site.
+- Evidence: the SoftGpu SPIR-V decoder checks its IDs, source metadata, emission, and initial
+  template copies in strict mode. The 268 native fixtures keep their order and results in both
+  Release configurations, and 408 Linux and 407 Windows cases check. Code, templates, masks,
+  move records and debug source agree byte for byte on six shaders. Paired timings do not
+  resolve a stable decode throughput change. The parse entry and shared rejection text still
+  sit in legacy sources.
 - Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the

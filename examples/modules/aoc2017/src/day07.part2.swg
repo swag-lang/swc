@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 The programs explain the situation: they can't get down. Rather, they could get down, if they weren't expending all of their energy trying to keep the tower balanced. Apparently, one program has the wrong weight, and until it's fixed, they're stuck here.
@@ -39,8 +41,11 @@ func day7B()
     var r0 = expect Parser.RegExp.create(#raw "(\l+) \((\d+)\)")
     for l in lines
     {
-        discard r0.partialMatch(deref l)
-        set.add(r0[1], Pile{expect StrConv.toS32(r0[2])})
+        let subject = l.toString()
+        discard r0.partialMatch(subject)
+        let name   = r0.captureSpan(1).span
+        let weight = r0.captureSpan(2).span
+        set.add(subject[name.start until name.end], Pile{expect StrConv.toS32(subject[weight.start until weight.end])})
     }
 
     var r1 = expect Parser.RegExp.create(#raw "\l+")

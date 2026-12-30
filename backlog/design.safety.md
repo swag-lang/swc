@@ -890,7 +890,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 53 | |
+  | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 60 of 398 | 74 of 328 |
@@ -945,8 +945,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
   return the terminator index, checked by the native numeric text tests. Decimal integer output
-  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
-  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  and floating-point output use strict fixed buffers. The raw adapters copy through the
+  terminator for callers that still supply an address, including the numeric panic path.
   `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
   own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this

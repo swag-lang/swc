@@ -12,7 +12,7 @@ func appendPrinted(text: *String, value: f64)
         return
     }
 
-    // Use the signed range and rounding steps of __ftoa in runtime/print.swg.
+    // Use the signed range and rounding steps of __writeFloatText in runtime/floattext.swg.
     if value >= cast(f64, Swag.S64.Max) or value < cast(f64, Swag.S64.Min)
     {
         appendScientific(text, value)

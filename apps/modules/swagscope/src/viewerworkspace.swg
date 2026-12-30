@@ -523,6 +523,7 @@ struct ViewerWorkspace
     mediaPlayKeyDown:    bool
     alignSound:          SceneSoundAlignment
     dropView:            u64 = Swag.U64.Max
+    dragSource:          maybe *ViewerWindow     // The pane the running drag left from.
     dropHighlight:       maybe *FileDropHighlight
     vacancy:             maybe *ViewerWindow
     vacantCell:          u64
@@ -551,13 +552,13 @@ impl ViewerWorkspace
             }
         }
 
-        result.primary             = ViewerWindow.create(result, #move index, result)
-        result.primary.focusPolicy = .Click
-        result.inspector = Wnd.create!{Wnd}(result, "scope.workspace.inspector")
+        result.primary                   = ViewerWindow.create(result, #move index, result)
+        result.primary.focusPolicy       = .Click
+        result.inspector                 = Wnd.create!{Wnd}(result, "scope.workspace.inspector")
         result.inspector.backgroundStyle = .Transparent
         result.inspector.hide()
-        result.tabs                = SceneTabs.create(result)
-        result.dropHighlight       = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
+        result.tabs = SceneTabs.create(result)
+        result.dropHighlight = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
         for slot in result.columnDividers.count
         {
             result.columnDividers[slot] = SceneDivider.create(result, slot + 1, columns: true)
@@ -579,7 +580,10 @@ impl ViewerWorkspace
             {
             case KeyEvent as key:
                 let reader = workspace.activeDocument()
-                if reader.sharedFind() and key.target and reader.searchBar.isOwnerOf(key.target) and reader.routeSearchNavigationKey(key)
+                if reader.sharedFind() and
+                   key.target and
+                   reader.searchBar.isOwnerOf(key.target) and
+                   reader.routeSearchNavigationKey(key)
                 {
                     return true
                 }
@@ -678,7 +682,7 @@ impl ViewerWorkspace
 
         for ref view in scene.views where view.path.isEmpty() and not view.showsPlaces()
         {
-            return sceneLayoutTitle(scene.layout)
+            return scene.layout == .Single ? appStrings().tab_New : sceneLayoutTitle(scene.layout)
         }
 
         if scene.views.count == 1
@@ -916,26 +920,8 @@ impl ViewerWorkspace
             return
         }
 
-        view.path          = path
-        view.reading       = {}
-        view.readState     = false
-        view.explorerState = {}
-        view.explorerHistory.clear()
-        view.explorerArchive = false
-        view.treeMode        = false
-        view.openFolders.clear()
-        view.location = {}
-        view.offset   = 0
-        view.behind   = false
-        if scene.links.leader == index
-        {
-            scene.links.leader = Swag.U64.Max
-        }
-
-        if scene.links.solo == index
-        {
-            scene.links.solo = Swag.U64.Max
-        }
+        view.path = path
+        .resetViewContent(scene, index)
 
         // Opening something directly in a pane ends what it was following.
         view.follows = 0
@@ -952,6 +938,34 @@ impl ViewerWorkspace
         else
         {
             .selectView(index)
+        }
+    }
+
+    // Forgets what the view at `index` showed, keeping its cell and its links.
+    private mtd resetViewContent(scene: *ViewerScene, index: u64)
+    {
+        with ref scene.views[index]
+        {
+            .reading       = {}
+            .readState     = false
+            .explorerState = {}
+            .explorerHistory.clear()
+            .explorerArchive = false
+            .treeMode        = false
+            .openFolders.clear()
+            .location = {}
+            .offset   = 0
+            .behind   = false
+        }
+
+        if scene.links.leader == index
+        {
+            scene.links.leader = Swag.U64.Max
+        }
+
+        if scene.links.solo == index
+        {
+            scene.links.solo = Swag.U64.Max
         }
     }
 
@@ -1248,7 +1262,7 @@ impl ViewerWorkspace
             return
         }
 
-        let previous = .activeDocument()
+        let previous   = .activeDocument()
         let followFind = previous.sharedFind()
         if previous != scene.views[index].document
         {
@@ -1264,7 +1278,10 @@ impl ViewerWorkspace
         scene.active = index
         .showScene()
         let next = .activeDocument()
-        if followFind and next.searchBox.isEnabled() and not next.isExploring() and not next.traceSearchNavigation()
+        if followFind and
+           next.searchBox.isEnabled() and
+           not next.isExploring() and
+           not next.traceSearchNavigation()
         {
             next.showSearch()
             next.setFocus()
@@ -1333,7 +1350,25 @@ impl ViewerWorkspace
         .layoutScene()
     }
 
-    mtd closeDocument(document: *ViewerWindow, removePane = false)
+    // Reports whether the view of `document` holds nothing, so that only the view is left to close.
+    mtd isEmptyView(document: *ViewerWindow)->bool
+    {
+        if document == .vacancy
+        {
+            return true
+        }
+
+        let scene = .scene()
+        let index = scene ? scene.viewIndex(document) : Swag.U64.Max
+        return index != Swag.U64.Max and
+               scene!.views[index].path.isEmpty() and
+               document.home.isLocallyVisible() and
+               document.home.isVacant()
+    }
+
+    // Closes what a view of a grid shows and leaves the view in place, or closes the view once it
+    // is empty. Outside a grid, the tab closes with its only content.
+    mtd closeDocument(document: *ViewerWindow)
     {
         if document == .vacancy
         {
@@ -1347,25 +1382,46 @@ impl ViewerWorkspace
             return
         }
 
-        // Closing the reader leaves its linked pane available for the next file.
-        if not removePane and not document.isExploring() and not document.home.isLocallyVisible() and .explorerPaneOpen(document)
+        let index = scene.viewIndex(document)
+        if index == Swag.U64.Max
         {
-            .clearDropHighlight()
-            scene.maximized = false
-            .updateDocumentPath(document, "")
-            document.closeFile()
-            .refreshLinkedMarks()
-            .showScene()
-            .showMaximizedHint(false)
-            catch .primary.saveState()
             return
         }
 
-        for view, index in scene.views where view.document == document
+        let grid = scene.dimensions(useMaximized: false)
+        if scene.compared or grid.x * grid.y <= 1
         {
-            .closeView(index, removePane)
-            return
+            .closeView(index, removePane: true)
         }
+        else if not .isEmptyView(document)
+        {
+            .clearView(scene, index)
+        }
+        else if scene.views.count == 1 and scene.canReduce()
+        {
+            .reduceEmptyCells()
+        }
+        else
+        {
+            .closeView(index, removePane: true)
+        }
+    }
+
+    // Empties a view. It keeps its cell and its links, ready for the next file or folder.
+    private mtd clearView(scene: *ViewerScene, index: u64)
+    {
+        let document = unwrap scene.views[index].document
+        .clearDropHighlight()
+        scene.maximized = false
+        scene.views[index].leftPane = false
+        .updateDocumentPath(document, "")
+        .resetViewContent(scene, index)
+        document.closeFile()
+        document.explorer?.setTreeMode(false)
+        .refreshLinkedMarks()
+        .showScene()
+        .showMaximizedHint(false)
+        catch .primary.saveState()
     }
 
     mtd closeView(index = Swag.U64.Max, removePane = false)
@@ -1417,7 +1473,7 @@ impl ViewerWorkspace
 
         .clearDropHighlight()
         let document = unwrap scene.views[closing].document
-        let empty = document.home.isLocallyVisible() and document.home.isVacant()
+        let empty    = document.home.isLocallyVisible() and document.home.isVacant()
         .retireDocument(document)
         scene.releaseFollowers(closing)
         scene.removeView(closing)
@@ -1847,9 +1903,9 @@ impl ViewerWorkspace
         .inspector.show(shown)
         if shown
         {
-            let area = .clientRect()
-            let top  = .stripInset() + .findRow()
-            let lane = .inspectorLane()
+            let area  = .clientRect()
+            let top   = .stripInset() + .findRow()
+            let lane  = .inspectorLane()
             let width = lane > 0 ? lane : Math.min(360, Math.floor(area.width * 0.5))
             .inspector.setPosition({area.right() - width, top, width, Math.max(0, area.bottom() - top)})
             reader.infoSheet.itf.onLayout()
@@ -1874,11 +1930,14 @@ impl ViewerWorkspace
     // a document or changing the active cell on mouse down.
     private mtd layoutEmptyCrosses()
     {
-        let scene = .scene()
+        let scene   = .scene()
         let visible = scene and .isTiled() and scene.canReduce() and not .comparisonVisible()
         for slot, cell in .emptyCrosses
         {
-            if not scene or not visible or cell >= scene.cellCount() or scene.viewInCell(cell) != Swag.U64.Max or
+            if not scene or
+               not visible or
+               cell >= scene.cellCount() or
+               scene.viewInCell(cell) != Swag.U64.Max or
                (.vacancy and cell == .vacantCell)
             {
                 slot?.hide()
@@ -1890,7 +1949,7 @@ impl ViewerWorkspace
             if not slot
             {
                 let button = IconButton.createQuiet(me, menu: false, id: "scope.pane.close")
-                button.sigPressed += func|workspace = me|(_) { workspace.reduceEmptyCells() }
+                button.sigPressed   += func|workspace = me|(_) { workspace.reduceEmptyCells() }
                 .emptyCrosses[cell] = button
             }
 
@@ -2015,9 +2074,7 @@ impl ViewerWorkspace
             let document = view.document
 
             // A cross closes its pane without first making it the one the keys act on.
-            if child == document.paneBar.close or child == document.home.closePane or
-               document.explorer != null and
-               child == document.explorer.closeButton
+            if child == document.paneBar.close or child == document.home.closePane or document.explorer != null and child == document.explorer.closeButton
             {
                 return false
             }

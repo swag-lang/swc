@@ -773,8 +773,9 @@ internal struct DragFormatEnum
 internal struct DragDropSource
 {
     lpVtbl:   maybe *IDropSourceVtbl     // Interface header OLE calls through; must stay first.
-    refCount: ULONG = 1     // Reference count; the session owns the storage.
+    refCount: ULONG = 1                  // Reference count; the session owns the storage.
     app:      maybe *Application         // Application to keep painting for the length of the gesture.
+    buttons:  DragButtons                // Mouse buttons seen since the gesture started.
 }
 
 // One outgoing drag, alive for exactly the call that runs it.
@@ -1223,21 +1224,22 @@ private func dropSrcRelease(itf: *IDropSource)->ULONG
     return obj.refCount
 }
 
-// Escape gives up, releasing the button drops, and anything else keeps the gesture running.
+// Escape and the other mouse button give up, releasing the button drops, and anything else keeps
+// the gesture running.
 #[Swag.CallingConvention(.C)]
-private func dropSrcQueryContinueDrag(_: *IDropSource, escapePressed: BOOL, grfKeyState: DWORD)->HRESULT
+private func dropSrcQueryContinueDrag(itf: *IDropSource, escapePressed: BOOL, grfKeyState: DWORD)->HRESULT
 {
     if escapePressed
     {
         return DRAGDROP_S_CANCEL
     }
 
-    if not (grfKeyState & (MK_LBUTTON | MK_RBUTTON))
+    switch dropSourceOf(itf).buttons.update((grfKeyState & MK_LBUTTON) != 0, (grfKeyState & MK_RBUTTON) != 0)
     {
-        return DRAGDROP_S_DROP
+    case .Continue: return S_OK
+    case .Drop:     return DRAGDROP_S_DROP
+    case .Cancel:   return DRAGDROP_S_CANCEL
     }
-
-    return S_OK
 }
 
 // The desktop draws the copy, move and refuse pointers; there is nothing better to say about the

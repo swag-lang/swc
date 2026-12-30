@@ -609,7 +609,7 @@ impl ViewerHome
 
         with result.closePane = IconButton.createQuiet(result, menu: false, id: "scope.pane.close")
         {
-            .sigPressed += func|home = result|(_) { home.window.workspace?.closeDocument(home.window, removePane: true) }
+            .sigPressed += func|home = result|(_) { home.window.workspace?.closeDocument(home.window) }
             .setIcon(result.theme().icon(.WndClose, themeRowIconSize(metrics)))
             .updateFlags(add: .IconOnly)
             .hide()

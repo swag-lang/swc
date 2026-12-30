@@ -200,6 +200,7 @@ internal struct Optimizer
     checked:   CheckedRows
     copies:    CopyCoalescer
     chains:    ChainShortener
+    bitRows:   BitRows
     hoister:   BranchHoister
     storer:    StoreCarrier
     delayer:   StoreSinker
@@ -505,6 +506,11 @@ internal impl Optimizer
         }
 
         .deadCode.run(module, function)
+        if level == .Full and .bitRows.run(function)
+        {
+            .deadCode.run(module, function)
+        }
+
         .deadCode.compact(function)
         function.fit()
     }

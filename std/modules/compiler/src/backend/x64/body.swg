@@ -948,8 +948,23 @@ private impl Body
             {
                 if target <= i and target >= latest
                 {
+                    // A cold check can rejoin a loop just after its first test.
+                    // Another alignment there would insert padding in every turn.
+                    var rejoins = false
+                    if last.op == .Branch and target > latest and target <= .blocks[latest].loopEnd and .blocks[latest].isAligned
+                    {
+                        let test = .insts[.blocks[target - 1].end - 1]
+                        if test.op == .Branch and (test.a == target or test.b == target)
+                        {
+                            let side  = test.a == target ? test.b : test.a
+                            let other = .blocks[last.a == target ? last.b : last.a]
+                            rejoins = side > .blocks[latest].loopEnd and side <= i and
+                                      other.end > other.first and .insts[other.end - 1].op == .Trap
+                        }
+                    }
+
                     .blocks[target].isLoop    = true
-                    .blocks[target].isAligned = not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
+                    .blocks[target].isAligned = not rejoins and not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
                     .blocks[target].isShort   = .countWritten(target, cast(u32, i)) <= ShortLoop
                     .blocks[target].loopEnd   = cast(u32, i)
                     latest = target

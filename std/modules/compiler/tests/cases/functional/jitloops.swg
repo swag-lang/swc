@@ -1200,3 +1200,43 @@ private func isVectorized(module: *const IrModule)->bool
         }
     }
 }
+
+// The boundary check of a counted loop can return to the update.
+// Only the entry of the loop should get padding on the common path.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "boundary", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I64)
+    let loop  = b.addBlock()
+    let next  = b.addBlock()
+    let done  = b.addBlock()
+    let cold  = b.addBlock()
+    let bad   = b.addBlock()
+    b.copy(index, b.integer(.I64, 0))
+    b.jump(loop)
+    b.begin(loop)
+    b.branch(b.op(.LeU, .I64, 1, index), cold, next)
+    b.begin(next)
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 0), loop, done)
+    b.begin(done)
+    b.ret(index)
+    b.begin(cold)
+    b.branch(b.op(.LtU, .I64, 2, index), bad, next)
+    b.begin(bad)
+    b.trap(.Overflow)
+    Swag.require(verifyModule(ref module).isValid())
+    var body: X64.Body
+    body.build(ref module, 0)
+    var aligned = 0
+    for block in body.blocks where block.isAligned
+    {
+        aligned += 1
+    }
+
+    Swag.require(aligned == 1)
+    let program = expect JitProgram.compile(ref module)
+    let run = cast(func(u64, u64, u64)->u64, program.address(0))
+    Swag.require(run(10, 8, 9) == 10)
+}

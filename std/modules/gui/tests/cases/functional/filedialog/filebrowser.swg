@@ -669,3 +669,45 @@ using Swag, Core, File
     files.listCtrl.setLineChecked(1, false)
     Swag.require(files.selectedPaths().count == 1)
 }
+
+// The chosen rows are the answer whatever their names hold, and nothing else once they are let go.
+#test
+{
+    let root = Testing.tempFilePath("browser-names-", "")
+    expect Directory.create(root, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    for name in ["a;b.txt", " c.txt", "d.txt"]
+    {
+        expect File.writeAllText(Path.combine(root, name), name)
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(720, 260)
+    let browser = FileBrowserCtrl.create(ref host.root, {mode: .SelectFiles, initialFolder: root, showLocationsPane: false}, {0, 0, 700, 240})
+    Swag.require(browser.listCtrl.lines.count == 3)
+    Swag.require(not browser.hasValidSelection())
+    for line in 3_u32
+    {
+        browser.listCtrl.selectLine(line)
+    }
+
+    Swag.require(browser.selectedPaths().count == 3 and browser.hasValidSelection())
+    for line in 3_u32
+    {
+        browser.listCtrl.selectLine(line, false)
+    }
+
+    Swag.require(browser.selectedPaths().isEmpty() and not browser.hasValidSelection())
+
+    // Another content of the list lets the choice go too.
+    browser.listCtrl.selectLine(2)
+    Swag.require(browser.hasValidSelection())
+    browser.pathField.setText("a;b")
+    Swag.require(browser.listCtrl.selectedLines().isEmpty() and not browser.hasValidSelection())
+
+    // A typed name stays when a folder is shown again.
+    browser.pathField.setText("")
+    browser.setFileName("d.txt; a.txt")
+    browser.refresh()
+    Swag.require(browser.selectedPaths().count == 2)
+}

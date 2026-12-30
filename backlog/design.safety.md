@@ -857,7 +857,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
   | `gpu` | 74 of 160 | 29 of 167 | |
   | `video` | 116 of 315 | 156 of 202 | 1 |
-  | `gui` | 214 of 281 | 333 of 358 | 1 |
+  | `gui` | 213 of 281 | 333 of 358 | 1 |
   | `compiler` | 533 of 534 | 386 of 387 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -948,6 +948,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  The PDF destination, outline and page label readers need parser views that distinguish node
+  storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
+  and recursive appends to its output.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.

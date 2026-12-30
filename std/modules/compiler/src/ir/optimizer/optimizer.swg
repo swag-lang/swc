@@ -204,6 +204,7 @@ internal struct Optimizer
     copies:    CopyCoalescer
     chains:    ChainShortener
     bitRows:   BitRows
+    searches:  SearchPairs
     hoister:   BranchHoister
     storer:    StoreCarrier
     delayer:   StoreSinker
@@ -531,6 +532,13 @@ internal impl Optimizer
         .deadCode.run(module, function)
         if level == .Full and .bitRows.run(function)
         {
+            .deadCode.run(module, function)
+        }
+
+        if level == .Full and .searches.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
             .deadCode.run(module, function)
         }
 

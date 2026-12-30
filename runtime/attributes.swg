@@ -426,6 +426,13 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Enum | AttributeUsage.File)]
     attr Incomplete()
 
+    // Gives switches outside the declaring module a fallback for cases that may be added later.
+    //
+    // The enum still has exactly its declared values. In its own module, an exhaustive switch
+    // can handle every case by name without a default.
+    #[AttrUsage(AttributeUsage.Enum)]
+    attr Extensible()
+
     // Limits the reflected fields of a struct to its public fields and all 'using' fields.
     //
     // Both compile-time and runtime reflection keep these fields in declaration order.

@@ -514,6 +514,8 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     // Groups list their children in order, each child in a resource of its own.
     var result:   #returntype
     var products: Array!{u32}
+    result.groups.reserve(head.groups)
+    result.clusters.reserve(head.clusters)
     products.resize(head.groups)
     var indices = 0_u64
     for record, number in groups

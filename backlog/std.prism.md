@@ -1640,6 +1640,16 @@ window samples the scene texture directly. Headless callers can request CPU read
     and 80 needed another cook. At 28 s without the mesh check 353 lacked pixels.
     The guard stopped the repeat at 35.5 s with 9.72 GiB private and 740 MiB free.
     Recheck starvation for large sources and account for retained scene memory.
+  - Give visible opacity maps priority until the first mip arrives. At 39 s the
+    fixed view had no missing textures but still lacked 49 meshes. The RAM guard
+    stopped it. Reserve the validated table counts for mesh clusters and packs
+    and index resource names in place. Two subsequent openings reached 58 and
+    55 s without the guard. On the instrumented openings, live large allocation
+    payloads at 36 s were 3,861 MiB before and 3,269 MiB after. Residency differed
+    (381 missing textures before and zero after), so repeat on matched content.
+    At 45 s and later the median frame took 74 and 89 ms respectively. The second
+    still lacked 44 meshes, with 34 million triangles in the G-buffer. Neither
+    opening qualifies as a complete first frame.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

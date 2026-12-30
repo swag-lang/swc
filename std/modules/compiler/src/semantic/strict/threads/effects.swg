@@ -288,6 +288,10 @@ impl ThreadEffects
         }
     }
 
+    // Returns whether a function is the end of an `Own`. Its effect is the one of the end of what it owns, and of its memory, which is known
+    // without its code: the call that releases the object there, which only has its address, is not judged.
+    mtd const isOwnerEnd(function: u32)->bool => .owners.contains(function)
+
     // Returns the functions of the module that a configuration calls to test the code, which change nothing for the checkers.
     mtd const testCalls()->[..] const u32 => .tested.toSlice()
 

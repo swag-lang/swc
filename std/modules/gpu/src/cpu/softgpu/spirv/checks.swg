@@ -118,9 +118,11 @@ func mixesComponents(op: GlslOp)->bool
 impl Machine
 {
     // Records a fault of the instruction that `lane` executes, and returns it when it is a new one.
-    // A caller can supply its description as `detail`. A helper lane reports nothing.
-    mtd report(mod: *const Module, lane: *Lane, kind: FaultKind, detail: string = "")->maybe *Fault
+    // `detail` is formatted with `values` for a new fault. A helper lane reports nothing.
+    #[Format.CheckedArguments]
+    mtd report(mod: *const Module, lane: *Lane, kind: FaultKind, detail: string = "", values: ...)->maybe *Fault
         where ends .faults
+        where result from .faults.buffer
     {
         if lane.helper
         {
@@ -133,26 +135,7 @@ impl Machine
             return null
         }
 
-        let site = ref mod.sites[lane.site]
-        var fault: Fault
-        fault.kind       = kind
-        fault.stage      = .stage
-        fault.operation  = site.name()
-        fault.detail     = detail
-        fault.line       = site.line
-        fault.invocation = lane.invocation
-        fault.count      = 1
-        fault.site       = lane.site
-        if site.file != NoValue
-        {
-            fault.file = mod.files[site.file]
-        }
-
-        if site.line and site.file == mod.sourceFile
-        {
-            fault.source = mod.sourceLine(site.line)
-        }
-
+        var fault = makeFault(mod, lane, .stage, kind, detail, values)
         .faults.add(#move fault)
         return .faults.backPtr()
     }
@@ -520,12 +503,13 @@ impl Machine
         return true
     }
 
-    // Checks the decoded instruction `rec`, and writes the masks of its results.
+    // Checks the decoded instruction at `at`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
-    mtd checkInstruction(mod: *const Module, lane: *Lane, site: u32, rec: [*] u32)
+    mtd checkInstruction(mod: *const Module, lane: *Lane, site, at: u32)
         where ends .faults
         where ends lane.queries
     {
+        let rec   = mod.code.storage() + at
         let mem   = lane.mem.storage()
         let memf  = asF32(mem)
         let unset = lane.unset.storage()
@@ -806,7 +790,7 @@ impl Machine
             .checkExtInst(mod, lane, rec)
 
         case Ins.Typed:
-            .checkTyped(mod, lane, rec)
+            .checkTyped(mod, lane, mod.typedInstruction(at))
 
         case Ins.BrCond:
             if unset[d] != 0

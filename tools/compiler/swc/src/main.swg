@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Compiler
 
 // Runs the compiler written in Swag, with the commands, the options and the records of `swc`.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #import("core", location: "swag@std")
 #import("compiler", location: "swag@std")
 

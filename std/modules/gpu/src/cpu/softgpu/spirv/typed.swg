@@ -488,14 +488,14 @@ func repack(mem: [*] u32, d, a, srcBits, srcLanes, dstBits, dstLanes: u32)
 
 // Executes an `Ins.Typed` instruction.
 #[Swag.Safety(.All, false)]
-func execTyped(storage: [..] u32, rec: [*] u32)
+func execTyped(storage: [..] u32, rec: TypedInstruction)
 {
     let mem  = storage.buffer
-    let args = rec + TypedArgs
-    switch cast(TypedFamily, rec[2])
+    let args = rec.operands
+    switch rec.family
     {
     case TypedFamily.Narrow:
-        execNarrow(mem, args)
+        execNarrow(storage, args)
 
     case TypedFamily.Convert:
         execConvert(storage, cast(ScalarKind, args[0]), cast(ScalarKind, args[1]), args[2], args[3], args[4])
@@ -526,13 +526,13 @@ func execTyped(storage: [..] u32, rec: [*] u32)
         execHalfFma(storage, args)
 
     case TypedFamily.Double:
-        execDouble(mem, args)
+        execDouble(storage, args)
 
     case TypedFamily.DoubleDot:
-        setDouble(mem, args[0], 0, dotDouble(mem, args[1], args[2], args[3]))
+        execDoubleDot(storage, args)
 
     case TypedFamily.DoubleFunction:
-        execDoubleFunction(mem, args)
+        execDoubleFunction(storage, args)
 
     default:
         break
@@ -543,13 +543,13 @@ impl Machine
 {
     // Checks an `Ins.Typed` instruction, and writes the masks of its result.
     #[Swag.Safety(.All, false)]
-    mtd checkTyped(mod: *const Module, lane: *Lane, rec: [*] u32)
+    mtd checkTyped(mod: *const Module, lane: *Lane, rec: TypedInstruction)
         where ends .faults
     {
-        let args  = rec + TypedArgs
+        let args  = rec.operands
         let mem   = lane.mem.storage()
         let unset = lane.unset.storage()
-        switch cast(TypedFamily, rec[2])
+        switch rec.family
         {
         case TypedFamily.Narrow:
             .checkNarrow(mod, lane, args)
@@ -585,16 +585,13 @@ impl Machine
             }
 
         case TypedFamily.HalfFma:
-            for i in args[4]
-            {
-                unset[args[0] + i] = spread(unset[args[1] + i] | unset[args[2] + i] | unset[args[3] + i])
-            }
+            checkHalfFma(lane.unset.toSlice(), args)
 
         case TypedFamily.Double:
             .checkDouble(lane, args)
 
         case TypedFamily.DoubleDot:
-            fillUnset(unset + args[0], 2, spread(anyUnset(unset, args[1], args[3] * 2) | anyUnset(unset, args[2], args[3] * 2)))
+            checkDoubleDot(lane.unset.toSlice(), args)
 
         case TypedFamily.DoubleFunction:
             .checkDoubleFunction(mod, lane, args)

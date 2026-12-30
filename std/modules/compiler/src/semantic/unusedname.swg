@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -42,6 +43,7 @@ impl SpareNames
 
 // Takes back what was reported for the names of a function, when one of its views is wrong.
 func retractUnused(program: *Program, function: u32)
+    where ends any DiagnosticList.items
 {
     for ref item in program.spare.items where item.function == function
     {

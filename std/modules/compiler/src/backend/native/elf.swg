@@ -124,7 +124,7 @@ struct Writer
 
 impl Writer
 {
-    mtd names(names: *const Names) { .copy(names.bytes.storage(), names.bytes.count) }
+    mtd names(names: *const Names) { .append(names.bytes.toSlice()) }
 
     // Adds `section`, which holds what follows `offset`, and returns its index.
     mtd endSection(section: Section, offset: u64)->u32
@@ -244,7 +244,7 @@ impl Writer
             let parts = [ref debug.abbreviations, ref debug.info, ref debug.lines, ref debug.ranges]
             let bytes = parts[i]
             let start = .size()
-            .copy(bytes.storage(), bytes.count)
+            .append(bytes.toSlice())
             discard .endSection(Section{name: Names[i], type: .Program}, start)
         }
 

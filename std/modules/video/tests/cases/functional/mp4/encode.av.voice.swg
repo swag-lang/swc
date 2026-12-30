@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Audio, Pixel
@@ -32,7 +34,8 @@ using Swag, Core, Audio, Pixel
                                                                                        audio.decoderConfig()})
     for index in 8_u64
     {
-        expect writer.addPacket(expect video.encode(ref nv12, index * 3_000, 3_000))
+        let packet = expect video.encode(ref nv12, index * 3_000, 3_000)
+        expect writer.addPacket(packet)
     }
 
     var input: [12 * 1_024] s16
@@ -46,7 +49,8 @@ using Swag, Core, Audio, Pixel
     for block in 12_u64
     {
         var packet: Array!{u8}
-        expect audio.encode(Swag.makeSlice(ref input[block * 1_024], 1_024), ref packet)
+        let start = block * 1_024
+        expect audio.encode(input[start until start + 1_024], ref packet)
         expect writer.addAudioPacket(EncodedPacket{packet.toSlice(), block * 1_024,
                                                    block * 1_024, 1_024, true})
     }

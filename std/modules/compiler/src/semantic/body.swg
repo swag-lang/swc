@@ -313,6 +313,9 @@ impl Body
         return result
     }
 
+    // Returns a body that evaluates constants where a function is declared.
+    func forConstants(program: *Program, info: *const FunctionInfo)->Body => forConstants(program, info.unit, info.container)
+
     // --------------------------------------------------------------------------------------------
     // Access to the program
 
@@ -355,6 +358,9 @@ impl Body
 
     // Returns the name the token of a node spells.
     mtd nameOf(node: NodeId)->NameId => .program.nameOf(.unit, .tree().node(node).token)
+
+    // Returns the text of the token of a node.
+    mtd const textOf(node: NodeId)->string => .program.tokenText(.unit, .tree().node(node).token)
 
     // Makes the next instructions refer to the source of `node`.
     mtd locate(node: NodeId)

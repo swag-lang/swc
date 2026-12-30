@@ -690,7 +690,7 @@ impl MemoryChecker
 
         .applyEvents(at, true)
         .applyTurns(at)
-        if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        if isCall(inst.op)
         {
             // What the call puts in a variable can be there before it ends something.
             .flow.fresh.pass(at)

@@ -502,7 +502,7 @@ private impl ClauseWriter
             return false
         }
 
-        var body = Body.forConstants(program, info.unit, info.container)
+        var body = Body.forConstants(program, ref info)
         if names(ref body, symbol.name, layout.symbol)
         {
             text.append(program.names.get(symbol.name))

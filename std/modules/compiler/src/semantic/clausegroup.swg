@@ -212,7 +212,7 @@ private func nameOfGroup(program: *Program, function: u32, group: SymbolId)->Str
         isHidden = isHidden or program.params[info.firstParam + i].name == symbol.name
     }
 
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     if not isHidden and names(ref body, symbol.name, group)
     {
         return program.names.get(symbol.name)

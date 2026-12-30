@@ -71,8 +71,8 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     let list   = isWide
                  ? tree.childList(node, Slot.IntrinsicCallExpr.Arguments)
                  : tree.childList(node, Slot.IntrinsicCall.Arguments)
-    let kind  = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
-    let known = runtimeFunction(body.program, kind, body.program.tokenText(body.unit, tree.node(node).token))
+    let kind  = IntrinsicKind.fromName(body.textOf(node))
+    let known = runtimeFunction(body.program, kind, body.textOf(node))
     if known != 0
     {
         var site = CallSite{node: node, calleeNode: node, destination: body.destination}
@@ -368,7 +368,7 @@ private func readAssertion(body: *Body, node: NodeId, list: [..] const u32, give
 {
     let tree    = body.tree()
     let program = body.program
-    let called  = program.tokenText(body.unit, tree.node(node).token)
+    let called  = body.textOf(node)
     for child, i in list
     {
         let isNamed = tree.kindOf(child) == .NamedArgument
@@ -822,7 +822,7 @@ func argumentAs(body: *Body, node: NodeId, type: TypeId, index: u32)->Operand
 // Returns the name of the function of the runtime that `node` calls, for a message.
 private func calledName(body: *const Body, node: NodeId)->String
 {
-    return Format.toString("Swag.%", body.program.tokenText(body.unit, body.tree().node(node).token))
+    return Format.toString("Swag.%", body.textOf(node))
 }
 
 func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
@@ -975,7 +975,7 @@ private func checkDomain(body: *Body, kind: IntrinsicKind, value: Operand, node:
     let isLog = kind == .Log or kind == .Log2 or kind == .Log10
     if isArc or isLog or kind == .Sqrt
     {
-        let name = body.program.tokenText(body.unit, body.tree().node(node).token)
+        let name = body.textOf(node)
         body.locate(node)
         body.builder.markValue(isArc ? .Unit : .NotNegative, body.irType(value.type), body.scalar(value), NoValue, name)
     }
@@ -1070,7 +1070,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
        kind != .FusedMulAdd
     {
         checkDomain(body, kind, values[0], node)
-        let result = callMath(body, program.tokenText(body.unit, body.tree().node(node).token), type, values.toSlice(), node)
+        let result = callMath(body, body.textOf(node), type, values.toSlice(), node)
         if kind == .Pow and not result.isError() and body.checks & .Math
         {
             let number = body.scalar(result)

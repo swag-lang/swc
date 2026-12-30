@@ -35,7 +35,7 @@ func leaveForLater(program: *Program, index: u32)->bool
         return false
     }
 
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     body.function   = index
     body.returnType = info.returnType
     openFunction(ref body, info, 0)

@@ -857,7 +857,7 @@ impl MemoryChecker
         let code   = unwrap .code
         let place  = .placeAt(read.a, read.imm, 8)
         let region = .graph.find(place.region)
-        for ref inst in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst in code.code where isCall(inst.op)
         {
             .graph.steps += 1
             for value in code.argumentsOf(inst) where value != NoValue and .isAddress(value)
@@ -1103,7 +1103,7 @@ impl MemoryChecker
         }
 
         var result = NoValue
-        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in code.code where isCall(inst.op)
         {
             for value, k in code.argumentsOf(inst) where .isAddress(value) and .graph.find(.regionOf[value]) == region
             {

@@ -268,7 +268,7 @@ func lowerHook(program: *Program, index: u32)
     let info   = deref program.function(index)
     let hook   = info.hook
     let record = deref program.types.get(info.receiver)
-    var body   = Body.forConstants(program, info.unit, info.container)
+    var body   = Body.forConstants(program, ref info)
     let name   = Format.toString("%.%", program.typeName(info.receiver).toString(), hookName(hook))
     body.builder.start(name.toString(), .Void)
     let address = body.builder.newValue(.I64)

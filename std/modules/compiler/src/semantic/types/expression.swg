@@ -295,7 +295,7 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     let program = outer.program
     if isTooLarge(outer, node)
     {
-        let text = program.tokenText(outer.unit, outer.tree().node(node).token)
+        let text = outer.textOf(node)
         outer.report(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
         return 0
     }

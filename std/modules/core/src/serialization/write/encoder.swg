@@ -619,7 +619,7 @@ impl Encoder
     // This is [[Core.Serialization.Encoder.start]], [[Core.Serialization.Encoder.writeValue]],
     // then [[Core.Serialization.Encoder.end]]. When appending, a returned error leaves the
     // existing bytes and cursor intact.
-    mtd writeAll(result: *ConcatBuffer, value: any) fail
+    mtd writeAll(result: *ConcatBuffer, value: const any) fail
         where .serializer keeps result
         where ends me
         where ends .serializer.output

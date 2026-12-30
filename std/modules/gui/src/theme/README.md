@@ -13,8 +13,9 @@ python tools/tool.py std dm test gui --test-file theme.rasters.swg --test-file t
 python tools/tool.py std dm test gui -bc release --test-file theme.rasters.swg
 ```
 
-The fourteen default TrueType faces are embedded as lossless zlib streams to reduce executable size.
-Regenerate them after changing a source font, from the repository root:
+The fourteen default TrueType faces are embedded as three lossless Zstandard streams, one per family, to reduce
+executable size: the faces of a family repeat much of each other. `src/paint/theme.swg` holds their order and their sizes.
+Regenerate them after changing a source font, from the repository root, with the `zstd` program installed:
 
 ```text
 swc run -f tools/std/gui/compress-theme-fonts.swgs

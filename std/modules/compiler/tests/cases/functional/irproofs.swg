@@ -152,6 +152,43 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(below, .Overflow, 3, 30)
 }
 
+// A 32-bit word has at most ten decimal digits. A smaller base can need
+// another digit. Testing the old word instead also writes a final zero.
+#test
+{
+    requireStops("func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n x /= 10\n if x == 0 { break } }\n return digits[0] }", 0)
+    let short = "func run(a: u32)->u8\n{ var digits: [9] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n x /= 10\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(1000000000)) }"
+    expectTrap(short, .Bounds, 5, 15)
+    let radix = "func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 9)\n n += 1\n x /= 9\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(Swag.U32.Max)) }"
+    expectTrap(radix, .Bounds, 5, 15)
+    let old = "func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n if x == 0 { break }\n x /= 10 }\n return digits[0] }\n#main { Swag.print(run(1000000000)) }"
+    expectTrap(old, .Bounds, 5, 15)
+}
+
+// The same quotient can be a logical shift. Reversing the exit test
+// permits another iteration when the shifted word is already zero.
+#test
+{
+    requireStops("func run(a: u32)->u8\n{ var digits: [8] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x == 0 { break } }\n return digits[0] }", 0)
+    let short = "func run(a: u32)->u8\n{ var digits: [7] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(Swag.U32.Max)) }"
+    expectTrap(short, .Bounds, 5, 15)
+    let reversed = "func run(a: u32)->u8\n{ var digits: [8] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x != 0 { break } }\n return digits[0] }\n#main { Swag.print(run(0)) }"
+    expectTrap(reversed, .Bounds, 5, 15)
+}
+
+// Testing a nonnegative counter before each unit decrement keeps its index
+// in the array. A negative start or a larger decrement can skip zero.
+#test
+{
+    requireStops("func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11)\n while n { n -= 1\n t[n] = a }\n return t[0] }", 0)
+    let extra = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 12)\n while n { n -= 1\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(11)) }"
+    expectTrap(extra, .Bounds, 5, 4)
+    let below = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11) - 1\n while n { n -= 1\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(0)) }"
+    expectTrap(below, .Bounds, 5, 4)
+    let twice = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11)\n while n { n -= 2\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(1)) }"
+    expectTrap(twice, .Bounds, 5, 4)
+}
+
 // A complete group fits even at the last turn. The first element of the next one need not.
 #test
 {

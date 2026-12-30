@@ -2526,7 +2526,7 @@ private impl GuardProver
                 return false
             }
 
-            let end = .sumBound(value, question.isSigned, question.isLeast)
+            let end = .sumBound(value, question.isSigned, question.isLeast, at: moment.next == NoValue ? moment.block : NoValue)
             return question.isLeast ? question.offset.isAtMost(end) : end.isAtMost(question.offset)
         }
 
@@ -4499,6 +4499,67 @@ private impl GuardProver
         return def and def.op == .Copy ? def.a : value
     }
 
+    // The value that must be nonzero to take this edge.
+    mtd nonzeroInput(block, target: u32)->u32
+    {
+        let home = .function!.blocks[block]
+        let jump = .code[home.first + home.count - 1]
+        if jump.op != .Branch or jump.a == jump.b
+        {
+            return NoValue
+        }
+
+        let test = .definitionOf(jump.dst)
+        if not test or test.op != (jump.a == target ? IrOp.Ne : IrOp.Eq)
+        {
+            return NoValue
+        }
+
+        let zero = .constantOf(test.b)
+        return zero.isKnown and zero.bits == 0 ? .beforeCopy(test.a) : NoValue
+    }
+
+    // A loop taking digits can return to its header only while the
+    // quotient is nonzero. Even the largest initial word eventually runs out.
+    mtd dividedTurns(header, latch, back, at: u32)->u64
+    {
+        let edges = .graph!.predecessorsOf(latch)
+        if edges.count != 1
+        {
+            return Swag.U64.Max
+        }
+
+        let next = .nonzeroInput(edges[0], latch)
+        let step = .definitionOf(next)
+        if not step or step.op != .DivU and step.op != .ShrU
+        {
+            return Swag.U64.Max
+        }
+
+        let value = .names[step.a]
+        let bits  = .constantOf(step.b)
+        if value.block != header or
+           value.input == NoValue or
+           .beforeCopy(.inputs[value.input + back]) != next or
+           not bits.isKnown or
+           (step.op == .DivU ? bits.bits < 2 : bits.bits == 0 or bits.bits >= sizeOf(step.type) * 8)
+        {
+            return Swag.U64.Max
+        }
+
+        let radix = step.op == .ShrU ? 1_u64 << cast(u32, bits.bits) : bits.bits
+        var count = 0_u64
+        var left  = maskOf(step.type)
+        while left >= radix
+        {
+            left /= radix
+            count += 1
+        }
+
+        // At the latch, this turn has already produced a nonzero quotient.
+        return at == latch and count != 0 ? count - 1 : count
+    }
+
     // A counter with a positive stride can test the last element of a group.
     // Count only completed turns, even when the first turn was unconditional.
     mtd backEdges(header, latch, back: u32, divisor: *u32)->u64
@@ -4771,7 +4832,7 @@ private impl GuardProver
     // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
-    mtd sumBound(value: u32, isSigned, isLeast: bool, result = NoValue)->Wide
+    mtd sumBound(value: u32, isSigned, isLeast: bool, result = NoValue, at = NoValue)->Wide
     {
         let name  = .names[value]
         let limit = limitOf(name.type, isSigned, isLeast)
@@ -4797,6 +4858,28 @@ private impl GuardProver
         if not sum or sum.op != .Add and sum.op != .Sub
         {
             return limit
+        }
+
+        // A nonnegative count tested before each turn stays positive
+        // inside the loop when every turn subtracts one.
+        if sum.op == .Add and
+           sum.a == value and
+           update == input and
+           result == NoValue and
+           seed != NoValue and
+           not .readsChoice and
+           .assumed.count == 0 and
+           .constantOf(sum.b).bits == maskOf(sum.type) and
+           .nonzeroInput(latch, name.block) == input and
+           .nonzeroInput(paths[1 - back], name.block) == seed
+        {
+            .readsChoice = true
+            defer .readsChoice = false
+            let home = Moment{paths[1 - back]}
+            if not .rangeOf(seed, true, true, home, MaxRange).isNegative()
+            {
+                return isLeast ? Wide{1, 0} : .rangeOf(seed, true, false, home, MaxRange)
+            }
         }
 
         .findsSum = true
@@ -4841,6 +4924,12 @@ private impl GuardProver
 
         var divisor = NoValue
         var count   = .backEdges(name.block, latch, back, ref divisor)
+        if count == Swag.U64.Max and initial.isKnown
+        {
+            divisor = NoValue
+            count   = .dividedTurns(name.block, latch, back, at)
+        }
+
         if count == Swag.U64.Max
         {
             return limit

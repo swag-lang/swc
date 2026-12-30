@@ -4,6 +4,7 @@
 //! Role: This file turns one document into plain text cues. The container places them on its timeline.
 //
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Subtitle
 
 using Core, Core.Errors
@@ -60,7 +61,7 @@ private func rubyOf(value: string)->TtmlRuby
 // A style that states a part of a ruby annotation.
 private struct TtmlStyle
 {
-    id:   string
+    id:   String
     ruby: TtmlRuby
 }
 
@@ -146,13 +147,12 @@ private impl TtmlClock
         }
 
         // The factor is `numerator denominator`, with a colon in the first edition.
-        var factor = String.from(Latin1.trim(tag.attribute("frameRateMultiplier")))
-        factor.replace(":", " ")
-        if not factor.isEmpty()
+        let factor = Latin1.trim(tag.attribute("frameRateMultiplier"))
+        if factor.count
         {
             var terms = [1.0_f64, 1]
             var count: u64
-            for term in Tokenize.split(factor.toString(), ' '_u8) where term.count
+            for term in Tokenize.splitAny(factor, [' '_rune, ':'_rune])
             {
                 if count == terms.count
                 {
@@ -207,6 +207,7 @@ private impl TtmlTag
 {
     // Returns the undecoded value of the attribute with this local name, or an empty string.
     mtd const attribute(name: string)->string
+        where result from .attributes
     {
         var rest = .attributes
         for
@@ -251,7 +252,7 @@ private struct TtmlRun
 
 private struct TtmlScope
 {
-    name:         string
+    name:         String
     element:      TtmlElement
     start, end:   f64
     childStart:   f64      // Where the times of the next child count from.
@@ -265,7 +266,7 @@ private struct TtmlScope
 // Reads one document.
 private struct TtmlReader
 {
-    source: string
+    source: String
     at:     u64
     clock:  TtmlClock
     scopes: Array!{TtmlScope}
@@ -280,24 +281,27 @@ private impl TtmlReader
 {
     // Moves past `mark`, and returns what precedes it.
     mtd takeUntil(mark: string)->string fail
+        where result from .source
     {
-        let found = Utf8.indexOf(.source[.at to], mark)
+        let source = .source.toString()
+        let found  = Utf8.indexOf(source[.at to], mark)
         if found == Swag.U64.Max
         {
             fail InvalidFormatError{"TTML document is truncated"}
         }
 
-        let result = .source[.at until .at + found]
+        let result = source[.at until .at + found]
         .at += found + mark.count
         return result
     }
 
     // Reads a tag, whose opening bracket has been read.
     mtd readTag()->TtmlTag fail
+        where result from .source
     {
         let begin = .at
         var quote: u8
-        while .at < .source.count and (quote or .source[.at] != '>')
+        while .at < .source.length and (quote or .source[.at] != '>')
         {
             let value = .source[.at]
             if quote
@@ -312,12 +316,12 @@ private impl TtmlReader
             .at += 1
         }
 
-        if .at == .source.count
+        if .at == .source.length
         {
             fail InvalidFormatError{"TTML document is truncated"}
         }
 
-        var content = .source[begin until .at]
+        var content = .source.toString()[begin until .at]
         var result  = TtmlTag{name: "", attributes: ""}
         .at += 1
         if Utf8.startsWith(content, "/")
@@ -349,6 +353,7 @@ private impl TtmlReader
 
     // Adds one character to the open paragraph.
     mtd addRune(c: rune)
+        where ends .text
     {
         let level = .scopes.backPtr()
         if level.element != .Paragraph and level.element != .Span
@@ -369,14 +374,15 @@ private impl TtmlReader
     // Reads what an ampersand starts.
     mtd readReference()->rune fail
     {
-        let limit = Math.min(.at + MaxTtmlEntity, .source.count)
-        let end   = Utf8.indexOf(.source[.at until limit], ";")
+        let source = .source.toString()
+        let limit  = Math.min(.at + MaxTtmlEntity, .source.length)
+        let end    = Utf8.indexOf(source[.at until limit], ";")
         if end == Swag.U64.Max
         {
             fail InvalidFormatError{"TTML character reference is not closed"}
         }
 
-        let name = .source[.at until .at + end]
+        let name = source[.at until .at + end]
         .at += end + 1
         switch name
         {
@@ -418,6 +424,8 @@ private impl TtmlReader
 
     // Adds text without references to the open paragraph.
     mtd addText(literal: string) fail
+        where ends .runs
+        where ends .text
     {
         let begin = .text.length
         var index: u64
@@ -438,9 +446,11 @@ private impl TtmlReader
 
     // Adds the text up to the next tag to the open paragraph.
     mtd readText() fail
+        where ends .runs
+        where ends .text
     {
         let begin = .text.length
-        while .at < .source.count and .source[.at] != '<'
+        while .at < .source.length and .source[.at] != '<'
         {
             if .source[.at] == '&'
             {
@@ -449,7 +459,7 @@ private impl TtmlReader
                 continue
             }
 
-            let {c, eat} = Utf8.decodeRune(.source[.at to])
+            let {c, eat} = Utf8.decodeRune(.source.toString()[.at to])
             if not eat
             {
                 fail InvalidFormatError{"TTML document is truncated"}
@@ -464,6 +474,7 @@ private impl TtmlReader
 
     // Shows the text added since `begin` as long as the innermost element.
     mtd addRun(begin: u64) fail
+        where ends .runs
     {
         let level = .scopes.backPtr()
         if .text.length == begin or level.end <= level.start
@@ -510,6 +521,9 @@ private impl TtmlReader
 
     // Turns the paragraph into cues, one for each time its text changes.
     mtd closeParagraph() fail
+        where ends .cues
+        where ends .runs
+        where ends .text
     {
         var changes: Array!{f64}
         for run in .runs
@@ -600,8 +614,10 @@ private impl TtmlReader
         return result
     }
 
-    // Adds a parenthesis around ruby text.
-    mtd addBracket(value: u8) fail
+    // Adds one punctuation or line-break byte to the innermost timed run.
+    mtd addByteRun(value: u8) fail
+        where ends .runs
+        where ends .text
     {
         let begin = .text.length
         .text.append(value)
@@ -609,10 +625,18 @@ private impl TtmlReader
     }
 
     // Sets the ruby text of the innermost element apart from its base, unless delimiters do.
-    mtd openRuby(parent: maybe *TtmlScope) fail
+    mtd openRuby() fail
+        where ends .runs
+        where ends .text
     {
-        let level = .scopes.backPtr()
-        if not parent or level.element != .Span
+        if .scopes.count < 2
+        {
+            return
+        }
+
+        let parent = ref .scopes[.scopes.count - 2]
+        let level  = .scopes.backPtr()
+        if level.element != .Span
         {
             return
         }
@@ -626,18 +650,22 @@ private impl TtmlReader
             // The texts of one container share the parentheses.
             let holder = parent.ruby == .TextContainer ? parent : level
             holder.isBracketed = true
-            try .addBracket('(')
+            try .addByteRun('(')
         }
     }
 
     mtd open(tag: TtmlTag) fail
+        where ends .runs
+        where ends .scopes
+        where ends .styles
+        where ends .text
     {
         if .scopes.count == MaxTtmlDepth
         {
             fail UnsupportedFormatError{"TTML document nests too many elements"}
         }
 
-        var level = TtmlScope{name: tag.name, element: try .elementOf(localName(tag.name)), end: Swag.F64.Inf}
+        var level = TtmlScope{name: String.from(tag.name), element: try .elementOf(localName(tag.name)), end: Swag.F64.Inf}
         if level.element == .Root
         {
             .clock = try TtmlClock.create(tag)
@@ -680,44 +708,48 @@ private impl TtmlReader
         level.ruby       = .rubyPart(tag)
         if localName(tag.name) == "style" and level.ruby != .None and .styles.count < MaxTtmlStyles
         {
-            .styles.add({tag.attribute("id"), level.ruby})
+            .styles.add({String.from(tag.attribute("id")), level.ruby})
         }
 
-        .scopes.add(level)
-        try .openRuby(.scopes.count > 1 ? ref .scopes[.scopes.count - 2] : null)
-        if level.element == .Break
+        let isBreak = level.element == .Break
+        .scopes.add(#move level)
+        try .openRuby()
+        if isBreak
         {
-            let begin = .text.length
-            .text.append('\n'_u8)
-            try .addRun(begin)
+            try .addByteRun('\n'_u8)
         }
     }
 
     mtd close(name: string) fail
+        where ends .cues
+        where ends .runs
+        where ends .scopes
+        where ends .text
     {
         if .scopes.isEmpty() or .scopes.back().name != name
         {
             fail InvalidFormatError{"TTML document closes an element that is not open"}
         }
 
-        let level = .scopes.back()
-        if level.isBracketed
+        let element = .scopes.back().element
+        let end     = .scopes.back().end
+        if .scopes.back().isBracketed
         {
-            try .addBracket(')')
+            try .addByteRun(')')
         }
 
         .scopes.removeBack()
-        if level.element == .Paragraph
+        if element == .Paragraph
         {
             try .closeParagraph()
         }
 
-        if not .scopes.isEmpty() and level.element != .Skipped
+        if not .scopes.isEmpty() and element != .Skipped
         {
             let parent = .scopes.backPtr()
             if parent.inSequence
             {
-                parent.childStart = level.end
+                parent.childStart = end
             }
         }
     }
@@ -734,7 +766,7 @@ private impl TtmlReader
             else
             {
                 try .readText()
-                if .at == .source.count
+                if .at == .source.length
                 {
                     fail InvalidFormatError{"TTML document is truncated"}
                 }
@@ -742,7 +774,7 @@ private impl TtmlReader
                 .at += 1
             }
 
-            let rest = .source[.at to]
+            let rest = .source.toString()[.at to]
             if Utf8.startsWith(rest, "?")
             {
                 discard try .takeUntil("?>")
@@ -795,8 +827,8 @@ func readTtml(bytes: [..] const u8)->Array!{TtmlCue} fail
     }
 
     let mark     = Text.hasBom(bytes, encoding) ? Text.bomLength(encoding) : 0
-    let document = Text.decode(bytes[mark to], encoding)
-    var reader   = TtmlReader{source: document.toString()}
+    var document = Text.decode(bytes[mark to], encoding)
+    var reader   = TtmlReader{source: #move document}
     try reader.read()
     return #move reader.cues
 }

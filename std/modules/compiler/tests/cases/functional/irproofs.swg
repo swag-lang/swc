@@ -159,9 +159,9 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
         }
         """
     requireStops(Scan, 2)
-    expectOutput(Format.toString("%\r\n#main { pos = 62\r\n data[62] = 32\r\n data[63] = 42\r\n Swag.print(run(), pos) }", Scan), "4264")
-    expectTrap(Format.toString("%\r\n#main { pos = 63\r\n data[63] = 9\r\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
-    expectTrap(Format.toString("%\r\n#main { pos = -1\r\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+    expectOutput(Format.toString("%\n#main { pos = 62\n data[62] = 32\n data[63] = 42\n Swag.print(run(), pos) }", Scan), "4264")
+    expectTrap(Format.toString("%\n#main { pos = 63\n data[63] = 9\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+    expectTrap(Format.toString("%\n#main { pos = -1\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
 }
 
 // When the position and its successor arrive together, the bounds check
@@ -222,32 +222,32 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 {
     const Difference = "func run(a, b: u32)->s32 => cast(s32, a) - cast(s32, b)"
     requireStops(Difference, 2)
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(0, 2147483647)) }", Difference), "-2147483647")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(2147483648, 0)) }", Difference), .Overflow, 1, 29)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(0, 2147483648)) }", Difference), .Overflow, 1, 44)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(0, 2147483647)) }", Difference), "-2147483647")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648, 0)) }", Difference), .Overflow, 1, 29)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(0, 2147483648)) }", Difference), .Overflow, 1, 44)
 
     // Allowing the sign bit itself admits the most negative signed word.
-    const Wider = "func run(a: u32)->s32\r\n{ if a > 2147483648 { return 0 }\r\n    return cast #bit(s32, a) - 1 }"
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(2147483648)) }", Wider), .Overflow, 3, 30)
+    const Wider = "func run(a: u32)->s32\n{ if a > 2147483648 { return 0 }\n    return cast #bit(s32, a) - 1 }"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648)) }", Wider), .Overflow, 3, 30)
 }
 
 // The test of a loop is the one of its index.
 #test
 {
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    for i in a.count { t ^= a[i] }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    var i = 0_u64\r\n    while i < a.count { t ^= a[i]\r\n    i += 1 }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    var i = a.count\r\n    while i > 0 { i -= 1\r\n    t ^= a[i] }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    for i in 1 until a.count { t ^= a[i] ^ a[i - 1] }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    for i in a.count / 2 { t ^= a[i] }\r\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    for i in a.count { t ^= a[i] }\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    var i = 0_u64\n    while i < a.count { t ^= a[i]\n    i += 1 }\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    var i = a.count\n    while i > 0 { i -= 1\n    t ^= a[i] }\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    for i in 1 until a.count { t ^= a[i] ^ a[i - 1] }\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    for i in a.count / 2 { t ^= a[i] }\n    return t }", 0)
 
     // One turn too many, or a first index before the collection.
-    let one = "func run(a: [..] u32)->u32\r\n{ var t = 0_u32\r\n for i in 0 to a.count { t ^= a[i] }\r\n return t }\r\n#main { var a: [3] u32\r\n    Swag.print(run(a)) }"
+    let one = "func run(a: [..] u32)->u32\n{ var t = 0_u32\n for i in 0 to a.count { t ^= a[i] }\n return t }\n#main { var a: [3] u32\n    Swag.print(run(a)) }"
     requireStops(one, 1)
     expectTrap(one, .Bounds, 3, 33)
-    let last = "func run(a: [..] u32)->u32\r\n{ var t = 0_u32\r\n for i in a.count { t ^= a[i + 1] }\r\n return t }\r\n#main { var a: [3] u32\r\n    Swag.print(run(a)) }"
+    let last = "func run(a: [..] u32)->u32\n{ var t = 0_u32\n for i in a.count { t ^= a[i + 1] }\n return t }\n#main { var a: [3] u32\n    Swag.print(run(a)) }"
     requireStops(last, 1)
     expectTrap(last, .Bounds, 3, 28)
-    let below = "func run(a: [..] u32)->u32\r\n{ var t = 0_u32\r\n for i in a.count { t ^= a[i - 1] }\r\n return t }\r\n#main { var a: [3] u32\r\n    Swag.print(run(a)) }"
+    let below = "func run(a: [..] u32)->u32\n{ var t = 0_u32\n for i in a.count { t ^= a[i - 1] }\n return t }\n#main { var a: [3] u32\n    Swag.print(run(a)) }"
     expectTrap(below, .Overflow, 3, 30)
 }
 
@@ -255,12 +255,12 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // another digit. Testing the old word instead also writes a final zero.
 #test
 {
-    requireStops("func run(a: u32)->u8\r\n{ var digits: [10] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x % 10)\r\n n += 1\r\n x /= 10\r\n if x == 0 { break } }\r\n return digits[0] }", 0)
-    let short = "func run(a: u32)->u8\r\n{ var digits: [9] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x % 10)\r\n n += 1\r\n x /= 10\r\n if x == 0 { break } }\r\n return digits[0] }\r\n#main { Swag.print(run(1000000000)) }"
+    requireStops("func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n x /= 10\n if x == 0 { break } }\n return digits[0] }", 0)
+    let short = "func run(a: u32)->u8\n{ var digits: [9] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n x /= 10\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(1000000000)) }"
     expectTrap(short, .Bounds, 5, 15)
-    let radix = "func run(a: u32)->u8\r\n{ var digits: [10] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x % 9)\r\n n += 1\r\n x /= 9\r\n if x == 0 { break } }\r\n return digits[0] }\r\n#main { Swag.print(run(Swag.U32.Max)) }"
+    let radix = "func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 9)\n n += 1\n x /= 9\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(Swag.U32.Max)) }"
     expectTrap(radix, .Bounds, 5, 15)
-    let old = "func run(a: u32)->u8\r\n{ var digits: [10] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x % 10)\r\n n += 1\r\n if x == 0 { break }\r\n x /= 10 }\r\n return digits[0] }\r\n#main { Swag.print(run(1000000000)) }"
+    let old = "func run(a: u32)->u8\n{ var digits: [10] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x % 10)\n n += 1\n if x == 0 { break }\n x /= 10 }\n return digits[0] }\n#main { Swag.print(run(1000000000)) }"
     expectTrap(old, .Bounds, 5, 15)
 }
 
@@ -268,10 +268,10 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // permits another iteration when the shifted word is already zero.
 #test
 {
-    requireStops("func run(a: u32)->u8\r\n{ var digits: [8] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x & 15)\r\n n += 1\r\n x >>= 4\r\n if x == 0 { break } }\r\n return digits[0] }", 0)
-    let short = "func run(a: u32)->u8\r\n{ var digits: [7] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x & 15)\r\n n += 1\r\n x >>= 4\r\n if x == 0 { break } }\r\n return digits[0] }\r\n#main { Swag.print(run(Swag.U32.Max)) }"
+    requireStops("func run(a: u32)->u8\n{ var digits: [8] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x == 0 { break } }\n return digits[0] }", 0)
+    let short = "func run(a: u32)->u8\n{ var digits: [7] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x == 0 { break } }\n return digits[0] }\n#main { Swag.print(run(Swag.U32.Max)) }"
     expectTrap(short, .Bounds, 5, 15)
-    let reversed = "func run(a: u32)->u8\r\n{ var digits: [8] u8\r\n var n = 0\r\n var x = a\r\n for { digits[n] = cast(u8, x & 15)\r\n n += 1\r\n x >>= 4\r\n if x != 0 { break } }\r\n return digits[0] }\r\n#main { Swag.print(run(0)) }"
+    let reversed = "func run(a: u32)->u8\n{ var digits: [8] u8\n var n = 0\n var x = a\n for { digits[n] = cast(u8, x & 15)\n n += 1\n x >>= 4\n if x != 0 { break } }\n return digits[0] }\n#main { Swag.print(run(0)) }"
     expectTrap(reversed, .Bounds, 5, 15)
 }
 
@@ -279,12 +279,12 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // in the array. A negative start or a larger decrement can skip zero.
 #test
 {
-    requireStops("func run(a: u32)->u32\r\n{ var t: [10] u32\r\n var n = cast(s32, a % 11)\r\n while n { n -= 1\r\n t[n] = a }\r\n return t[0] }", 0)
-    let extra = "func run(a: u32)->u32\r\n{ var t: [10] u32\r\n var n = cast(s32, a % 12)\r\n while n { n -= 1\r\n t[n] = a }\r\n return t[0] }\r\n#main { Swag.print(run(11)) }"
+    requireStops("func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11)\n while n { n -= 1\n t[n] = a }\n return t[0] }", 0)
+    let extra = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 12)\n while n { n -= 1\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(11)) }"
     expectTrap(extra, .Bounds, 5, 4)
-    let below = "func run(a: u32)->u32\r\n{ var t: [10] u32\r\n var n = cast(s32, a % 11) - 1\r\n while n { n -= 1\r\n t[n] = a }\r\n return t[0] }\r\n#main { Swag.print(run(0)) }"
+    let below = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11) - 1\n while n { n -= 1\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(0)) }"
     expectTrap(below, .Bounds, 5, 4)
-    let twice = "func run(a: u32)->u32\r\n{ var t: [10] u32\r\n var n = cast(s32, a % 11)\r\n while n { n -= 2\r\n t[n] = a }\r\n return t[0] }\r\n#main { Swag.print(run(1)) }"
+    let twice = "func run(a: u32)->u32\n{ var t: [10] u32\n var n = cast(s32, a % 11)\n while n { n -= 2\n t[n] = a }\n return t[0] }\n#main { Swag.print(run(1)) }"
     expectTrap(twice, .Bounds, 5, 4)
 }
 
@@ -292,10 +292,10 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // even if only one branch takes it. A negative step can lower the sum.
 #test
 {
-    requireStops("func run(a: u32)->s32\r\n{ var x = 2147483392\r\n for i in 85 { if a & cast(u32, i) { x += 1 } else { x += 3 } }\r\n return x }", 0)
-    let extra = "func run(a: u32)->s32\r\n{ var x = 2147483392\r\n for i in 86 { if a & cast(u32, i) { x += 1 } else {\r\n x += 3 } }\r\n return x }\r\n#main { Swag.print(run(0)) }"
+    requireStops("func run(a: u32)->s32\n{ var x = 2147483392\n for i in 85 { if a & cast(u32, i) { x += 1 } else { x += 3 } }\n return x }", 0)
+    let extra = "func run(a: u32)->s32\n{ var x = 2147483392\n for i in 86 { if a & cast(u32, i) { x += 1 } else {\n x += 3 } }\n return x }\n#main { Swag.print(run(0)) }"
     expectTrap(extra, .Overflow, 4, 4)
-    let lower = "func run(a: u32)->s32\r\n{ var x = -2147483647\r\n for i in 85 { if a & cast(u32, i) { x += 1 } else {\r\n x -= 1 } }\r\n return x }\r\n#main { Swag.print(run(0)) }"
+    let lower = "func run(a: u32)->s32\n{ var x = -2147483647\n for i in 85 { if a & cast(u32, i) { x += 1 } else {\n x -= 1 } }\n return x }\n#main { Swag.print(run(0)) }"
     expectTrap(lower, .Overflow, 4, 4)
 }
 
@@ -303,24 +303,24 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // large stride that can wrap the counter does not give that guarantee.
 #test
 {
-    requireStops("func run(a: u32)->s32\r\n{ var x = 2147483392\r\n var i = 0_u32\r\n while i < 85 { x += 3\r\n i += 1 + (a & 3) }\r\n return x }", 0)
-    let zero = "func run(a: u32)->s32\r\n{ var x = 2147483392\r\n var i = 0_u32\r\n while i < 85 {\r\n x += 3\r\n i += a & 3 }\r\n return x }\r\n#main { Swag.print(run(0)) }"
+    requireStops("func run(a: u32)->s32\n{ var x = 2147483392\n var i = 0_u32\n while i < 85 { x += 3\n i += 1 + (a & 3) }\n return x }", 0)
+    let zero = "func run(a: u32)->s32\n{ var x = 2147483392\n var i = 0_u32\n while i < 85 {\n x += 3\n i += a & 3 }\n return x }\n#main { Swag.print(run(0)) }"
     expectTrap(zero, .Overflow, 5, 4)
-    let wrapped = "func run(a: u32)->s32\r\n{ var x = 2147483642\r\n var i = 250_u8\r\n while i < 255 {\r\n x += 1\r\n i += #wrap cast(u8, 1 + (a & 7)) }\r\n return x }\r\n#main { Swag.print(run(7)) }"
+    let wrapped = "func run(a: u32)->s32\n{ var x = 2147483642\n var i = 250_u8\n while i < 255 {\n x += 1\n i += #wrap cast(u8, 1 + (a & 7)) }\n return x }\n#main { Swag.print(run(7)) }"
     expectTrap(wrapped, .Overflow, 5, 4)
 }
 
 // A complete group fits even at the last turn. The first element of the next one need not.
 #test
 {
-    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\r\n    for i in a.count / 4 { t ^= a[i * 4 + 3] }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\r\n    for i in a.count / 3 { t ^= a[i * 3 + 2] }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\r\n    for i in a.count / 4 { t ^= a[i * 4] }\r\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4 + 3] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 3 { t ^= a[i * 3 + 2] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4] }\n    return t }", 0)
 
     // Neither a smaller divisor nor another slice gives the same bound.
-    requireStops("func run(a: [..] u8, i: u64)->u8 { if i < a.count / 3 { return a[i * 4 + 3] }\r\n    return 0 }", 2)
-    requireStops("func run(a, b: [..] u8, i: u64)->u8 { if i < b.count / 4 { return a[i * 4 + 3] }\r\n    return 0 }", 1)
-    let next = "func run(a: [..] u8)->u8\r\n{ var t = 0_u8\r\n for i in a.count / 4 { t ^= a[i * 4 + 4] }\r\n return t }\r\n#main { var a: [4] u8\r\n    Swag.print(run(a)) }"
+    requireStops("func run(a: [..] u8, i: u64)->u8 { if i < a.count / 3 { return a[i * 4 + 3] }\n    return 0 }", 2)
+    requireStops("func run(a, b: [..] u8, i: u64)->u8 { if i < b.count / 4 { return a[i * 4 + 3] }\n    return 0 }", 1)
+    let next = "func run(a: [..] u8)->u8\n{ var t = 0_u8\n for i in a.count / 4 { t ^= a[i * 4 + 4] }\n return t }\n#main { var a: [4] u8\n    Swag.print(run(a)) }"
     requireStops(next, 1)
     expectTrap(next, .Bounds, 3, 32)
 }
@@ -341,25 +341,25 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
         }
         """
     requireStops(Rows, 1)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run([1, 2, 3], 0)) }", Rows), .DivideByZero, 4, 21)
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run([1, 2, 3, 4, 5], 2)) }", Rows), "2")
+    expectTrap(Format.toString("%\n#main { Swag.print(run([1, 2, 3], 0)) }", Rows), .DivideByZero, 4, 21)
+    expectOutput(Format.toString("%\n#main { Swag.print(run([1, 2, 3, 4, 5], 2)) }", Rows), "2")
 
     // A quotient for another width does not protect the product. A zero factor does not preserve strict order.
-    let other = "func run(n, w, i: u64)->u64\r\n{ if i < n / w { return i * n }\r\n    return 0 }\r\n#main { Swag.print(run(Swag.U64.Max, 1, 2)) }"
+    let other = "func run(n, w, i: u64)->u64\n{ if i < n / w { return i * n }\n    return 0 }\n#main { Swag.print(run(Swag.U64.Max, 1, 2)) }"
     expectTrap(other, .Overflow, 2, 27)
-    let empty = "func run(data: [..] u8, w: u64)->u8\r\n{ let row = data[w * 3 until w * 5]\r\n    return row[0] }\r\n#main { var a: [4] u8\r\n    Swag.print(run(a, 0)) }"
+    let empty = "func run(data: [..] u8, w: u64)->u8\n{ let row = data[w * 3 until w * 5]\n    return row[0] }\n#main { var a: [4] u8\n    Swag.print(run(a, 0)) }"
     expectTrap(empty, .Bounds, 3, 16)
 
     // The upper end can wrap below the lower one, even though its factor is larger.
-    let wrapped = "func run(data: [..] u8, w: u64)->u64\r\n{ return data[w * #wrap 3 until w * #wrap 5].count }\r\n#main { var a: [4] u8\r\n    Swag.print(run(a, Swag.U64.Max / 5 + 1)) }"
+    let wrapped = "func run(data: [..] u8, w: u64)->u64\n{ return data[w * #wrap 3 until w * #wrap 5].count }\n#main { var a: [4] u8\n    Swag.print(run(a, Swag.U64.Max / 5 + 1)) }"
     expectTrap(wrapped, .Bounds, 2, 15)
 }
 
 // The smallest possible divisor bounds the quotient before conversion to a byte.
 #test
 {
-    requireStops("func run(n: u32)->u8 { if n < 8 { return 0 }\r\n    return cast(u8, 2047 / n) }", 0)
-    let smaller = "func run(n: u32)->u8 { if n < 7 { return 0 }\r\n    return cast(u8, 2047 / n) }\r\n#main { Swag.print(run(7)) }"
+    requireStops("func run(n: u32)->u8 { if n < 8 { return 0 }\n    return cast(u8, 2047 / n) }", 0)
+    let smaller = "func run(n: u32)->u8 { if n < 7 { return 0 }\n    return cast(u8, 2047 / n) }\n#main { Swag.print(run(7)) }"
     expectTrap(smaller, .Overflow, 2, 12)
 }
 
@@ -367,28 +367,28 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // computed directly or built by adding one truncated step per turn.
 #test
 {
-    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\r\n    return cast(u8, i * #wrap 256 / n) }", 0)
-    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\r\n    return cast(u8, i * #wrap 255 / n) }", 0)
-    requireStops("func run(n: u32)->u8 { if n == 0 { return 0 }\r\n    let step = 65536 / n\r\n    var p = 0_u32\r\n    var t = 0_u8\r\n    for _ in n { t ^= cast(u8, p >> 8)\r\n    p += #wrap step }\r\n    return t }", 0)
-    let equal = "func run(i, n: u32)->u8 { if i > n { return 0 }\r\n    return cast(u8, i * #wrap 256 / n) }\r\n#main { Swag.print(run(4, 4)) }"
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }", 0)
+    requireStops("func run(i, n: u32)->u8 { if n == 0 or i >= n { return 0 }\n    return cast(u8, i * #wrap 255 / n) }", 0)
+    requireStops("func run(n: u32)->u8 { if n == 0 { return 0 }\n    let step = 65536 / n\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }", 0)
+    let equal = "func run(i, n: u32)->u8 { if i > n { return 0 }\n    return cast(u8, i * #wrap 256 / n) }\n#main { Swag.print(run(4, 4)) }"
     expectTrap(equal, .Overflow, 2, 12)
-    let other = "func run(n, w: u32)->u8 { if w == 0 { return 0 }\r\n    let step = 65536 / w\r\n    var p = 0_u32\r\n    var t = 0_u8\r\n    for _ in n { t ^= cast(u8, p >> 8)\r\n    p += #wrap step }\r\n    return t }\r\n#main { Swag.print(run(3, 2)) }"
+    let other = "func run(n, w: u32)->u8 { if w == 0 { return 0 }\n    let step = 65536 / w\n    var p = 0_u32\n    var t = 0_u8\n    for _ in n { t ^= cast(u8, p >> 8)\n    p += #wrap step }\n    return t }\n#main { Swag.print(run(3, 2)) }"
     expectTrap(other, .Overflow, 5, 23)
-    let changing = "func run(n: u32)->u8 { var w = n\r\n    var i = 0_u32\r\n    var p = 0_u32\r\n    var t = 0_u8\r\n    while i < w { t ^= cast(u8, p >> 8)\r\n    if w < 4 { w += 1 }\r\n    p += #wrap 65536 / w\r\n    i += 1 }\r\n    return t }\r\n#main { Swag.print(run(1)) }"
+    let changing = "func run(n: u32)->u8 { var w = n\n    var i = 0_u32\n    var p = 0_u32\n    var t = 0_u8\n    while i < w { t ^= cast(u8, p >> 8)\n    if w < 4 { w += 1 }\n    p += #wrap 65536 / w\n    i += 1 }\n    return t }\n#main { Swag.print(run(1)) }"
     expectTrap(changing, .Overflow, 5, 24)
 }
 
 // An optional increment still contributes at most once per turn.
 #test
 {
-    requireStops("func run(a: [257] u8)->u8 { var t = 0_u8\r\n    for i in 2 until 257 { if a[i] != 0 { t += 1 } }\r\n    return t }", 0)
-    requireStops("func run(n: u32)->u64 { var t = 0_u64\r\n    for i in n { if i & 1 != 0 { t += 1 } }\r\n    return t }", 0)
-    requireStops("func run(a: [257] u8)->u16 { var t = 0_u16\r\n    for i in 257 { if a[i] > 4 { t += a[i] } }\r\n    return t }", 0)
-    let extra = "func run(k: u32)->u8 { var t = 0_u8\r\n    for i in 2 until 258 { if i >= k { t += 1 } }\r\n    return t }\r\n#main { Swag.print(run(1)) }"
+    requireStops("func run(a: [257] u8)->u8 { var t = 0_u8\n    for i in 2 until 257 { if a[i] != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(n: u32)->u64 { var t = 0_u64\n    for i in n { if i & 1 != 0 { t += 1 } }\n    return t }", 0)
+    requireStops("func run(a: [257] u8)->u16 { var t = 0_u16\n    for i in 257 { if a[i] > 4 { t += a[i] } }\n    return t }", 0)
+    let extra = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 258 { if i >= k { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
     expectTrap(extra, .Overflow, 2, 42)
-    let twice = "func run(k: u32)->u8 { var t = 0_u8\r\n    for i in 2 until 257 { if i >= k { t += 2 } else { t += 1 } }\r\n    return t }\r\n#main { Swag.print(run(1)) }"
+    let twice = "func run(k: u32)->u8 { var t = 0_u8\n    for i in 2 until 257 { if i >= k { t += 2 } else { t += 1 } }\n    return t }\n#main { Swag.print(run(1)) }"
     expectTrap(twice, .Overflow, 2, 42)
-    let wide = "func run(k: u8)->u16 { var t = 0_u16\r\n    for i in 258 { if (i & 127) != k { t += k } }\r\n    return t }\r\n#main { Swag.print(run(255)) }"
+    let wide = "func run(k: u8)->u16 { var t = 0_u16\n    for i in 258 { if (i & 127) != k { t += k } }\n    return t }\n#main { Swag.print(run(255)) }"
     expectTrap(wide, .Overflow, 2, 42)
 }
 
@@ -396,47 +396,47 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // the comparison can use the square carried over from the previous turn.
 #test
 {
-    requireStops("func run(i: u64)->u8 { if i * i < 256 { return cast(u8, i) }\r\n    return 0 }", 1)
-    requireStops("func run(n: u16)->u64 { var d = 2_u64\r\n    while d * d <= n { d += 1 }\r\n    return d }", 0)
-    let wrapped = "func run(i: u64)->u8 { if i * #wrap i < 256 { return cast(u8, i) }\r\n    return 0 }\r\n#main { Swag.print(run(1_u64 << 32)) }"
+    requireStops("func run(i: u64)->u8 { if i * i < 256 { return cast(u8, i) }\n    return 0 }", 1)
+    requireStops("func run(n: u16)->u64 { var d = 2_u64\n    while d * d <= n { d += 1 }\n    return d }", 0)
+    let wrapped = "func run(i: u64)->u8 { if i * #wrap i < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(1_u64 << 32)) }"
     expectTrap(wrapped, .Overflow, 1, 54)
-    let zero = "func run(i, k: u64)->u8 { if i * k < 256 { return cast(u8, i) }\r\n    return 0 }\r\n#main { Swag.print(run(256, 0)) }"
+    let zero = "func run(i, k: u64)->u8 { if i * k < 256 { return cast(u8, i) }\n    return 0 }\n#main { Swag.print(run(256, 0)) }"
     expectTrap(zero, .Overflow, 1, 51)
-    let seed = "func run(n: u8)->u8 { var d = 300_u64\r\n    var s = 4_u64\r\n    var t = 0_u8\r\n    while s <= n { t ^= cast(u8, d)\r\n    d += 1\r\n    s = d * d }\r\n    return t }\r\n#main { Swag.print(run(4)) }"
+    let seed = "func run(n: u8)->u8 { var d = 300_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s <= n { t ^= cast(u8, d)\n    d += 1\n    s = d * d }\n    return t }\n#main { Swag.print(run(4)) }"
     expectTrap(seed, .Overflow, 4, 25)
-    let unchecked = "func run(v: u64)->u8 { var d = 2_u64\r\n    var s = 4_u64\r\n    var t = 0_u8\r\n    while s < 256 { t ^= cast(u8, d)\r\n    d = v\r\n    s = d * #wrap d }\r\n    return t }\r\n#main { Swag.print(run(1_u64 << 32)) }"
+    let unchecked = "func run(v: u64)->u8 { var d = 2_u64\n    var s = 4_u64\n    var t = 0_u8\n    while s < 256 { t ^= cast(u8, d)\n    d = v\n    s = d * #wrap d }\n    return t }\n#main { Swag.print(run(1_u64 << 32)) }"
     expectTrap(unchecked, .Overflow, 4, 26)
 }
 
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {
-    requireStops("func run(a, b: [..] f32)->f32 { if a.count != b.count { return 0 }\r\n    var t = 0.0\r\n    for i in a.count { t += a[i] * b[i] }\r\n    return t }", 0)
-    requireStops("func run(a, b: [..] f32)->f32 { if a.count > b.count { return 0 }\r\n    var t = 0.0\r\n    for i in a.count { t += a[i] * b[i] }\r\n    return t }", 0)
-    requireStops("func run(a, b: [..] f32)->f32 { var t = 0.0\r\n    for i in Swag.min(a.count, b.count) { t += a[i] * b[i] }\r\n    return t }", 0)
+    requireStops("func run(a, b: [..] f32)->f32 { if a.count != b.count { return 0 }\n    var t = 0.0\n    for i in a.count { t += a[i] * b[i] }\n    return t }", 0)
+    requireStops("func run(a, b: [..] f32)->f32 { if a.count > b.count { return 0 }\n    var t = 0.0\n    for i in a.count { t += a[i] * b[i] }\n    return t }", 0)
+    requireStops("func run(a, b: [..] f32)->f32 { var t = 0.0\n    for i in Swag.min(a.count, b.count) { t += a[i] * b[i] }\n    return t }", 0)
 
     // The test is the wrong way.
-    let source = "func run(a, b: [..] f32)->f32\r\n{ if a.count < b.count { return 0 }\r\n var t = 0.0\r\n for i in a.count { t += a[i] * b[i] }\r\n return t }\r\n#main { var a: [3] f32\r\n    var b: [2] f32\r\n    Swag.print(run(a, b)) }"
+    let source = "func run(a, b: [..] f32)->f32\n{ if a.count < b.count { return 0 }\n var t = 0.0\n for i in a.count { t += a[i] * b[i] }\n return t }\n#main { var a: [3] f32\n    var b: [2] f32\n    Swag.print(run(a, b)) }"
     expectTrap(source, .Bounds, 4, 35)
 }
 
 // A counter that its loop bounds does not overflow, and neither does what is computed from it.
 #test
 {
-    requireStops("var g: [4096] u32\r\nfunc run()->u32 { var t = 0_u32\r\n    for i in 64 { for j in 64 { t ^= g[i * 64 + j] } }\r\n    return t }", 0)
-    requireStops("func run(n: u8)->u32 { var t = 0_u32\r\n    for i in n { t += cast(u32, i) * 300 }\r\n    return t }", 0)
-    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\r\n    for i in a.count { let k = cast(s32, i & 0xFF)\r\n    t ^= a[i] ^ cast(u32, k * 3 + 1) }\r\n    return t }", 0)
+    requireStops("var g: [4096] u32\nfunc run()->u32 { var t = 0_u32\n    for i in 64 { for j in 64 { t ^= g[i * 64 + j] } }\n    return t }", 0)
+    requireStops("func run(n: u8)->u32 { var t = 0_u32\n    for i in n { t += cast(u32, i) * 300 }\n    return t }", 0)
+    requireStops("func run(a: [..] u32)->u32 { var t = 0_u32\n    for i in a.count { let k = cast(s32, i & 0xFF)\n    t ^= a[i] ^ cast(u32, k * 3 + 1) }\n    return t }", 0)
 
     // Each product fits, but the sum can overflow before all 255 turns finish.
-    let accumulated = "func run(n: u8)->u32\r\n{ var t = 0_u32\r\n for i in n { t += cast(u32, i) * 200000 }\r\n return t }\r\n#main { Swag.print(run(255)) }"
+    let accumulated = "func run(n: u8)->u32\n{ var t = 0_u32\n for i in n { t += cast(u32, i) * 200000 }\n return t }\n#main { Swag.print(run(255)) }"
     requireStops(accumulated, 1)
     expectTrap(accumulated, .Overflow, 3, 17)
 
     // One more line goes out of the array, then one more bit out of the type.
-    let line = "var g: [4096] u32\r\nfunc run()->u32\r\n{ var t = 0_u32\r\n for i in 65 { for j in 64 { t ^= g[i * 64 + j] } }\r\n return t }\r\n#main { Swag.print(run()) }"
+    let line = "var g: [4096] u32\nfunc run()->u32\n{ var t = 0_u32\n for i in 65 { for j in 64 { t ^= g[i * 64 + j] } }\n return t }\n#main { Swag.print(run()) }"
     requireStops(line, 1)
     expectTrap(line, .Bounds, 4, 37)
-    let wide = "func run(n: s32)->s32\r\n{ var t = 0\r\n for i in n { t = i * 65536 }\r\n return t }\r\n#main { Swag.print(run(32769)) }"
+    let wide = "func run(n: s32)->s32\n{ var t = 0\n for i in n { t = i * 65536 }\n return t }\n#main { Swag.print(run(32769)) }"
     requireStops(wide, 2)     // The number of turns is tested too
     expectTrap(wide, .Overflow, 3, 21)
 }
@@ -445,8 +445,8 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // One more unit can take the level to 32768.
 #test
 {
-    requireStops("func run(a: u32)->s32\r\n{ var level = 0\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4095) - 2047 - level / 16\r\n out[i] = cast(s16, level) }\r\n return out[255] }", 0)
-    let extra = "func run(a: u32)->s32\r\n{ var level = 0\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4096) - 2047 - level / 16\r\n out[i] = cast(s16, level) }\r\n return out[255] }\r\n#main { Swag.print(run(4095)) }"
+    requireStops("func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4095) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }", 0)
+    let extra = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4096) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4095)) }"
     requireStops(extra, 1)
     expectTrap(extra, .Overflow, 5, 11)
 }
@@ -455,28 +455,28 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 // of it. The intermediate sum can still contain 16 copies.
 #test
 {
-    requireStops("func run(a: u32)->s32\r\n{ var level = 0\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4369) - 2184\r\n level -= level / 16\r\n out[i] = cast(s16, level) }\r\n return out[255] }", 0)
-    let extra = "func run(a: u32)->s32\r\n{ var level = 0\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4370) - 2184\r\n level -= level / 16\r\n out[i] = cast(s16, level) }\r\n return out[255] }\r\n#main { Swag.print(run(4369)) }"
+    requireStops("func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }", 0)
+    let extra = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4370) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4369)) }"
     requireStops(extra, 1)
     expectTrap(extra, .Overflow, 6, 11)
-    let early = "func run(a: u32)->s32\r\n{ var level = 0\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4369) - 2184\r\n out[i] = cast(s16, level)\r\n level -= level / 16 }\r\n return out[255] }\r\n#main { Swag.print(run(4368)) }"
+    let early = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n out[i] = cast(s16, level)\n level -= level / 16 }\n return out[255] }\n#main { Swag.print(run(4368)) }"
     expectTrap(early, .Overflow, 5, 11)
-    let seed = "func run(a: u32)->s32\r\n{ var level = 40000\r\n var out: [256] s16\r\n for i in 256 { level += cast(s32, a % 4369) - 2184\r\n level -= level / 16\r\n out[i] = cast(s16, level) }\r\n return out[255] }\r\n#main { Swag.print(run(4368)) }"
+    let seed = "func run(a: u32)->s32\n{ var level = 40000\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4369) - 2184\n level -= level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4368)) }"
     expectTrap(seed, .Overflow, 6, 11)
 }
 
 // A product of 64 bits is tested on its high half, or on the number that a constant multiplies.
 #test
 {
-    requireStops("func run(x, y: u64)->u64 { if x > 0xFFFF_FFFF or y > 0xFFFF_FFFF { return 0 }\r\n    return x * y }", 0)
-    requireStops("func run(x, y: u64)->u64 { if x > 0x1_0000_0000 or y > 0x1_0000_0000 { return 0 }\r\n    return x * y }", 1)
-    requireStops("func run(x: u64)->u64 { if x > 1844674407370955161 { return 0 }\r\n    return x * 10 }", 0)
-    requireStops("func run(x: u64)->u64 { if x > 1844674407370955162 { return 0 }\r\n    return 10 * x }", 1)
-    requireStops("func run(x, y: s64)->s64 { if x < -1000 or x > 1000 or y < -1000 or y > 1000 { return 0 }\r\n    return x * y }", 0)
-    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }\r\n    return x * -7 }", 0)
-    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }\r\n    return x * 8 }", 0)
-    requireStops("func run(x, y: s64)->s64 { if x < 0 or y < 0 { return 0 }\r\n    return x * y }", 1)
-    requireStops("func run(x, y: s64)->s64 { if x > 1000 or y > 1000 { return 0 }\r\n    return x * y }", 1)
+    requireStops("func run(x, y: u64)->u64 { if x > 0xFFFF_FFFF or y > 0xFFFF_FFFF { return 0 }\n    return x * y }", 0)
+    requireStops("func run(x, y: u64)->u64 { if x > 0x1_0000_0000 or y > 0x1_0000_0000 { return 0 }\n    return x * y }", 1)
+    requireStops("func run(x: u64)->u64 { if x > 1844674407370955161 { return 0 }\n    return x * 10 }", 0)
+    requireStops("func run(x: u64)->u64 { if x > 1844674407370955162 { return 0 }\n    return 10 * x }", 1)
+    requireStops("func run(x, y: s64)->s64 { if x < -1000 or x > 1000 or y < -1000 or y > 1000 { return 0 }\n    return x * y }", 0)
+    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }\n    return x * -7 }", 0)
+    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }\n    return x * 8 }", 0)
+    requireStops("func run(x, y: s64)->s64 { if x < 0 or y < 0 { return 0 }\n    return x * y }", 1)
+    requireStops("func run(x, y: s64)->s64 { if x > 1000 or y > 1000 { return 0 }\n    return x * y }", 1)
 }
 
 // Conversions keep the numbers that fit, and their sign.
@@ -484,42 +484,42 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
 {
     requireStops("func run(x: u32)->u8 => cast(u8, x & 0xFF)", 0)
     requireStops("func run(x: u32)->u8 => cast(u8, x % 256)", 0)
-    requireStops("func run(x: s32)->u8 { if x < 0 or x > 255 { return 0 }\r\n    return cast(u8, x) }", 0)
-    requireStops("func run(x: s8)->s8 { if x < -128 + 1 { return 0 }\r\n    return -x }", 0)
+    requireStops("func run(x: s32)->u8 { if x < 0 or x > 255 { return 0 }\n    return cast(u8, x) }", 0)
+    requireStops("func run(x: s8)->s8 { if x < -128 + 1 { return 0 }\n    return -x }", 0)
     requireStops("func run(x: u32)->u8 => cast(u8, x & 0x1FF)", 1)
-    requireStops("func run(x: s32)->u8 { if x > 255 { return 0 }\r\n    return cast(u8, x) }", 1)
-    expectTrap("func run(x: s32)->u8 { if x > 255 { return 0 }\r\n    return cast(u8, x) }\r\n#main { Swag.print(run(-1)) }", .Overflow, 2, 12)
-    expectTrap("func run(x: u32)->u8 => cast(u8, x % 257)\r\n#main { Swag.print(run(256)) }", .Overflow, 1, 25)
+    requireStops("func run(x: s32)->u8 { if x > 255 { return 0 }\n    return cast(u8, x) }", 1)
+    expectTrap("func run(x: s32)->u8 { if x > 255 { return 0 }\n    return cast(u8, x) }\n#main { Swag.print(run(-1)) }", .Overflow, 2, 12)
+    expectTrap("func run(x: u32)->u8 => cast(u8, x % 257)\n#main { Swag.print(run(256)) }", .Overflow, 1, 25)
 }
 
 // The middle of two indices is before the last one. Their sum can still overflow.
 #test
 {
-    let search = "func run(a: [..] u32)->u64 { var lo = 0_u64\r\n    var hi = a.count\r\n    while lo < hi { let m = (lo + hi) / 2\r\n    if a[m] < 5 { lo = m + 1 } else { hi = m } }\r\n    return lo }"
+    let search = "func run(a: [..] u32)->u64 { var lo = 0_u64\n    var hi = a.count\n    while lo < hi { let m = (lo + hi) / 2\n    if a[m] < 5 { lo = m + 1 } else { hi = m } }\n    return lo }"
     requireStops(search, 1)
-    let wrong = "func run(a: [..] u32)->u64\r\n{ var lo = 0_u64\r\n    var hi = a.count\r\n while lo <= hi { let m = (lo + hi) / 2\r\n if a[m] < 5 { lo = m + 1 } else { hi = m - 1 } }\r\n return lo }\r\n#main { var a: [3] u32\r\n    Swag.print(run(a)) }"
+    let wrong = "func run(a: [..] u32)->u64\n{ var lo = 0_u64\n    var hi = a.count\n while lo <= hi { let m = (lo + hi) / 2\n if a[m] < 5 { lo = m + 1 } else { hi = m - 1 } }\n return lo }\n#main { var a: [3] u32\n    Swag.print(run(a)) }"
     expectTrap(wrong, .Bounds, 5, 7)
 }
 
 // Counters that go to the end of their type.
 #test
 {
-    let up = "func run(n: u8)->u32\r\n{ var t = 0_u32\r\n    var i = 250_u8\r\n while i <= n { t += 1\r\n i += 1 }\r\n return t }\r\n#main { Swag.print(run(255)) }"
+    let up = "func run(n: u8)->u32\n{ var t = 0_u32\n    var i = 250_u8\n while i <= n { t += 1\n i += 1 }\n return t }\n#main { Swag.print(run(255)) }"
     expectTrap(up, .Overflow, 5, 4)
-    let down = "func run(n: s8)->u32\r\n{ var t = 0_u32\r\n    var i = -120_s8\r\n while i >= n { t += 1\r\n i -= 1 }\r\n return t }\r\n#main { Swag.print(run(-128)) }"
+    let down = "func run(n: s8)->u32\n{ var t = 0_u32\n    var i = -120_s8\n while i >= n { t += 1\n i -= 1 }\n return t }\n#main { Swag.print(run(-128)) }"
     expectTrap(down, .Overflow, 5, 4)
-    requireStops("func run(n: u8)->u32 { var t = 0_u32\r\n    var i = 0_u8\r\n    while i < n { t ^= 1\r\n    i += 1 }\r\n    return t }", 0)
-    requireStops("func run(n: s8)->u32 { var t = 0_u32\r\n    var i = 0_s8\r\n    while i > n { t ^= 1\r\n    i -= 1 }\r\n    return t }", 0)
+    requireStops("func run(n: u8)->u32 { var t = 0_u32\n    var i = 0_u8\n    while i < n { t ^= 1\n    i += 1 }\n    return t }", 0)
+    requireStops("func run(n: s8)->u32 { var t = 0_u32\n    var i = 0_s8\n    while i > n { t ^= 1\n    i -= 1 }\n    return t }", 0)
 }
 
 // A test that follows from the one before it, and one that only looks like it.
 #test
 {
-    requireStops("func run(a: [..] u32, i: u64)->u32 { if i + 1 < a.count { return a[i] ^ a[i + 1] }\r\n    return 0 }", 1)
+    requireStops("func run(a: [..] u32, i: u64)->u32 { if i + 1 < a.count { return a[i] ^ a[i + 1] }\n    return 0 }", 1)
     requireStops("func run(a: [..] u32, i: u64)->u32 => a[i] ^ a[i]", 1)
     requireStops("func run(a: [..] u32, i, j: u64)->u32 => i <= j ? a[j] ^ a[i] : 0", 1)
     requireStops("func run(a: [..] u32, i, j: u64)->u32 => i >= j ? a[j] ^ a[i] : 0", 2)
-    requireStops("func run(p: maybe *u32)->u32 { if p { return deref p }\r\n    return 0 }", 0)
+    requireStops("func run(p: maybe *u32)->u32 { if p { return deref p }\n    return 0 }", 0)
 }
 
 // Checks that the only loop of a source has a form without a test, where a turn is a single block.
@@ -543,24 +543,24 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
 // What a test needs for all the turns is tested once before the loop.
 #test
 {
-    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\r\n    for i in n { t ^= a[i] }\r\n    return t }")
-    requirePlainLoop("func run(a: [..] u32, lo, hi: u64)->u32 { var t = 0_u32\r\n    for i in lo until hi { t ^= a[i] }\r\n    return t }")
-    requirePlainLoop("func run(a: [..] u32, n: s32)->u32 { var t = 0_u32\r\n    for i in n { t ^= a[i] }\r\n    return t }")
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\n    for i in n { t ^= a[i] }\n    return t }")
+    requirePlainLoop("func run(a: [..] u32, lo, hi: u64)->u32 { var t = 0_u32\n    for i in lo until hi { t ^= a[i] }\n    return t }")
+    requirePlainLoop("func run(a: [..] u32, n: s32)->u32 { var t = 0_u32\n    for i in n { t ^= a[i] }\n    return t }")
     requirePlainLoop("func run(a, b: [..] f32, k: f32) { for i in b.count { a[i] += k * b[i] } }")
-    requirePlainLoop("func run(p: maybe [*] u32, n: u64)->u32 { var t = 0_u32\r\n    for i in n { t ^= p![i] }\r\n    return t }")
+    requirePlainLoop("func run(p: maybe [*] u32, n: u64)->u32 { var t = 0_u32\n    for i in n { t ^= p![i] }\n    return t }")
 
     // A test that depends on what the loop reads stays, and so does its loop.
-    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\r\n    for i in n { t += a[i] }\r\n    return t }", isPlain: false)
-    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\r\n    for _ in n { t = a[t] }\r\n    return t }", isPlain: false)
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\n    for i in n { t += a[i] }\n    return t }", isPlain: false)
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\n    for _ in n { t = a[t] }\n    return t }", isPlain: false)
 }
 
 // Reserve space for one match per turn. A large starting value can still
 // succeed when only some of the elements match.
 #test
 {
-    const Count = "func run(a: [..] u8, n: s64, seed: u64)->u64\r\n{ var t = seed\r\n for i in n { t += a[i] == 1 ? 1 : 0 }\r\n return t }"
+    const Count = "func run(a: [..] u8, n: s64, seed: u64)->u64\n{ var t = seed\n for i in n { t += a[i] == 1 ? 1 : 0 }\n return t }"
     requirePlainLoop(Count)
-    const Call = "%\r\n#main { var a: [4] u8 = [0, 1, 0, 1]\r\n Swag.print(run(a, %)) }"
+    const Call = "%\n#main { var a: [4] u8 = [0, 1, 0, 1]\n Swag.print(run(a, %)) }"
     expectOutput(Format.toString(Call, Count, "4, 17"), "19")
     expectOutput(Format.toString(Call, Count, "4, Swag.U64.Max - 2"), "18446744073709551615")
     expectTrap(Format.toString(Call, Count, "4, Swag.U64.Max - 1"), .Overflow, 3, 17)
@@ -570,16 +570,16 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
 // When it does not hold, the first turns run, and the program stops where it did.
 #test
 {
-    let loop = "var g: [8] u32\r\nfunc run(a: [..] u32, lo, hi: u64)\r\n{ for i in lo until hi\r\n { g[i & 7] = 1\r\n g[i & 7] += a[i] } }\r\n#main { var a: [3] u32\r\n    run(a, 0, 3)\r\n    Swag.print(g[2])\r\n    %\r\n    Swag.print(9) }"
+    let loop = "var g: [8] u32\nfunc run(a: [..] u32, lo, hi: u64)\n{ for i in lo until hi\n { g[i & 7] = 1\n g[i & 7] += a[i] } }\n#main { var a: [3] u32\n    run(a, 0, 3)\n    Swag.print(g[2])\n    %\n    Swag.print(9) }"
     expectTrap(Format.toString(loop, "run(a, 1, 4)"), .Bounds, 5, 16)
     expectTrap(Format.toString(loop, "run(a, 3, 4)"), .Bounds, 5, 16)
     expectTrap(Format.toString(loop, "run(a, 0, Swag.U64.Max)"), .Bounds, 5, 16)
     expectOutput(Format.toString(loop, "run(a, 9, 4)"), "19")
-    let signed = "func run(a: [..] u32, lo, hi: s32)->u32\r\n{ var t = 0_u32\r\n for i in lo until hi { t ^= a[i] }\r\n return t }\r\n#main { var a: [3] u32 = [1, 2, 4]\r\n    Swag.print(run(a, 0, 3))\r\n    Swag.print(run(a, %)) }"
+    let signed = "func run(a: [..] u32, lo, hi: s32)->u32\n{ var t = 0_u32\n for i in lo until hi { t ^= a[i] }\n return t }\n#main { var a: [3] u32 = [1, 2, 4]\n    Swag.print(run(a, 0, 3))\n    Swag.print(run(a, %)) }"
     expectOutput(Format.toString(signed, "1, 3"), "76")
     expectTrap(Format.toString(signed, "-1, 2"), .Bounds, 3, 32)
     expectTrap(Format.toString(signed, "0, 4"), .Bounds, 3, 32)
-    let absent = "func run(p: maybe [*] u32, n: u64)->u32\r\n{ var t = 0_u32\r\n for i in n { t ^= p![i] }\r\n return t }\r\n#main { Swag.print(run(null, 0))\r\n    Swag.print(run(null, 1)) }"
+    let absent = "func run(p: maybe [*] u32, n: u64)->u32\n{ var t = 0_u32\n for i in n { t ^= p![i] }\n return t }\n#main { Swag.print(run(null, 0))\n    Swag.print(run(null, 1)) }"
     expectTrap(absent, .NullAddress, 3, 21)
 }
 
@@ -619,14 +619,14 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         }
         """
     requireStops(Walk, 1)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
 }
 
 // A wide index checks the addition and the bound together. A sum of 2^32
 // must report overflow even though its low word is a valid index.
 #test
 {
-    const Read = "var data: [64] u8\r\nfunc run(x, y: u32)->u8 => data[x + y]"
+    const Read = "var data: [64] u8\nfunc run(x, y: u32)->u8 => data[x + y]"
     let program = optimized(Read, #curlocation)
     let code    = ref program.module.functions[program.run]
     for ref inst in code.code where inst.op == .Add
@@ -635,26 +635,26 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 
     Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
-    expectOutput(Format.toString("%\r\n#main { data[63] = 9\r\n Swag.print(run(32, 31)) }", Read), "9")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(32, 32)) }", Read), .Bounds, 2, 33)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(32, 31)) }", Read), "9")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(32, 32)) }", Read), .Bounds, 2, 33)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
 }
 
 // An unsigned test chooses the element. On the other edge, a negative
 // index still traps at the read and an index past the end returns 42.
 #test
 {
-    const Read = "var data: [64] u8\r\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    const Read = "var data: [64] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
     let program = optimized(Read, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .LtU) == 1, printFunction(ref program.module, program.run).toString())
     Swag.require(countOf(ref program.module, program.run, .LeU) == 0)
     Swag.require(countOf(ref program.module, program.run, .Trap) == 1)
-    expectOutput(Format.toString("%\r\n#main { data[63] = 9\r\n Swag.print(run(63), run(64), run(Swag.S32.Max)) }", Read), "94242")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(-1)) }", Read), .Bounds, 2, 39)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.S32.Min)) }", Read), .Bounds, 2, 39)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(63), run(64), run(Swag.S32.Max)) }", Read), "94242")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(-1)) }", Read), .Bounds, 2, 39)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Read), .Bounds, 2, 39)
 
-    const Different = "var data: [63] u8\r\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(63)) }", Different), .Bounds, 2, 39)
+    const Different = "var data: [63] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(63)) }", Different), .Bounds, 2, 39)
 }
 
 // A checked scale and offset have a common boundary, with two distinct failure positions.
@@ -664,13 +664,13 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     let program = optimized(Scale, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .LeU) == 1)
     Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Scale), "18446744073709551612")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5)) }", Scale), .Overflow, 1, 32)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5 + 1)) }", Scale), .Overflow, 1, 28)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Scale), "18446744073709551612")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5)) }", Scale), .Overflow, 1, 32)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 1)) }", Scale), .Overflow, 1, 28)
 
     // The sum can fail even before the last product that fits.
     const Earlier = "func run(x: u64)->u64 => x * 5 + 6"
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Earlier), .Overflow, 1, 32)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 - 1)) }", Earlier), .Overflow, 1, 32)
 }
 
 // The scale is checked only when the bit selects it, including on the slow path.
@@ -699,9 +699,9 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         Swag.require(not defs.isVariable[inst.imm])
     }
 
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5 + 1, 1)) }", Walk), "1844674407370955162")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5, 1)) }", Walk), .Overflow, 6, 27)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 5 + 3, 1)) }", Walk), .Overflow, 6, 23)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 1, 1)) }", Walk), "1844674407370955162")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5, 1)) }", Walk), .Overflow, 6, 27)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 3, 1)) }", Walk), .Overflow, 6, 23)
 }
 
 // A narrow product may share an operand, and its low bits may themselves be truncated.
@@ -889,31 +889,31 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
 // A digit below the base can overflow only at the last fitting product.
 #test
 {
-    const Digit = "func run(x: u64, d: u8)->u64\r\n{\r\nif d > 9 { return 0 }\r\nreturn x * 10 + d\r\n}"
+    const Digit = "func run(x: u64, d: u8)->u64\n{\nif d > 9 { return 0 }\nreturn x * 10 + d\n}"
     let program = optimized(Digit, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .LeU) == 1, printFunction(ref program.module, program.run).toString())
     Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 9)) }", Digit), "18446744073709551609")
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 10, 5)) }", Digit), "18446744073709551615")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 10, 6)) }", Digit), .Overflow, 4, 15)
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 10 + 1, 0)) }", Digit), .Overflow, 4, 10)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 9)) }", Digit), "18446744073709551609")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10, 5)) }", Digit), "18446744073709551615")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10, 6)) }", Digit), .Overflow, 4, 15)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 + 1, 0)) }", Digit), .Overflow, 4, 10)
 
     // Without a bound on d, even an earlier product can overflow on addition.
     const Any = "func run(x: u64, d: u8)->u64 => x * 10 + d"
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 16)) }", Any), .Overflow, 1, 40)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 16)) }", Any), .Overflow, 1, 40)
 }
 
 // The overflow flag of a signed word product suffices even after
 // a branch proves the operand nonnegative.
 #test
 {
-    const Square = "func run(x: s32)->s32\r\n{\r\nif x < 0 { return 0 }\r\nreturn x * x\r\n}"
+    const Square = "func run(x: s32)->s32\n{\nif x < 0 { return 0 }\nreturn x * x\n}"
     let program = optimized(Square, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .ExtendU) == 0, printFunction(ref program.module, program.run).toString())
     Swag.require(countOf(ref program.module, program.run, .Trap) == 1)
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(46340)) }", Square), "2147395600")
-    expectOutput(Format.toString("%\r\n#main { Swag.print(run(Swag.S32.Min)) }", Square), "0")
-    expectTrap(Format.toString("%\r\n#main { Swag.print(run(46341)) }", Square), .Overflow, 4, 10)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(46340)) }", Square), "2147395600")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Square), "0")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(46341)) }", Square), .Overflow, 4, 10)
 }
 
 // A checked comparison in a nested search can read both local records
@@ -953,8 +953,8 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         """
     let program = optimized(Search, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .Call) == 0, printFunction(ref program.module, program.run).toString())
-    expectOutput(Format.toString("%\r\n#main { spans[0] = Span{31, 1}\r\nSwag.print(run(1, 0)) }", Search), "0")
-    expectTrap(Format.toString("%\r\n#main { spans[0] = Span{32, 1}\r\nSwag.print(run(1, 0)) }", Search), .Bounds, 8, 28)
+    expectOutput(Format.toString("%\n#main { spans[0] = Span{31, 1}\nSwag.print(run(1, 0)) }", Search), "0")
+    expectTrap(Format.toString("%\n#main { spans[0] = Span{32, 1}\nSwag.print(run(1, 0)) }", Search), .Bounds, 8, 28)
 }
 
 // A strict bound on the zero extension can justify incrementing the
@@ -1225,6 +1225,6 @@ private func checkGap(width: s64, testSign: bool, hasOffset = true, usesSign = f
         Swag.require(inst.a == program.run, printFunction(ref program.module, program.run).toString())
     }
 
-    expectOutput(Format.toString("%\r\n#main { pos = 60\r\n data[61] = 32\r\n data[62] = 1\r\n data[63] = 42\r\n Swag.print(run(1)) }", Scan), "43")
-    expectTrap(Format.toString("%\r\n#main { pos = 62\r\n data[63] = 9\r\n Swag.print(run(1)) }", Scan), .Bounds, 5, 16)
+    expectOutput(Format.toString("%\n#main { pos = 60\n data[61] = 32\n data[62] = 1\n data[63] = 42\n Swag.print(run(1)) }", Scan), "43")
+    expectTrap(Format.toString("%\n#main { pos = 62\n data[63] = 9\n Swag.print(run(1)) }", Scan), .Bounds, 5, 16)
 }

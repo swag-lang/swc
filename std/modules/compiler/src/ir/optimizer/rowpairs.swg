@@ -31,7 +31,7 @@ struct RowCounter
 
 impl RowCounter
 {
-    mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32, maximum: u64 = 1 << 20, start: u64 = 0)->bool
+    mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32, maximum: u64 = 1 << 20, start: u64 = 0, type: IrType = .I64)->bool
     {
         let end = function.blocks[tail]
         if end.count < 3
@@ -42,7 +42,7 @@ impl RowCounter
         let at   = end.first + end.count - 2
         let test = function.code[at]
         if not isIntegerLess(test.op) or
-           test.type != .I64 or
+           test.type != type or
            test.dst != function.terminatorOf(tail).dst
         {
             return false
@@ -86,7 +86,9 @@ impl RowCounter
         for i in before.first until before.first + before.count - 1
         {
             let inst = function.code[i]
-            if inst.op == .Copy and inst.dst == .value and defs.numberOf(function, inst.a, NoValue) == start
+            if inst.op == .Copy and
+               inst.dst == .value and
+               defs.numberOf(function, inst.a, NoValue) == start
             {
                 return true
             }

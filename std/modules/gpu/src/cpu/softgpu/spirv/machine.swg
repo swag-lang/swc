@@ -507,6 +507,46 @@ impl Machine
     }
 }
 
+// Copies `count` components of 8 or 16 bits from a buffer to the register layout.
+func loadComponents(dst: [*] u32, src: [*] const u8, count, bytes: u32)
+{
+    for i in count
+    {
+        dst[i] = bytes == 1 ? cast(u32, src[i]) : Math.make16(src[i * 2 + 1], src[i * 2])
+    }
+}
+
+// Copies `count` components of 8 or 16 bits from the register layout to a buffer.
+func storeComponents(dst: [*] u8, src: [*] const u32, count, bytes: u32)
+{
+    for i in count
+    {
+        dst[i * bytes] = cast(u8, src[i] & 0xFF)
+        if bytes == 2
+        {
+            dst[i * 2 + 1] = cast(u8, (src[i] >> 8) & 0xFF)
+        }
+    }
+}
+
+// Reads a column of a row-major matrix, whose components are `stride` bytes apart.
+func loadRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, dst: [*] u32, count: u32)
+{
+    for r in count
+    {
+        loadExplicit(mod, type, 0, base, size, offset + r * stride, dst + r * mod.types[type].words)
+    }
+}
+
+// Writes a column of a row-major matrix, whose components are `stride` bytes apart.
+func storeRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, src: [*] u32, count: u32)
+{
+    for r in count
+    {
+        storeExplicit(mod, type, 0, base, size, offset + r * stride, src + r * mod.types[type].words)
+    }
+}
+
 // Reads a value with the explicit layout of a buffer into register words, zero outside the buffer.
 func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u64, offset: u32, dst: [*] u32)
 {

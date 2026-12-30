@@ -790,7 +790,7 @@ impl Machine
             .checkExtInst(mod, lane, rec)
 
         case Ins.Typed:
-            .checkTyped(mod, lane, mod.typedInstruction(at))
+            .checkTyped(mod, lane, at)
 
         case Ins.BrCond:
             if unset[d] != 0

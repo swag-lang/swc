@@ -1220,7 +1220,7 @@ private impl ThreadOrigins
         let callee = program.owners[inst.a]
         let info   = ref program.functions[callee]
         let from   = result.count
-        let name   = info.symbol == 0 ? "" : program.names.get(program.symbols[info.symbol].name)
+        let name   = info.symbol == 0 ? "" : program.simpleName(info.symbol)
         if name == "__tlsVarPtr"
         {
             add(result, {isThread: true})
@@ -1228,7 +1228,7 @@ private impl ThreadOrigins
         }
 
         let shown  = signatures.of(callee).result
-        let holder = program.types.kindOf(info.receiver) != .Struct ? "" : program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name)
+        let holder = program.types.kindOf(info.receiver) != .Struct ? "" : program.simpleName(program.types.structOf(info.receiver).symbol)
         for i in info.paramCount where shown & (1_u64 << Math.min(i, 63)) != 0
         {
             let first = result.count
@@ -1356,19 +1356,19 @@ private func isDropOfRects(program: *const Program, info: *const FunctionInfo)->
     let holder = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
     return holder != 0 and
            moduleOf(program, program.symbols[holder].unit) == RuntimeModule and
-           program.names.get(program.symbols[holder].name) == "Rects"
+           program.simpleName(holder) == "Rects"
 }
 
 // Returns whether a function is the `take` of a splitter.
 func isTakeOf(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return isLaneMethod(program, info) and program.names.get(program.symbols[info.symbol].name) == "take"
+    return isLaneMethod(program, info) and program.simpleName(info.symbol) == "take"
 }
 
 // Returns whether a function gives a new splitter that has a `take`: `Swag.lanesOf`, or `runs` of `Swag.Tiles` or `Swag.Rects`.
 private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
 {
-    let name = info.symbol == 0 ? "" : program.names.get(program.symbols[info.symbol].name)
+    let name = info.symbol == 0 ? "" : program.simpleName(info.symbol)
     return name == "runs" and
            (isMethodOf(program, info, "Tiles") or isMethodOf(program, info, "Rects")) or
            name == "lanesOf" and

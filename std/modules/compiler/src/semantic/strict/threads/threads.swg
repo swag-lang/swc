@@ -208,7 +208,7 @@ private impl ThreadChecker
             let type   = callee == NoValue ? Native.Invalid : function.effects.mutedBy(callee)
             if type != Native.Invalid
             {
-                let ended = String.from(program.names.get(program.symbols[program.types.structOf(type).symbol].name))
+                let ended = String.from(program.simpleName(program.types.structOf(type).symbol))
                 .report(.StrictErrLockOrder, inst.position, {"sym", nameOfCallee(program, callee)}, {"func", ended})
             }
         }
@@ -707,7 +707,7 @@ private impl ThreadChecker
         let executor = effects.executorOf(callee)
         if executor != 0 and executor != .executor
         {
-            let name = program.names.get(program.symbols[executor].name)
+            let name = program.simpleName(executor)
             .report(.StrictErrMissingClause, inst.position, {"type", nameOfCallee(program, callee)}, {"value", String.from(name)})
         }
 
@@ -956,7 +956,7 @@ private impl ThreadChecker
            .executor != 0 and
            not levels.isAbove(effect.floor, function.effects.executors.levelOf(.executor))
         {
-            .report(.StrictErrLockOrder, position, {"value", String.from(program.names.get(program.symbols[.executor].name))})
+            .report(.StrictErrLockOrder, position, {"value", String.from(program.simpleName(.executor))})
             return
         }
 
@@ -1298,7 +1298,7 @@ private impl ThreadChecker
     mtd reportBound(position: u32, name: NameId, executor: SymbolId)
     {
         let program = .function!.program
-        .report(.StrictErrUnguardedStorage, position, {"sym", String.from(program.names.get(name))}, {"type", String.from(program.names.get(program.symbols[executor].name))})
+        .report(.StrictErrUnguardedStorage, position, {"sym", String.from(program.names.get(name))}, {"type", String.from(program.simpleName(executor))})
     }
 
     // Returns the variable that an address is in when it is bound to an executor that the function does not run on, or null.
@@ -1643,7 +1643,7 @@ func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *con
 func nameOfCallee(program: *const Program, function: u32)->String
 {
     let symbol = program.functions[function].symbol
-    return symbol == 0 ? String.from("func") : String.from(program.names.get(program.symbols[symbol].name))
+    return symbol == 0 ? String.from("func") : String.from(program.simpleName(symbol))
 }
 
 // Returns whether a mixin holds a lock until the end of the scope around it.
@@ -1654,7 +1654,7 @@ private func isScopedLock(program: *const Program, function: u32)->bool
     let module = moduleOf(program, symbol.unit)
     let isBase = module == RuntimeModule or
                  module != NoModule and
-                 program.names.get(program.symbols[program.modules[module].space].name) == "Core"
+                 program.simpleName(program.modules[module].space) == "Core"
     return isBase and (name == "scopedLock" or name == "scopedLockShared" or name == "sharedLock" or name == "lockAll")
 }
 
@@ -1664,9 +1664,9 @@ private func isOfError(program: *const Program, info: *const FunctionInfo, name:
     let layout = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
     return layout != 0 and
            info.symbol != 0 and
-           program.names.get(program.symbols[layout].name) == "Error" and
+           program.simpleName(layout) == "Error" and
            moduleOf(program, program.symbols[layout].unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == name
+           program.simpleName(info.symbol) == name
 }
 
 // Returns whether an address is the one of the content of an error, which the code computes from the address of this error.
@@ -1724,7 +1724,7 @@ private func startsThread(program: *const Program, function: u32)->bool
         return false
     }
 
-    let name = program.names.get(program.symbols[info.symbol].name)
+    let name = program.simpleName(info.symbol)
     if info.kind == .Foreign
     {
         return name == "pthread_create" or name == "CreateThread"
@@ -1734,5 +1734,5 @@ private func startsThread(program: *const Program, function: u32)->bool
     return name == "CreateThread" and
            module != NoModule and
            program.modules[module].space != RootSymbol and
-           program.names.get(program.symbols[program.modules[module].space].name) == "Win32"
+           program.simpleName(program.modules[module].space) == "Win32"
 }

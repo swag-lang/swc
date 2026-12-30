@@ -72,7 +72,7 @@ private func isNamed(program: *Program, index: u32, place: *const ShaderPlace)->
     if place.name.length
     {
         let name = place.name.toString()
-        return Slice.contains(cast([..] const u8, name), '.'_u8) ? program.fullName(info.symbol) == name : program.names.get(program.symbols[info.symbol].name) == name
+        return Slice.contains(cast([..] const u8, name), '.'_u8) ? program.fullName(info.symbol) == name : program.simpleName(info.symbol) == name
     }
 
     return info.unit == program.placed[place.source] and info.node == place.node
@@ -506,7 +506,7 @@ private func deviceAttribute(program: *const Program, use: AttributeUse)->string
         return ""
     }
 
-    return program.names.get(program.symbols[use.symbol].name)
+    return program.simpleName(use.symbol)
 }
 
 // Shader attributes share their names with the stages and field roles in the IR.

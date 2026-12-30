@@ -120,7 +120,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
 
     if program.function(found).hasConstraints and hasConditions(program, found)
     {
-        let name = program.names.get(program.symbols[program.function(found).symbol].name)
+        let name = program.simpleName(program.function(found).symbol)
         return body.reject(.SemaErrFunctionConditionUse, node, {"sym", name}, {"what", "a call through its address"})
     }
 
@@ -140,7 +140,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         let danger = program.names.get(program.rareOf(ref program.function(found).attributes).danger)
         if danger.count != 0
         {
-            let name = program.names.get(program.symbols[program.function(found).symbol].name)
+            let name = program.simpleName(program.function(found).symbol)
             return body.reject(.StrictErrUntrustedOperation, node, {"sym", name}, {"reason", danger})
         }
 
@@ -169,7 +169,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
 
     if program.function(found).kind == .Prototype
     {
-        return body.reject(.SemaErrUnknownSymbol, node, {"sym", program.names.get(program.symbols[value.first].name)})
+        return body.reject(.SemaErrUnknownSymbol, node, {"sym", program.simpleName(value.first)})
     }
 
     // Calls by name do not depend on the convention, but C expects it.

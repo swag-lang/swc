@@ -567,7 +567,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
            body.expansions[outer].function == index and
            body.expansions[outer].number != 0
         {
-            let what = Format.toString("the macro '%', which expands itself,", program.names.get(program.symbols[info.symbol].name))
+            let what = Format.toString("the macro '%', which expands itself,", program.simpleName(info.symbol))
             return body.unsupported(node, what)
         }
 
@@ -818,7 +818,7 @@ private func evaluateResult(body: *Body, info: FunctionInfo, node: NodeId, desti
         let nothing = evaluate(body, node)
         if nothing.isValue()
         {
-            body.report(.SemaErrReturnValueInVoid, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+            body.report(.SemaErrReturnValueInVoid, node, {"sym", program.simpleName(info.symbol)})
         }
 
         return Operand.nothing()
@@ -898,7 +898,7 @@ private func lowerExpansion(body: *Body, info: FunctionInfo, content: NodeId, de
        program.errors == body.startErrors
     {
         let place = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
-        let name  = program.names.get(program.symbols[info.symbol].name)
+        let name  = program.simpleName(info.symbol)
         body.report(.SemaErrMissingReturn, place != 0 ? place : info.node, {"sym", name}, {"requested-type", program.typeName(type)})
     }
 
@@ -945,7 +945,7 @@ func leaveExpansion(body: *Body, node, valueNode: NodeId)
     let target  = body.expansions[body.expansion].target
     let known   = deref ref body.expansions[target]
     let info    = deref program.function(known.function)
-    let name    = program.names.get(program.symbols[info.symbol].name)
+    let name    = program.simpleName(info.symbol)
     let type    = body.returnType
     var ended   = Swag.U64.Max
     if valueNode == 0
@@ -1399,7 +1399,7 @@ func noteExpansions(program: *Program)
         let call        = program.expansionCalls[next - 1]
         let info        = ref program.functions[call.function]
         let what        = info.attributes.flags & .Mixin ? "mixin" : "macro"
-        let name        = program.names.get(program.symbols[info.symbol].name)
+        let name        = program.simpleName(info.symbol)
         var first, last = 0_u32
         program.extentOf(call.unit, call.node, ref first, ref last)
         program.note(call.unit, .SemaNoteExpansionInvokedHere, first, last, {"what", what}, {"sym", name})

@@ -1161,7 +1161,7 @@ impl MemoryChecker
                 {
                     // The end of an object runs nothing else.
                     let info = ref .program.functions[function]
-                    if not isEnd or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opDrop"
+                    if not isEnd or info.symbol != 0 and .program.simpleName(info.symbol) == "opDrop"
                     {
                         .hooksFound.add(function)
                     }

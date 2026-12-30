@@ -620,13 +620,13 @@ impl MemoryChecker
             var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
             if mark.kind == .Counted
             {
-                let name = program.names.get(program.symbols[program.functions[mark.value].symbol].name)
+                let name = program.simpleName(program.functions[mark.value].symbol)
                 finding.args[0] = {"value", Format.toString("Memory.%", name)}
             }
             else if mark.kind == .Danger
             {
                 let info = ref program.functions[mark.value]
-                finding.args[0] = {"sym", String.from(program.names.get(program.symbols[info.symbol].name))}
+                finding.args[0] = {"sym", String.from(program.simpleName(info.symbol))}
                 finding.args[1] = {"reason", String.from(program.names.get(program.rareOf(ref info.attributes).danger))}
             }
             else
@@ -649,7 +649,7 @@ impl MemoryChecker
         let info    = unwrap .info
         let program = unwrap .program
         let place   = program.placeOf(info.unit, info.node)
-        let name    = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : "this function"
+        let name    = info.symbol != 0 ? program.simpleName(info.symbol) : "this function"
         var finding = StrictFinding{unit: info.unit, start: place.start, length: place.length, id: .StrictErrFunctionTooLarge}
         finding.args[0] = {"sym", String.from(name)}
         .findings!.resize(.firstFinding)

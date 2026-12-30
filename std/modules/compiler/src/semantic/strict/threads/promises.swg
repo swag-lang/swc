@@ -156,7 +156,7 @@ private impl PromiseChecker
         return info.symbol != 0 and
                info.receiver != Native.Invalid and
                isGiver(program, info.receiver) and
-               program.names.get(program.symbols[info.symbol].name) == name
+               program.simpleName(info.symbol) == name
     }
 
     // Adds to `owed` the ends that a value of a type has, in something with some attributes.
@@ -1035,7 +1035,7 @@ private func nameAt(marks: *const KeptMarks, address: IrValue, other: NameId)->N
 private func isEnd(program: *const Program, info: *const FunctionInfo)->bool
 {
     return info.receiver != Native.Invalid and
-           (info.kind == .Hook or info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop")
+           (info.kind == .Hook or info.symbol != 0 and program.simpleName(info.symbol) == "opDrop")
 }
 
 // Returns the name of a struct of the runtime, or an empty text for any other type.
@@ -1048,7 +1048,7 @@ private func nameInRuntime(program: *const Program, type: TypeId)->string
     }
 
     let symbol = program.types.structOf(plain).symbol
-    return symbol != 0 and moduleOf(program, program.symbols[symbol].unit) == RuntimeModule ? program.names.get(program.symbols[symbol].name) : ""
+    return symbol != 0 and moduleOf(program, program.symbols[symbol].unit) == RuntimeModule ? program.simpleName(symbol) : ""
 }
 
 // Returns whether a type is an end that owes something to another task: the one of a promise that gives, or one of a channel.

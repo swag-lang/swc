@@ -137,9 +137,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         b.store(.I64, into, total)
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(sum == .F32 ? b.op(.ExtendU, .I64, b.op(.BitCast, .I32, total)) : total)
 }
 
@@ -334,9 +332,7 @@ private enum Dot
         let prod   = b.op(.Mul, type, x, y)
         let term   = type == .I64 ? prod : b.op(shape == .Unsigned or shape == .Low ? .ExtendU : .ExtendS, .I64, prod)
         b.copy(total, b.op(.Add, .I64, total, term))
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-        b.begin(done)
+        b.nextTurn(index, 2, loop, done)
         b.ret(total)
         Swag.require(verifyModule(ref module).isValid())
 
@@ -392,9 +388,7 @@ private enum Dot
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
     let value  = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
     b.store(.F32, b.op(.Add, .I64, 1, offset), b.op(.IntToFloatU, .F32, value))
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(index)
 
     Swag.require(countVectorLoops(ref module) == 1)
@@ -495,9 +489,7 @@ private enum Dot
         let field = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, place)))
         let value = b.op(.ShrU, .I32, b.op(.Mul, .I32, field, b.integer(.I32, 77)), b.integer(.I32, 3))
         b.store(.I8, b.op(.Add, .I64, 1, index), b.op(.Truncate, .I8, value))
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-        b.begin(done)
+        b.nextTurn(index, 2, loop, done)
         b.ret(index)
 
         Swag.require((countVectorLoops(ref module) == 1) == (stride <= 4))
@@ -550,9 +542,7 @@ private enum Dot
                 let bound  = b.integer(type, upper == strict ? high - 1 : high)
                 let test   = b.op(strict ? .LtU : .LeU, type, upper ? bound : value, upper ? value : bound)
                 b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, test)))
-                b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-                b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-                b.begin(done)
+                b.nextTurn(index, 2, loop, done)
                 b.ret(total)
 
                 var body: X64.Body

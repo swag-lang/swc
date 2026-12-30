@@ -635,7 +635,7 @@ private func labelValue(body: *Body, value: Operand, node: NodeId, notConstant =
 func evaluateMembership(body: *Body, node: NodeId)->Operand
 {
     let tree    = body.tree()
-    let subject = tree.child(node, Slot.MembershipExpr.Value)
+    let {value: subject, items} = tree.membershipExpr(node)
     var value   = body.detach(settle(body, evaluateValue(body, subject), subject))
     if value.isError()
     {
@@ -653,7 +653,7 @@ func evaluateMembership(body: *Body, node: NodeId)->Operand
     }
 
     var result = Operand.boolean(false)
-    for item in tree.childList(node, Slot.MembershipExpr.Items)
+    for item in items
     {
         var test: Operand
         if tree.kindOf(item) == .RangeExpr

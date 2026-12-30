@@ -73,9 +73,7 @@ private func buildKept(seed: u64, lane: IrType)->IrModule
     b.jump(latch)
 
     b.begin(latch)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(index)
     return module
 }

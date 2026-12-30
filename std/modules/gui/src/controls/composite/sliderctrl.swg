@@ -29,6 +29,8 @@ struct SliderCtrl
             }
         }
     }
+
+    quiet: bool     // Whether the value is being set without telling it.
 }
 
 impl IWnd for SliderCtrl
@@ -102,19 +104,13 @@ impl SliderCtrl
             .label.setTextAlignment(.Right, .Center)
 
             .slider = Slider.create(ctrl, {})
-            .slider.sigChanged += func|ctrl|(wnd)
+            .slider.sigChanged += func|ctrl|(_)
             {
-                var val: String
-                switch ctrl.edit.inputMode
+                ctrl.showValue()
+                if not ctrl.quiet
                 {
-                case .UnsignedInteger:    val = Format.toString("%", cast(u64, wnd.value()))
-                case .SignedInteger:      val = Format.toString("%", cast(s64, wnd.value()))
-                case .FloatingPoint:      val = Format.toString("%{f2}", wnd.value())
-                case .Text, .Hexadecimal: break
+                    ctrl.sigChanged.call(ctrl)
                 }
-
-                ctrl.edit.setText(val)
-                ctrl.sigChanged.call(ctrl)
             }
 
             // The value is read beside the track as a figure; see `setReadingForm`.
@@ -206,9 +202,36 @@ impl SliderCtrl
     }
 
     // Sets the value and emits the normal value-change gesture.
-    mtd setValue(value: f32)
+    //
+    // Without `notify`, the control only shows the value: it emits neither its own signal nor the
+    // gesture of its slider.
+    mtd setValue(value: f32, notify = true)
     {
-        .slider.setValue(value)
+        if notify
+        {
+            .slider.setValue(value)
+            return
+        }
+
+        .quiet = true
+        .slider.setValueWithoutGesture(value)
+        .quiet = false
+        .showValue()
+    }
+
+    // Writes the value of the slider in the numeric editor.
+    private mtd showValue()
+    {
+        var text: String
+        switch .edit.inputMode
+        {
+        case .UnsignedInteger:    text = Format.toString("%", cast(u64, Math.round(.slider.value())))
+        case .SignedInteger:      text = Format.toString("%", cast(s64, Math.round(.slider.value())))
+        case .FloatingPoint:      text = Format.toString("%{f2}", .slider.value())
+        case .Text, .Hexadecimal: break
+        }
+
+        .edit.setText(text)
     }
 
     // Sets the value without emitting the start and end signals of a value-change gesture.

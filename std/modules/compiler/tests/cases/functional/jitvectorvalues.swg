@@ -340,9 +340,7 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
             let detail = packedDetail(.Add, .I64, type == .V256)
             discard b.call(.Call, .I64, 0, [counter])
             b.emit({op: .Packed, type: type, dst: vector, a: vector, b: vector, imm: vector, detail: detail})
-            b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-            b.branch(b.op(.LtU, .I64, counter, 0), loop, end)
-            b.begin(end)
+            b.nextTurn(counter, 0, loop, end)
             var total = b.integer(.I64, 0)
             for i in sizeOf(type) / 8
             {

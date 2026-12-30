@@ -19,6 +19,19 @@ private struct ValuePath
     isVague: bool     // A call found it in the parameter
 }
 
+private impl ValuePath
+{
+    // Adds the loads of a place read from the value, which is at `shift` in its object. There must be room for them.
+    mtd follow(place: *const StrictPlace, shift: u64)
+    {
+        for k in place.count
+        {
+            .offsets[.count] = k == 0 ? shifted(shift, place.steps[k].first) : place.steps[k].first
+            .count += 1
+        }
+    }
+}
+
 // Objects of a list that went to another one with it.
 struct MovedObjects
 {
@@ -537,12 +550,7 @@ impl MemoryChecker
                 // The place of the callee, seen from this function.
                 if path.param != NoValue and path.count + place.count <= path.offsets.count
                 {
-                    for k in place.count
-                    {
-                        path.offsets[path.count] = k == 0 ? shifted(.shiftOf[value], place.steps[k].first) : place.steps[k].first
-                        path.count += 1
-                    }
-
+                    path.follow(ref place, .shiftOf[value])
                     if .showsNamed and .isNamedPath(ref path, 0)
                     {
                         continue
@@ -1086,12 +1094,7 @@ impl MemoryChecker
             return {}
         }
 
-        for k in place.count
-        {
-            path.offsets[path.count] = k == 0 ? shifted(.shiftOf[given], place.steps[k].first) : place.steps[k].first
-            path.count += 1
-        }
-
+        path.follow(ref place, .shiftOf[given])
         return path
     }
 

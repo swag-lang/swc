@@ -43,9 +43,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     b.jump(next)
     b.begin(next)
     b.copy(sum, b.op(.SubF, .F64, sum, step))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, last), head, end)
-    b.begin(end)
+    b.nextTurn(i, last, head, end)
     b.ret(b.op(.BitCast, .I64, sum))
 }
 

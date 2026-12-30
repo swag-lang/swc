@@ -480,7 +480,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
   it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
-- Problem: a function can give an address that it received to an allocator, by a request, and say nothing: `tests/strict/open/memory.raw_release.swg`.
+- Decided: `IAllocator.free` ends `request.address`. Strict callers must declare the end of
+  borrowed storage passed in an allocator request (`memory.raw_release.swg`). Freeing that
+  block leaves independent allocations live (`memory.raw_release_valid.swg`).
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
@@ -828,10 +830,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
-  produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
-  `raw_release`. Two depend on the unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 16 memory fixtures outside the normal strict suite. Ten
+  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
+  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+  Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -866,7 +868,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 30 of 49 | |
+  | `runtime` | 28 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 396 | 77 of 328 |
@@ -877,8 +879,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 160 | 27 of 168 |
   | `video` | 112 of 316 | 152 of 202 |
-  | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 531 of 542 | 367 of 391 |
+  | `gui` | 210 of 283 | 336 of 362 |
+  | `compiler` | 522 of 544 | 368 of 392 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -896,9 +898,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   suites and the workspaces, which also judge its macros and generic instances. The remaining
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
-  injector needs thread isolation and explicit protection for process-wide test state. The command-line
-  seam needs bounded Windows argument storage, error transport needs an ownership mark for its drop
-  counters, and the print seam needs to state the size it requires of its caller's buffer.
+  injector needs thread isolation and explicit protection for process-wide test state. The legacy
+  argument test seam also shares a process-wide table. Error transport needs an ownership mark
+  for its drop counters.
+- Evidence: the Windows argument parser borrows bounded table and text slices and checks both
+  capacities before its first write. The numeric print seams take fixed-size buffers and return
+  the terminator index, checked by the native numeric text tests.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -1307,13 +1312,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 121 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 119 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
-- Evidence: the five remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
-  bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
+- Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
+  locally and use bounded views for grid and sequence writes. Three sources in `aoc2015`
+  and `aoc2016` remain without the annotation.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

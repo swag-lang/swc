@@ -59,11 +59,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         callee        = tree.child(callee, Slot.GenericArgListExpr.What)
     }
 
-    var inner = callee
-    while tree.kindOf(inner) == .ParenExpr
-    {
-        inner = tree.slot(inner, 0)
-    }
+    let inner = insideParens(tree, callee)
 
     callee         = tree.kindOf(inner) == .MemberAccessExpr ? inner : callee
     site.arguments = body.program.takeArguments()
@@ -639,6 +635,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             values[i] = missingArgument(body, info, param, site.node)
             isWrong   = isWrong or values[i].isError()
         }
+    }
+
+    if not isWrong and not checkFormatCall(body, ref info, site, order.toSlice(), values.toSlice(), rest.count)
+    {
+        return Operand.error()
     }
 
     let result = returnTypeOf(body, index, site.node)

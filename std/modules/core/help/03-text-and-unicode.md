@@ -28,6 +28,13 @@ Formatting creates text for display; parsing converts text back to typed values.
 Keep machine-readable formats independent of locale unless a declaration
 explicitly accepts globalization settings.
 
+A direct call to `Format.toString`, `Format.replaceString`, `Format.append`,
+`String.appendFormat` or `StrConv.StringBuilder.appendFormat` checks the arguments
+when the format and argument count are known at compile time. `%` takes the next argument, `%%` writes a literal percent, and `%{#n}`
+selects the argument at zero-based index `n`. An indexed placeholder can reuse an
+argument and leaves the next sequential position unchanged. For example,
+`Format.toString("%{#1} (%{#0})", code, name)` puts the name first.
+
 `Text.decode` keeps any byte-order mark in the decoded text. `Text.encode` writes
 one only when `includeBom` is true. Windows-1252 encoding fails when the text
 contains a character that code page cannot represent.

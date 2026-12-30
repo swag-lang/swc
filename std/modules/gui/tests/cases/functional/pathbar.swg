@@ -145,3 +145,20 @@ using Core
     host.click(screen)
     Swag.require(bar.edit.isLocallyVisible())
 }
+
+// A host can show the level that it is asked to go to: its tag leaves the bar on the way.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 100)
+    let bar = PathBar.create(ref host.root)
+    bar.setPosition({0, 0, 900, 32})
+    const Root = #os == Swag.TargetOs.Windows ? "Z:/" : "/"
+    let parent = Path.combine(Root, "A long collection folder/Another long folder")
+    bar.setPath(Path.combine(parent, "Films"))
+    bar.sigNavigate += func(wnd, path) { assume cast(*PathBar, wnd).setPath(path) }
+    let level = bar.breadcrumb.items[bar.breadcrumb.items.count - 2].bodyRect
+    host.click(bar.breadcrumb.localToSurface(level.center()))
+    Swag.require(bar.breadcrumb.items.back().tag == parent)
+    Swag.require(bar.breadcrumb.items.back().name == "Another long folder")
+}

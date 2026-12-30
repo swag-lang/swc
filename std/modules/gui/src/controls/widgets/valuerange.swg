@@ -23,8 +23,18 @@ impl ValueRange
     // Returns the value-space position of `ratio`.
     mtd const valueAt(ratio: f32)->f32 => .min + (.max - .min) * ratio
 
+    // Returns the value that `ratio` stands for: a whole number exactly, when the values are integers.
+    mtd const readAt(ratio: f32, integer: bool)->f32
+    {
+        let value = .valueAt(ratio)
+        return integer and .steps == 0 ? Math.clamp(Math.round(value), .min, .max) : value
+    }
+
     // Returns the ratio of a value-space `value`, outside 0 through 1 when it is out of bounds.
     mtd const ratioOf(value: f32)->f32 => (value - .min) / (.max - .min)
+
+    // Returns whether both values stand at the end of the track, where only the lower one can move.
+    mtd const isUpperBlocked()->bool => .lowerRatio >= 1
 
     // Clamps `ratio` to the track and snaps it to the configured step, or to an integer value.
     mtd const snapped(ratio: f32, integer: bool)->f32

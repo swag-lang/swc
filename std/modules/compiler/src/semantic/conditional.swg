@@ -15,11 +15,7 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
     let flags = lifetimeOf(body.program, target.type)
     var item  = value
     let tree  = body.tree()
-    var inner = node
-    while tree.kindOf(inner) == .ParenExpr
-    {
-        inner = tree.slot(inner, 0)
-    }
+    let inner = insideParens(tree, node)
 
     let isCopy   = tree.kindOf(inner) == .UnaryExpr and body.operatorOf(inner) == .ModifierCopy
     let isCopied = not isTaken and not isCopy and tree.kindOf(inner) != .ConditionalExpr

@@ -64,15 +64,8 @@ private func constantPlace(body: *Body, node: NodeId)->Operand
 // The function is then written again with its own copy of the value.
 private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expected: TypeId)->bool
 {
-    let tree = body.tree()
-    var root = operand
-    while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .ParenExpr
-    {
-        root = tree.slot(root, 0)
-    }
-
     // An address that is only compared, or a value that has no copy, stays the one of the caller.
-    let index = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    let index = localWithFields(body, operand)
     if index == 0 or
        body.compared == operand or
        not (value.flags & .Parameter) or
@@ -607,11 +600,11 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let hint  = kind == .Enum ? expected : 0_u32
     let inner = TypeTable.isNumeric(kind) ? expected : hint     // What the context expects from an operator on the left
     var links: Array!{NodeId}     // The operators on the left of `node`, the innermost one last
-    var first = tree.child(node, Slot.BinaryExpr.Left)
+    var first = tree.binaryExpr(node).left
     while tree.kindOf(first) == .BinaryExpr
     {
         links.add(first)
-        first = tree.child(first, Slot.BinaryExpr.Left)
+        first = tree.binaryExpr(first).left
     }
 
     let asked = TypeTable.isNumeric(kind) and reachesChoice(body, first) ? expected : hint
@@ -629,8 +622,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
 private func joinOperands(body: *Body, node: NodeId, operand: Operand, expected: TypeId)->Operand
 {
     let tree      = body.tree()
-    let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
-    let rightNode = tree.child(node, Slot.BinaryExpr.Right)
+    let {left: leftNode, right: rightNode} = tree.binaryExpr(node)
     let kind      = body.kindOf(expected)
     let hint      = kind == .Enum ? expected : 0_u32
     var left      = operand
@@ -669,7 +661,7 @@ private func isArrayLiteral(body: *const Body, node: NodeId)->bool => body.tree(
 // expected one. It is zero when neither is a vector.
 private func vectorBeside(body: *Body, node: NodeId, expected: TypeId)->TypeId
 {
-    let other = evaluateItemQuietly(body, body.tree().child(node, Slot.BinaryExpr.Right))
+    let other = evaluateItemQuietly(body, body.tree().binaryExpr(node).right)
     return other.isValue() and isVector(body.program, other.type) ? other.type : isVector(body.program, expected) ? expected : 0
 }
 
@@ -737,11 +729,7 @@ func isLooseChoice(body: *const Body, node: NodeId)->bool
         }
     }
 
-    var inner = node
-    while tree.kindOf(inner) == .ParenExpr
-    {
-        inner = tree.slot(inner, 0)
-    }
+    let inner = insideParens(tree, node)
 
     return tree.kindOf(inner) == .ConditionalExpr and isLoose(body, inner)
 }
@@ -1414,8 +1402,7 @@ private func testsZero(body: *Body, call, other: NodeId)->NodeId
 func evaluateRelational(body: *Body, node: NodeId)->Operand
 {
     let tree      = body.tree()
-    let leftNode  = tree.child(node, Slot.RelationalExpr.Left)
-    let rightNode = tree.child(node, Slot.RelationalExpr.Right)
+    let {left: leftNode, right: rightNode} = tree.relationalExpr(node)
 
     // A side without a type of its own takes it from the other one, which `null` does not have.
     let isBare = tree.kindOf(leftNode) == .AutoMemberAccessExpr
@@ -2247,18 +2234,7 @@ private func absentFamily(kind: TypeKind)->string
 // Returns whether an expression names a parameter of a macro that is declared `maybe`.
 private func isTestableParam(body: *Body, node: NodeId)->bool
 {
-    var item = node
-    while body.tree().kindOf(item) == .ParenExpr
-    {
-        item = body.tree().slot(item, 0)
-    }
-
-    if body.expansion == 0 or body.tree().kindOf(item) != .Identifier
-    {
-        return false
-    }
-
-    let local = body.findLocal(body.nameOf(item))
+    let local = localOfExpansion(body, insideParens(body.tree(), node))
     return local != 0 and body.locals[local - 1].isTestable
 }
 
@@ -2454,7 +2430,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
     if kind == .LogicalExpr
     {
         let isAnd    = body.operatorOf(node) == .KwdAnd
-        let leftNode = tree.child(node, Slot.LogicalExpr.Left)
+        let {left: leftNode, right: rightNode} = tree.logicalExpr(node)
         let next     = builder.addBlock()
         let exits    = program.machine.isDevice
                        ? ConditionExits{builder.addBlock(), builder.addBlock(), builder.addBlock()}
@@ -2473,7 +2449,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
         body.isConstant = wasConstant and not (left.isKnown() and (left.bits != 0) != isAnd)
-        let right  = lowerSide(body, tree.child(node, Slot.LogicalExpr.Right), exits.yes, exits.no)
+        let right  = lowerSide(body, rightNode, exits.yes, exits.no)
         let second = body.side
         body.side       = {type: Native.Bool}
         body.isConstant = wasConstant

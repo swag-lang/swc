@@ -36,9 +36,7 @@ private func buildSaturation(module: *IrModule, type: IrType, low, high: s64, is
     }
 
     b.store(type, into, result)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(index)
 }
 

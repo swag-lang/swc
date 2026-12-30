@@ -88,9 +88,7 @@ private func addSwitch(module: *IrModule, type: IrType, shape: SwitchShape, rang
     b.begin(next)
     let more = b.op(.Mul, .I64, sum, b.integer(.I64, 33))
     b.copy(sum, b.op(.Add, .I64, more, b.op(.Load, .I64, slot)))
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 1), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 1, loop, done)
     b.ret(sum)
     Swag.require(verifyModule(module).isValid())
 }

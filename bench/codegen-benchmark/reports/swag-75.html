@@ -35,9 +35,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>2,0 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:58.66667%"></i></div>
-<div class="line score"><div class="ok">Release gagne 44 fois</div><div class="bad">Le concurrent gagne 31 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>2,3 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:60.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 45 fois</div><div class="bad">Le concurrent gagne 30 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,8 %</b> de temps en moins</span></div>
@@ -77,7 +77,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>fft</td><td><b class="ok">62,038</b></td><td>62,781</td><td>GCC O3 v3</td><td>81,389</td></tr>
 <tr><td>fib</td><td><b class="ok">0,497</b></td><td>1,314</td><td>GCC O3 v3</td><td>585,717</td></tr>
 <tr><td>filter</td><td>93,035</td><td><b class="ok">89,267</b></td><td>Clang O3 v3</td><td>96,299</td></tr>
-<tr><td>floyd</td><td>147,301</td><td>194,844</td><td>GCC O3 v3</td><td><b class="ok">135,547</b></td></tr>
+<tr><td>floyd</td><td><b class="ok">127,370</b></td><td>156,501</td><td>GCC O3 v3</td><td>130,405</td></tr>
 <tr><td>fnv</td><td>891,056</td><td>917,540</td><td>Clang O2</td><td><b class="ok">875,658</b></td></tr>
 <tr><td>hashmap</td><td>333,707</td><td>448,249</td><td>GCC O3 v3</td><td><b class="ok">329,693</b></td></tr>
 <tr><td>huffman</td><td><b class="ok">210,019</b></td><td>238,532</td><td>GCC O2</td><td>296,824</td></tr>
@@ -85,7 +85,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>imix</td><td><b class="ok">36,877</b></td><td>66,925</td><td>Clang O3 v3</td><td>43,742</td></tr>
 <tr><td>json</td><td><b class="ok">255,620</b></td><td>283,738</td><td>Clang O3 v3</td><td>263,148</td></tr>
 <tr><td>kmeans</td><td><b class="ok">206,992</b></td><td>220,569</td><td>GCC O3 v3</td><td>209,064</td></tr>
-<tr><td>knapsack</td><td><b class="ok">44,721</b></td><td>50,712</td><td>Rust</td><td>78,036</td></tr>
+<tr><td>knapsack</td><td><b class="ok">76,671</b></td><td>82,862</td><td>Clang O2</td><td>87,181</td></tr>
 <tr><td>label</td><td><b class="ok">184,163</b></td><td>196,277</td><td>Clang O3 v3</td><td>185,233</td></tr>
 <tr><td>lexer</td><td>270,185</td><td>263,862</td><td>Clang O3 v3</td><td><b class="ok">259,509</b></td></tr>
 <tr><td>life</td><td><b class="ok">12,969</b></td><td>13,721</td><td>GCC O3 v3</td><td>222,820</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · master 126827b02b · 5 mesures après échauffement. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 126827b02b, 5 mesures après échauffement. Floyd et knapsack sur master 6b953f3ac3, 9 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

@@ -30,9 +30,7 @@ private func buildLoop(module: *IrModule, stride: s64, body: func||(b: *IrWriter
     b.jump(loop)
     b.begin(loop)
     body(ref b, b.op(.Mul, .I64, counter, b.integer(.I64, stride)))
-    b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, counter, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(counter, 3, loop, done)
     b.emit({op: .Return, dst: NoValue})
     Swag.require(verifyModule(module).isValid())
 }
@@ -1216,9 +1214,7 @@ private func isVectorized(module: *const IrModule)->bool
     b.begin(loop)
     b.branch(b.op(.LeU, .I64, 1, index), cold, next)
     b.begin(next)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 0), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 0, loop, done)
     b.ret(index)
     b.begin(cold)
     b.branch(b.op(.LtU, .I64, 2, index), bad, next)
@@ -1294,9 +1290,7 @@ private func isVectorized(module: *const IrModule)->bool
                 b.copy(total, b.op(.Xor, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 3 + i)), index))
             }
 
-            b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-            b.branch(b.op(.LtU, .I64, index, 0), loop, done)
-            b.begin(done)
+            b.nextTurn(index, 0, loop, done)
             b.ret(total)
             Swag.require(verifyModule(ref module).isValid())
 

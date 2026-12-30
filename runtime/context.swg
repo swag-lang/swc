@@ -79,6 +79,7 @@ namespace Swag
         //
         // The state of an allocator is no effect of a function, so that an 'opDrop' that frees a block can say 'never writes'.
         mtd free(request: *AllocatorRequest)
+            where ends request.address
             where never writes
 
         // Frees every block allocated with this allocator at once.

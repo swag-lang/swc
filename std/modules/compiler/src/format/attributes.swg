@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 // Sorts and places attribute lists.
@@ -56,7 +57,7 @@ private func collectArguments(model: *Model, open: u32, sorter: *SegmentSorter)-
         }
 
         first = first == NoPiece ? i : first
-        discard model.addText(model.view(piece.text))
+        model.appendSpan(piece.text)
     }
 
     if first == NoPiece

@@ -37,9 +37,7 @@ private func buildBlur(module: *IrModule)
 
     let result = b.op(.Truncate, .I8, b.op(.ShrU, .I32, sum, b.integer(.I32, 4)))
     b.store(.I8, b.op(.Add, .I64, 1, index), result)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(index)
 }
 

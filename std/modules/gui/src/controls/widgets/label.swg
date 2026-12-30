@@ -59,9 +59,8 @@ struct Label
     localizedTextSource: maybe func()->string = null     // Gives the text again after a change of language.
 
     // Rich-text chunk under the mouse, tracked so a link can be hovered and clicked.
-    #[Swag.View]
-    hotChunk:   maybe *RichChunk
-    activeLink: u64 = Swag.U64.Max
+    hotLink:    u64 = Swag.U64.Max     // Start of the target of the link under the pointer.
+    activeLink: u64 = Swag.U64.Max     // Chunk of the link that has the keyboard.
 }
 
 impl IWnd for Label
@@ -85,18 +84,19 @@ impl IWnd for Label
             return
 
         case .Pressed:
-            if evt.button == .Left and .linksEnabled and .hotChunk
+            if evt.button == .Left and .linksEnabled and .hotLink != Swag.U64.Max
             {
                 if .flags.has(.LinkActions)
                 {
                     .setFocus()
-                    for ref chunk, index in .name.chunks where chunk == .hotChunk
+                    for ref chunk, index in .name.chunks where chunk.isUrl and chunk.urlStart == .hotLink
                     {
                         .activeLink = index
+                        break
                     }
                 }
 
-                let target = .name.urlTarget(.hotChunk.urlStart)
+                let target = .name.urlTarget(.hotLink)
                 .sigLinkActivated.call(me, target.toString())
             }
             else
@@ -106,29 +106,15 @@ impl IWnd for Label
 
         case .Move:
             let chunk = .linksEnabled ? .name.getUrlChunkAt(pos) : null
-            if chunk != .hotChunk
+            if chunk
             {
-                .invalidate()
-                if chunk
-                {
-                    chunk.isHotUrl = true
-                    .app().setFrameCursor(Cursor.from(.Hand))
-                }
-                else if .hotChunk
-                {
-                    .hotChunk.isHotUrl = false
-                }
-
-                .hotChunk = chunk
+                .app().setFrameCursor(Cursor.from(.Hand))
             }
+
+            .setHotLink(chunk ? chunk.urlStart : Swag.U64.Max)
 
         case .Leave:
-            if .hotChunk
-            {
-                .hotChunk.isHotUrl = false
-                .hotChunk = null
-                .invalidate()
-            }
+            .setHotLink(Swag.U64.Max)
 
         default:
             break
@@ -246,15 +232,10 @@ impl IWnd for Label
             posText.applyPadding(.textPadding)
 
             let sf = .getStringFormat(bc.isDisabled)
-            if .flags.has(.LinkActions)
+            let active = .activeLink < .name.chunks.count and .hasVisibleFocus() ? .name.chunks[.activeLink].urlStart : Swag.U64.Max
+            for ref chunk in .name.chunks where chunk.isUrl
             {
-                for ref chunk in .name.chunks where chunk.isUrl
-                {
-                    chunk.isHotUrl = (.hotChunk and chunk.urlStart == .hotChunk.urlStart) or
-                                     (.activeLink < .name.chunks.count and
-                                      chunk.urlStart == .name.chunks[.activeLink].urlStart and
-                                      .hasVisibleFocus())
-                }
+                chunk.isHotUrl = chunk.urlStart == .hotLink or chunk.urlStart == active
             }
 
             drawAccessKeyText(painter, posText, ref .name, sf, me.accessKey, .showsAccessKeys())
@@ -490,10 +471,20 @@ impl Label
         .textChanged()
     }
 
+    // Remembers the link under the pointer, which lights up whole.
+    private mtd setHotLink(start: u64)
+    {
+        if .hotLink != start
+        {
+            .hotLink = start
+            .invalidate()
+        }
+    }
+
     // Forgets the links of the previous text and fits the label to the new one.
     private mtd textChanged()
     {
-        .hotChunk   = null
+        .hotLink    = Swag.U64.Max
         .activeLink = Swag.U64.Max
         .updateActionFocus()
         .invalidate()
@@ -509,12 +500,7 @@ impl Label
         where ends .name
     {
         .linksEnabled = enabled
-        if .hotChunk
-        {
-            .hotChunk.isHotUrl = false
-        }
-
-        .hotChunk = null
+        .hotLink      = Swag.U64.Max
         .updateActionFocus()
         if not enabled and .hasFocus()
         {

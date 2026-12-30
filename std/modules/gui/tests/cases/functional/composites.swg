@@ -307,3 +307,18 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     picker.editR.sigCommitted.call(picker.editR)
     Swag.require(picker.selectedColor.r == 128 and CompositeColorChangedCount == 1)
 }
+
+// Every whole number of a range is read and shown as itself.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 60)
+    let ctrl = SliderCtrl.create(ref host.root, "Quality", {0, 0, 300, 30})
+    ctrl.setUnsignedBounds(0, 100)
+    for value in 1 to 100
+    {
+        ctrl.setValue(cast(f32, value))
+        Swag.require(ctrl.value() == cast(f32, value))
+        Swag.require(ctrl.edit.text() == Format.toString("%", value))
+    }
+}

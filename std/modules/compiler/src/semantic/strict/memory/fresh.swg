@@ -47,6 +47,8 @@ struct MemoryFresh
         found:      Array!{u32}      // Regions that a call found
         ended:      RegionVisits     // Those of the events that were met
         content:    RegionVisits     // Those that only events of a content end
+        firstItems: MarkTable        // By region: the call that makes the first object of a local list
+        knownItems: RegionVisits   // The regions already considered for `firstItems`
     }
 }
 
@@ -140,6 +142,7 @@ impl MemoryChecker
         fresh.holders.clear()
         fresh.regionOf.clear()
         fresh.acts.clear()
+        fresh.firstItems.clear()
         fresh.now = 0
         fresh.far = 0
         .findContents()
@@ -201,6 +204,7 @@ impl MemoryChecker
     {
         let fresh = ref .flow.fresh
         fresh.ended.start(.graph.regions.count)
+        var isCheckingItems: bool
         for ref event in .events
         {
             for region in .endedBy(event) where fresh.ended.add(region)
@@ -219,9 +223,38 @@ impl MemoryChecker
                     {
                         fresh.add(holder, owner)
                     }
+                    else if owner != NoValue and .graph.regions[owner].isMade and .signatures!.structs.hasLists and .isItem(owner)
+                    {
+                        if not isCheckingItems
+                        {
+                            fresh.knownItems.start(.graph.regions.count)
+                            isCheckingItems = true
+                        }
+
+                        if fresh.knownItems.add(owner)
+                        {
+                            let birth = .firstLocalItem(owner)
+                            if birth != NoValue
+                            {
+                                fresh.firstItems.set(owner, birth)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    // A summary of an empty local list can include the object it will receive later.
+    private mtd const hasNoItemYet(at: u32, holder: u64)->bool
+    {
+        if holder < .flow.firstWord or .flow.fresh.firstItems.count == 0
+        {
+            return false
+        }
+
+        let birth = .flow.fresh.firstItems.find(.flow.wordOwner[holder - .flow.firstWord])
+        return birth != Swag.U64.Max and at < birth
     }
 
     // Returns whether a region is only the place of the result: it shows nothing on a way that fails, or before the function gives it something.

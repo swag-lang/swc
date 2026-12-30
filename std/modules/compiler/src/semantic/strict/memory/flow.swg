@@ -581,6 +581,7 @@ impl MemoryChecker
                     if .isEndedWith(event, holder) and
                        not .isOlder(event, holder) and
                        not .flow.fresh.isFresh(holder) and
+                       not .hasNoItemYet(at, holder) and
                        not (endsContent and .flow.fresh.isPlaced(holder)) and
                        not .isRenewed(event, holder) and
                        not (endsObjects and holder >= .flow.firstWord and .isGoneWithOwner(event, cast(u32, holder - .flow.firstWord), ref isGoneRead))

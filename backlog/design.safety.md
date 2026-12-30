@@ -300,11 +300,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that they hid.
 - Refused though right: the same object, when something that the function received leads to it. A new control of `gui` is such an object: its
   parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
-  functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
-  storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
-  In that fixture the first insertion sees a summarized region already shared by the pending item
-  and the items the list can end. A freshness rule needs to keep the prospective owner separate
-  until the insertion links it to the list.
+  functions of `gui` are refused for this. A cure: a region for each instruction that makes an object.
+- Evidence: the first item of a local owned list can now be proved fresh even when the graph
+  represents it with the list's synthetic item. The proof requires a unique construction outside
+  loops and a fully initialized, unused local list before that construction. It affects only
+  earlier events. `tests/strict/memory/memory.made_after_list.swg` preserves rejection of an earlier
+  item and of a view into separate storage that ended before insertion.
 - Evidence: a direct call with a named global end and no arguments leaves a local object
   that is only published later (`memory.stored_after.swg`). The graph still accounts for the
   existing contents of the global. A possible earlier store into shared storage keeps the
@@ -861,11 +862,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: the 11 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
-  Six still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
-  `tied_locals` and `two_lists` account for five refusals, and `tree_views` adds 16
-  beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
-  `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
+- Evidence: `made_after_list` moved to the normal corpus. Its positive case and both adverse
+  variants pass on Linux and Windows in Release and Release Safe. The normal corpus passes
+  471 sources and runs eight test bodies in both configurations on Linux.
+- Evidence: ten fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
+  `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
+  expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
+  `given_count` one. `arena.later` and `pin.later` depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.

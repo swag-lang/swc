@@ -21,15 +21,6 @@ func allocateRestBlock()->maybe *void
     return request.address
 }
 
-func pause(milliseconds: u32)
-{
-    var mutex: Mutex
-    var never: Condition
-    mutex.lock()
-    discard never.waitFor(ref mutex, milliseconds)
-    mutex.unlock()
-}
-
 // Touches one element per slice, as the repaint of an idle window does.
 func wakeWorkers()
 {
@@ -60,7 +51,7 @@ func buildThenRest(waking: bool)
     // The waits below have no deadline: the launcher stops a test that hangs.
     while not task.isDone()
     {
-        pause(10)
+        Swag.testSleep(10)
     }
 
     task.wait()
@@ -73,7 +64,7 @@ func buildThenRest(waking: bool)
             wakeWorkers()
         }
 
-        pause(10)
+        Swag.testSleep(10)
     }
     Swag.require(page.state == AllocatorPageState.Abandoned)
 
@@ -90,7 +81,7 @@ func buildThenRest(waking: bool)
     while page.state != AllocatorPageState.Free or page.committed != 0
     {
         defaultAllocator().purgeShared(U64.Max, 1)
-        pause(10)
+        Swag.testSleep(10)
     }
     Swag.require(page.state == AllocatorPageState.Free and page.committed == 0)
 }

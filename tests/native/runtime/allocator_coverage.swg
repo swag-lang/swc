@@ -577,353 +577,308 @@ func freeOne(itf: IAllocator, address: maybe *void)
     Swag.require(after.countSegment == 0)
 }
 
-#static if #os == Swag.TargetOs.Windows
+struct AllocRetirePayload
 {
-    namespace Th
+    allocator: IAllocator
+    out:       *maybe *void
+    size:      u64
+    done:      *s32
+}
+
+const FullPageRetireCount = 15
+
+struct FullPageRetirePayload
+{
+    allocator: IAllocator
+    out:       *[FullPageRetireCount] maybe *void
+}
+
+// Allocates a block, then gives this thread's heap back while the block is still live, so the
+// page it came from is left abandoned rather than released.
+#[Swag.CallingConvention(.C)]
+func allocAndRetireThread(param: maybe *void)->u32
+{
+    let p = cast(*AllocRetirePayload, unwrap param)
+
+    var req: AllocatorRequest
+    req.size = p.size
+    p.allocator.alloc(ref req)
+    deref p.out = req.address
+
+    releaseAllocatorThreadCache()
+    Swag.atomicAdd(p.done, 1)
+    return 0
+}
+
+// Fills two medium pages before retiring their owner. The first page shares its first unit
+// with the segment header and holds seven 64 KiB blocks; the second holds eight.
+#[Swag.CallingConvention(.C)]
+func fillPagesAndRetireThread(param: maybe *void)->u32
+{
+    let p = cast(*FullPageRetirePayload, unwrap param)
+    for i in FullPageRetireCount
     {
-        alias HANDLE = *void
-        alias DWORD  = u32
-        alias SIZE_T = u64
-        #[Swag.CallingConvention(.C)]
-        alias LPTHREAD_START_ROUTINE = func(*void)->DWORD
-
-        const INFINITE = 0xFFFF_FFFF_u32
-
-        #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
-        {
-            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
-            func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
-            func CloseHandle(handle: HANDLE)
-        }
+        (deref p.out)[i] = allocOne(p.allocator, AllocatorMaxClassSize)
     }
 
-    struct AllocRetirePayload
+    releaseAllocatorThreadCache()
+    return 0
+}
+
+// A block whose owning heap is gone must still be freeable from another thread. The page
+// outlives every heap that ever owned it, which is what makes that safe with no reference
+// count on the heap at all.
+#test
+{
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc)
+
+    var blockAddr: maybe *void = null
+    var done:      s32         = 0
+    var payload:   AllocRetirePayload
+    payload.allocator = itf
+    payload.out       = ref blockAddr
+    payload.size      = 64
+    payload.done      = ref done
+
+    Swag.testRunThread(ref allocAndRetireThread, ref payload)
+
+    Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
+    Swag.require(blockAddr != null)
+    Swag.require(alloc.stats().countAlloc == 1)
+    Swag.require(alloc.abandonedCount != 0)
+
+    let page = unwrap allocatorPageOf(cast(u64, blockAddr))
+    Swag.require(page.state == AllocatorPageState.Abandoned)
+    Swag.require(page.ownerHeap == null)
+
+    freeOne(itf, blockAddr)
+    Swag.require(alloc.stats().countAlloc == 0)
+
+    // The page is only known to be empty once someone collects what was freed remotely.
+    alloc.trim()
+    Swag.require(alloc.abandonedCount == 0)
+    Swag.require(alloc.stats().countPage == 0)
+
+    alloc.releaseAll()
+}
+
+// An abandoned page that still holds live blocks is adopted by the next thread that needs one
+// of its class, instead of being stranded until the allocator goes away.
+#test
+{
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc)
+
+    var blockAddr: maybe *void = null
+    var done:      s32         = 0
+    var payload:   AllocRetirePayload
+    payload.allocator = itf
+    payload.out       = ref blockAddr
+    payload.size      = 64
+    payload.done      = ref done
+
+    Swag.testRunThread(ref allocAndRetireThread, ref payload)
+    Swag.require(blockAddr != null)
+    Swag.require(alloc.abandonedCount != 0)
+
+    let abandoned = unwrap allocatorPageOf(cast(u64, blockAddr))
+    let adopted   = unwrap allocOne(itf, 64)
+    Swag.require(allocatorPageOf(cast(u64, adopted)) == abandoned)
+    Swag.require(abandoned.state == AllocatorPageState.Owned)
+    Swag.require(alloc.abandonedCount == 0)
+
+    freeOne(itf, blockAddr)
+    freeOne(itf, adopted)
+    alloc.releaseAll()
+}
+
+// A completely full abandoned page is retained for its live blocks but cannot satisfy the
+// allocation that found it. Adoption continues until a page with room is available.
+#test
+{
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc)
+
+    var addresses: [FullPageRetireCount] maybe *void
+    var payload:   FullPageRetirePayload
+    payload.allocator = itf
+    payload.out       = ref addresses
+
+    Swag.testRunThread(ref fillPagesAndRetireThread, ref payload)
+
+    for address in addresses
     {
-        allocator: IAllocator
-        out:       *maybe *void
-        size:      u64
-        done:      *s32
+        Swag.require(address != null)
+    }
+    Swag.require(alloc.stats().countAlloc == FullPageRetireCount)
+    Swag.require(alloc.abandonedCount != 0)
+
+    let extra = allocOne(itf, AllocatorMaxClassSize)
+    Swag.require(extra != null)
+    Swag.require(alloc.stats().countAlloc == FullPageRetireCount + 1)
+
+    for address in addresses
+    {
+        freeOne(itf, address)
+    }
+    freeOne(itf, extra)
+    alloc.releaseAll()
+}
+
+const PageThreadCount      = 4
+const PageThreadAllocCount = 512
+
+struct PageThreadShared
+{
+    itf:   maybe IAllocator
+    ready: s32
+    start: s32
+}
+
+#[Swag.CallingConvention(.C)]
+func pageThread(param: maybe *void)->u32
+{
+    let shared = cast(*PageThreadShared, unwrap param)
+    let itf    = unwrap shared.itf
+    var addresses: [PageThreadAllocCount] maybe *void
+
+    Swag.atomicAdd(ref shared.ready, 1)
+    while Swag.atomicCompareExchange(ref shared.start, 0, 0) == 0 {}
+
+    for i in PageThreadAllocCount
+    {
+        addresses[i] = allocOne(itf, 32)
+        Swag.assert(addresses[i] != null)
     }
 
-    const FullPageRetireCount = 15
-
-    struct FullPageRetirePayload
+    for i in PageThreadAllocCount
     {
-        allocator: IAllocator
-        out:       *[FullPageRetireCount] maybe *void
+        freeOne(itf, addresses[i])
     }
 
-    // Allocates a block, then gives this thread's heap back while the block is still live, so the
-    // page it came from is left abandoned rather than released.
-    #[Swag.CallingConvention(.C)]
-    func allocAndRetireThread(param: *void)->Th.DWORD
+    // Deliberately omit releaseAllocatorThreadCache(): the destructor of the thread storage
+    // must retire this heap when the foreign OS thread exits.
+    return 0
+}
+
+// Concurrent foreign threads keep independent heaps, carve from shared segments, and give
+// everything back through the destructor of the thread storage when they exit.
+#test
+{
+    var alloc:  Allocator
+    var shared: PageThreadShared
+    let itf = makeAllocator(ref alloc)
+    shared.itf = itf
+
+    var handles: [PageThreadCount] maybe *void
+    for i in PageThreadCount
     {
-        let p = cast(*AllocRetirePayload, param)
-
-        var req: AllocatorRequest
-        req.size = p.size
-        p.allocator.alloc(ref req)
-        deref p.out = req.address
-
-        releaseAllocatorThreadCache()
-        Swag.atomicAdd(p.done, 1)
-        return 0
+        handles[i] = Swag.testStartThread(ref pageThread, ref shared)
     }
 
-    // Fills two medium pages before retiring their owner. The first page shares its first unit
-    // with the segment header and holds seven 64 KiB blocks; the second holds eight.
-    #[Swag.CallingConvention(.C)]
-    func fillPagesAndRetireThread(param: *void)->Th.DWORD
-    {
-        let p = cast(*FullPageRetirePayload, param)
-        for i in FullPageRetireCount
-        {
-            (deref p.out)[i] = allocOne(p.allocator, AllocatorMaxClassSize)
-        }
+    while Swag.atomicCompareExchange(ref shared.ready, 0, 0) != PageThreadCount {}
+    discard Swag.atomicExchange(ref shared.start, 1)
 
-        releaseAllocatorThreadCache()
-        return 0
+    for i in PageThreadCount
+    {
+        Swag.testJoinThread(unwrap handles[i])
     }
 
-    // A block whose owning heap is gone must still be freeable from another thread. The page
-    // outlives every heap that ever owned it, which is what makes that safe with no reference
-    // count on the heap at all.
-    #test
+    let after = alloc.stats()
+    Swag.require(after.countAlloc == 0)
+    Swag.require(after.countPage == 0)
+    Swag.require(after.countSegment <= 2)
+    Swag.require(alloc.abandonedCount == 0)
+
+    alloc.releaseAll()
+    Swag.require(alloc.stats().countSegment == 0)
+}
+
+const StressCount = 32
+
+struct StressShared
+{
+    itf:       maybe IAllocator
+    alloc:     maybe *Allocator
+    slots:     [StressCount] maybe *void
+    index:     s32
+    freerDone: s32
+}
+
+#[Swag.CallingConvention(.C)]
+func stressAllocRetireThread(param: maybe *void)->u32
+{
+    let s    = cast(*StressShared, unwrap param)
+    let slot = Swag.atomicAdd(ref s.index, 1)
+
+    s.slots[slot] = allocOne(unwrap s.itf, 64)
+
+    releaseAllocatorThreadCache()
+    return 0
+}
+
+#[Swag.CallingConvention(.C)]
+func stressFreerThread(param: maybe *void)->u32
+{
+    let s = cast(*StressShared, unwrap param)
+    for i in StressCount
     {
-        var alloc: Allocator
-        let itf = makeAllocator(ref alloc)
+        freeOne(unwrap s.itf, s.slots[i])
+    }
+    Swag.atomicAdd(ref s.freerDone, 1)
+    return 0
+}
 
-        var blockAddr: maybe *void = null
-        var done:      s32         = 0
-        var payload:   AllocRetirePayload
-        payload.allocator = itf
-        payload.out       = ref blockAddr
-        payload.size      = 64
-        payload.done      = ref done
+#[Swag.CallingConvention(.C)]
+func stressTrimThread(param: maybe *void)->u32
+{
+    let s = cast(*StressShared, unwrap param)
+    while Swag.atomicCompareExchange(ref s.freerDone, 0, 0) == 0
+    {
+        s.alloc!.trim()
+    }
+    return 0
+}
 
-        var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, ref allocAndRetireThread, ref payload, 0, ref tid)
-        Swag.require(h != null)
-        discard Th.WaitForSingleObject(h, Th.INFINITE)
-        Th.CloseHandle(h)
-
-        Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
-        Swag.require(blockAddr != null)
-        Swag.require(alloc.stats().countAlloc == 1)
-        Swag.require(alloc.abandonedCount != 0)
-
-        let page = unwrap allocatorPageOf(cast(u64, blockAddr))
-        Swag.require(page.state == AllocatorPageState.Abandoned)
-        Swag.require(page.ownerHeap == null)
-
-        freeOne(itf, blockAddr)
-        Swag.require(alloc.stats().countAlloc == 0)
-
-        // The page is only known to be empty once someone collects what was freed remotely.
-        alloc.trim()
-        Swag.require(alloc.abandonedCount == 0)
-        Swag.require(alloc.stats().countPage == 0)
-
-        alloc.releaseAll()
+// Concurrency stress: many threads allocate and then abandon their pages, one thread frees
+// every block remotely, and another sweeps the abandoned list at the same time. Both sides
+// only ever touch page metadata, which no heap owns and nothing frees while blocks are live.
+#test
+{
+    if Swag.jit()
+    {
+        return
     }
 
-    // An abandoned page that still holds live blocks is adopted by the next thread that needs one
-    // of its class, instead of being stranded until the allocator goes away.
-    #test
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc)
+
+    var shared: StressShared
+    shared.itf   = itf
+    shared.alloc = ref alloc
+
+    var handles: [StressCount] maybe *void
+    for i in StressCount
     {
-        var alloc: Allocator
-        let itf = makeAllocator(ref alloc)
-
-        var blockAddr: maybe *void = null
-        var done:      s32         = 0
-        var payload:   AllocRetirePayload
-        payload.allocator = itf
-        payload.out       = ref blockAddr
-        payload.size      = 64
-        payload.done      = ref done
-
-        var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, ref allocAndRetireThread, ref payload, 0, ref tid)
-        discard Th.WaitForSingleObject(h, Th.INFINITE)
-        Th.CloseHandle(h)
-        Swag.require(blockAddr != null)
-        Swag.require(alloc.abandonedCount != 0)
-
-        let abandoned = unwrap allocatorPageOf(cast(u64, blockAddr))
-        let adopted   = unwrap allocOne(itf, 64)
-        Swag.require(allocatorPageOf(cast(u64, adopted)) == abandoned)
-        Swag.require(abandoned.state == AllocatorPageState.Owned)
-        Swag.require(alloc.abandonedCount == 0)
-
-        freeOne(itf, blockAddr)
-        freeOne(itf, adopted)
-        alloc.releaseAll()
+        handles[i] = Swag.testStartThread(ref stressAllocRetireThread, ref shared)
     }
-
-    // A completely full abandoned page is retained for its live blocks but cannot satisfy the
-    // allocation that found it. Adoption continues until a page with room is available.
-    #test
+    for i in StressCount
     {
-        var alloc: Allocator
-        let itf = makeAllocator(ref alloc)
-
-        var addresses: [FullPageRetireCount] maybe *void
-        var payload:   FullPageRetirePayload
-        payload.allocator = itf
-        payload.out       = ref addresses
-
-        var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, ref fillPagesAndRetireThread, ref payload, 0, ref tid)
-        Swag.require(h != null)
-        discard Th.WaitForSingleObject(h, Th.INFINITE)
-        Th.CloseHandle(h)
-
-        for address in addresses
-        {
-            Swag.require(address != null)
-        }
-        Swag.require(alloc.stats().countAlloc == FullPageRetireCount)
-        Swag.require(alloc.abandonedCount != 0)
-
-        let extra = allocOne(itf, AllocatorMaxClassSize)
-        Swag.require(extra != null)
-        Swag.require(alloc.stats().countAlloc == FullPageRetireCount + 1)
-
-        for address in addresses
-        {
-            freeOne(itf, address)
-        }
-        freeOne(itf, extra)
-        alloc.releaseAll()
+        Swag.testJoinThread(unwrap handles[i])
     }
+    Swag.require(alloc.stats().countAlloc == StressCount)
 
-    const PageThreadCount      = 4
-    const PageThreadAllocCount = 512
+    let freer = Swag.testStartThread(ref stressFreerThread, ref shared)
+    let trim  = Swag.testStartThread(ref stressTrimThread, ref shared)
+    Swag.testJoinThread(freer)
+    Swag.testJoinThread(trim)
 
-    struct PageThreadShared
-    {
-        itf:   maybe IAllocator
-        ready: s32
-        start: s32
-    }
+    alloc.trim()
+    Swag.require(alloc.stats().countAlloc == 0)
+    Swag.require(alloc.abandonedCount == 0)
 
-    #[Swag.CallingConvention(.C)]
-    func pageThread(param: *void)->Th.DWORD
-    {
-        let shared = cast(*PageThreadShared, param)
-        let itf    = unwrap shared.itf
-        var addresses: [PageThreadAllocCount] maybe *void
-
-        Swag.atomicAdd(ref shared.ready, 1)
-        while Swag.atomicCompareExchange(ref shared.start, 0, 0) == 0 {}
-
-        for i in PageThreadAllocCount
-        {
-            addresses[i] = allocOne(itf, 32)
-            Swag.assert(addresses[i] != null)
-        }
-
-        for i in PageThreadAllocCount
-        {
-            freeOne(itf, addresses[i])
-        }
-
-        // Deliberately omit releaseAllocatorThreadCache(): the FLS destructor
-        // must retire this heap when the foreign OS thread exits.
-        return 0
-    }
-
-    // Concurrent foreign threads keep independent heaps, carve from shared segments, and give
-    // everything back through the FLS destructor when they exit.
-    #test
-    {
-        var alloc:  Allocator
-        var shared: PageThreadShared
-        let itf = makeAllocator(ref alloc)
-        shared.itf = itf
-
-        var handles: [PageThreadCount] maybe Th.HANDLE = cast(maybe Th.HANDLE, null)
-        for i in PageThreadCount
-        {
-            var tid: Th.DWORD
-            handles[i] = Th.CreateThread(null, 0, ref pageThread, ref shared, 0, ref tid)
-            Swag.require(handles[i] != null)
-        }
-
-        while Swag.atomicCompareExchange(ref shared.ready, 0, 0) != PageThreadCount {}
-        discard Swag.atomicExchange(ref shared.start, 1)
-
-        for i in PageThreadCount
-        {
-            discard Th.WaitForSingleObject(unwrap handles[i], Th.INFINITE)
-            Th.CloseHandle(unwrap handles[i])
-        }
-
-        let after = alloc.stats()
-        Swag.require(after.countAlloc == 0)
-        Swag.require(after.countPage == 0)
-        Swag.require(after.countSegment <= 2)
-        Swag.require(alloc.abandonedCount == 0)
-
-        alloc.releaseAll()
-        Swag.require(alloc.stats().countSegment == 0)
-    }
-
-    const StressCount = 32
-
-    struct StressShared
-    {
-        itf:       maybe IAllocator
-        alloc:     maybe *Allocator
-        slots:     [StressCount] maybe *void
-        index:     s32
-        freerDone: s32
-    }
-
-    #[Swag.CallingConvention(.C)]
-    func stressAllocRetireThread(param: *void)->Th.DWORD
-    {
-        let s    = cast(*StressShared, param)
-        let slot = Swag.atomicAdd(ref s.index, 1)
-
-        s.slots[slot] = allocOne(unwrap s.itf, 64)
-
-        releaseAllocatorThreadCache()
-        return 0
-    }
-
-    #[Swag.CallingConvention(.C)]
-    func stressFreerThread(param: *void)->Th.DWORD
-    {
-        let s = cast(*StressShared, param)
-        for i in StressCount
-        {
-            freeOne(unwrap s.itf, s.slots[i])
-        }
-        Swag.atomicAdd(ref s.freerDone, 1)
-        return 0
-    }
-
-    #[Swag.CallingConvention(.C)]
-    func stressTrimThread(param: *void)->Th.DWORD
-    {
-        let s = cast(*StressShared, param)
-        while Swag.atomicCompareExchange(ref s.freerDone, 0, 0) == 0
-        {
-            s.alloc!.trim()
-        }
-        return 0
-    }
-
-    // Concurrency stress: many threads allocate and then abandon their pages, one thread frees
-    // every block remotely, and another sweeps the abandoned list at the same time. Both sides
-    // only ever touch page metadata, which no heap owns and nothing frees while blocks are live.
-    #test
-    {
-        if Swag.jit()
-        {
-            return
-        }
-
-        var alloc: Allocator
-        let itf = makeAllocator(ref alloc)
-
-        var shared: StressShared
-        shared.itf   = itf
-        shared.alloc = ref alloc
-
-        var handles: [StressCount] maybe Th.HANDLE = cast(maybe Th.HANDLE, null)
-        for i in StressCount
-        {
-            var tid: Th.DWORD
-            handles[i] = Th.CreateThread(null, 0, ref stressAllocRetireThread, ref shared, 0, ref tid)
-            Swag.require(handles[i] != null)
-        }
-        for i in StressCount
-        {
-            discard Th.WaitForSingleObject(unwrap handles[i], Th.INFINITE)
-            Th.CloseHandle(unwrap handles[i])
-        }
-        Swag.require(alloc.stats().countAlloc == StressCount)
-
-        var freerTid: Th.DWORD
-        var trimTid:  Th.DWORD
-        let freer = Th.CreateThread(null, 0, ref stressFreerThread, ref shared, 0, ref freerTid)
-        let trim  = Th.CreateThread(null, 0, ref stressTrimThread, ref shared, 0, ref trimTid)
-        Swag.require(freer != null)
-        Swag.require(trim != null)
-
-        discard Th.WaitForSingleObject(freer, Th.INFINITE)
-        discard Th.WaitForSingleObject(trim, Th.INFINITE)
-        Th.CloseHandle(freer)
-        Th.CloseHandle(trim)
-
-        alloc.trim()
-        Swag.require(alloc.stats().countAlloc == 0)
-        Swag.require(alloc.abandonedCount == 0)
-
-        alloc.releaseAll()
-    }
+    alloc.releaseAll()
 }
 
 // ----------------------------------------------------------------------------

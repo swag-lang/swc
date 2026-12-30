@@ -1187,15 +1187,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the cause is fixed, or the message names the expression that it refuses.
 - Related: std.compiler.121
 
-### std.compiler.138 — Keep a strict receiver usable after a call that ends an array of tagged unions
+### std.compiler.139 — Accept the end of a CPU frame started through IRenderer in a strict caller
 
-- Tags: #bug #compiler #safety
-- Evidence: a strict caller gets `'p' shows storage that 'finish' ended` on the second `p.finish()`. The other file is not
-  strict and has `union ZOp(ZK) { case .A: a: struct{ p: string } case .B: b: struct{ x: u32 } }`,
-  `struct ZCmd { op: ZOp }`, `struct ZP { cmds: Array!{ZCmd} }`, `mtd finish() where ends .cmds` and
-  `func zmk(r: *f64)->ZP where result from r where never writes`. The caller has `var cpu: f64`,
-  `var p = zmk(ref cpu)` and two calls of `p.finish()`. With a plain `struct ZCmd { p: string }` both calls pass.
-- Evidence: `Pixel.Painter.create(renderer)` meets this case, since a painter records an array of `Command`, a tagged
-  union with views. It keeps many pixel tests that paint through a renderer out of `Swag.StrictSafety`.
-- Next: reduce it under tests/strict, then find why the union makes the receiver show what `ends .cmds` ends.
-- Done when: the second call is accepted and a view that the receiver does hold into `.cmds` is still refused.
+- Tags: #bug #compiler #safety #diagnostic
+- Evidence: in a strict pixel test, `var cpu: RenderCpu`, `let renderer: IRenderer = ref cpu`, `var context: RenderContext`,
+  `renderer.begin(context)` then `renderer.end()` reports `'cpu' shows storage that 'cpu' ended` on the last call. The same
+  happens with the literal `renderer.begin({width: 96, height: 64})`. The interface method says `where me keeps rc`.
+- Next: reduce it under tests/strict with an interface method that keeps a local struct declared after its receiver, then
+  tell whether the refusal is true. The message must not name the same variable as the view and as what ends it.
+- Done when: the calls are accepted, or the message names the local that ends and what still shows it.

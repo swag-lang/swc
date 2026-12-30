@@ -2178,7 +2178,7 @@ func resize(body: *Body, value: IrValue, kind: TypeKind, type: IrType)->IrValue
 }
 
 // Returns the width in bits of a machine type.
-func irWidth(type: IrType)->u32
+private func irWidth(type: IrType)->u32
 {
     return sizeOf(type) * 8
 }

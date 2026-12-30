@@ -134,7 +134,7 @@ func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
 }
 
 // Returns the name of the first field of a struct that shows a block without a bound, or zero. A union among its fields is a part of it.
-func findBlock(types: *const TypeTable, type: TypeId)->NameId
+private func findBlock(types: *const TypeTable, type: TypeId)->NameId
 {
     let layout = types.structOf(type)
     for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
@@ -245,7 +245,7 @@ private func isToken(source: *const SourceUnit, index: u64, name: string)->bool
 
 // Returns whether strict code can choose a number, an address of a block or an interface in a value of the type `type`. A struct answers for what it
 // hides, and for the numbers beside its own block.
-func holdsNumber(types: *const TypeTable, type: TypeId)->bool
+private func holdsNumber(types: *const TypeTable, type: TypeId)->bool
 {
     let plain = types.plainOf(type)
     let kind  = types.storageKind(plain)

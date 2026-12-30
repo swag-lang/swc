@@ -382,7 +382,7 @@ func callText(body: *Body, space: *SymbolId, title, text, name: string, values: 
 }
 
 // Finds a function of a source of the compiler, which is read the first time in a scope of its own.
-func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
+private func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
 {
     if deref space == 0
     {

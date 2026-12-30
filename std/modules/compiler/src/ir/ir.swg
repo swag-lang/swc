@@ -274,6 +274,13 @@ impl IrFunction
         .blocks[block].first = cast(u32, .code.count)
     }
 
+    // Gives the function the code and the blocks that a pass wrote, which takes those that it had.
+    internal mtd exchangeBlocks(code: *Array!{IrInst}, blocks: *Array!{IrBlock})
+    {
+        swap(ref .code, code)
+        swap(ref .blocks, blocks)
+    }
+
     // Adds to `code` an instruction that computes a new value, and returns this value.
     internal mtd compute(code: *Array!{IrInst}, inst: IrInst)->IrValue
         where ends .values

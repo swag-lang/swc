@@ -104,129 +104,7 @@ impl IWnd for ColorPicker
                 }
             }
 
-            var modeFill: Image.FillHslType
-
-            if .mode == .AlphaHorizontal
-            {
-                let c  = Color.fromHsl(.hue, .saturation, .lightness)
-                var c1 = c
-                c1.a = 0
-                var c2 = c
-                c2.a = 255
-                .image.fillGradient(c1, c2)
-            }
-            else if .mode == .AlphaVertical
-            {
-                let c  = Color.fromHsl(.hue, .saturation, .lightness)
-                var c1 = c
-                c1.a = 255
-                var c2 = c
-                c2.a = 0
-                .image.fillGradient(c1, c1, c2, c2)
-            }
-            else if .mode == .RedHorizontal
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.r = 0
-                var c2 = c
-                c2.r = 255
-                .image.fillGradient(c1, c2)
-            }
-            else if .mode == .RedVertical
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.r = 255
-                var c2 = c
-                c2.r = 0
-                .image.fillGradient(c1, c1, c2, c2)
-            }
-            else if .mode == .GreenHorizontal
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.g = 0
-                var c2 = c
-                c2.g = 255
-                .image.fillGradient(c1, c2)
-            }
-            else if .mode == .GreenVertical
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.g = 255
-                var c2 = c
-                c2.g = 0
-                .image.fillGradient(c1, c1, c2, c2)
-            }
-            else if .mode == .BlueHorizontal
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.b = 0
-                var c2 = c
-                c2.b = 255
-                .image.fillGradient(c1, c2)
-            }
-            else if .mode == .BlueVertical
-            {
-                let c  = Color.fromRgbF32(.red, .green, .blue)
-                var c1 = c
-                c1.b = 255
-                var c2 = c
-                c2.b = 0
-                .image.fillGradient(c1, c1, c2, c2)
-            }
-            else
-            {
-                switch .mode
-                {
-                case .SaturationLightness:
-                    modeFill = .SaturationLightness
-
-                case .HueSaturation:
-                    modeFill = .HueSaturation
-
-                case .HueLightness:
-                    modeFill = .HueLightness
-
-                case .GreenBlue:
-                    modeFill = .GreenBlue
-
-                case .RedBlue:
-                    modeFill = .RedBlue
-
-                case .RedGreen:
-                    modeFill = .RedGreen
-
-                case .HueVertical:
-                    modeFill = .HueVert
-
-                case .HueHorizontal:
-                    modeFill = .HueHorz
-
-                case .LightnessVertical:
-                    modeFill = .LightnessVert
-
-                case .LightnessHorizontal:
-                    modeFill = .LightnessHorz
-
-                case .SaturationVertical:
-                    modeFill = .SaturationVert
-
-                case .SaturationHorizontal:
-                    modeFill = .SaturationHorz
-
-                default:
-
-                    // The gradient modes are all handled by the branches above.
-                    unreachable
-                }
-
-                .image.fillHsl(modeFill, Color.fromHsl(.hue, .saturation, .lightness))
-            }
-
+            .fillImage()
             if .texture.isValid()
             {
                 if not .app().renderer.updateTexture(.texture, .image.pixels.toSlice())
@@ -478,6 +356,68 @@ impl IWnd for ColorPicker
 
 private impl ColorPicker
 {
+    // Draws the gradient of the current mode, whose top-left corner is the lowest value of a
+    // single channel.
+    mtd fillImage()
+    {
+        // A gray has no hue, so the constant channels go through a color that keeps them.
+        let pure = Color.fromHsl(.hue, 1, 0.5)
+        let mean = Color.fromHsl(.hue, .saturation, 0.5)
+        switch #complete .mode
+        {
+        case .SaturationLightness:  .image.fillHsl(.SaturationLightness, pure)
+        case .HueSaturation:        .image.fillHsl(.HueSaturation)
+        case .HueLightness:         .image.fillHsl(.HueLightness)
+        case .GreenBlue:            .image.fillHsl(.GreenBlue, .color())
+        case .RedBlue:              .image.fillHsl(.RedBlue, .color())
+        case .RedGreen:             .image.fillHsl(.RedGreen, .color())
+        case .HueVertical:          .image.fillHsl(.HueVert)
+        case .HueHorizontal:        .image.fillHsl(.HueHorz)
+        case .LightnessVertical:    .image.fillHsl(.LightnessVert, mean)
+        case .LightnessHorizontal:  .image.fillHsl(.LightnessHorz, mean)
+        case .SaturationVertical:   .image.fillHsl(.SaturationVert, pure)
+        case .SaturationHorizontal: .image.fillHsl(.SaturationHorz, pure)
+        case .AlphaHorizontal, .RedHorizontal, .GreenHorizontal, .BlueHorizontal:
+            let {low, high} = .channelRange()
+            .image.fillGradient(low, high)
+
+        case .AlphaVertical, .RedVertical, .GreenVertical, .BlueVertical:
+            let {low, high} = .channelRange()
+            .image.fillGradient(low, low, high, high)
+        }
+    }
+
+    // Returns the current color with the channel of the mode at its two bounds.
+    mtd const channelRange()->struct { low, high: Color }
+    {
+        var result: #returntype
+        result.low  = Color.fromRgbF32(.red, .green, .blue)
+        result.high = result.low
+        switch .mode
+        {
+        case .AlphaHorizontal, .AlphaVertical:
+            result.low.a  = 0
+            result.high.a = 255
+
+        case .RedHorizontal, .RedVertical:
+            result.low.r  = 0
+            result.high.r = 255
+
+        case .GreenHorizontal, .GreenVertical:
+            result.low.g  = 0
+            result.high.g = 255
+
+        case .BlueHorizontal, .BlueVertical:
+            result.low.b  = 0
+            result.high.b = 255
+
+        default:
+            unreachable
+        }
+
+        return result
+    }
+
     // Nudges the component displayed on the horizontal axis, or reports that this mode has none.
     mtd nudgeHorizontal(delta: f32)->bool
     {

@@ -277,3 +277,34 @@ no part in the comparison.
     b.text = .Size{4}
     Swag.require(a != b)
 }
+
+/**
+# Reflecting the Tag
+
+The struct descriptor of a tagged union provides `unionInfo()`. It gives the enum
+stored at the start of the union and the tag values that select each reflected
+payload field. The `fieldIndex` of a case indexes the struct descriptor's `fields`
+slice. A field that accepts several distinct tag values appears once per value.
+Enum members with equal values share one case. Tag values with no payload and
+payload fields omitted from reflection have no case in the slice.
+
+Each case stores the raw bits of the tag, zero-extended from the width of the enum's
+underlying type. The enum descriptor gives that type and its signedness.
+*/
+
+#test
+{
+    enum Kind: u8 { Empty, Text = 7 }
+    union Message(Kind)
+    {
+        case .Text: text: string
+    }
+
+    let info     = #typeof(Message)
+    let metadata = unwrap info.unionInfo()
+    let cases    = metadata.cases
+    Swag.require(metadata.tag == cast(*const Swag.TypeInfoEnum, #typeof(Kind)))
+    Swag.require(cases.count == 1)
+    Swag.require(cases[0].bits == 7)
+    Swag.require(info.fields![cases[0].fieldIndex].name() == "text")
+}

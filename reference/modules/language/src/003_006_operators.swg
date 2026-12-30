@@ -326,6 +326,15 @@ was nullable; a nullable fallback can still produce null. When narrowing the lef
 operand gives exactly the fallback's underlying type, the result retains the
 fallback's strict alias, if it has one.
 
+Write 'value orelse return', 'value orelse break', 'value orelse continue',
+or 'value orelse fail error' to leave instead of substituting a value. The
+left operand is evaluated once. Its successful result is non-null and any
+binding that receives it is initialized only on that path. An exit runs the
+same cleanup as the corresponding statement.
+
+A 'return' can give a value to the enclosing function. 'break to Name' exits
+a named scope, and 'fail' requires a context that can handle the error.
+
 In 'catch operation() orelse fallback', the fallback handles an error. To also
 replace a successful null, put the null-coalescing operator after the parenthesized
 'catch' expression.
@@ -376,6 +385,18 @@ and the ternary already expresses it:
 
     var missing: maybe string = null
     Swag.require((missing orelse "fallback") == "fallback")
+}
+
+func coalescingLength(text: maybe string)->u64
+{
+    let present = text orelse return 0
+    return present.count
+}
+
+#test
+{
+    Swag.require(coalescingLength("ready") == 5)
+    Swag.require(coalescingLength(null) == 0)
 }
 
 /**

@@ -533,8 +533,7 @@ private impl LoadForwarder
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     mtd targetOf(target: u32)->u32

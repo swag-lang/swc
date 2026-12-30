@@ -12,7 +12,7 @@ using Core
 // field that has one are judged again.
 
 // Tells what an address in a type can show.
-enum SelfFact: u8
+private enum SelfFact: u8
 {
     Unknown       // Anything
     Elsewhere     // Never a part of the object that has the address
@@ -183,7 +183,7 @@ private func nextField(types: *const TypeTable, place: *SelfPlace)->maybe *const
 //
 // The functions of its module can move a view from one such field to another without a clause: nobody outside can write one of them, so a caller
 // never thinks that a view left it. In return, a clause that names one stands for the whole object there: see [[MemoryChecker.seenPlace]].
-func isHiddenPlace(program: *const Program, info: *const FunctionInfo, place: *const StrictPlace)->bool
+private func isHiddenPlace(program: *const Program, info: *const FunctionInfo, place: *const StrictPlace)->bool
 {
     let types = ref program.types
     if place.root != .Param or place.count == 0 or place.index >= info.paramCount

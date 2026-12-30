@@ -342,8 +342,7 @@ private impl TieSplitter
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
         for ref plan in .plans where plan.tie != NoValue and .planOf[plan.tie] == NoValue
         {
             // The way of equal keys comes first, where the backend can take it out of a loop.

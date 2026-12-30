@@ -73,6 +73,7 @@ public struct PopupMenuItem
     widget:           maybe *Wnd     // Interactive child placed in this popup row.
     dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
     widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
+    collapsed:        bool           // Whether the entry is a separator with nothing to separate, which takes no room.
     columnBreak:      bool           // Whether the entry is the marker that opens the next column.
     art:              maybe MenuArtPainter     // Picture drawn above the label of a column header.
     artSize:          Math.Vector2   // Width and height of that picture.
@@ -262,7 +263,6 @@ public impl IWnd for MenuCtrl
         var colorText:      Color
         var colorRightText: Color
 
-        var lastIsSeparator = true
         for i, idx in .items
         {
             let it = unwrap i
@@ -275,11 +275,10 @@ public impl IWnd for MenuCtrl
             {
                 let ruleX = clientRect.x + it.columnLeft - metrics.menuPopup_SeparatorHeight * 0.5
                 painter.drawLine(ruleX, clientRect.y, ruleX, clientRect.bottom(), Pen.createSolid(colors.menuPopup_Separator))
-                lastIsSeparator = true
                 continue
             }
 
-            if it.separator and lastIsSeparator
+            if it.collapsed
             {
                 continue
             }
@@ -287,7 +286,6 @@ public impl IWnd for MenuCtrl
             labelPos      = .itemRect(i)
             let spanRight = labelPos.right()
 
-            lastIsSeparator = it.separator
             if it.separator
             {
                 let inset = metrics.menuPopup_SeparatorInset
@@ -934,13 +932,16 @@ impl MenuCtrl
     mtd setEndModal(result: maybe WndId, arguments: [..] const String = [])
     {
         .clearWidgetHover()
+        .hideSubVisible()
         var p = me
         while p.ownerMenu
         {
+            p.removeTimer()
             p.hide()
             p = p.ownerMenu
         }
 
+        p.removeTimer()
         p.endModal       = true
         p.endModalResult = result
         p.endModalArguments.clear()
@@ -1011,6 +1012,7 @@ impl MenuCtrl
             }
 
             .subVisible.ignoreNextRelease = false
+            .subVisible.removeTimer()
             .subVisible.hide()
             .subVisible = .subVisible.subVisible
         }
@@ -1128,7 +1130,6 @@ impl MenuCtrl
             .hotIdx      = Swag.U32.Max
             .selectedIdx = Swag.U32.Max
             .subVisible  = null
-            .timer       = null
         }
     }
 
@@ -1206,7 +1207,7 @@ impl MenuCtrl
 
     mtd showHotPopup()
     {
-        if .hotIdx == Swag.U32.Max or .items[.hotIdx]!.popup == null
+        if .hotIdx == Swag.U32.Max or .items[.hotIdx]!.popup == null or .items[.hotIdx]!.disabled
         {
             .selectedIdx = Swag.U32.Max
             return
@@ -1253,7 +1254,6 @@ impl MenuCtrl
         let metrics         = .themeMetrics()
         let clientRect      = .clientRect()
         let sl              = metrics.menuPopup_SpaceLines
-        var lastIsSeparator = true
         for i, idx in .items
         {
             let it = unwrap i
@@ -1264,11 +1264,10 @@ impl MenuCtrl
 
             if it.columnBreak
             {
-                lastIsSeparator = true
                 continue
             }
 
-            if it.separator and lastIsSeparator
+            if it.collapsed
             {
                 continue
             }
@@ -1285,8 +1284,6 @@ impl MenuCtrl
             {
                 return cast(u32, idx)
             }
-
-            lastIsSeparator = it.separator
         }
 
         return Swag.U32.Max
@@ -1334,11 +1331,47 @@ impl MenuCtrl
         }
     }
 
+    // Keeps the separators that stand between two shown entries of a column, once each.
+    mtd collapseSeparators()
+    {
+        var pending: maybe *PopupMenuItem
+        var hasEntry: bool
+        for item in .items where not item!.hidden
+        {
+            if item.columnBreak
+            {
+                pending  = null
+                hasEntry = false
+            }
+            else if item.separator
+            {
+                item.collapsed = true
+                if hasEntry
+                {
+                    pending  = item
+                    hasEntry = false
+                }
+            }
+            else
+            {
+                if pending
+                {
+                    pending.collapsed = false
+                }
+
+                pending  = null
+                hasEntry = true
+            }
+        }
+    }
+
     // Recomputes the size of a popup menu and the position of each of its items.
     public mtd computeLayoutPopup()
         where ends any PopupMenuItem.name
     {
         let metrics = .themeMetrics()
+
+        .collapseSeparators()
 
         var clientRect = .getPopupBodyRect()
         clientRect.applyPadding(.padding)
@@ -1351,16 +1384,14 @@ impl MenuCtrl
         var rsf: Pixel.RichStringFormat
         rsf.font = .font()
 
-        var lastIsSeparator = true
-        var hasSubmenuRows  = false
         .popupHasGlyphs = false
 
         // The entries stand in columns: each keeps its own width, and the sheet takes the tallest.
         var widths:     Array!{f32}
         var rowWidth:   f32
         var bottom:     f32
-        var firstInRun: bool = false
-        for i, idx in .items
+        var firstInRun = true
+        for i in .items
         {
             let it = unwrap i
             if it.hidden
@@ -1374,13 +1405,12 @@ impl MenuCtrl
                 rowWidth        = 0
                 bottom          = Math.max(bottom, .position.height)
                 .position.height = clientRect.y
-                lastIsSeparator = true
                 firstInRun      = true
                 it.column       = cast(u32, widths.count)
                 continue
             }
 
-            if it.separator and lastIsSeparator
+            if it.collapsed
             {
                 continue
             }
@@ -1395,7 +1425,7 @@ impl MenuCtrl
                 it.name.set(it.nameResolver())
             }
 
-            if widths.isEmpty() ? idx != 0 : not firstInRun
+            if not firstInRun
             {
                 .position.height += metrics.menuPopup_SpaceLines
             }
@@ -1404,7 +1434,6 @@ impl MenuCtrl
             it.column  = cast(u32, widths.count)
             it.pos     = .position.height
 
-            lastIsSeparator = it.separator
             if it.separator
             {
                 it.size = metrics.menuPopup_SeparatorHeight
@@ -1463,7 +1492,6 @@ impl MenuCtrl
             // subtracted at paint time and its last word is clipped.
             if it.popup != null
             {
-                hasSubmenuRows = true
                 w += metrics.chevron_Size + metrics.menuPopup_IconTextMargin
             }
 
@@ -2326,6 +2354,9 @@ public impl MenuCtrl
             .setPopupButtonAnchor(button)
         }
 
+        // The sheet opens with nothing chosen, even when it was closed on an entry.
+        .hotIdx      = Swag.U32.Max
+        .selectedIdx = Swag.U32.Max
         .updateState()
 
         // Every popup paints its own ground, border and shadow: a menu centred on a point is shaped

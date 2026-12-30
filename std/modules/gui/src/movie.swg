@@ -392,7 +392,7 @@ impl Movie
 
         var hasChanged = false
         .elapsedFrameSeconds += deltaSeconds
-        while .elapsedFrameSeconds >= .currentFrameDuration()
+        while not .isPaused and .elapsedFrameSeconds >= .currentFrameDuration()
         {
             .elapsedFrameSeconds -= .currentFrameDuration()
             if not .nextFrame()

@@ -40,7 +40,7 @@ struct StrictFinding
 }
 
 // Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
-func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
+private func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
 {
     let program  = function.program
     let unit     = ref program.units[function.info.unit]

@@ -331,8 +331,7 @@ private impl Inliner
             .endBlock(first)
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 }
 
@@ -440,8 +439,7 @@ private impl Inliner
             .endBlock(first)
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 }
 

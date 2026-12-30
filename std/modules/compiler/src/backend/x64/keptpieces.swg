@@ -166,7 +166,7 @@ impl PieceNames
 }
 
 // Tells where the file has the pieces of a function, which follow each other.
-struct KeptPiece
+private struct KeptPiece
 {
     key:   u64
     place: u64     // From the end of the entries

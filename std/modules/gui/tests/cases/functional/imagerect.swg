@@ -114,3 +114,34 @@ using Swag, Core
     view.setFrameIndex(50)
     Swag.require(view.movie.frameIndex == 1)
 }
+
+// Loading a movie keeps the listeners and the playback settings of the window.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(160, 160)
+    let view = ImageRect.create(ref host.root, {20, 20, 120, 120})
+    var changes: u32
+    view.sigFrameChanged += func|ref changes|(_) { changes += 1 }
+    view.setLooping(false)
+    view.setFrameDuration(0.5)
+    expect view.loadMovie(guiTestFixturePath("imageset-animation.webp").toString())
+    Swag.require(view.movie.frameCount > 1 and not view.movie.loops)
+    Swag.require(view.movie.currentFrameDuration() == 0.5)
+    view.setFrameIndex(1)
+    Swag.require(changes == 1)
+}
+
+// A listener that pauses the movie stops it on the frame it heard of.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(32, 32)
+    var texture = host.app.renderer.addImage(Pixel.Image.create(8, 2, .RGBA8))
+    defer host.app.renderer.removeTexture(ref texture)
+    var movie: Movie
+    movie.setSpriteSheet(ImageList.create(texture, frameWidth: 2, frameHeight: 2))
+    movie.sigFrameChanged += func(movie) { movie.setPaused(true) }
+    discard movie.update(movie.frameDurationSeconds * 3)
+    Swag.require(movie.frameIndex == 1)
+}

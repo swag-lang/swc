@@ -15,7 +15,7 @@ using Core
 // of the value do not show this storage. The place of the value itself can be in it, and an object that leads to the list too.
 
 // Tells what a call has to prove of an argument about what the function ends.
-enum ApartNeed: u8
+private enum ApartNeed: u8
 {
     None
     All         // Nothing of the argument leads to what ends, nor to an object that has it

@@ -291,7 +291,7 @@ private func codeChangesPlace(body: *Body, code: CodeValue, place: *const Writte
 }
 
 // Returns how the place that `node` names relates to another one.
-func matchTarget(body: *Body, node: NodeId, place: *const WrittenPlace)->TargetMatch
+private func matchTarget(body: *Body, node: NodeId, place: *const WrittenPlace)->TargetMatch
 {
     let tree = body.tree()
     if tree.kindOf(node) != .AssignList
@@ -830,10 +830,10 @@ func doubtFacts(body: *Body, nodes: NodeId...)
 }
 
 // Name of a path that tells its parent received its first value.
-const AssignedName = NoValue
+private const AssignedName = NoValue
 
 // Name of a path that tells its parent certainly received no value yet.
-const VacantName = NoValue - 1
+private const VacantName = NoValue - 1
 
 // Returns whether the name of a path tells what is known about the value of its parent.
 func isValueMark(name: NameId)->bool => name == AssignedName or name == VacantName

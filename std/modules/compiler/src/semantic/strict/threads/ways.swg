@@ -601,7 +601,7 @@ impl BehindReader
 
 // Returns whether a call can write what a parameter that is a `const` view leads to through a view that is not `const`: the signature of
 // the callee does not tell which one it writes.
-func writesBehind(program: *const Program, signatures: *const StrictSignatures, info: *const FunctionInfo, type: TypeId)->bool
+private func writesBehind(program: *const Program, signatures: *const StrictSignatures, info: *const FunctionInfo, type: TypeId)->bool
 {
     return not (info.never & .Writes) and
            isConstView(program, type) and

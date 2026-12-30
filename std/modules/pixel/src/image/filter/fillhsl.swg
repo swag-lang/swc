@@ -9,10 +9,10 @@ public impl Image
     {
         HueVert                 // Hue varies from top to bottom.
         HueHorz                 // Hue varies from left to right.
-        SaturationVert          // Saturation varies vertically at the supplied hue.
-        SaturationHorz          // Saturation varies horizontally at the supplied hue.
-        LightnessVert           // Lightness varies vertically at the supplied hue and saturation.
-        LightnessHorz           // Lightness varies horizontally at the supplied hue and saturation.
+        SaturationVert          // Saturation varies from top to bottom at the supplied hue.
+        SaturationHorz          // Saturation varies from left to right at the supplied hue.
+        LightnessVert           // Lightness varies from top to bottom at the supplied hue and saturation.
+        LightnessHorz           // Lightness varies from left to right at the supplied hue and saturation.
         HueSaturation           // Hue and saturation span the two image axes.
         HueLightness            // Hue and lightness span the two image axes.
         SaturationLightness     // Saturation and lightness span the two image axes.
@@ -42,24 +42,24 @@ public impl Image
                 let params = deref cast(*const #decltype(context), unwrap userData)
                 let fx     = x / cast(f32, image.width)
                 let fy     = y / cast(f32, image.height)
+                let down   = (image.height - y - 1) / cast(f32, image.height)
                 var result: PixelValue
                 switch #complete params.fillType
                 {
                 case .HueVert:
-                    let hue = (image.height - y - 1) / cast(f32, image.height)
-                    result = hslPixelValue(hue, 1, 0.5)
+                    result = hslPixelValue(down, 1, 0.5)
 
                 case .HueHorz:
                     result = hslPixelValue(fx, 1, 0.5)
 
                 case .SaturationVert:
-                    result = hslPixelValue(params.hsl.h, fy, 0.5)
+                    result = hslPixelValue(params.hsl.h, down, 0.5)
 
                 case .SaturationHorz:
                     result = hslPixelValue(params.hsl.h, fx, 0.5)
 
                 case .LightnessVert:
-                    result = hslPixelValue(params.hsl.h, 1, fy)
+                    result = hslPixelValue(params.hsl.h, params.hsl.s, down)
 
                 case .LightnessHorz:
                     result = hslPixelValue(params.hsl.h, params.hsl.s, fx)
@@ -91,336 +91,99 @@ public impl Image
             return
         }
 
-        var swapRB = .pixelFormat == .RGB8 or .pixelFormat == .RGBA8
+        var fill = HslFill{fillType, color, hsl.h, hsl.s}
+        if fillType == .HueHorz or fillType == .SaturationHorz or fillType == .LightnessHorz
+        {
+            // Every row is the same.
+            let bytes = .pixels.toSlice()
+            for x in .width
+            {
+                let pixel = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
+                writeOpaquePixel(pixel, .pixelFormat, fill.colorAt(x, 0, .width, .height))
+            }
 
-        switch #complete fillType
+            .repeatFirstRow()
+            return
+        }
+
+        .transformPixels(ref fill)
+        {
+            let fill = cast(*const HslFill, unwrap userData)
+            writeOpaquePixel(pix, layout.pixelFormat, fill.colorAt(x, y, layout.width, layout.height))
+        }
+    }
+}
+
+// The gradient that [[Pixel.Image.fillHsl]] draws, with the channels it holds constant.
+private struct HslFill
+{
+    fillType:   Image.FillHslType
+    color:      Color
+    hue:        f32
+    saturation: f32
+}
+
+private impl HslFill
+{
+    // Returns the color of a stored pixel. The rows are stored from the bottom, so the vertical
+    // axis is zero there.
+    #[Swag.Inline]
+    mtd const colorAt(x, y, width, height: s32)->Color
+    {
+        let fx   = x / cast(f32, width)
+        let fy   = y / cast(f32, height)
+        let down = (height - y - 1) / cast(f32, height)
+        switch #complete .fillType
         {
         case .HueVert:
-            .transformPixels(ref swapRB)
-            {
-                let swapRB  = deref cast(*const bool, unwrap userData)
-                let factor0 = (layout.height - y - 1) / cast(f32, layout.height)
-                let col     = Color.fromHsl(factor0, 1, 0.5)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromHsl(down, 1, 0.5)
 
         case .HueHorz:
-            let bytes = .pixels.toSlice()
-            for x in .width
-            {
-                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
-                let factor0 = x / cast(f32, .width)
-                let col     = Color.fromHsl(factor0, 1, 0.5)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if .pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
-
-            .repeatFirstRow()
+            return Color.fromHsl(fx, 1, 0.5)
 
         case .SaturationVert:
-            var pms = {hsl: hsl, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let swapRB  = params.swapRB
-                let factor0 = y / cast(f32, layout.height)
-                let col     = Color.fromHsl(params.hsl.h, factor0, 0.5)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromHsl(.hue, down, 0.5)
 
         case .SaturationHorz:
-            let bytes = .pixels.toSlice()
-            for x in .width
-            {
-                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
-                let factor0 = x / cast(f32, .width)
-                let col     = Color.fromHsl(hsl.h, factor0, 0.5)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if .pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
-
-            .repeatFirstRow()
+            return Color.fromHsl(.hue, fx, 0.5)
 
         case .LightnessVert:
-            var pms = {hsl: hsl, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let swapRB  = params.swapRB
-                let factor0 = y / cast(f32, layout.height)
-                let col     = Color.fromHsl(params.hsl.h, 1, factor0)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromHsl(.hue, .saturation, down)
 
         case .LightnessHorz:
-            let bytes = .pixels.toSlice()
-            for x in .width
-            {
-                let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
-                let factor0 = x / cast(f32, .width)
-                let col     = Color.fromHsl(hsl.h, hsl.s, factor0)
-                if swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if .pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
-
-            .repeatFirstRow()
+            return Color.fromHsl(.hue, .saturation, fx)
 
         case .HueSaturation:
-            var pms = {hsl: hsl, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = y / cast(f32, layout.height)
-                let col     = Color.fromHsl(factor0, factor1, 0.5)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromHsl(fx, fy, 0.5)
 
         case .HueLightness:
-            var pms = {hsl: hsl, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = y / cast(f32, layout.height)
-                let col     = Color.fromHsl(factor0, 1, factor1)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromHsl(fx, 1, fy)
 
         case .SaturationLightness:
-            var pms = {hsl: hsl, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = y / cast(f32, layout.height)
-                var l       = 0.5 + ((1 - factor0) * 0.5)
-                l = Math.lerp(0, l, factor1)
-                let col = Color.fromHsl(params.hsl.h, factor0, l)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            let lightest = 0.5 + (1 - fx) * 0.5
+            return Color.fromHsl(.hue, fx, Math.lerp(0, lightest, fy))
 
         case .GreenBlue:
-            var pms = {fixedRed: color.r / 255.0, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = 1 - (y / cast(f32, layout.height))
-                let col     = Color.fromRgbF32(params.fixedRed, factor0, factor1)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromRgbF32(.color.r / 255.0, fx, 1 - fy)
 
         case .RedBlue:
-            var pms = {fixedGreen: color.g / 255.0, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = 1 - (y / cast(f32, layout.height))
-                let col     = Color.fromRgbF32(factor0, params.fixedGreen, factor1)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromRgbF32(fx, .color.g / 255.0, 1 - fy)
 
         case .RedGreen:
-            var pms = {fixedBlue: color.b / 255.0, swapRB: swapRB}
-            .transformPixels(ref pms)
-            {
-                let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, layout.width)
-                let factor1 = 1 - (y / cast(f32, layout.height))
-                let col     = Color.fromRgbF32(factor0, factor1, params.fixedBlue)
-                if params.swapRB
-                {
-                    pix[0] = col.r
-                    pix[1] = col.g
-                    pix[2] = col.b
-                }
-                else
-                {
-                    pix[0] = col.b
-                    pix[1] = col.g
-                    pix[2] = col.r
-                }
-
-                if layout.pixelFormat.hasAlpha()
-                {
-                    pix[3] = 255
-                }
-            }
+            return Color.fromRgbF32(fx, 1 - fy, .color.b / 255.0)
         }
+    }
+}
+
+#[Swag.Inline]
+private func writeOpaquePixel(pixel: [..] u8, format: PixelFormat, color: Color)
+{
+    let red = format == .RGB8 or format == .RGBA8 ? 0_u64 : 2
+    pixel[red]     = color.r
+    pixel[1]       = color.g
+    pixel[2 - red] = color.b
+    if format.hasAlpha()
+    {
+        pixel[3] = 255
     }
 }

@@ -66,7 +66,7 @@ struct LoopFlattener
 }
 
 // Blocks of a loop that becomes a sequence, at most.
-const MaxLoopBlocks = 16_u32
+private const MaxLoopBlocks = 16_u32
 
 // Instructions of such a loop, at most.
 private const MaxLoopInstructions = 200_u32

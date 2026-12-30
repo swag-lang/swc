@@ -321,8 +321,7 @@ private impl RangeSplitter
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Writes a block that copies the values in `needed` to or from the ones of a loop.

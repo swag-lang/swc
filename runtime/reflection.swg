@@ -89,6 +89,7 @@ namespace Swag
         HasDynamicStorage    = 0x00100000     // This value contains compiler-managed dynamic identity slots
         Record               = 0x00200000     // This is an anonymous record with named fields
         ReadOnlyStorage      = 0x00400000     // An 'any' value uses immutable backing storage
+        TaggedUnion          = 0x00800000     // This descriptor provides a tag and its payload cases
     }
 
     // Runtime representation of an interface value.
@@ -323,6 +324,23 @@ namespace Swag
         }
     }
 
+    impl TypeInfo
+    {
+        // The hidden identity seals the address of a compiler-emitted descriptor.
+        #[Swag.Inline, Swag.ConstExpr]
+        internal mtd const isCompilerDescriptor()->bool
+            where never locks
+        {
+            #[Swag.Trusted("Every TypeInfo value has a compiler-managed identity slot")]
+            {
+                const IdentityOffset = #sizeof(TypeInfo) - #sizeof(*void)
+                let address  = cast([*] const u8, cast(*const void, me)) + IdentityOffset
+                let identity = deref cast(*const (*const DynamicStructInfo), address)
+                return cast(maybe *const void, identity.runtimeType) == cast(*const void, me)
+            }
+        }
+    }
+
     struct TypeInfoNative
     {
         public
@@ -388,6 +406,47 @@ namespace Swag
             interfaces:   maybe [..] const TypeValue             // All the interfaces
             attributes:   maybe [..] const Attribute             // All the attributes
             dynamicSlots: maybe [..] const DynamicStructInfo     // Dynamic identity slots; empty for ordinary structs
+        }
+    }
+
+    // Associates one tag value with the payload it selects.
+    struct TypeUnionCase
+    {
+        public
+        {
+            bits:       u64     // Tag storage bits, zero-extended to 64 bits.
+            fieldIndex: u32     // Zero-based index in the enclosing [[TypeInfoStruct.fields]] slice.
+        }
+    }
+
+    // Describes a tagged union's discriminator and reflected payload cases.
+    struct TypeUnionInfo
+    {
+        public
+        {
+            tag:   *const TypeInfoEnum       // The enum stored at byte offset zero of a value of the union.
+            cases: [..] const TypeUnionCase  // One entry per distinct tag value with a reflected payload.
+        }
+    }
+
+    impl TypeInfoStruct
+    {
+        // Borrows the tagged-union metadata. Returns null when this descriptor has no tagged-union metadata.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const unionInfo()->maybe *const TypeUnionInfo
+            where never locks
+            where result from me
+        {
+            if not (.flags & .TaggedUnion) or not .isCompilerDescriptor()
+            {
+                return null
+            }
+
+            #[Swag.Trusted("The compiler appends the metadata when it sets the TaggedUnion flag")]
+            {
+                let bytes = cast([*] const u8, cast(*const void, me))
+                return cast(*const TypeUnionInfo, bytes + #sizeof(TypeInfoStruct))
+            }
         }
     }
 

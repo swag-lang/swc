@@ -1072,7 +1072,7 @@ private impl IfConverter
                 continue
             }
 
-            if a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
+            if endsAlike(a, b)
             {
                 return .weigh(function, deref last, a.op == .Return ? .Returns : .Both, false) != .None
             }
@@ -1127,7 +1127,7 @@ private impl IfConverter
         let no  = .isSide(function, graph, block, last.b)
         let a   = function.terminatorOf(last.a)
         let b   = function.terminatorOf(last.b)
-        if yes and no and a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
+        if yes and no and endsAlike(a, b)
         {
             return a.op == .Return ? .Returns : .Both
         }
@@ -1206,8 +1206,7 @@ private impl IfConverter
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Ends a block with the two conditions that `first`, its branch, starts to test.
@@ -1355,4 +1354,10 @@ private func isCheap(inst: *const IrInst)->bool
            inst.op != .DivF and
            not (inst.op == .Compute and readsTexture(deviceCallOf(inst.detail))) and
            not isOptional(inst)
+}
+
+// Tells whether two blocks end in the same way: both return a value, or both go to the same block.
+private func endsAlike(a, b: *const IrInst)->bool
+{
+    return a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
 }

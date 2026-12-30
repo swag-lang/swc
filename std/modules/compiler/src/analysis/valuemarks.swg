@@ -186,7 +186,7 @@ struct ExpansionMark
 }
 
 // Scope of what the caller sees.
-const CallerScope = 0_u32
+private const CallerScope = 0_u32
 
 // Scope of the body of a function, and of its parameters.
 const FunctionScope = 1_u32

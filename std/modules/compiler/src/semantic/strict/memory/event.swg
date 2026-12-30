@@ -4021,10 +4021,9 @@ impl MemoryChecker
         for number in [info.bindings, instanceAround(program, info)] where number != 0
         {
             let instance = ref program.instances[number - 1]
-            let generic  = ref program.generics[instance.generic]
-            for i in generic.paramCount
+            for ref argument, i in program.argumentsOf(instance)
             {
-                let type  = program.genericArgs[instance.firstArg + i].type
+                let type  = argument.type
                 let known = program.lifetimes.tryFind(program.types.plainOf(type))
                 if type == Native.Invalid or known == null or not (known.value & .Drop)
                 {
@@ -4050,7 +4049,7 @@ impl MemoryChecker
                     }
                     else
                     {
-                        let name = program.names.get(program.genericParams[generic.firstParam + i].name)
+                        let name = program.names.get(program.paramsOf(ref program.generics[instance.generic])[i].name)
                         .report(.StrictErrMissingClause, drop.at, {"value", String.from("this end of a value")}, {"what", Format.toString("drops %", name)})
                     }
 

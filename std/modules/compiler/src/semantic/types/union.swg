@@ -66,12 +66,9 @@ func namesCase(program: *Program, type: TypeId, name: NameId)->bool
 func caseOf(program: *const Program, tag: TypeId, bits: u64)->u32
 {
     let layout = program.types.enumOf(tag)
-    for i in layout.memberCount
+    for ref member, i in program.types.membersOf(layout) where member.bits == bits
     {
-        if program.types.members[layout.firstMember + i].bits == bits
-        {
-            return i
-        }
+        return cast(u32, i)
     }
 
     return NoValue

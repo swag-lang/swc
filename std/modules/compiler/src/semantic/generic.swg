@@ -161,10 +161,10 @@ func instanceOf(program: *const Program, place: SymbolId)->u32
 // Returns whether an instance is the code of a function whose parameters are erased, checked where it is declared.
 private func isOwnShape(program: *const Program, item: *const GenericInstance, decl: *const GenericDecl)->bool
 {
-    for i in decl.paramCount
+    let arguments = program.argumentsOf(item)
+    for ref param, i in program.paramsOf(decl)
     {
-        let shared = program.genericParams[decl.firstParam + i].shared
-        if shared == Native.Invalid or program.genericArgs[item.firstArg + i].type != shared
+        if param.shared == Native.Invalid or arguments[i].type != param.shared
         {
             return false
         }
@@ -396,13 +396,10 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
     let decl    = ref program.generics[index]
     var binding = openBinding(program, index)
     fillFromContext(program, index, ref binding, body.parent, true)
-    for i in decl.paramCount
+    for ref param, i in program.paramsOf(decl) where binding.values[i].kind == .Nothing and param.init == 0
     {
-        if binding.values[i].kind == .Nothing and program.genericParams[decl.firstParam + i].init == 0
-        {
-            body.report(.SemaErrGenericStructNeedsArgs, node, {"sym", program.names.get(decl.name)})
-            return Native.Invalid
-        }
+        body.report(.SemaErrGenericStructNeedsArgs, node, {"sym", program.names.get(decl.name)})
+        return Native.Invalid
     }
 
     return structInstance(body, index, ref binding, node)
@@ -516,20 +513,19 @@ private func fillFrom(program: *const Program, index: u32, binding: *Binding, it
         return
     }
 
-    let instance = program.instances[item]
-    let decl     = ref program.generics[index]
-    let given    = ref program.generics[instance.generic]
+    let instance  = ref program.instances[item]
+    let params    = program.paramsOf(ref program.generics[index])
+    let given     = program.paramsOf(ref program.generics[instance.generic])
+    let arguments = program.argumentsOf(instance)
     var isUsed: Array!{bool}
-    isUsed.resize(given.paramCount)
-    for i in decl.paramCount
+    isUsed.resize(given.count)
+    for ref param, i in params
     {
-        let param = program.genericParams[decl.firstParam + i]
-        for j in given.paramCount where binding.values[i].kind == .Nothing and param.init == 0
+        for ref other, j in given where binding.values[i].kind == .Nothing and param.init == 0
         {
-            let other = program.genericParams[given.firstParam + j]
             if other.name == param.name and other.isValue == param.isValue
             {
-                binding.values[i] = program.genericArgs[instance.firstArg + j]
+                binding.values[i] = arguments[j]
                 isUsed[j]         = true
             }
         }
@@ -541,12 +537,11 @@ private func fillFrom(program: *const Program, index: u32, binding: *Binding, it
     }
 
     // An argument that was already given stands for the parameter it is equal to.
-    for i in decl.paramCount where binding.values[i].kind != .Nothing
+    for i in params.count where binding.values[i].kind != .Nothing
     {
-        for j in given.paramCount where not isUsed[j]
+        for ref value, j in arguments where not isUsed[j]
         {
-            let value = program.genericArgs[instance.firstArg + j]
-            let own   = binding.values[i]
+            let own = binding.values[i]
             if own.type == value.type and
                own.kind == value.kind and
                own.bits == value.bits and
@@ -558,14 +553,13 @@ private func fillFrom(program: *const Program, index: u32, binding: *Binding, it
         }
     }
 
-    for i in decl.paramCount
+    for ref param, i in params
     {
-        let param = program.genericParams[decl.firstParam + i]
-        for j in given.paramCount where binding.values[i].kind == .Nothing and param.init == 0 and not isUsed[j]
+        for ref other, j in given where binding.values[i].kind == .Nothing and param.init == 0 and not isUsed[j]
         {
-            if program.genericParams[given.firstParam + j].isValue == param.isValue
+            if other.isValue == param.isValue
             {
-                binding.values[i] = program.genericArgs[instance.firstArg + j]
+                binding.values[i] = arguments[j]
                 isUsed[j]         = true
             }
         }
@@ -969,10 +963,10 @@ func nameOfInstance(program: *const Program, number: u32, isFull = false)->Strin
     let decl         = program.generics[instance.generic]
     var name: String = program.names.get(decl.name)
     name.append("!{")
-    for i in decl.paramCount
+    for argument, i in program.argumentsOf(ref instance)
     {
         name.append(i != 0 ? ", " : "")
-        name.append(argumentText(program, program.genericArgs[instance.firstArg + i], isFull).toString())
+        name.append(argumentText(program, argument, isFull).toString())
     }
 
     name.append("}")
@@ -1280,13 +1274,9 @@ func checkErased(program: *Program, index: u32)
     let decl    = deref ref program.generics[info.generic - 1]
     var body    = Body.forConstants(program, info.unit, info.container)
     var request = GenericRequest{node: info.node}
-    for i in decl.paramCount
+    for ref param in program.paramsOf(ref decl) where param.isValue or param.type == 0
     {
-        let param = program.genericParams[decl.firstParam + i]
-        if param.isValue or param.type == 0
-        {
-            return
-        }
+        return
     }
 
     for i in decl.paramCount
@@ -1733,12 +1723,9 @@ private func placeOfParam(deduction: *const Deduction, program: *Program, node: 
 {
     let decl = ref program.generics[deduction.decl]
     let name = program.nameOf(deduction.unit, program.treeOf(deduction.unit).node(node).token)
-    for i in decl.paramCount
+    for ref param, i in program.paramsOf(decl) where param.name == name
     {
-        if program.genericParams[decl.firstParam + i].name == name
-        {
-            return i
-        }
+        return cast(u32, i)
     }
 
     return NoValue

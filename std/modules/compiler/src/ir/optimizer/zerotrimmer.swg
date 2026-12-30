@@ -39,6 +39,7 @@ private struct LoopFill
 {
     first, end: s64
     covered:    u64     // Whole units of earlier, disjoint rows
+    after:      u32 = NoValue     // Exit when no turn could read the cleared slot
 }
 
 private struct FillCounter
@@ -50,7 +51,7 @@ private struct FillCounter
 
 private const UnitBytes = 8_u64
 private const MaxUnits  = 64_u64
-private const MaxSteps  = 64_u32     // Instructions visited after each clearing
+private const MaxSteps  = 96_u32     // Instructions visited after each clearing
 
 impl ZeroTrimmer
 {
@@ -184,7 +185,6 @@ private impl ZeroTrimmer
     // Finds what the writes after the clearing at `at` leave to clear.
     mtd trim(function: *IrFunction, at: u32, block: *const IrBlock)
     {
-        let end   = block.first + block.count
         let zero  = function.code[at]
         let place = .places[zero.a]
 
@@ -196,32 +196,45 @@ private impl ZeroTrimmer
             return
         }
 
-        var covered = 0_u64
-        var i       = at + 1
-        while i < Swag.min(end, at + 1 + MaxSteps) and .follow(ref function.code[i], place, units, ref covered)
+        // A transform can write an intermediate array first and then fill
+        // the output in a second loop. Follow only a proven read-free exit.
+        var covered   = 0_u64
+        var current   = block
+        var firstInst = at + 1
+        for _ in 2
         {
-            i += 1
-        }
+            let end = current.first + current.count
+            var i   = firstInst
+            while i < Swag.min(end, firstInst + MaxSteps) and .follow(ref function.code[i], place, units, ref covered)
+            {
+                i += 1
+            }
 
-        var fill: LoopFill
-        if i == end - 1 and function.code[i].op == .Jump
-        {
-            fill = .fillOf(function, function.code[i].a, block, place, units)
+            if i != end - 1 or function.code[i].op != .Jump
+            {
+                break
+            }
+
+            let fill = .fillOf(function, function.code[i].a, current, place, units)
             if fill.first <= 0 and fill.end >= cast(s64, zero.imm)
             {
                 .trims.add({at, 0, 0})
                 return
             }
+
+            if fill.after == NoValue
+            {
+                break
+            }
+
+            covered   |= fill.covered | unitsBetween(fill.first, fill.end, units)
+            current   = ref function.blocks[fill.after]
+            firstInst = current.first
         }
 
         if units == 0
         {
             return
-        }
-
-        if fill.end > fill.first
-        {
-            covered |= fill.covered | unitsBetween(fill.first, fill.end, units)
         }
 
         let all  = Swag.U64.Max >> (MaxUnits - units)
@@ -397,10 +410,12 @@ private impl ZeroTrimmer
 
         let index = inner.index
         let next  = inner.next
+        var after = function.code[end - 1].b
         var outer: FillCounter
         if nested
         {
-            let tail = ref function.blocks[function.code[end - 1].b]
+            let tail = ref function.blocks[after]
+            after = function.code[tail.first + tail.count - 1].b
             outer = .counterOf(function, header, before, tail)
             if outer.index == NoValue or outer.index == index
             {
@@ -490,6 +505,7 @@ private impl ZeroTrimmer
             }
         }
 
+        fill.after = after
         return fill
     }
 

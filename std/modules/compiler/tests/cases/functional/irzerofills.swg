@@ -374,3 +374,74 @@ private func trimZeros(module: *IrModule)->bool
         Swag.require(checkModule(ref module, ref source))
     }
 }
+
+// The first loop fills a temporary. Only its unconditional exit can lead
+// to the second loop, which writes the output that was cleared earlier.
+#test
+{
+    enum Pass
+    {
+        Full
+        ReadFirst
+        ReadBetween
+        ReadSecond
+        SkipSecond
+    }
+
+    for kind in Pass
+    {
+        var source: IrModule
+        var b         = IrWriter.start(ref source, "passes", .I64, [.I64, .I64, .I64, .I64])
+        let target    = b.op(.SlotAddress, .I64, b.slot(32, 8))
+        let temporary = b.op(.SlotAddress, .I64, b.slot(32, 8))
+        for i in 4_u64
+        {
+            b.store(.I64, target, 0, i * 8)
+        }
+
+        let zero    = b.integer(.I64, 0)
+        let one     = b.integer(.I64, 1)
+        let shift   = b.integer(.I64, 3)
+        let end     = b.integer(.I64, 4)
+        let index   = b.value(.I64)
+        let first   = b.addBlock()
+        let between = b.addBlock()
+        let second  = b.addBlock()
+        let done    = b.addBlock()
+        let step    = IrInst{op: .Add, type: .I64, dst: index, a: index, b: one}
+        b.emit({op: .MemZero, dst: NoValue, a: target, b: NoValue, imm: 32})
+        b.copy(index, zero)
+        b.jump(first)
+        b.begin(first)
+        let slot = b.op(.Add, .I64, temporary, b.op(.Shl, .I64, index, shift))
+        b.store(.I64, slot, kind == .ReadFirst ? b.op(.Load, .I64, target) : 1_u32)
+        b.emit(step)
+        b.branch(b.op(.LtU, .I64, index, end), first, between)
+        b.begin(between)
+        let bias = kind == .ReadBetween ? b.op(.Load, .I64, target) : 2_u32
+        b.copy(index, zero)
+        if kind == .SkipSecond
+        {
+            b.branch(b.op(.LtU, .I64, 0, 1), second, done)
+        }
+        else
+        {
+            b.jump(second)
+        }
+
+        b.begin(second)
+        let offset = b.op(.Shl, .I64, index, shift)
+        let from   = b.op(.Add, .I64, kind == .ReadSecond ? target : temporary, offset)
+        let output = b.op(.Add, .I64, target, offset)
+        b.store(.I64, output, b.op(.Add, .I64, b.op(.Load, .I64, from), bias))
+        b.emit(step)
+        b.branch(b.op(.LtU, .I64, index, end), second, done)
+        b.begin(done)
+        b.ret(b.op(.Load, .I64, target, imm: 24))
+        Swag.require(verifyModule(ref source).isValid())
+        var module = source
+        Swag.require(trimZeros(ref module) == (kind == .Full))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(checkModule(ref module, ref source))
+    }
+}

@@ -1207,11 +1207,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.034 — Make the strict trust inventory complete and reviewable
 
 - Tags: #feature #test #safety #compiler #tooling
-- Evidence: `swc audit` runs syntax only on the host's target. On Linux it reports 23 of the 27 annotated
-  `win32` inputs as strict, because four files have a Windows-only global condition. A workspace audit
-  omits test sources. The call count for `NeedsTrust` matches names within the audited source set, which
-  leaves resolved calls across module boundaries and the application's full import graph unaccounted for.
-- Next: inventory both targets and distinguish module setup, production sources and tests. Follow each
+- Evidence: `swc audit --os` inventories active sources for the selected target. A workspace audit omits
+  test sources. The call count for `NeedsTrust` matches names within the audited source set, which leaves
+  resolved calls across module boundaries and the application's full import graph unaccounted for.
+- Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
   application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.

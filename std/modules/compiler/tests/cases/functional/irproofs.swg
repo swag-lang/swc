@@ -1083,6 +1083,59 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// A bounds check on a narrowed index can send signed underflow to the cold path
+// only when the smallest wrapped result already lies outside the collection.
+#test
+{
+    const LastBound = 0x7FFF_FFFD_s64
+    for width in [10_s64, LastBound, LastBound + 1]
+    {
+        var source: IrModule
+        var b        = IrWriter.start(ref source, "index", .I64, [.I64, .I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let range    = b.addBlock()
+        let bounds   = b.addBlock()
+        let done     = b.addBlock()
+        let old      = b.op(.Truncate, .I32, 0)
+        let index    = b.op(.Add, .I32, old, b.integer(.I32, -3))
+        b.branch(b.op(.LtS, .I32, old, index), overflow, range)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(range)
+        let wide  = b.op(.ExtendS, .I64, index)
+        let count = b.integer(.I64, width)
+        b.branch(b.op(.LeU, .I64, count, wide), bounds, done)
+        b.begin(bounds)
+        b.trap(.Bounds)
+        b.begin(done)
+        b.ret(wide)
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var optimizer: Optimizer
+        optimizer.graph.build(function)
+        discard optimizer.guards.run(function, ref optimizer.graph)
+        discard optimizer.cfg.run(function)
+        Swag.require(verifyModule(ref module).isValid())
+        var narrowed = false
+        for ref inst in function.code where inst.op == .LeU and inst.type == .I32
+        {
+            narrowed = true
+        }
+
+        Swag.require(narrowed == (width <= LastBound))
+        for value in [0_u64, 2, 3, 12, 13, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0001, 0x8000_0002, 0x8000_0003, 0xFFFF_FFFF]
+        {
+            var before = IrInterpreter{module: ref source, steps: 100}
+            var after  = IrInterpreter{module: ref module, steps: 100}
+            let args = [value, 0, 0, 0]
+            let expected = before.run(0, args)
+            Swag.require(after.run(0, args) == expected and before.trap == after.trap)
+        }
+    }
+}
+
 // The next position of a bucket goes back to the counter and indexes the output.
 #test
 {

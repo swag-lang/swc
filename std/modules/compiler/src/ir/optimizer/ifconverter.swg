@@ -806,13 +806,7 @@ private impl IfConverter
         for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
         {
             var inst = function.code[at]
-            visitReads(function, ref inst)
-            {
-                if deref operand < .renamed.count and .renamed[deref operand] != NoValue
-                {
-                    deref operand = .renamed[deref operand]
-                }
-            }
+            renameReads(function, ref inst, ref .renamed)
 
             let variable = inst.dst
             if .definitions[variable] > 1

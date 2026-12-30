@@ -142,7 +142,6 @@ func splitAny(src: string, separators: [..] const rune, maxSplit: u32 = 0, remov
         return result
     }
 
-    var character:  rune
     var startByte:  u64
     var runeBytes:  u64
     var splitCount: u32
@@ -152,7 +151,8 @@ func splitAny(src: string, separators: [..] const rune, maxSplit: u32 = 0, remov
         var endByte = startByte
         while endByte != byteCount
         {
-            {c: character, eat: runeBytes} = Utf8.decodeRune(src[endByte until byteCount])
+            let {c: character, eat} = Utf8.decodeRune(src[endByte until byteCount])
+            runeBytes = eat
             if Slice.contains(separators, character)
             {
                 break

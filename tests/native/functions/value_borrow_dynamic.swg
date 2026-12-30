@@ -409,15 +409,15 @@ func exchangeIfEqual(value: Thing, target: *Thing, expected: u64)->u64
 }
 
 #[Swag.NoInline]
-func destructure(value: Thing, target: *Thing)->u64
+func assignFields(value: Thing, target: *Thing)->u64
 {
-    (target.value, target.padding1) = (0_u64, 0_u64)
+    destructure (target.value, target.padding1) = (0_u64, 0_u64)
     return value.value
 }
 #test
 {
     var value: Thing = Thing{value: 151}
-    mustReject(func|ref value|() { discard destructure(value, ref value) })
+    mustReject(func|ref value|() { discard assignFields(value, ref value) })
     Swag.require(value.value == 151)
 }
 

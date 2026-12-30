@@ -330,3 +330,102 @@ func buildProducts(b: *IrBuilder, isShared: bool)
         Swag.require(checkModule(ref module, ref source), Format.toString("%", stop).toString())
     }
 }
+
+// Two adjacent runs read one common table. The returned number includes the two runs of
+// each pair, the pairs left after the last group, and the untouched ends of the table.
+#test
+{
+    enum Layout
+    {
+        Separate
+        Aliased
+        WideField
+        Moved
+        Late
+    }
+
+    for layout in Layout
+    {
+        for size in [1_s64, 3, 7, 8, 9] where layout == .Separate or size == 3
+        {
+            var module: IrModule
+            module.data.resize(1024)
+            for ref byte, i in module.data
+            {
+                deref byte = cast(u8, i % 251)
+            }
+
+            var b     = IrWriter.start(ref module, "rows", .I64, [.I64, .I64, .I64, .I64])
+            let zero  = b.integer(.I64, 0)
+            let one   = b.integer(.I64, 1)
+            let shift = b.integer(.I64, 3)
+            let n     = b.integer(.I64, 64)
+            let m     = b.integer(.I64, 24)
+            let width = b.value(.I64)
+            let row   = b.value(.I64)
+            let index = b.value(.I64)
+            let table = b.op(.GlobalAddress, .I64, imm: 16)
+            let data  = b.op(.GlobalAddress, .I64, imm: layout == .Aliased ? 200 : 208)
+            let ready = b.addBlock()
+            let head  = b.addBlock()
+            let inner = b.addBlock()
+            let tail  = b.addBlock()
+            let done  = b.addBlock()
+            b.copy(width, b.integer(.I64, size))
+            b.jump(ready)
+            b.begin(ready)
+            let scale  = b.op(.DivU, .I64, m, width)
+            let second = b.op(.Add, .I64, data, b.op(.Shl, .I64, layout == .Moved ? one : width, shift))
+            let stride = b.op(.Shl, .I64, width, one)
+            if layout == .Late
+            {
+                b.copy(width, one)
+            }
+
+            b.copy(row, zero)
+            b.jump(head)
+            b.begin(head)
+            b.copy(index, zero)
+            let offset = b.op(.Shl, .I64, row, shift)
+            let left   = b.op(.Add, .I64, data, offset)
+            let right  = b.op(.Add, .I64, second, offset)
+            b.jump(inner)
+            b.begin(inner)
+            let scaled   = b.op(.Mul, .I64, index, scale)
+            let place    = b.op(.Add, .I64, table, b.op(.Shl, .I64, scaled, shift))
+            let value    = b.op(.Load, .I64, place)
+            let distance = b.op(.Shl, .I64, index, shift)
+            b.store(.I64, b.op(.Add, .I64, left, distance), b.op(.Xor, .I64, value, row))
+            b.store(.I64, b.op(.Add, .I64, right, distance), b.op(.Add, .I64, value, row), layout == .WideField ? 1 : 0)
+            let next = b.op(.Add, .I64, index, one)
+            b.copy(index, next)
+            b.branch(b.op(.LtS, .I64, next, width), inner, tail)
+            b.begin(tail)
+            let after = b.op(.Add, .I64, row, stride)
+            b.copy(row, after)
+            b.branch(b.op(.LtS, .I64, after, n), head, done)
+            b.begin(done)
+            var sum    = row
+            let factor = b.integer(.I64, 31)
+            for i in 82_u64
+            {
+                sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, factor), b.op(.Load, .I64, data, imm: i * 8))
+            }
+
+            b.ret(sum)
+            let source   = module
+            let function = ref module.functions[0]
+            var graph:   FlowGraph
+            var indices: IndexSimplifier
+            var jammer:  LoopJammer
+            graph.build(function)
+            graph.findLoops()
+            Swag.require(jammer.run(function, ref graph, ref indices) == (layout == .Separate), Format.toString("% %", layout, size).toString())
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            if layout == .Separate
+            {
+                Swag.require(checkModule(ref module, ref source), Format.toString("width %", size).toString())
+            }
+        }
+    }
+}

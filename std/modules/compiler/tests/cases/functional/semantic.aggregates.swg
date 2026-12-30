@@ -1116,7 +1116,7 @@
             {
                 var a = 1
                 var b = 2
-                (a, b) = (b, a)
+                destructure (a, b) = (b, a)
                 Swag.print(a, b)
             }
             """

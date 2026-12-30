@@ -416,12 +416,29 @@ private impl IrVerifier
                ((laneOf(first) == laneOf(inst.type) and laneOf(second) == laneOf(inst.type)) or .fails("the lanes do not have type %", nameOf(laneOf(inst.type))))
     }
 
-    mtd checkDeviceCall(inst: *const IrInst)->bool
+    // Checks that the arguments of a call are in the list of the function.
+    mtd hasPlace(inst: *const IrInst)->bool
     {
         let total = .function.arguments.count
-        if inst.b > total or inst.imm > total - inst.b
+        return inst.b <= total and inst.imm <= total - inst.b or .fails("arguments % to % are out of the % arguments of the function", inst.b, inst.b + #wrap inst.imm, total)
+    }
+
+    // Checks that the arguments of a call are values of the function.
+    mtd hasValues(inst: *const IrInst)->bool
+    {
+        for value, i in rangeOf(ref .function.arguments, inst.b, inst.imm) where value >= .function.values.count
         {
-            return .fails("arguments % to % are out of the % arguments of the function", inst.b, inst.b + #wrap inst.imm, total)
+            return .fails("argument % is value %, there are % values", i, value, .function.values.count)
+        }
+
+        return true
+    }
+
+    mtd checkDeviceCall(inst: *const IrInst)->bool
+    {
+        if not .hasPlace(inst)
+        {
+            return false
         }
 
         if inst.detail >= #typeof(IrDeviceCall).values.count
@@ -429,12 +446,7 @@ private impl IrVerifier
             return .fails("function % of the device does not exist", inst.detail)
         }
 
-        for i in inst.imm where .function.arguments[inst.b + i] >= .function.values.count
-        {
-            return .fails("argument % is value %, there are % values", i, .function.arguments[inst.b + i], .function.values.count)
-        }
-
-        return inst.dst == NoValue or .require("dst", inst.dst, inst.type)
+        return .hasValues(inst) and (inst.dst == NoValue or .require("dst", inst.dst, inst.type))
     }
 
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
@@ -666,20 +678,12 @@ private impl IrVerifier
 
     mtd checkCall(inst: *const IrInst)->bool
     {
-        let total = .function.arguments.count
-        if inst.b > total or inst.imm > total - inst.b
+        if not .hasPlace(inst) or not .hasValues(inst)
         {
-            return .fails("arguments % to % are out of the % arguments of the function", inst.b, inst.b + #wrap inst.imm, total)
+            return false
         }
 
         let arguments = rangeOf(ref .function.arguments, inst.b, inst.imm)
-        for value, i in arguments
-        {
-            if value >= .function.values.count
-            {
-                return .fails("argument % is value %, there are % values", i, value, .function.values.count)
-            }
-        }
 
         if inst.dst != NoValue and not .require("dst", inst.dst, inst.type)
         {

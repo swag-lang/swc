@@ -1044,7 +1044,11 @@ internal func parseGeneral(s: [..] const u8, numberFormat: NumberFormatInfo)->st
 
     // Special values, infinity, nan
     #[Swag.Safety(.NaN, false)]
-    {value: result.value, eat: result.eat} = special(s)
+    {
+        let parsed = special(s)
+        result.value = parsed.value
+        result.eat = parsed.eat
+    }
     if result.eat
     {
         return result

@@ -783,13 +783,12 @@ private impl ConditionMerger
     {
         .code.clear()
         .blocks.clear()
-        for ref block, i in function.blocks
+        rebuildBlocks(function, ref .code, ref .blocks)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst = function.code[at]
-                let plan = i < .planOf.count ? .planOf[i] : NoValue
+                let plan = index < .planOf.count ? .planOf[index] : NoValue
                 if inst.op == .Branch and plan != NoValue
                 {
                     let test = function.addValue(.I8)
@@ -805,12 +804,7 @@ private impl ConditionMerger
                     deref append(ref .code) = inst
                 }
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
-
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
     }
 
     // Writes the code that tells whether the value of `set` is in it.

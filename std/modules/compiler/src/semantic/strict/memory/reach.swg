@@ -323,8 +323,7 @@ impl MemoryChecker
     // Reads what a closure that a call can reach does there.
     private mtd runAt(run: *const CodeRun, closure: MemoryClosure)
     {
-        let word   = .codeAt(closure.region, closure.first)
-        let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
+        let target = .codeOf(ref closure)
         if target == NoValue or not .graph.isKnownCode(target)
         {
             .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})

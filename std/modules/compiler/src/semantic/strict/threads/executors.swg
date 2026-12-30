@@ -141,13 +141,4 @@ func resolveExecutors(program: *Program)
 }
 
 // Returns whether a type is the executor of the runtime.
-func isExecutor(program: *const Program, type: TypeId)->bool
-{
-    if program.types.kindOf(type) != .Struct
-    {
-        return false
-    }
-
-    let symbol = ref program.symbols[program.types.structOf(type).symbol]
-    return program.names.get(symbol.name) == "Executor" and program.names.get(program.symbols[symbol.parent].name) == "Swag"
-}
+func isExecutor(program: *const Program, type: TypeId)->bool => runtimeName(program, type) == "Executor"

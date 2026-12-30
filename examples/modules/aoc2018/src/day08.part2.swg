@@ -48,7 +48,7 @@ func day8B()
         for _ in nc
         {
             var sum: u32
-            {nStart: start, sum} = read(n, start)
+            destructure {nStart: start, sum} = read(n, start)
             children.add(sum)
         }
 

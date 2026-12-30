@@ -712,7 +712,7 @@ impl StructFacts
 
 private func receivesConstView(program: *const Program, info: *const FunctionInfo)->bool
 {
-    for i in info.paramCount where isConstView(program, program.params[info.firstParam + i].type)
+    for ref param in program.paramsOf(info) where isConstView(program, param.type)
     {
         return true
     }

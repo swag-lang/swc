@@ -42,9 +42,8 @@ func addIdentities(types: *const TypeTable, type: TypeId, base: u64, result: *Ar
         return
     }
 
-    for i in layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        let field = ref types.fields[layout.firstField + i]
         if field.isUsing and types.kindOf(field.type) == .Struct
         {
             addIdentities(types, field.type, base + field.offset, result)

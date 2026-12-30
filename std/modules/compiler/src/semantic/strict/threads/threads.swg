@@ -1496,7 +1496,7 @@ func argumentOf(program: *const Program, info: *const FunctionInfo, param: u32)-
     var result = returnsInMemory(program, info.returnType) ? 1_u32 : 0
     for i in param
     {
-        result += TypeTable.isPair(program.types.storageKind(program.params[info.firstParam + i].type)) ? 2 : 1
+        result += program.types.argumentCount(program.params[info.firstParam + i].type)
     }
 
     return result
@@ -1519,10 +1519,9 @@ func writesArgument(program: *const Program, function, index: u32)->bool
         return true
     }
 
-    for i in info.paramCount
+    for ref param in program.paramsOf(info)
     {
-        let param = ref program.params[info.firstParam + i]
-        let next  = first + (TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1)
+        let next = first + program.types.argumentCount(param.type)
         if index < next
         {
             return index == first and canWrite(program, param.type)
@@ -1548,11 +1547,11 @@ private func isAddressArgument(program: *const Program, function, index: u32)->b
 {
     let info  = ref program.functions[function]
     var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
-    for i in info.paramCount
+    for ref param in program.paramsOf(info)
     {
-        let type = program.params[info.firstParam + i].type
+        let type = param.type
         let kind = program.types.kindOf(type)
-        let next = first + (TypeTable.isPair(program.types.storageKind(type)) ? 2_u32 : 1)
+        let next = first + program.types.argumentCount(type)
         if index < next
         {
             return index == first and kind != .Bool and kind != .Enum and not TypeTable.isNumeric(kind)
@@ -1627,9 +1626,8 @@ func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *con
     }
 
     let layout = ref program.types.structs[program.types.records[program.types.plainOf(type)].index]
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        let field = ref program.types.fields[layout.firstField + i]
         if field.name == name
         {
             return field

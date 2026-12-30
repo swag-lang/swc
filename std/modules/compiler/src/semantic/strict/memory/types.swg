@@ -518,9 +518,9 @@ impl MemoryTypes
 
         case .Struct, .Record:
             let layout = types.structOf(first)
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                if .hasInline(types.fields[i].type, item)
+                if .hasInline(field.type, item)
                 {
                     return true
                 }
@@ -642,9 +642,9 @@ impl MemoryTypes
 
         let layout = types.structOf(first)
         var result = record.flags & .Union and (layout.tag != Native.Invalid) == isTagged
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            result = result or .hasUnion(types.fields[i].type, isTagged)
+            result = result or .hasUnion(field.type, isTagged)
         }
 
         .unions.add(key, result)
@@ -1228,9 +1228,9 @@ impl MemoryTypes
         }
 
         let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            if types.kindOf(types.plainOf(types.fields[i].type)) == .Struct
+            if types.kindOf(types.plainOf(field.type)) == .Struct
             {
                 return true
             }
@@ -1259,10 +1259,10 @@ impl MemoryTypes
         else if (record.kind == .Struct or record.kind == .Record) and not (record.flags & .Union)
         {
             let layout = types.structOf(item)
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let kind = types.kindOf(types.plainOf(types.fields[i].type))
-                result = result or (kind == .Struct or kind == .Record or kind == .Array) and .hasLongArray(types.fields[i].type)
+                let kind = types.kindOf(types.plainOf(field.type))
+                result = result or (kind == .Struct or kind == .Record or kind == .Array) and .hasLongArray(field.type)
             }
         }
 
@@ -1491,9 +1491,9 @@ impl MemoryTypes
             {
             case .Struct, .Record:
                 let layout = types.structOf(item)
-                for i in layout.firstField until layout.firstField + layout.fieldCount
+                for ref field in types.fieldsOf(layout)
                 {
-                    waiting.add(types.fields[i].type)
+                    waiting.add(field.type)
                 }
 
             case .Array:
@@ -1562,9 +1562,9 @@ impl MemoryTypes
 
         let layout = types.structOf(item)
         var isFound: bool
-        for i in layout.firstField until layout.firstField + layout.fieldCount where not isFound
+        for ref field in types.fieldsOf(layout) where not isFound
         {
-            isFound = .hasClosure(types.fields[i].type)
+            isFound = .hasClosure(field.type)
         }
 
         .having.set(item, isFound ? 1_u64 : 0)

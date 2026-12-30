@@ -60,9 +60,9 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(info.receiver)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let type = types.plainOf(types.fields[i].type)
+            let type = types.plainOf(field.type)
             if types.kindOf(type) == .BlockPointer and types.plainOf(types.get(type).element) == types.plainOf(info.returnType)
             {
                 return true

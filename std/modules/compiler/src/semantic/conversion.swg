@@ -994,9 +994,8 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
         return false
     }
 
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        let field = ref program.types.fields[i]
         if not field.isUsing
         {
             continue

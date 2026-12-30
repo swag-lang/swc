@@ -480,9 +480,8 @@ impl MemoryChecker
     {
         let types  = ref .program!.types
         let layout = types.structOf(type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             if not meets(field.offset, types.sizeOf(field.type), first, size)
             {
                 continue
@@ -1005,9 +1004,8 @@ impl MemoryChecker
         let types  = ref .program!.types
         let layout = types.structOf(type)
         var result: bool
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             let width = types.sizeOf(field.type)
             .graph.steps += 1
             if not meets(field.offset, width, first, size)
@@ -1066,9 +1064,8 @@ impl MemoryChecker
     {
         let types  = ref .program!.types
         let layout = types.structOf(type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             .graph.steps += 1
             if not .types.hasUnion(field.type)
             {

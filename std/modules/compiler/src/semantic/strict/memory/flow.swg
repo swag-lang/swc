@@ -1227,9 +1227,9 @@ impl MemoryChecker
 
         let info = ref program.functions[callee]
         var next = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type   = types.plainOf(program.params[info.firstParam + i].type)
+            let type   = types.plainOf(param.type)
             let kind   = types.storageKind(type)
             let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
             if next < args.count and .isAddress(args[next])

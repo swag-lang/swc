@@ -235,9 +235,8 @@ private func isHiddenPart(program: *const Program, types: *MemoryTypes, info: *c
     }
 
     let layout = table.structOf(item)
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    for ref field in table.fieldsOf(layout)
     {
-        let field = ref table.fields[i]
         if not field.isPublic or not types.hasView(field.type)
         {
             continue

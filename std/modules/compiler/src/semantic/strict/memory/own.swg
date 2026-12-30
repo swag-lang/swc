@@ -317,10 +317,10 @@ impl MemoryChecker
 
         let isUnion = record.flags & .Union and types.structOf(item).tag != Native.Invalid
         let layout  = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let start = types.fields[i].offset
-            let end   = start + types.sizeOf(types.fields[i].type)
+            let start = field.offset
+            let end   = start + types.sizeOf(field.type)
             let isIn  = start <= offset and offset < end and start <= first and first + size <= end
             if not isIn
             {
@@ -329,11 +329,11 @@ impl MemoryChecker
 
             if not isUnion
             {
-                return .canStayTogether(types.fields[i].type, offset - start, first - start, size)
+                return .canStayTogether(field.type, offset - start, first - start, size)
             }
 
-            let use = .types.wordAt(types.fields[i].type, offset - start).use
-            if canShowItself(use) and .canStayTogether(types.fields[i].type, offset - start, first - start, size)
+            let use = .types.wordAt(field.type, offset - start).use
+            if canShowItself(use) and .canStayTogether(field.type, offset - start, first - start, size)
             {
                 return true
             }
@@ -448,7 +448,7 @@ impl MemoryChecker
                 return true
             }
 
-            next += TypeTable.isPair(.program.types.storageKind(param.type)) ? 2_u64 : 1
+            next += .program.types.argumentCount(param.type)
         }
 
         for value in args where .isAddress(value) and not .isError(value)

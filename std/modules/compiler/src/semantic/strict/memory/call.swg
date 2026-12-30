@@ -446,9 +446,9 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         var at    = 0_u64
-        for i in info.paramCount
+        for ref param in .program.paramsOf(info)
         {
-            let type   = types.plainOf(.program.params[info.firstParam + i].type)
+            let type   = types.plainOf(param.type)
             let kind   = types.storageKind(type)
             let isHeld = TypeTable.isAggregate(kind)
             let target = isHeld ? type : .types.targetOf(type)
@@ -753,9 +753,8 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             if offset >= field.offset and
                offset - field.offset < types.sizeOf(field.type) and
                .isInside(field.type, goal, offset - field.offset)

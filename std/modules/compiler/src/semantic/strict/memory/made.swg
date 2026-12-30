@@ -596,7 +596,7 @@ impl MemoryChecker
         for i in info.paramCount
         {
             let type = types.plainOf(.program.params[info.firstParam + i].type)
-            let next = at + (TypeTable.isPair(types.storageKind(type)) ? 2_u64 : 1)
+            let next = at + types.argumentCount(type)
             if cast(u32, i) == index
             {
                 return at < args.count ? args[at] : NoValue

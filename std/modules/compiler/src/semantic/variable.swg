@@ -498,9 +498,9 @@ private func holdsArray(program: *const Program, type: TypeId)->bool
     }
 
     let layout = program.types.structOf(type)
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        if holdsArray(program, program.types.fields[layout.firstField + i].type)
+        if holdsArray(program, field.type)
         {
             return true
         }

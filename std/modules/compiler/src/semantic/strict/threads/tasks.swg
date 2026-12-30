@@ -1377,9 +1377,9 @@ private func isGroupType(program: *const Program, type: TypeId)->bool
 // Returns the name of the parameter that receives the body of a task.
 private func nameOfBody(program: *const Program, info: *const FunctionInfo)->NameId
 {
-    for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
+    for ref param in program.paramsOf(info) where isClosureParam(program, param.type)
     {
-        return program.params[info.firstParam + i].name
+        return param.name
     }
 
     return 0
@@ -1553,9 +1553,9 @@ func writesBelow(program: *const Program, type: TypeId, skip: u32, depth = 0_u32
 
     case .Struct, .Record:
         let layout = ref program.types.structs[program.types.structIndex(program.types.plainOf(type))]
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            if writesBelow(program, program.types.fields[layout.firstField + i].type, 0, depth + 1)
+            if writesBelow(program, field.type, 0, depth + 1)
             {
                 return true
             }
@@ -1589,9 +1589,9 @@ func canWrite(program: *const Program, type: TypeId, depth = 0_u32)->bool
 
     case .Struct, .Record:
         let layout = ref program.types.structs[program.types.structIndex(program.types.plainOf(type))]
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            if depth >= MaxDepth or canWrite(program, program.types.fields[layout.firstField + i].type, depth + 1)
+            if depth >= MaxDepth or canWrite(program, field.type, depth + 1)
             {
                 return true
             }
@@ -1624,7 +1624,7 @@ func paramAt(program: *const Program, info: *const FunctionInfo, index: u32)->u3
     var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
     for i in info.paramCount
     {
-        let next = first + (TypeTable.isPair(program.types.storageKind(program.params[info.firstParam + i].type)) ? 2_u32 : 1)
+        let next = first + program.types.argumentCount(program.params[info.firstParam + i].type)
         if index >= first and index < next
         {
             return i

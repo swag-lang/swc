@@ -437,12 +437,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let called  = ref program.functions[event.callee]
-        var at      = returnsInMemory(program, called.returnType) ? 1_u64 : 0
-        for i in event.param
-        {
-            at += TypeTable.isPair(program.types.storageKind(program.types.plainOf(program.params[called.firstParam + i].type))) ? 2_u64 : 1
-        }
-
+        let at      = argumentOf(program, called, event.param)
         if at >= args.count
         {
             return false
@@ -1223,11 +1218,11 @@ impl MemoryChecker
 
             case .Struct, .Record:
                 let layout = types.structOf(item)
-                for i in layout.firstField until layout.firstField + layout.fieldCount where types.fields[i].offset <= rest and
-                                                                                             rest < types.fields[i].offset + types.sizeOf(types.fields[i].type)
+                for ref field in types.fieldsOf(layout) where field.offset <= rest and
+                                                              rest < field.offset + types.sizeOf(field.type)
                 {
-                    type = types.fields[i].type
-                    rest -= types.fields[i].offset
+                    type = field.type
+                    rest -= field.offset
                     break
                 }
 
@@ -1264,7 +1259,7 @@ impl MemoryChecker
                 .runFrom(at, .regionOf[args[place]], .shiftOf[args[place]], size, info ? i : NoValue)
             }
 
-            place += info and TypeTable.isPair(.program!.types.storageKind(.program.params[info.firstParam + i].type)) ? 2_u64 : 1
+            place += info ? .program!.types.argumentCount(.program.params[info.firstParam + i].type) : 1
         }
     }
 

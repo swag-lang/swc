@@ -174,6 +174,7 @@ internal struct Optimizer
     jammer:    LoopJammer
     sweeps:    SweepMover
     dot:       RowDot
+    readHint:  ReadHint
     search:    RowSearch
     scanFold:  ScanFold
     split:     PolynomialSplit
@@ -1025,6 +1026,12 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .readHint.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
             .renumber(module, function)
         }
 

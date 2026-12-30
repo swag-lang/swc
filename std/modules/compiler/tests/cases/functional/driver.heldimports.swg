@@ -329,7 +329,7 @@ func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #cal
     let plain = work.run(Command)
     work.options.cacheDirectory = cache
     Swag.require(actual == plain, Format.toString("%\n%", actual, plain), loc)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), id), actual.toString(), loc)
+    requirePart(actual, id, loc)
 }
 
 // What is known of the views and of the releases of the imports is kept with them, and the program that uses it can bring its

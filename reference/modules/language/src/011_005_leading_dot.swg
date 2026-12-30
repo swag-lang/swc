@@ -4,8 +4,8 @@
 /**
 # The Leading Dot
 
-A leading dot always names a member of an implicit subject. The subject is never
-guessed from the name: it is decided by the position, on one of two planes.
+A leading dot names a member of an implicit subject. The position can supply
+a type or select a value in scope.
 
 - The **type plane**. Where the position already requires a type — a call
   argument, an assignment to a typed place, a 'case' of a 'switch', an operand
@@ -13,19 +13,14 @@ guessed from the name: it is decided by the position, on one of two planes.
 - The **subject plane**. The subject is a value in scope: the innermost 'with'
   target, and 'me' when no 'with' is open.
 
-The planes are ordered by how much the position really settles:
+An expected enum supplies the member in 'case .Red' or 'paint(.Blue)' when
+the position has no equally typed field with that name. If the nearest
+subject has an accessible direct field of that enum type, qualify either
+reading, as in 'Channel.Red' or 'me.Red'.
 
-> An enum required by the position wins over every subject. Any other required
-> type is a fallback, taken only when no subject has the name.
-
-An enum member has no other reading in a typed slot, which is what makes
-'case .Red' and 'paint(.Blue)' unambiguous. A non-enum required type is a much
-weaker signal — an operand type travels to the other side of a comparison, so
-'if size >= .count' would start reading '.count' on the left operand's type
-rather than on the subject the method is written against.
-
-The rules below are pinned by the tests on this page, so a change to how a dot
-resolves shows up as a test failure rather than as a surprise in a caller.
+An ordinary field access uses the nearest subject. When two active subjects
+have accessible direct fields with the same name and type, write the
+subject explicitly.
 */
 
 enum Channel
@@ -111,7 +106,7 @@ impl Palette
 {
     mtd intensity(c: Channel)->s32
     {
-        // The label requires a 'Channel', so '.Red' is 'Channel.Red', not 'me.Red'.
+        // The label requires a 'Channel'. The field 'me.Red' is an 's32'.
         switch c
         {
         case .Red: return .Red
@@ -121,17 +116,36 @@ impl Palette
 }
 
 /**
-# The Enum Wins
+# Contextual Enum Members
 
-When the position requires an enum, the enum answers even inside a method whose
-receiver has a member of the same name. The body of the 'case' is an ordinary
-position again, so the same dot there reads the receiver.
+When the position requires an enum, a receiver field of a different type
+leaves the enum member unambiguous. The body of this 'case' expects an
+'s32', so the dot there reads the receiver.
 */
 #test
 {
     var palette: Palette
     Swag.require(palette.intensity(.Red) == 255)
     Swag.require(palette.intensity(.Blue) == 0)
+}
+
+struct Swatch
+{
+    Red: Channel = .Blue
+}
+
+impl Swatch
+{
+    mtd choices()->s32
+    {
+        return channelScore(Channel.Red) * 10 + channelScore(me.Red)
+    }
+}
+
+#test
+{
+    var swatch: Swatch
+    Swag.require(swatch.choices() == 13)
 }
 
 struct Reading
@@ -177,8 +191,10 @@ block silently captures a name the reader expected to come from the enclosing
 method. When the innermost subject has no such member, the access is reported
 and the source names the subject it meant.
 
-When two live subjects both carry the name, the innermost one answers. That is
-the whole rule: nesting decides, and nothing else is consulted.
+If both the nearest subject and an enclosing subject provide an accessible
+direct field of the same type, qualify the access. The receiver can be
+named with 'me'. An expression in a 'with' header can be bound to a local
+name so its fields can be qualified.
 */
 #test
 {
@@ -188,6 +204,39 @@ the whole rule: nesting decides, and nothing else is consulted.
 
     Swag.require(reading.tag == 1)
     Swag.require(recorder.total == 2)
+}
+
+struct Counters
+{
+    value: s32
+}
+
+impl Counters
+{
+    mtd readPair(other: *Counters)->s32
+    {
+        with other
+        {
+            return other.value * 10 + me.value
+        }
+    }
+}
+
+#test
+{
+    var self = Counters{1}
+    var other = Counters{2}
+    Swag.require(self.readPair(ref other) == 21)
+
+    with other
+    {
+        with other
+        {
+            // Both names already stand for the same place.
+            .value = 4
+        }
+    }
+    Swag.require(other.value == 4)
 }
 
 /**

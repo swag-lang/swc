@@ -21,6 +21,15 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
     return b.index
 }
 
+// Optimizes what the function `entry` needs of a module whose data does not change.
+private func optimizeFrom(module: *IrModule, entry: u32)
+{
+    discard removeUnusedFunctions(module, [entry])
+    markConstants(module)
+    optimizeModule(module)
+    Swag.require(verifyModule(module).isValid())
+}
+
 #test
 {
     // What all the callers give is a constant of the function, and of the ones it calls.
@@ -155,10 +164,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         walk.ret(item)
         var main = IrWriter.start(ref module, "main", .I64, [.I64])
         main.ret(main.call(.Call, .I64, walk.index, [main.op(.GlobalAddress, .I64), 0]))
-        discard removeUnusedFunctions(ref module, [main.index])
-        markConstants(ref module)
-        optimizeModule(ref module)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeFrom(ref module, main.index)
         Swag.require(countOf(ref module, reader.index, .CallIndirect) == (kind == .Same ? 0 : 1))
         if kind != .Partial
         {
@@ -191,10 +197,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
     let left  = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64), 0])
     let right = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64, imm: 16), 0])
     main.ret(main.op(.Sub, .I64, right, left))
-    discard removeUnusedFunctions(ref module, [main.index])
-    markConstants(ref module)
-    optimizeModule(ref module)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeFrom(ref module, main.index)
     Swag.require(countOf(ref module, apply.index, .CallIndirect) == 1)
     Swag.require(countOf(ref module, main.index, .CallIndirect) == 0)
     Swag.require(runOnce(ref module, main.index, [7]).value == 7)
@@ -226,10 +229,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         apply.function().isInlined = true
         var main = IrWriter.start(ref module, "main", .I64, [.I64])
         main.ret(main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64), 0]))
-        discard removeUnusedFunctions(ref module, [main.index])
-        markConstants(ref module)
-        optimizeModule(ref module)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeFrom(ref module, main.index)
         Swag.require(countOf(ref module, main.index, .CallIndirect) == (kind == .Fixed ? 0 : 1))
         Swag.require(countOf(ref module, main.index, .Call) == 0)
         if kind != .Partial

@@ -830,7 +830,7 @@ const __MAX_ARGUMENTS = 512
 var __argv: [__MAX_ARGUMENTS] string = ""
 var __argc = 0_u32
 
-// Splits a raw command line at spaces, keeping a double-quoted run as one argument.
+// Gives the bounded legacy parser the command line supplied by the host.
 func __convertArgcArgv(args: maybe [*] const u8)
 {
     if args == null
@@ -838,45 +838,8 @@ func __convertArgcArgv(args: maybe [*] const u8)
         return
     }
 
-    var cmdLine = args
-    __argc = 0
-    while deref cmdLine
-    {
-        while deref cmdLine == ' '
-        {
-            cmdLine += 1
-        }
-
-        if deref cmdLine == 0
-        {
-            break
-        }
-
-        let quoted = deref cmdLine == '"'
-        if quoted
-        {
-            cmdLine += 1
-        }
-
-        let start      = cmdLine
-        let terminator = quoted ? '"' : ' '
-        while deref cmdLine and deref cmdLine != terminator
-        {
-            cmdLine += 1
-        }
-
-        __argv[__argc] = cast(string, Swag.makeSlice(start, cast(u64, (cmdLine - start))))
-        __argc         += 1
-        if __argc == __MAX_ARGUMENTS
-        {
-            return
-        }
-
-        if quoted and deref cmdLine
-        {
-            cmdLine += 1
-        }
-    }
+    let line = cast(string, Swag.makeSlice(args, cast(const cstring, args).count))
+    __argc   = cast(u32, __splitLegacyCommandLine(line, __argv).count)
 }
 
 func args()->[..] const string

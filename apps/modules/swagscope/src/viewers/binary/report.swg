@@ -122,7 +122,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Group
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = value
             .detail = detail
@@ -152,7 +152,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Field
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = value
             .detail = detail
@@ -170,7 +170,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Field
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = hexText(value, Math.clamp(length, 1_u64, 8) * 2)
             .detail = detail
@@ -188,7 +188,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Field
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = Format.toString("%", value)
             .detail = detail
@@ -206,7 +206,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Field
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = hexAndDecimalText(value, Math.clamp(length, 1_u64, 8) * 2)
             .detail = detail
@@ -224,7 +224,7 @@ impl Report
         with var row: Row
         {
             .kind   = .Field
-            .level  = me.level
+            row.level  = me.level
             .label  = label
             .value  = value
             .detail = detail
@@ -240,7 +240,7 @@ impl Report
         with var row: Row
         {
             .kind  = .Note
-            .level = me.level
+            row.level = me.level
             .label = text
         }
 

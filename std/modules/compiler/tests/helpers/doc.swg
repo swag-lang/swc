@@ -68,24 +68,6 @@ impl DocSample
     }
 }
 
-// Requires `text` to hold `part`.
-func requirePart(text, part: string, loc = #callerlocation)
-{
-    if not Utf8.contains(text, part)
-    {
-        Swag.require(false, Format.toString("missing:\n%\nin:\n%", part, text), loc)
-    }
-}
-
-// Requires `text` not to hold `part`.
-func requireNoPart(text, part: string, loc = #callerlocation)
-{
-    if Utf8.contains(text, part)
-    {
-        Swag.require(false, Format.toString("unexpected:\n%\nin:\n%", part, text), loc)
-    }
-}
-
 // Requires `text` to hold each part after the one before it.
 func requireOrder(text: string, parts: [..] const string, loc = #callerlocation)
 {

@@ -162,7 +162,7 @@
             struct Ow { f: F
              Name: F }
             impl Ow { mtd g() { .Name = .X
-             Swag.print(.f.has(.Name)) } }
+             Swag.print(.f.has(F.Name)) } }
             #main { var o: Ow
              o.g() }
             """

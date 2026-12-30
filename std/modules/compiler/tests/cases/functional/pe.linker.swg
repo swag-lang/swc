@@ -201,7 +201,7 @@ const Consumer = """
             work.require(Format.toString("build -f % --os windows -bc % -od out -s", source, configuration), "exit 0\n")
             let bytes   = readFile(ref work, Format.toString("out/use%.exe", i))
             let imports = PeReader.openImage(bytes.toSlice()).imports()
-            Swag.require(Utf8.contains(cast([..] const u8, imports), "ucrtbase.dll:abs "), imports.toString())
+            requirePart(imports, "ucrtbase.dll:abs ")
             if #os == Swag.TargetOs.Windows
             {
                 work.require(Format.toString("run -f % -bc % -od out -s", source, configuration), "834\nexit 0\n")
@@ -354,7 +354,7 @@ func buildCall(name: string, flags: u32, kind: u16, symbol: string)->Array!{u8}
         let more = it.more.count ? Format.toString("#foreignlib(\"%\")\n", it.more) : String{}
         work.add("use.swg", Format.toString("%#[Swag.Foreign(\"x\", link: \"%\", callconv: .C)]\nfunc run()\n#main { run() }\n", more, it.link))
         let actual = work.run("build -f use.swg --os windows -od out")
-        Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
+        requirePart(actual, it.message)
     }
 }
 

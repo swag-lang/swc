@@ -62,24 +62,24 @@ func validateRuntimeInterface(itf: IAction, expectedType: *const Swag.TypeInfoSt
 
     let constPtr: *const UndoAction = ref local
     let constAction = Swag.makeInterface(constPtr, UndoAction, IAction)
-    let rawConst    = cast(*const UndoAction, constAction.buffer)
+    let rawConst    = cast(maybe *const UndoAction, constAction.buffer)
     #assert(#typeof(constAction) == const IAction)
     Swag.require(rawConst == constPtr)
 
     let constFromDeref: const IAction = deref constPtr
-    let rawFromDeref = cast(*const UndoAction, constFromDeref.buffer)
+    let rawFromDeref = cast(maybe *const UndoAction, constFromDeref.buffer)
     #assert(#typeof(constFromDeref) == const IAction)
     Swag.require(rawFromDeref != null)
 
     let constRef: *const UndoAction = ref local
     let constFromRef = Swag.makeInterface(constRef, UndoAction, IAction)
-    let rawFromRef   = cast(*const UndoAction, constFromRef.buffer)
+    let rawFromRef   = cast(maybe *const UndoAction, constFromRef.buffer)
     #assert(#typeof(constFromRef) == const IAction)
     Swag.require(rawFromRef == constPtr)
 
     let boxedConstAction   = Swag.makeAny(ref constAction, const IAction)
     let unboxedConstAction = assume cast(const IAction, boxedConstAction)
-    let rawUnboxedConst    = cast(*const UndoAction, unboxedConstAction.buffer)
+    let rawUnboxedConst    = cast(maybe *const UndoAction, unboxedConstAction.buffer)
     #assert(#typeof(unboxedConstAction) == const IAction)
     Swag.require(rawUnboxedConst == constPtr)
 

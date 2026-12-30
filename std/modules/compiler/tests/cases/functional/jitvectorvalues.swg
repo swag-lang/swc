@@ -510,7 +510,7 @@ func buildWidening(type: IrType, hasZeros, isRead: bool)->IrModule
             Swag.require(checkVectors(ref module, ref result, 0, 0x8123_4567_89AB_CDEF))
 
             let program  = expect JitProgram.compile(ref result)
-            let code     = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+            let code     = machineCodeOf(ref program)
             var isWhole  = false
             var isJoined = false
             for at in code.count - 6

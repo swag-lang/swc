@@ -50,7 +50,7 @@ using Core
 
         """)
     let actual = work.run("run -f e.swg -od out --engine jit")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "6 7 9 6 5 6 9 5 6\n"), actual.toString())
+    requirePart(actual, "6 7 9 6 5 6 9 5 6\n")
 }
 
 private func checkEnum(count: u32, attribute, last: string)->String
@@ -74,10 +74,10 @@ private func checkEnum(count: u32, attribute, last: string)->String
     for count in [5_u32, 31, 32, 33, 300]
     {
         let twice = checkEnum(count, "", "v3")
-        Swag.require(Utf8.contains(cast([..] const u8, twice), "error[sema_err_already_defined]"), twice.toString())
+        requirePart(twice, "error[sema_err_already_defined]")
         let same = checkEnum(count, "#[Swag.NoDuplicate]\n", "last = 3")
-        Swag.require(Utf8.contains(cast([..] const u8, same), "an enum value equal to another one with 'Swag.NoDuplicate'"), same.toString())
+        requirePart(same, "an enum value equal to another one with 'Swag.NoDuplicate'")
         let right = checkEnum(count, "#[Swag.NoDuplicate]\n", "last")
-        Swag.require(Utf8.contains(cast([..] const u8, right), "exit 0\n"), right.toString())
+        requirePart(right, "exit 0\n")
     }
 }

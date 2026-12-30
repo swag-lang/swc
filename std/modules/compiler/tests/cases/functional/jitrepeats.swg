@@ -150,7 +150,7 @@ func comparisonsIn(shape: RepeatShape, type: IrType)->u32
 
     requireValid(ref module)
     let program = expect JitProgram.compile(ref module)
-    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    let code    = machineCodeOf(ref program)
     var count   = 0_u32
     for i in code.count - 2
     {

@@ -35,5 +35,5 @@ using Core
              }
              """)
     let actual = work.run("run -f effects/source.swg")
-    Swag.require(Utf8.contains(actual, "exit 0"), actual.toString())
+    requirePart(actual, "exit 0")
 }

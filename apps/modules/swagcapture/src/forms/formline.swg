@@ -71,8 +71,8 @@ impl FormLine
             .capEndScaleY    = 2
             .dashBegCapStyle = me.dashCap
             .dashEndCapStyle = me.dashCap
-            .outlineSize     = outline
-            .outlineColor    = me.outlineColor
+            result.outlineSize     = outline
+            result.outlineColor    = me.outlineColor
         }
 
         return result

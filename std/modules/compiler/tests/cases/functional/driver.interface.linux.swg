@@ -112,11 +112,11 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         {
             let place = exportProvider(ref work, kind, configuration)
             let api   = work.text(Path.combine(place, "src/provider.swg"))
-            Swag.require(Utf8.contains(cast([..] const u8, api), "func bump(by = 1_s32)->s32 where ends Place where never allocates\n"), api.toString())
+            requirePart(api, "func bump(by = 1_s32)->s32 where ends Place where never allocates\n")
             let options = Format.toString("--module consumer -bc % -od out --import-api-dir api -s", configuration)
             work.require(Format.toString("run %", options), Expected)
             let tested = work.run(Format.toString("test %", options))
-            Swag.require(Utf8.contains(cast([..] const u8, tested), "executed=1 failed=0\n"), tested.toString())
+            requirePart(tested, "executed=1 failed=0\n")
 
             // The library comes with the program.
             let library = Path.combine(work.directory, "out/provider.so")
@@ -152,8 +152,8 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     work.add("consumer/src/a.swg", Strict)
     discard exportProvider(ref work, "static-library", "release")
     let result = work.run("sema --module consumer -bc release --import-api-dir api")
-    Swag.require(Utf8.contains(cast([..] const u8, result), "a.swg:6:5-11: error[strict_err_ended_view]"), result.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, result), "[strict_err_missing_clause]"), result.toString())
+    requirePart(result, "a.swg:6:5-11: error[strict_err_ended_view]")
+    requirePart(result, "[strict_err_missing_clause]")
 }
 
 // The imports of the module make the compiler add sources of its own, which do not move those of the interface.
@@ -305,7 +305,7 @@ private func makeDeclarations()->DriverWorkspace
     work.require(Format.toString("run -f consumer/src/consumer.swg -bc release -od out --import-api-file %/src/provider.swg -s", place), Expected)
     work.add("folder.swg", "const A = #run Provider.bump()\n#main {}\n")
     let folded = work.run(Format.toString("build -f folder.swg -bc release -od out --import-api-file %/src/provider.swg", place))
-    Swag.require(Utf8.contains(cast([..] const u8, folded), "only the library 'provider' holds the code of 'Provider.bump'"), folded.toString())
+    requirePart(folded, "only the library 'provider' holds the code of 'Provider.bump'")
 }
 
 // What names no interface is refused.
@@ -320,7 +320,7 @@ private func makeDeclarations()->DriverWorkspace
     for ref it in Cases
     {
         let actual = work.run(Format.toString("build %", it.options))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
+        requirePart(actual, it.message)
     }
 }
 

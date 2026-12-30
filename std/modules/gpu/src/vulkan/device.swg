@@ -1859,7 +1859,7 @@ internal impl VulkanDevice
         let blendable = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
                         .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
                         .VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
-        with ref .caps
+        with let caps = ref .caps
         {
             .name                  = me.name
             .identity              = me.identity
@@ -1869,16 +1869,16 @@ internal impl VulkanDevice
             .float32DenormPreserve = floatControls.shaderDenormPreserveFloat32 != 0
             .float32SignedZeroInfNanPreserve = floatControls.shaderSignedZeroInfNanPreserveFloat32 != 0
             .storageBuffers        = true
-            .primitiveIds          = me.primitiveIds
+            caps.primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
-            .indirectCount         = me.indirectCount
+            caps.indirectCount         = me.indirectCount
             .maxIndirectDrawCount  = me.limits.maxDrawIndirectCount
             .timestamps            = me.queues[0].timestampMask != 0
             .calibratedTimestamps  = .timestamps and
                                      me.timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR and
                                      me.queues[me.kindQueue[1]].timestampMask == me.queues[0].timestampMask
-            .deviceAddress                     = me.deviceAddress
+            caps.deviceAddress                     = me.deviceAddress
             .asyncCompute                      = me.kindQueue[1] != 0
             .transferQueue                     = me.kindQueue[2] != 0
             .maxPushConstantBytes              = MaxPushConstantBytes
@@ -1895,13 +1895,13 @@ internal impl VulkanDevice
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
             .rgba32FloatBlend                  = fullColor.optimalTilingFeatures & blendable == blendable
             .storageTextures                   = me.storageImages
-            .rayQuery                          = me.rayQuery
+            caps.rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.tableSizes[cast(u32, DescriptorKind.StorageTexture)]
             .maxBindlessAccelerationStructures = me.tableSizes[cast(u32, DescriptorKind.AccelerationStructure)]
             .bcTextures                        = me.blockFormats[0]
             .astcTextures                      = me.blockFormats[1]
             .etc2Textures                      = me.blockFormats[2]
-            .meshShaders                       = me.meshShaders
+            caps.meshShaders                       = me.meshShaders
             .maxMeshOutputVertices             = me.meshLimits.maxMeshOutputVertices
             .maxMeshOutputPrimitives           = me.meshLimits.maxMeshOutputPrimitives
             .maxMeshWorkGroupInvocations       = me.meshLimits.maxMeshWorkGroupInvocations

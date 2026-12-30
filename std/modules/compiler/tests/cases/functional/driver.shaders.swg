@@ -29,7 +29,8 @@ private const Source =
     for options in ["-e jit -O 0", "-e jit -O 2", "-e interpreter -O 0", "-e interpreter -O 2"]
     {
         let actual = work.run(Format.toString("run -f s.swg %", options))
-        Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+        requirePart(actual, "fillAll 8 1 2 8\n")
+        requirePart(actual, "exit 0")
     }
 }
 
@@ -39,7 +40,7 @@ private const Source =
     var work: DriverWorkspace
     work.add("s.swg", Source)
     let actual = work.run("sema -f s.swg --shaders-dir out/shaders --shader-stats")
-    Swag.require(Utf8.contains(actual, "fillAll, 45 instructions, 0 word views, 0 split vectors, 0 exit flags\n"), actual.toString())
+    requirePart(actual, "fillAll, 45 instructions, 0 word views, 0 split vectors, 0 exit flags\n")
     Swag.require(work.has("out/shaders/S.fillAll.spv"))
 }
 
@@ -51,19 +52,22 @@ private const Source =
     work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader.Compute(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Shader.buffer!{Cell}(0, 2, push.cells)[Size].value = 1 }\n").toString())
     discard work.run("sema -f s.swg --shaders-dir all")
     let actual = work.run("sema -f s.swg --shaders-dir some --shader S.fillAll --shader fold:3")
-    Swag.require(Utf8.contains(actual, "[swag.shader] stage=0 workgroup=8,1,2 constants=8 specialization=0 structures="), actual.toString())
-    Swag.require(Utf8.contains(actual, " name=S.fold!{3}\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+    requirePart(actual, "[swag.shader] stage=0 workgroup=8,1,2 constants=8 specialization=0 structures=")
+    requirePart(actual, " name=S.fold!{3}\n")
+    requirePart(actual, "exit 0")
     let words = [expect File.readAllBytes(Path.combine(work.directory, "all/S.fillAll.spv")), expect File.readAllBytes(Path.combine(work.directory, "some/S.fillAll.spv"))]
     Swag.require(words[0].count > 80 and Slice.equals(words[0].toSlice(), words[1].toSlice()))
 
     // The program around them is not checked, and a wrong name or list of arguments is refused.
     work.add("w.swg", "#main { let x: u32 = \"no\" }\nstruct P { a: u32 }\n#[Swag.Shader.Compute]\nfunc one(_: P) {}\n")
     let whole = work.run("sema -f w.swg --shader one")
-    Swag.require(Utf8.contains(whole, "constants=4") and Utf8.contains(whole, "exit 0"), whole.toString())
+    requirePart(whole, "constants=4")
+    requirePart(whole, "exit 0")
     let wrong = work.run("sema -f w.swg --shader two")
-    Swag.require(Utf8.contains(wrong, "the program has no function 'two' with a shader stage attribute") and not Utf8.contains(wrong, "exit 0"), wrong.toString())
+    requirePart(wrong, "the program has no function 'two' with a shader stage attribute")
+    requireNoPart(wrong, "exit 0")
     let given = work.run("sema -f w.swg --shader one:x")
-    Swag.require(Utf8.contains(given, "argument '--shader' needs an integer for each generic argument, found 'x'"), given.toString())
+    requirePart(given, "argument '--shader' needs an integer for each generic argument, found 'x'")
 }
 
 // The program knows the arguments of a shader, and the layout of the structures that it fills for it: another type or another name
@@ -94,7 +98,7 @@ private const Source =
                 }
                 """)
         let actual = work.run("run -d .")
-        Swag.require(Utf8.contains(actual, "exit 0"), actual.toString())
+        requirePart(actual, "exit 0")
         found.add(actual)
     }
 
@@ -113,7 +117,8 @@ private const Source =
     work.add("s.swg", Source)
     work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\") }\n")
     let actual = work.run("run -d . -e jit")
-    Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+    requirePart(actual, "fillAll 8 1 2 8\n")
+    requirePart(actual, "exit 0")
 }
 
 // What a device refuses is reported where the source asks for it.
@@ -126,7 +131,7 @@ private const Source =
 
     work.add("c.swg", "func other() {}\n#main { discard Swag.shaderOf(other) }\n")
     let actual = work.run("sema -f c.swg")
-    Swag.require(Utf8.contains(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has a shader stage attribute\n"), actual.toString())
+    requirePart(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has a shader stage attribute\n")
 }
 
 // A generic function makes a shader for each list of constants that the program names, wherever it does.
@@ -166,7 +171,7 @@ private const Source =
 
     work.add("t.swg", "struct P { a: u32 }\n#[Swag.Shader.Compute] func f!{T}(p: P) {}\n#main { discard Swag.shaderOf(f!{u32}) }\n")
     let wrong = work.run("sema -f t.swg")
-    Swag.require(Utf8.contains(wrong, "a shader cannot have a generic argument that is not a number, a boolean or a value of an enumeration"), wrong.toString())
+    requirePart(wrong, "a shader cannot have a generic argument that is not a number, a boolean or a value of an enumeration")
 }
 
 // A variant holds nothing of what its key leaves out.
@@ -199,7 +204,7 @@ private const Source =
             }
             """)
     let actual = work.run("run -f k.swg")
-    Swag.require(Utf8.contains(actual, "true true"), actual.toString())
+    requirePart(actual, "true true")
 }
 
 // The host judges what a file says outside of its functions, once: its shaders do not judge it for their own machine.
@@ -255,7 +260,7 @@ private const Source =
         text.replace("WRITE", write)
         work.add("s.swg", text)
         let actual = work.run("sema -f s.swg --shader-stats")
-        Swag.require(Utf8.contains(actual, expected[i]), actual.toString())
+        requirePart(actual, expected[i])
     }
 
     // A function that a program calls still leaves what its parameter shows to its caller.
@@ -279,25 +284,28 @@ private const Source =
              }
              """)
     let short = work.run("sema -f short.swg --shader kernel")
-    Swag.require(Utf8.contains(short, "stage=0 workgroup=3,1,2") and Utf8.contains(short, "exit 0"), short.toString())
+    requirePart(short, "stage=0 workgroup=3,1,2")
+    requirePart(short, "exit 0")
 
     work.add("scoped.swg", "using Swag\n#[Shader.Compute(4)] func kernel() {}\n")
     let scoped = work.run("sema -f scoped.swg --shader kernel")
-    Swag.require(Utf8.contains(scoped, "stage=0 workgroup=4,1,1") and Utf8.contains(scoped, "exit 0"), scoped.toString())
+    requirePart(scoped, "stage=0 workgroup=4,1,1")
+    requirePart(scoped, "exit 0")
 
     work.add("own.swg", "namespace Other { attr Compute() }\n#[Other.Compute] func square(x: u32)->u32 => x*x\n#main { Swag.require(square(3) == 9) }\n")
     let own = work.run("run -f own.swg")
-    Swag.require(Utf8.contains(own, "exit 0"), own.toString())
+    requirePart(own, "exit 0")
 
     work.add("ambiguous.swg", "using Swag.Shader, Other\nnamespace Other { attr Compute() }\n#[Compute] func f() {}\n")
     let ambiguous = work.run("sema -f ambiguous.swg")
-    Swag.require(Utf8.contains(ambiguous, "ambiguous attribute name 'Compute'"), ambiguous.toString())
+    requirePart(ambiguous, "ambiguous attribute name 'Compute'")
 
     work.add("old.swg", "#[Swag.Shader(.Vertex)] func f() {}\n")
     let old = work.run("sema -f old.swg")
-    Swag.require(Utf8.contains(old, "sema_err_shader_attribute_moved") and Utf8.contains(old, "Swag.Shader.Vertex"), old.toString())
+    requirePart(old, "sema_err_shader_attribute_moved")
+    requirePart(old, "Swag.Shader.Vertex")
 
     work.add("twice.swg", "#[Swag.Shader.Vertex, Swag.Shader.Compute] func f() {}\n")
     let twice = work.run("sema -f twice.swg")
-    Swag.require(Utf8.contains(twice, "a shader cannot have two stages"), twice.toString())
+    requirePart(twice, "a shader cannot have two stages")
 }

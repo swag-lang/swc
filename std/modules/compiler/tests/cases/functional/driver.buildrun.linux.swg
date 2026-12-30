@@ -13,7 +13,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
         var work: DriverWorkspace
         work.add("a.swg", source)
         let built = work.run(Format.toString("build -f a.swg -od out -bc %", config))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString(), loc)
+        requirePart(built, "exit 0\n", loc)
         let process = expect Env.runProcess(Path.combine(work.directory, "out/a"))
         Swag.require(process.exitCode() == 0 and process.standardOutput() == expected, process.standardOutput(), loc)
     }
@@ -116,7 +116,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     for engine in ["jit", "native"]
     {
         let actual = work.run(Format.toString("run -w w -m app -od out -e %", engine))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "sum 61 30 31\n"), actual.toString())
+        requirePart(actual, "sum 61 30 31\n")
     }
 }
 
@@ -186,13 +186,13 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
         for config in ["devmode", "release"]
         {
             let actual = work.run(Format.toString("run -w w -m app -od out -e % -bc %", engine, config))
-            Swag.require(Utf8.contains(cast([..] const u8, actual), "started 21 21 122 21 121 23\n"), actual.toString())
+            requirePart(actual, "started 21 21 122 21 121 23\n")
         }
     }
 
     // The same for another system, whose compiler only interprets.
     let other = work.run("build -w w -m app -od windows --os windows")
-    Swag.require(Utf8.contains(cast([..] const u8, other), "exit 0\n"), other.toString())
+    requirePart(other, "exit 0\n")
 }
 
 // A module that needs a library to start has no value on a system without it: what uses one is an error, and the rest
@@ -218,10 +218,11 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
         """)
     work.add("w/modules/app/src/a.swg", "#assert(#run Lib.made() == 21)\n#assert(#run Lib.quiet() == 7)\n#main {}\n")
     let good = work.run("build -w w -m app -od out --os windows")
-    Swag.require(Utf8.contains(cast([..] const u8, good), "exit 0\n"), good.toString())
+    requirePart(good, "exit 0\n")
     work.add("w/modules/app/src/a.swg", "const Asked = #run Lib.asked()\nconst Made = #run Lib.made()\n#main { Swag.print(Asked, Made) }\n")
     let bad = work.run("build -w w -m app -od out --os windows")
-    Swag.require(Utf8.contains(cast([..] const u8, bad), "1 error") and Utf8.contains(cast([..] const u8, bad), "g_Asked"), bad.toString())
+    requirePart(bad, "1 error")
+    requirePart(bad, "g_Asked")
 }
 
 // A library gives the public functions of the branches that the program takes.
@@ -247,7 +248,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
 
         """)
     let actual = work.run("build -w w -m lib -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "command ok"), actual.toString())
+    requirePart(actual, "command ok")
 
     var library = expect NativeLibrary.load(Path.combine(work.directory, "out/lib.so"))
     defer library.close()
@@ -265,8 +266,8 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     work.add("w/modules/lib/module.swg", Format.toString(Setup, "SharedLibrary", "Lib"))
     work.add("w/modules/lib/src/a.swg", "struct Wrong { using base: Swag.BaseError }\nfunc check(x: s32) fail { if x != 3 { fail Wrong{} } }\n#run { expect check(3) }\n#run { expect check(4) }\n")
     let actual = work.run("build -w w -m lib -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "w/modules/lib/src/a.swg:4:8-14: error[sema_err_compiler_panic]"), actual.toString())
-    Swag.require(not Utf8.contains(cast([..] const u8, actual), "a.swg:3:"), actual.toString())
+    requirePart(actual, "w/modules/lib/src/a.swg:4:8-14: error[sema_err_compiler_panic]")
+    requireNoPart(actual, "a.swg:3:")
     Swag.require(not File.exists(Path.combine(work.directory, "out/lib.so")))
 }
 
@@ -276,7 +277,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     work.add("a.swg", "var place: maybe *s32\nvar room = 0\n#run\n{\n    var local = 3\n    place = cast(*s32, cast(u64, ref local))\n}\n#main { Swag.print(place != null, room) }\n")
     let actual = work.run("build -f a.swg -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "a.swg:1:5-10: error[sema_err_constant_storage_not_static]"), actual.toString())
+    requirePart(actual, "a.swg:1:5-10: error[sema_err_constant_storage_not_static]")
 }
 
 // An exported function can have the name of a function that the library imports.
@@ -285,7 +286,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     work.add("lib.swg", "#[Swag.Foreign(\"c\", callconv: .C)] func abs(x: s32)->s32\nnamespace Mine { public func abs(x: s32)->s32 => x * 2 }\npublic func both(x: s32)->s32 => abs(x) + Mine.abs(x)\n")
     let actual = work.run("build -f lib.swg -ak shared-library -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+    requirePart(actual, "exit 0\n")
 }
 
 // A test keeps the assertions of its module in release, but not those of the modules it imports, which are the ones
@@ -298,10 +299,10 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     work.add("w/modules/lib/src/a.swg", "public func half(x: s32)->s32 { Swag.assert(x & 1 == 0)\n    return x / 2 }\n")
     work.add("w/modules/app/src/a.swg", "#main {}\nfunc check(x: s32) { Swag.assert(x == 1) }\n#test { check(Lib.half(3)) }\n#test { check(Lib.half(4)) }\n")
     let release = work.run("test -w w -m app -bc release -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, release), "1 passed, 1 did not pass"), release.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, release), "app/src/a.swg:2:"), release.toString())
+    requirePart(release, "1 passed, 1 did not pass")
+    requirePart(release, "app/src/a.swg:2:")
     let devmode = work.run("test -w w -m app -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, devmode), "lib/src/a.swg:1:"), devmode.toString())
+    requirePart(devmode, "lib/src/a.swg:1:")
 }
 
 // Renaming either file leaves both values and the emitted global unchanged.

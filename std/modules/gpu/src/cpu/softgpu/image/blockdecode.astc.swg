@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -335,7 +336,7 @@ func astcUnormToHalf(value: u32)->u32
 }
 
 // The seeded hash behind partition assignment, with wrapping 32-bit arithmetic.
-#[Swag.Safety(.All, false)]
+#[Swag.Safety(.Overflow, false)]
 func astcHash(value: u32)->u32
 {
     var input = value
@@ -351,7 +352,6 @@ func astcHash(value: u32)->u32
 }
 
 // The partition of the texel at (x, y) of a 4x4 block.
-#[Swag.Safety(.All, false)]
 func astcPartition(index, x, y, count: u32)->u32
 {
     let seed = index + (count - 1) * 1024
@@ -541,7 +541,7 @@ func astcBlockMode(mode: u32)->AstcMode
 }
 
 // Moves the blue channel back into red and green, the inverse of blue contraction.
-func astcUncontract(color: [*] s32)
+func astcUncontract(color: [..] s32)
 {
     color[0] = (color[0] + color[2]) >> 1
     color[1] = (color[1] + color[2]) >> 1
@@ -559,7 +559,7 @@ func astcClamp(value: s32)->s32
 
 // Expands the integers of one partition to two 8-bit RGBA endpoints, `endpoints[0..3]` and `[4..7]`.
 // An endpoint mode of the high dynamic range gives the error color.
-func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
+func astcEndpoints(format: u32, values: [..] const u32, endpoints: [..] s32)
 {
     let v0 = cast(s32, values[0])
     let v1 = cast(s32, values[1])
@@ -631,8 +631,8 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
 
         if first[0] + first[1] + first[2] > second[0] + second[1] + second[2]
         {
-            astcUncontract(ref first[0])
-            astcUncontract(ref second[0])
+            astcUncontract(first)
+            astcUncontract(second)
             let saved = first
             first  = second
             second = saved
@@ -669,8 +669,8 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
 
         if sum < 0
         {
-            astcUncontract(ref first[0])
-            astcUncontract(ref second[0])
+            astcUncontract(first)
+            astcUncontract(second)
             let saved = first
             first  = second
             second = saved
@@ -700,11 +700,11 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
     }
 }
 
-// Unquantizes `count` coded endpoint values of a quantization level to eight bits.
+// Unquantizes the coded endpoint values of a quantization level to eight bits.
 // The `while` form avoids a Release loop-vectorizer defect fixed in the compiler sources; restore
 // `for index in count` once the published compilers are rebuilt from them.
 #[Swag.NoInline]
-func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
+func astcUnquantColors(level: u32, coded: [..] const u32, colors: [..] u32)
 {
     var offset = 0_u32
     for earlier in 4 until level
@@ -713,7 +713,7 @@ func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
     }
 
     var index = 0_u32
-    while index < count
+    while index < coded.count
     {
         colors[index] = AstcColorUnquant[offset + coded[index]]
         index         += 1
@@ -883,16 +883,17 @@ func decodeAstc(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
     var integers: [32] u32
     astcDecodeSequence(block, level, integerCount, partitions == 1 ? 17 : 29, false, integers)
     var colors: [32] u32
-    astcUnquantColors(level, integerCount, integers, ref colors[0])
+    astcUnquantColors(level, integers[until integerCount], colors[until integerCount])
 
     // Endpoints of every partition, as 16-bit values.
     var endpoints: [4, 8] s32
     var used = 0_u32
     for part in partitions
     {
+        let colorEnd = used + ((formats[part] >> 2) + 1) * 2
         var eight: [8] s32
-        astcEndpoints(formats[part], ref colors[used], ref eight[0])
-        used += ((formats[part] >> 2) + 1) * 2
+        astcEndpoints(formats[part], colors[used until colorEnd], eight)
+        used = colorEnd
         for k in 8
         {
             if srgb and (k & 3) < 3

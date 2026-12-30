@@ -81,12 +81,12 @@ impl ZipEntry
         with result
         {
             .nameDigest       = me.framing.nameDigest
-            .compressedSize   = me.compressedSize
-            .uncompressedSize = me.uncompressedSize
-            .localOffset      = me.localOffset
-            .crc32            = me.crc32
-            .flags            = me.flags
-            .method           = me.method
+            result.compressedSize   = me.compressedSize
+            result.uncompressedSize = me.uncompressedSize
+            result.localOffset      = me.localOffset
+            result.crc32            = me.crc32
+            result.flags            = me.flags
+            result.method           = me.method
             .sizes64          = me.framing.sizes64
             .directoryOffset  = me.framing.directoryOffset
         }

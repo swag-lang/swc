@@ -96,7 +96,7 @@ impl PikeVm
             .visited   = me.visited.toSlice()
             .stack     = me.stack.toSlice()
             .stackTop  = 0
-            .lastGen   = me.lastGen
+            frame.lastGen   = me.lastGen
         }
 
         let matched = frame.run(program, start, anchored, wholeSubject, .matchSlots.toSlice())

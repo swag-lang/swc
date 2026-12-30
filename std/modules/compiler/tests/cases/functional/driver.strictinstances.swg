@@ -5,11 +5,6 @@ using Core
 // A generic of a strict module is judged by its instances. One for a type of a source that is not strict says nothing: its fields have no mark, and
 // the module of the generic cannot answer for them. The others name the types of the instance.
 
-private const Library = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
-private const Alone   = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Generic =
     """
       #global #[Swag.StrictSafety]
@@ -66,10 +61,7 @@ private const Main =
 private func check(head, mark, call: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/mm/module.swg", Library)
-    work.add("w/modules/mm/src/m.swg", Generic)
-    work.add("w/modules/use/module.swg", Program)
-    work.add("w/modules/use/src/u.swg", Format.toString(Main, head, mark, call))
+    work.addPair(Generic, Format.toString(Main, head, mark, call))
     return work.run("sema -w w -m use")
 }
 
@@ -114,7 +106,7 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
           """
 
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/use/module.swg", Alone)
+    work.add("w/modules/use/module.swg", CoreProgramSetup)
     work.add("w/modules/use/src/u.swg", Own)
     let result = work.run("sema -w w -m use")
     Swag.require(Utf8.contains(result.toSlice(), "error[strict_err_untrusted_operation]"), result.toString())

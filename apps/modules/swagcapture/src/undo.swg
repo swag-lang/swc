@@ -488,7 +488,7 @@ impl Undo
                 .height        = .heightOrg
                 .backgroundChanged()
                 .backImagePos.clear()
-                .selection.clear()
+                capture.selection.clear()
                 .forms.clear()
                 .selectionHasChanged()
             }
@@ -499,7 +499,7 @@ impl Undo
                 // On redo, undo has cleared capture.selection, so bake from the command's
                 // OWN saved selection (the same set removeSelection deletes). Restoring it
                 // here keeps toImage(onlySel) and removeSelection consistent on every replay.
-                .selection = me.selection
+                capture.selection = me.selection
                 .backImg   = .toImage(onlySel: true)
                 .backgroundChanged()
                 .backImagePos.clear()
@@ -514,7 +514,7 @@ impl Undo
                 me.toFreeForms = .forms
                 .backgroundChanged()
                 .backImagePos.clear()
-                .selection.clear()
+                capture.selection.clear()
                 .forms.clear()
                 .selectionHasChanged()
             }
@@ -805,7 +805,7 @@ impl Undo
                 .forms        = me.oldForms
                 .backImagePos = me.oldImagePos
                 .backgroundChanged()
-                .selection.clear()
+                capture.selection.clear()
                 .selectionHasChanged()
             }
 
@@ -817,7 +817,7 @@ impl Undo
                 .backImagePos = me.oldImagePos
                 .forms        = me.oldForms
                 .backgroundChanged()
-                .selection.clear()
+                capture.selection.clear()
                 .selectionHasChanged()
             }
 

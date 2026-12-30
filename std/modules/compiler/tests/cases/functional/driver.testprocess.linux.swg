@@ -3,8 +3,6 @@
 
 using Core
 
-private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 // The tests of a file answer as the compiler does.
 #init
 {
@@ -45,7 +43,7 @@ private func eventsOf(text: string)->String
 {
     var work: DriverWorkspace
     work.root = rootOfSources()
-    work.add("w/modules/m/module.swg", Setup)
+    work.add("w/modules/m/module.swg", CoreProgramSetup)
     work.add("w/modules/m/tests/t.swg", """
 
         #global private
@@ -130,7 +128,7 @@ private func eventsOf(text: string)->String
 {
     var work: DriverWorkspace
     work.root = rootOfSources()
-    work.add("w/modules/m/module.swg", Setup)
+    work.add("w/modules/m/module.swg", CoreProgramSetup)
     work.add("w/modules/m/tests/t.swg", """
 
         using Core

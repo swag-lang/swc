@@ -39,7 +39,7 @@ private func namesOf(text: string)->String
 private func addSources(work: *DriverWorkspace)
 {
     work.root = rootOfSources()
-    work.add("w/modules/m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n")
+    work.add("w/modules/m/module.swg", ProgramSetup)
     work.add("w/modules/m/src/a.swg", "#main {}\n#test {}\n#[Swag.TestTag(\"slow\")]\n#test {}\n")
     work.add("w/modules/m/src/b.swg", "#test {}\n#[Swag.TestTag(\"slow\")]\n#test {}\n#[Swag.TestTag(\"other\")]\n#test {}\n")
     work.add("w/modules/m/src/ab.swg", "#[Swag.TestTag(\"integration.far\")]\n#test {}\n#test {}\n")

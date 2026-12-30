@@ -162,16 +162,16 @@ impl Capture
         let result = Memory.new!{Capture}()
         with result
         {
-            .file          = me.file
-            .linkedImage   = me.linkedImage
-            .privateSource = me.privateSource
-            .media         = me.media
-            .timeline      = me.timeline
-            .width         = me.width
-            .height        = me.height
-            .widthOrg      = me.widthOrg
-            .heightOrg     = me.heightOrg
-            .backImagePos  = me.backImagePos
+            result.file          = me.file
+            result.linkedImage   = me.linkedImage
+            result.privateSource = me.privateSource
+            result.media         = me.media
+            result.timeline      = me.timeline
+            result.width         = me.width
+            result.height        = me.height
+            result.widthOrg      = me.widthOrg
+            result.heightOrg     = me.heightOrg
+            result.backImagePos  = me.backImagePos
         }
 
         var forms: CaptureClipboardForms

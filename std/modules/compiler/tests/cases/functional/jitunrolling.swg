@@ -422,23 +422,6 @@ func addSequence(b: *IrBuilder, factor: u64, isMixed: bool, twice = false)
     b.ret(.I64, b.emit(.ExtendU, .I64, .I64, total))
 }
 
-// Tells whether the machine code has the four bytes of `mark`.
-func holds(program: *const JitProgram, mark: u32)->bool
-{
-    let code = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
-    for i in code.count - 3
-    {
-        var found: u32
-        Memory.copy(ref found, ref code[i], 4)
-        if found == mark
-        {
-            return true
-        }
-    }
-
-    return false
-}
-
 // The second number of a copied sequence comes from the state before the first one, with the square of the factor.
 #test
 {
@@ -449,8 +432,8 @@ func holds(program: *const JitProgram, mark: u32)->bool
         addSequence(ref b, Factor, isMixed)
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
-        Swag.require(holds(ref program, cast(u32, Factor)))
-        Swag.require(holds(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
+        Swag.require(holdsMark(ref program, cast(u32, Factor)))
+        Swag.require(holdsMark(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
     }
 }
 
@@ -465,7 +448,7 @@ func holds(program: *const JitProgram, mark: u32)->bool
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
         let step    = cast #wrap(u32, (Factor + 2) * Factor)
-        Swag.require(holds(ref program, step * #wrap step) != isMixed)
+        Swag.require(holdsMark(ref program, step * #wrap step) != isMixed)
     }
 }
 
@@ -498,7 +481,7 @@ func holds(program: *const JitProgram, mark: u32)->bool
         b.ret(.I64, b.binary(.Xor, .I64, total, state))
         Swag.require(checkModule(ref b.module))
         let program = expect JitProgram.compile(ref b.module)
-        Swag.require(holds(ref program, cast(u32, Factor * Factor)) == (term == 23))
+        Swag.require(holdsMark(ref program, cast(u32, Factor * Factor)) == (term == 23))
     }
 }
 

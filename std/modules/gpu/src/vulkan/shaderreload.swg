@@ -938,9 +938,9 @@ impl VulkanDevice
         job.folder     = reload.folder
         job.reloadSave = reload.status.saves
         job.shaderHash = built == host ? 0 : built
-        with ref job.state
+        with let state = ref job.state
         {
-            .name             = pipeline.name
+            state.name             = pipeline.name
             .attributes       = live.attributes
             .cullMode         = live.cullMode
             .frontFace        = live.frontFace

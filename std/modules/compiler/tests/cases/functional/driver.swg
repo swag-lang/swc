@@ -99,10 +99,9 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-    work.add("w/modules/a/module.swg", Setup)
+    work.add("w/modules/a/module.swg", ProgramSetup)
     work.add("w/modules/a/src/a.swg", "#main {}\n#[Swag.TestTag(\"slow\")]\n#test { Swag.require(true) }\n")
-    work.add("w/modules/b/module.swg", Setup)
+    work.add("w/modules/b/module.swg", ProgramSetup)
     work.add("w/modules/b/src/b.swg", "#main {}\n")
     for item in [("", true), (" --test-tag slow", true), (" --test-tag none", false), (" -m b --test-tag slow", false), (" -m b", true)]
     {

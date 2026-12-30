@@ -1499,8 +1499,8 @@ impl Panel
     {
         with .grid = GridView.create(me)
         {
-            .baseAddress    = me.baseAddress
-            .bookmarkOffset = me.hasBookmark ? me.bookmarkOffset : Swag.U64.Max
+            me.grid.baseAddress    = me.baseAddress
+            me.grid.bookmarkOffset = me.hasBookmark ? me.bookmarkOffset : Swag.U64.Max
             .sigGoToOffset  += func|view = me|(_, offset)
             {
                 view.recordNavigation(offset, view.grid.caret)

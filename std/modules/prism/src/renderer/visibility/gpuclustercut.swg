@@ -1460,16 +1460,16 @@ impl GpuClusterCut
         if occludes
         {
             let layout = HzbLayout.forCulling(occlusion.width, occlusion.height)
-            with ref .constants
+            with let push = ref .constants
             {
                 .occlusion    = Shading.ClusterCutPush.HidesClusters | (me.hides ? Shading.ClusterCutPush.HidesGroups : 0)
                 .visibility   = me.visibilityDescriptor.index
-                .stamp        = me.stamp
+                push.stamp        = me.stamp
                 .testBase     = cast(u32, testBase)
                 .testCapacity = cast(u32, tests)
                 .bucketCount  = occlusion.buckets
                 .sampler      = occlusion.sampler
-                .levels       = layout.levels
+                push.levels       = layout.levels
                 .viewSize     = [occlusion.width, occlusion.height]
                 .pyramidSize  = [layout.width, layout.height]
             }

@@ -465,15 +465,18 @@ swc new module app --workspace my-project</span></div>
 <tr><th>Value</th><th>Intended use</th></tr>
 </thead>
 <tbody>
-<tr><td><span class="code-inline">devmode</span></td><td>Default: full safety/sanity with optimized code and lighter allocation tracking</td></tr>
+<tr><td><span class="code-inline">devmode</span></td><td>Faster compilation with runtime safety and static sanity checks</td></tr>
 <tr><td><span class="code-inline">release</span></td><td>Optimized code, static sanity on, runtime safety and tracking off</td></tr>
-<tr><td><span class="code-inline">release-safe</span></td><td>Optimized code, static sanity and runtime safety on, allocation tracking off</td></tr>
+<tr><td><span class="code-inline">release-safe</span></td><td>Default for scripts and modules: optimized code with static sanity and runtime safety checks</td></tr>
 </tbody>
 </table>
 <p>Each configuration also asks for a backend optimization level, which <span class="code-inline">--optim-level</span> (<span class="code-inline">-O</span>) overrides: <span class="code-inline">0</span> runs no backend optimization, <span class="code-inline">1</span> runs everything that costs no compilation time, and <span class="code-inline">2</span> also runs what does. <span class="code-inline">devmode</span> asks for <span class="code-inline">1</span>; <span class="code-inline">release</span> and <span class="code-inline">release-safe</span> ask for <span class="code-inline">2</span>.</p>
 <p>No configuration emits debug information by default. Add <span class="code-inline">--debug</span> to a <span class="code-inline">test</span>, <span class="code-inline">build</span>, or <span class="code-inline">run</span> command when a debugger needs symbols, types, and source line mappings. The option does not change optimization or guard policy.</p>
 <p><span class="code-inline">--debug</span> covers the whole program, not only the module being built: every dependency the program takes in is built with debug information too, and its symbols reach the program's own debug file. A debug build keeps what a debugger needs, such as a stack copy of each parameter, so it is a different program and lives beside the plain one instead of replacing it: its artifacts go under the configuration name followed by <span class="code-inline">-debug</span>, as in <span class="code-inline">devmode-debug</span>.</p>
 <p>The target architecture currently exposed by <span class="code-inline">--arch</span> is <span class="code-inline">x86_64</span>. Select the artifact with <span class="code-inline">--artifact-kind</span> (<span class="code-inline">-ak</span>): <span class="code-inline">executable</span>, <span class="code-inline">shared-library</span>, <span class="code-inline">static-library</span>, <span class="code-inline">object</span>, <span class="code-inline">export</span>, or <span class="code-inline">test</span>.</p>
+<h3 id="_001_004_swc_command_line_swg_Test_the_Delivery_Configuration">Test the Delivery Configuration</h3>
+<p>Ordinary <span class="code-inline">test</span> runs enable <span class="code-inline">Swag.assert</span> by default in all configurations. Use <span class="code-inline">--delivery</span> to compile and run a native test executable with the build's safety and optimization settings. The result reports the executable, preset, optimization level, runtime safety mask, and whether the module's assertion guard is enabled. In <span class="code-inline">module.swg</span>, <span class="code-inline">#command</span> is <span class="code-inline">Swag.CompilerCommand.Build</span>. During compilation of the test executable, source files see <span class="code-inline">Swag.CompilerCommand.Test</span> and can use test-only code. Explicit options retain their usual precedence. Use <span class="code-inline">Swag.require</span> and <span class="code-inline">Swag.check</span> for test verdicts, since the build's assertion policy may leave out <span class="code-inline">Swag.assert</span>.</p>
+<div class="code-block"><span class="SCde">swc test -w &lt;workspace&gt; -m app -bc release --delivery --test-file shipping.swg</span></div>
 <h3 id="_001_004_swc_command_line_swg_Common_Workflows">Common Workflows</h3>
 <div class="code-block"><span class="SCde">swc new script hello
 swc new module app --workspace my-project
@@ -748,15 +751,16 @@ indent-style = spaces</span></div>
 <h3 id="_002_007_keywords_swg_Language_Keyword_Index">Language Keyword Index</h3>
 <p>Keywords are reserved bare words. They cannot be reused as identifiers. This page is an index; the surrounding chapters explain each active construct.</p>
 <h3 id="_002_007_keywords_swg_Declarations_and_Organization">Declarations and Organization</h3>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span>  <span class="SKwd">attr</span>  <span class="SKwd">const</span>  <span class="SKwd">enum</span>  <span class="SKwd">func</span>  <span class="SKwd">global</span>  <span class="SKwd">impl</span>  <span class="SKwd">interface</span>  <span class="SKwd">internal</span>  <span class="SKwd">late</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span>  <span class="SKwd">attr</span>  <span class="SKwd">const</span>  <span class="SKwd">enum</span>  <span class="SKwd">func</span>  <span class="SKwd">global</span>  <span class="SKwd">groupshared</span>  <span class="SKwd">impl</span>  <span class="SKwd">interface</span>  <span class="SKwd">internal</span>  <span class="SKwd">late</span>
 <span class="SKwd">let</span>  <span class="SKwd">mtd</span>  <span class="SKwd">namespace</span>  <span class="SKwd">private</span>  <span class="SKwd">public</span>  <span class="SKwd">readonly</span>  <span class="SKwd">struct</span>  <span class="SKwd">tls</span>  <span class="SKwd">union</span>  <span class="SKwd">using</span>  <span class="SKwd">var</span>  <span class="SKwd">with</span></span></div>
 <p><span class="code-inline">readonly</span> applies to an aggregate field only.</p>
 <p><span class="code-inline">me</span> names the receiver inside methods.</p>
 <p><span class="code-inline">_</span> is the unnamed binding: it holds the position of a parameter, a loop value, a destructured field, or a <span class="code-inline">#code</span> binder that the code does not use, and nothing can refer to it.</p>
 <h3 id="_002_007_keywords_swg_Control_Flow_and_Expressions">Control Flow and Expressions</h3>
-<div class="code-block"><span class="SCde"><span class="SLgc">and</span>  <span class="SLgc">as</span>  <span class="SLgc">break</span>  <span class="SLgc">case</span>  <span class="SLgc">continue</span>  <span class="SLgc">default</span>  <span class="SLgc">defer</span>  <span class="SLgc">else</span>
+<div class="code-block"><span class="SCde"><span class="SLgc">and</span>  <span class="SLgc">as</span>  <span class="SLgc">break</span>  <span class="SLgc">case</span>  <span class="SLgc">continue</span>  <span class="SLgc">default</span>  <span class="SLgc">defer</span>  <span class="SKwd">destructure</span>  <span class="SLgc">else</span>
 <span class="SLgc">fallthrough</span>  <span class="SLgc">for</span>  <span class="SLgc">if</span>  <span class="SLgc">in</span>  <span class="SLgc">is</span>  <span class="STpe">me</span>  <span class="SLgc">not</span>  <span class="SLgc">or</span>  <span class="SLgc">orelse</span>  <span class="SLgc">parallel</span>  <span class="SLgc">return</span>
 <span class="SLgc">scope</span>  <span class="SLgc">switch</span>  <span class="SLgc">to</span>  <span class="SLgc">unreachable</span>  <span class="SLgc">until</span>  <span class="SLgc">where</span>  <span class="SLgc">while</span>  <span class="SKwd">_</span></span></div>
+<p><span class="code-inline">in</span> separates an iteration binding from its input. In expressions, <span class="code-inline">in</span> and 'not in' compare a value with a parenthesized list of constants and ranges.</p>
 <p>The words of a signature clause, after <span class="code-inline">where</span>, are not keywords: <span class="code-inline">drops</span>, <span class="code-inline">ends</span>, <span class="code-inline">holds</span>, <span class="code-inline">keeps</span>, <span class="code-inline">lends</span>, <span class="code-inline">locks</span>, <span class="code-inline">never</span>, <span class="code-inline">on</span>, <span class="code-inline">result</span> and <span class="code-inline">waits</span> are ordinary names anywhere else. So is <span class="code-inline">reduce</span>, which starts a capture of a <span class="code-inline">parallel for</span>.</p>
 <h3 id="_002_007_keywords_swg_Values__Errors__and_Conversion">Values, Errors, and Conversion</h3>
 <div class="code-block"><span class="SCde"><span class="SKwd">assume</span>  <span class="SKwd">cast</span>  <span class="SKwd">catch</span>  <span class="SKwd">deref</span>  <span class="SKwd">discard</span>  <span class="SKwd">expect</span>  <span class="SKwd">fail</span>  <span class="SKwd">false</span>  <span class="SKwd">maybe</span>  <span class="SKwd">null</span>
@@ -789,6 +793,7 @@ indent-style = spaces</span></div>
 <p>Modifiers refine the type, operand, conversion, literal, or statement that follows them. They annotate what carries no symbol; a declaration takes an attribute instead.</p>
 <div class="code-block"><span class="SCde"><span class="SItr">#bit</span>  <span class="SItr">#complete</span>  <span class="SItr">#copy</span>  <span class="SItr">#fail</span>  <span class="SItr">#fwd</span>  <span class="SItr">#move</span>  <span class="SItr">#nodrop</span>  <span class="SItr">#nofail</span>
 <span class="SItr">#prom</span>  <span class="SItr">#raw</span>  <span class="SItr">#relocate</span>  <span class="SItr">#simd</span>  <span class="SItr">#unconst</span>  <span class="SItr">#wrap</span></span></div>
+<p>Immediately after 'parallel for', <span class="code-inline">#cpu</span> chooses CPU execution and <span class="code-inline">#gpu</span> requests hardware compute. In an expression <span class="code-inline">#cpu</span> still names the target CPU.</p>
 <h3 id="_002_007_keywords_swg_Runtime_and_Compiler_Intrinsics">Runtime and Compiler Intrinsics</h3>
 <p>Intrinsic values:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.<span class="SFct">args</span>()  <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>()  <span class="SNsp">Swag</span>.<span class="SFct">jit</span>()
@@ -798,7 +803,7 @@ indent-style = spaces</span></div>
 .count  .buffer  <span class="SNsp">Swag</span>.drop  <span class="SNsp">Swag</span>.getContext  <span class="SNsp">Swag</span>.init
 <span class="SNsp">Swag</span>.kindOf  <span class="SNsp">Swag</span>.makeAny  <span class="SNsp">Swag</span>.makeInterface  <span class="SNsp">Swag</span>.makeSlice  <span class="SNsp">Swag</span>.makeString  <span class="SNsp">Swag</span>.panic
 <span class="SNsp">Swag</span>.postCopy  <span class="SNsp">Swag</span>.postMove  <span class="SNsp">Swag</span>.print  <span class="SNsp">Swag</span>.prove  <span class="SNsp">Swag</span>.require  <span class="SNsp">Swag</span>.safetyPanic  <span class="SNsp">Swag</span>.setContext
-<span class="SNsp">Swag</span>.stringCmp  <span class="SNsp">Swag</span>.tableOf  <span class="SNsp">Swag</span>.typeCmp</span></div>
+<span class="SNsp">Swag</span>.shaderOf  <span class="SNsp">Swag</span>.stringCmp  <span class="SNsp">Swag</span>.tableOf  <span class="SNsp">Swag</span>.typeCmp</span></div>
 <p>Math and bit intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.abs  <span class="SNsp">Swag</span>.acos  <span class="SNsp">Swag</span>.asin  <span class="SNsp">Swag</span>.atan  <span class="SNsp">Swag</span>.atan2  <span class="SNsp">Swag</span>.byteSwap  <span class="SNsp">Swag</span>.ceil  <span class="SNsp">Swag</span>.cos
 <span class="SNsp">Swag</span>.cosh  <span class="SNsp">Swag</span>.countOnes  <span class="SNsp">Swag</span>.exp  <span class="SNsp">Swag</span>.exp2  <span class="SNsp">Swag</span>.floor  <span class="SNsp">Swag</span>.fusedMulAdd
@@ -1927,29 +1932,28 @@ swc test -w path/to/workspace -m messages</span></div>
 </div>
 <div class="code-block"><span class="SCde"><span class="SKwd">tls</span> <span class="SKwd">var</span> <span class="SCst">G</span> = <span class="SNum">0</span>     <span class="SCmt">// One copy per thread, each starting at 0</span></span></div>
 <h4 id="_003_005_variables_swg_Global_Variables">Global Variables</h4>
-<p>Write a visibility modifier before a storage modifier, as in <span class="code-inline">public global var count: u32</span>.</p>
-<p>A local variable can be marked with <span class="code-inline">global</span> to make it global within its function’s scope. It behaves similarly to <span class="code-inline">static</span> variables in C/C++, retaining its value between function calls.</p>
+<p>Write a visibility modifier before a storage modifier, as in <span class="code-inline">public global var count: Swag.AtomicValue!{u32}</span>.</p>
+<p>A local variable can be marked with <span class="code-inline">global</span> to make it global within its function’s scope. It behaves similarly to <span class="code-inline">static</span> variables in C/C++, retaining its value between function calls. A function-local global still has one shared value, so this counter updates it atomically.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">func</span> <span class="SFct">toto</span>()-&gt;<span class="STpe">s32</span>
+    <span class="SKwd">func</span> <span class="SFct">nextCount</span>()-&gt;<span class="STpe">s32</span>
     {
-        <span class="SKwd">global</span> <span class="SKwd">var</span> <span class="SCst">G1</span> = <span class="SNum">0</span>
-        <span class="SCst">G1</span> += <span class="SNum">1</span>
-        <span class="SLgc">return</span> <span class="SCst">G1</span>
+        <span class="SKwd">global</span> <span class="SKwd">var</span> count: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">s32</span>}
+        <span class="SLgc">return</span> count.<span class="SFct">add</span>(<span class="SNum">1</span>) + <span class="SNum">1</span>
     }
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">1</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">3</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">2</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">3</span>)
 }</span></div>
 <h4 id="_003_005_variables_swg_Compile-Time_Variables">Compile-Time Variables</h4>
 <p>Global variables marked with <span class="code-inline">#[Swag.Compiler]</span> exist only during compile time and are excluded from the final runtime code.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Compiler]</span>
-<span class="SKwd">var</span> <span class="SCst">G2</span> = <span class="SNum">0</span>
+<span class="SKwd">var</span> compileCount: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">s32</span>}
 
 <span class="SFct">#run</span>
 {
-    <span class="SCst">G2</span> += <span class="SNum">5</span>     <span class="SCmt">// Executes at compile time</span>
+    <span class="SKwd">discard</span> compileCount.<span class="SFct">add</span>(<span class="SNum">5</span>)     <span class="SCmt">// Executes at compile time</span>
 }</span></div>
 <h3 id="_003_006_operators_swg">Operators</h3>
 <h3 id="_003_006_operators_swg_Arithmetic_Operators">Arithmetic Operators</h3>
@@ -2228,6 +2232,26 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
     <span class="SCmp">#assert</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span> == <span class="SNum">256</span>)
 }</span></div>
+<h3 id="_003_006_operators_swg_Membership_Tests">Membership Tests</h3>
+<p>'value in (a, b, low to high)' checks whether the value equals a listed item or lies inside one of the ranges. 'not in' gives the opposite result. The subject is evaluated once. The parenthesized list has one or more items. Each value and range bound is a compile-time constant in the subject's type, so an enum member can use a leading dot. A tagged union compares its tag. Use <span class="code-inline">is</span> or a tagged union <span class="code-inline">case</span> to bind a matching value.</p>
+<p>A range ending in 'to high' includes <span class="code-inline">high</span>. A range ending in 'until high' excludes it. Either form can omit the lower bound. This syntax tests a finite list written in the program. Use a collection's lookup operation to test membership in a runtime collection.</p>
+<p>The membership operators bind after arithmetic and bitwise operators, and before <span class="code-inline">and</span> and <span class="code-inline">or</span>. Like the other comparisons, they need parentheses when the result is compared.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Signal</span>
+{
+    <span class="SCst">Stop</span>
+    <span class="SCst">Yield</span>
+    <span class="SCst">Go</span>
+}
+
+<span class="SKwd">func</span> <span class="SFct">mustPause</span>(signal: <span class="SCst">Signal</span>)-&gt;<span class="STpe">bool</span> =&gt; signal <span class="SLgc">in</span> (.<span class="SCst">Stop</span>, .<span class="SCst">Yield</span>)
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">mustPause</span>(.<span class="SCst">Yield</span>) <span class="SLgc">and</span> <span class="SLgc">not</span> <span class="SFct">mustPause</span>(.<span class="SCst">Go</span>))
+    <span class="SCmp">#assert</span>(<span class="SNum">3</span> + <span class="SNum">4</span> <span class="SLgc">in</span> (<span class="SNum">0</span>, <span class="SNum">2</span> <span class="SLgc">to</span> <span class="SNum">7</span>, <span class="SNum">9</span> <span class="SLgc">until</span> <span class="SNum">12</span>))
+    <span class="SCmp">#assert</span>(<span class="SNum">12</span> <span class="SLgc">not</span> <span class="SLgc">in</span> (<span class="SNum">0</span>, <span class="SNum">2</span> <span class="SLgc">to</span> <span class="SNum">7</span>, <span class="SNum">9</span> <span class="SLgc">until</span> <span class="SNum">12</span>))
+    <span class="SCmp">#assert</span>(-<span class="SNum">2</span> <span class="SLgc">in</span> (<span class="SLgc">until</span> <span class="SNum">0</span>))
+}</span></div>
 <h3 id="_003_006_operators_swg_Operator_Precedence">Operator Precedence</h3>
 <p>Precedence runs from tightest (top) to loosest (bottom). Operators listed on the same line share a level.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">unwrap</span> <span class="SKwd">ref</span> <span class="SKwd">deref</span> <span class="SLgc">not</span> ~ - +    (prefix)
@@ -2237,7 +2261,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SKwd">ref</span>
 ^
 |
-&lt;=&gt; &lt; &lt;= &gt; &gt;=
+&lt;=&gt; &lt; &lt;= &gt; &gt;= <span class="SLgc">is</span> <span class="SLgc">is</span> <span class="SLgc">not</span> <span class="SLgc">in</span> <span class="SLgc">not</span> <span class="SLgc">in</span>
 == !=
 <span class="SLgc">and</span>
 <span class="SLgc">or</span>
@@ -2645,7 +2669,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_004_001_array_swg_Static_Arrays_in_Swag">Static Arrays in Swag</h3>
 <p>Static arrays are fixed-size arrays where the size is known at compile time. Unlike dynamic arrays from the standard <span class="code-inline">core</span> module, they cannot grow or shrink during execution. Static arrays are ideal when size and memory usage are deterministic.</p>
 <h3 id="_004_001_array_swg_Declaring_a_Static_Array">Declaring a Static Array</h3>
-<p>A static array is declared using the syntax '[N] type', where <span class="code-inline">N</span> is the number of elements.</p>
+<p>A static array is declared using the syntax '[N] type', where <span class="code-inline">N</span> is the number of elements. This form is used where the grammar asks for a type, such as a variable declaration or a cast destination. Write <span class="code-inline">#type [N] T</span> when an expression needs the type itself, such as <span class="code-inline">#sizeof(#type [4] s32)</span> or <span class="code-inline">Array!{#type [4] s32}</span>. The same rule applies to <span class="code-inline">[..] T</span>, <span class="code-inline">[*] T</span> and <span class="code-inline">[?] T</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> array: [<span class="SNum">2</span>] <span class="STpe">s32</span>
@@ -2662,26 +2686,28 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#sizeof</span>(array) == <span class="SNum">2</span> * <span class="SItr">#sizeof</span>(<span class="STpe">s32</span>))
 }</span></div>
 <h3 id="_004_001_array_swg_Obtaining_the_Address_of_an_Array">Obtaining the Address of an Array</h3>
-<p>The <span class="code-inline">.buffer</span> intrinsic retrieves the address of the first element in an array.</p>
+<p>The <span class="code-inline">.buffer</span> intrinsic retrieves the address of the first element in an array. Use the array or a slice to index its elements with the bound still available.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> array: [<span class="SNum">2</span>] <span class="STpe">s32</span>
-    <span class="SKwd">var</span> ptr0 = array.buffer
-    ptr0[<span class="SNum">0</span>] = <span class="SNum">1</span>
+    <span class="SKwd">let</span> ptr   = array.buffer
+    <span class="SKwd">let</span> first = <span class="SKwd">ref</span> array[<span class="SNum">0</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(ptr == <span class="SKwd">cast</span>([*] <span class="STpe">s32</span>, first))
 
-    <span class="SKwd">var</span> ptr1 = <span class="SKwd">cast</span>([*] <span class="STpe">s32</span>, <span class="SKwd">ref</span> array[<span class="SNum">0</span>])
-    ptr1[<span class="SNum">1</span>] = <span class="SNum">2</span>
-
+    <span class="SKwd">deref</span> first = <span class="SNum">1</span>
+    array[<span class="SNum">1</span>]    = <span class="SNum">2</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(array[<span class="SNum">0</span>] == <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(array[<span class="SNum">1</span>] == <span class="SNum">2</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Array_Literals">Array Literals</h3>
-<p>An array literal is a list of elements enclosed in brackets '[A, B, ...]'.</p>
+<p>An array literal is a list of elements enclosed in brackets '[A, B, ...]'. An opening bracket in an expression starts this list. Index it directly as <span class="code-inline">[10, 20][1]</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> arr = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
     <span class="SCmp">#assert</span>(arr.count == <span class="SNum">4</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(arr) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>)
+    <span class="SKwd">let</span> picked = [<span class="SNum">10</span>, <span class="SNum">20</span>][<span class="SNum">1</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(picked == <span class="SNum">20</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Type_Deduction_in_Arrays">Type Deduction in Arrays</h3>
 <p>Swag can deduce array size and element type from the initialization expression.</p>
@@ -2738,10 +2764,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(mixed) == <span class="SItr">#type</span> [<span class="SNum">2</span>] <span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Multi-Dimensional_Arrays">Multi-Dimensional Arrays</h3>
-<p>Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where each number represents a dimension.</p>
+<p>Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where each number represents a dimension. The dimension list accepts a trailing comma.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> array: [<span class="SNum">2</span>, <span class="SNum">2</span>] <span class="STpe">s32</span>
+    <span class="SKwd">var</span> array: [<span class="SNum">2</span>, <span class="SNum">2</span>,] <span class="STpe">s32</span>
     array[<span class="SNum">0</span>, <span class="SNum">0</span>] = <span class="SNum">1</span>
     array[<span class="SNum">0</span>, <span class="SNum">1</span>] = <span class="SNum">2</span>
     array[<span class="SNum">1</span>, <span class="SNum">0</span>] = <span class="SNum">3</span>
@@ -2992,7 +3018,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(name == <span class="SStr">"name"</span> <span class="SLgc">and</span> count == <span class="SNum">42</span>)
 
     <span class="SKwd">var</span> pair: (<span class="STpe">s32</span>, <span class="STpe">s32</span>) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
-    (pair.item1, pair.item0) = pair
+    <span class="SKwd">destructure</span> (pair.item1, pair.item0) = pair
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pair.item0 == <span class="SNum">20</span> <span class="SLgc">and</span> pair.item1 == <span class="SNum">10</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_One-Element_Tuples_and_Grouping">One-Element Tuples and Grouping</h3>
@@ -3068,15 +3094,15 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">1.0</span> <span class="SLgc">and</span> r == <span class="SNum">0.5</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_Destructuring_Assignment">Destructuring Assignment</h3>
-<p>The same patterns assign to existing storage. The source is evaluated once and its values are preserved before the targets are overwritten. This also permits exchanging fields.</p>
+<p>Write <span class="code-inline">destructure</span> before a tuple or record pattern to assign to existing storage. The source is evaluated once and its values are preserved before the targets are overwritten. This also permits exchanging fields.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> first, second: <span class="STpe">s32</span>
-    (first, second) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
+    <span class="SKwd">destructure</span> (first, second) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(first == <span class="SNum">10</span> <span class="SLgc">and</span> second == <span class="SNum">20</span>)
 
     <span class="SKwd">var</span> point = {x: <span class="SNum">30</span>, y: <span class="SNum">40</span>}
-    {y: point.x, x: point.y} = point
+    <span class="SKwd">destructure</span> {y: point.x, x: point.y} = point
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(point.x == <span class="SNum">40</span> <span class="SLgc">and</span> point.y == <span class="SNum">30</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_Ignoring_Named_Fields">Ignoring Named Fields</h3>
@@ -5317,7 +5343,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Iterate from the last element to the first through a borrowed reverse view. The second visit value is the index within the original collection, which counts down; a loop that needs the position within the view keeps its own counter.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> text = <span class="SKwd">cast</span>(<span class="SKwd">const</span> <span class="STpe">cstring</span>, (<span class="SStr">"ABC"</span>).buffer)
+    <span class="SKwd">let</span> text = <span class="SStr">"ABC"</span>
     <span class="SKwd">var</span> cpt  = <span class="SNum">0</span>
     <span class="SLgc">for</span> value, index <span class="SLgc">in</span> text.<span class="SFct">reversed</span>()
     {
@@ -5558,6 +5584,62 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">100</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">201</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(iterations == <span class="SNum">10</span>)
+}</span></div>
+<h3 id="_005_004_while_swg_Declaring_a_Value_with__while_let_">Declaring a Value with 'while let'</h3>
+<p>A <span class="code-inline">while</span> can declare a value with <span class="code-inline">let</span>, <span class="code-inline">var</span>, or <span class="code-inline">const</span>, with the rules of <a href="#_005_001_if_swg">an `if`</a>. The initializer is evaluated before each turn, and the loop ends once its value is null. This suits a call that gives the next item of something, or nothing when it is over.</p>
+<p>The name belongs to one turn: its value ends with the turn, also when <span class="code-inline">continue</span> or <span class="code-inline">break</span> leaves it.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">struct</span> <span class="SCst">Node</span>
+    {
+        value: <span class="STpe">s32</span>
+        <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
+        next:  <span class="SKwd">maybe</span> *<span class="SCst">Node</span>
+    }
+
+    <span class="SKwd">var</span> last  = <span class="SCst">Node</span>{<span class="SNum">3</span>, <span class="SKwd">null</span>}
+    <span class="SKwd">var</span> first = <span class="SCst">Node</span>{<span class="SNum">4</span>, <span class="SKwd">ref</span> last}
+
+    <span class="SKwd">var</span> at: <span class="SKwd">maybe</span> *<span class="SCst">Node</span> = <span class="SKwd">ref</span> first
+    <span class="SKwd">var</span> sum = <span class="SNum">0</span>
+    <span class="SLgc">while</span> <span class="SKwd">let</span> node = at
+    {
+        <span class="SCmt">// Inside the loop, `node` is not null.</span>
+        sum += node.value
+        at  = node.next
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">7</span>)
+}</span></div>
+<p>An optional <span class="code-inline">where</span> adds a condition, which ends the loop when it is false. A declaration whose value cannot be null needs one.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> left  = <span class="SNum">5</span>
+    <span class="SKwd">var</span> turns = <span class="SNum">0</span>
+    <span class="SLgc">while</span> <span class="SKwd">let</span> half = left / <span class="SNum">2</span> <span class="SLgc">where</span> half &gt; <span class="SNum">0</span>
+    {
+        left  = half
+        turns += <span class="SNum">1</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(turns == <span class="SNum">2</span>)
+}</span></div>
+<p><span class="code-inline">while value is T as name</span> goes on as long as a dynamic value holds a <span class="code-inline">T</span>, and binds it.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> first  = <span class="SNum">10</span>
+    <span class="SKwd">var</span> second = <span class="SNum">20</span>
+    <span class="SKwd">var</span> last   = <span class="SStr">"end"</span>
+    <span class="SKwd">let</span> values: [<span class="SNum">3</span>] <span class="STpe">any</span> = [first, second, last]
+    <span class="SKwd">var</span> i      = <span class="SNum">0</span>
+    <span class="SKwd">var</span> sum    = <span class="SNum">0</span>
+    <span class="SLgc">while</span> values[i] <span class="SLgc">is</span> <span class="STpe">s32</span> <span class="SLgc">as</span> number
+    {
+        sum += <span class="SKwd">deref</span> number
+        i   += <span class="SNum">1</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">30</span>)
 }</span></div>
 <h3 id="_005_005_switch_swg">Switch</h3>
 <h3 id="_005_005_switch_swg_The__switch__Statement">The <span class="code-inline">switch</span> Statement</h3>
@@ -7324,7 +7406,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_006_009_custom_copy_and_move_swg_Lifecycle_Safety">Lifecycle Safety</h3>
 <p>Reading a value abandoned by <span class="code-inline">#relocate</span> — or by <span class="code-inline">#move</span> when the type has no <span class="code-inline">opDrop</span>, which leaves the source unreset — reads stale bits. The <span class="code-inline">.Lifecycle</span> sanity check rejects proven reads from moved-from locals and writes through pointers into them that predate the move. Reassigning the source or taking a fresh pointer can reinitialize it; <span class="code-inline">opPostMove</span> can repair self-pointers in the destination.</p>
-<p>The separate <span class="code-inline">.Lifecycle</span> runtime safety guard, enabled by default in <span class="code-inline">devmode</span>, poisons abandoned or dropped storage with <span class="code-inline">0xDD</span> bytes to expose stale reads the proof misses. Poisoning does not detect writes through stale pointers. A <span class="code-inline">#move</span> of a type with <span class="code-inline">opDrop</span>, and a <span class="code-inline">#relocate</span> out of such a local whose lifetime goes on, reset the source to its defaults instead, which is defined behavior.</p>
+<p>The separate <span class="code-inline">.Lifecycle</span> runtime safety guard is enabled by default in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span>. It poisons abandoned or dropped storage with <span class="code-inline">0xDD</span> bytes to expose stale reads the proof misses. Poisoning does not detect writes through stale pointers. A <span class="code-inline">#move</span> of a type with <span class="code-inline">opDrop</span>, and a <span class="code-inline">#relocate</span> out of such a local whose lifetime goes on, reset the source to its defaults instead, which is defined behavior.</p>
 <h3 id="_006_009_custom_copy_and_move_swg_Move_Semantics_in_Functions">Move Semantics in Functions</h3>
 <p>Move semantics can be expressed in function parameters by prefixing the parameter type with <span class="code-inline">#move</span>. At the call site, prefix the argument with <span class="code-inline">#move</span> to hand the value over instead of copying it.</p>
 <p>A <span class="code-inline">#move</span> parameter also accepts a plain (copyable) value: the compiler then materializes a temporary copy at the call site and moves from that temporary. A single <span class="code-inline">#move</span> function therefore serves both call styles — including through lambdas, function pointers and interface methods — at the price of one extra copy on the copy path. This works for structs, for plain scalar values (integers, floats, bool, rune, enums), and for untyped literals alike.</p>
@@ -7353,7 +7435,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a.x == <span class="SNum">666</span> <span class="SLgc">and</span> a.y == <span class="SNum">666</span> <span class="SLgc">and</span> a.z == <span class="SNum">666</span>)     <span class="SCmt">// 'a' reset to defaults after move.</span>
 }
 
-<span class="SKwd">var</span> g_forwardCopies: <span class="STpe">s32</span>
+<span class="SKwd">tls</span> <span class="SKwd">var</span> g_forwardCopies: <span class="STpe">s32</span>
 
 <span class="SKwd">struct</span> <span class="SCst">Forwarded</span>
 {
@@ -7378,6 +7460,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SKwd">func</span> <span class="SFct">make</span>(value: <span class="STpe">s32</span>)-&gt;<span class="SCst">Forwarded</span> =&gt; {value: value}
 
+    g_forwardCopies = <span class="SNum">0</span>
     <span class="SKwd">var</span> stored: <span class="SCst">Forwarded</span>
     <span class="SFct">keep</span>(<span class="SKwd">ref</span> stored, <span class="SCst">Forwarded</span>{<span class="SNum">1</span>})     <span class="SCmt">// A struct literal: no copy.</span>
     <span class="SFct">keep</span>(<span class="SKwd">ref</span> stored, {<span class="SNum">2</span>})              <span class="SCmt">// An untyped literal takes the parameter type: no copy.</span>
@@ -7702,9 +7785,18 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">seasonAt</span>(<span class="SNum">1</span>) == <span class="SCst">Season</span>.<span class="SCst">Winter</span>)
 }</span></div>
-<h3 id="_007_001_declaration_swg_Inferring_Return_Types">Inferring Return Types</h3>
-<p>Use <span class="code-inline">=&gt;</span> for simple expressions when the return type can be inferred automatically.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>) =&gt; x + y</span></div>
+<h3 id="_007_001_declaration_swg_Expression_Bodies">Expression Bodies</h3>
+<p>Use <span class="code-inline">=&gt;</span> to write a function body as one expression. The value of the expression is the result of the function.</p>
+<p>A public function or method with an expression body declares its return type after <span class="code-inline">-&gt;</span>, even when public access comes from an enclosing block or '#global public'. Write <span class="code-inline">-&gt;void</span> when the body produces no value. Internal, private, and local functions can omit <span class="code-inline">-&gt;</span> and infer the return type from the expression.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">public</span> <span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span> =&gt; x + y
+
+<span class="SKwd">private</span> <span class="SKwd">func</span> <span class="SFct">difference</span>(x, y: <span class="STpe">s32</span>) =&gt; x - y
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sum</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">difference</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">1</span>)
+}</span></div>
 <h3 id="_007_001_declaration_swg_Defining_Parameters_in_Functions">Defining Parameters in Functions</h3>
 <p>Parameters are declared within parentheses after the function name. Required parameters with the same type can share a type annotation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum1</span>(x, y: <span class="STpe">s32</span>, scale: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span>
@@ -8078,9 +8170,10 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_007_003_closure_swg_Taking_a_Value_with___move_">Taking a Value with <span class="code-inline">#move</span></h3>
 <p>A <span class="code-inline">#move</span> capture gives the variable to the closure, whatever its type is. The variable is then moved, as after any <span class="code-inline">#move</span>. The closure can change the value, keeps it from a call to the next one, and releases it at its own end.</p>
 <p>Such a closure is a <span class="code-inline">Swag.MovedFunc!{F}</span>, where <span class="code-inline">F</span> is the type that it would have without <span class="code-inline">#move</span>. It is called like any closure and cannot be copied: hand it over with <span class="code-inline">#move</span>. A 'parallel for' cannot take a value this way, because several tasks run its body.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Owner</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">tls</span> <span class="SKwd">var</span> g_closureDrops: <span class="STpe">s32</span>
+
+<span class="SKwd">struct</span> <span class="SCst">Owner</span>
 {
-    count: <span class="SKwd">maybe</span> *<span class="STpe">s32</span>
     value: <span class="STpe">s32</span>
 }
 
@@ -8088,20 +8181,16 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()
     {
-        <span class="SLgc">if</span> .count
-        {
-            <span class="SKwd">deref</span> .count += <span class="SNum">1</span>
-        }
+        g_closureDrops += <span class="SNum">1</span>
     }
 }
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> count = <span class="SNum">0</span>
-
     <span class="SKwd">func</span> <span class="SFct">run</span>(work: <span class="SItr">#move</span> <span class="SNsp">Swag</span>.<span class="SCst">MovedFunc</span>!{<span class="SKwd">func</span>||()-&gt;<span class="STpe">s32</span>})-&gt;<span class="STpe">s32</span> =&gt; <span class="SFct">work</span>() + <span class="SFct">work</span>()
 
-    <span class="SKwd">var</span> owner = <span class="SCst">Owner</span>{<span class="SKwd">ref</span> count, <span class="SNum">10</span>}
+    g_closureDrops = <span class="SNum">0</span>
+    <span class="SKwd">var</span> owner = <span class="SCst">Owner</span>{<span class="SNum">10</span>}
     <span class="SKwd">let</span> sum   = <span class="SFct">run</span>(<span class="SKwd">func</span>|<span class="SItr">#move</span> owner|()-&gt;<span class="STpe">s32</span>
         {
             owner.value += <span class="SNum">1</span>
@@ -8109,7 +8198,7 @@ swc test -w path/to/workspace -m messages</span></div>
         })
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">11</span> + <span class="SNum">12</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(count == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(g_closureDrops == <span class="SNum">1</span>)
 }</span></div>
 <p>A task owns what its closure took, and releases it once the closure has run.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -8571,14 +8660,14 @@ swc test -w path/to/workspace -m messages</span></div>
     x, y: <span class="STpe">s32</span>
 }
 
-<span class="SKwd">var</span> origin: <span class="SCst">Point</span>
-
-<span class="SKwd">func</span> <span class="SFct">originPtr</span>()-&gt;*<span class="SCst">Point</span> =&gt; <span class="SKwd">ref</span> origin
+<span class="SKwd">func</span> <span class="SFct">pointPtr</span>(point: *<span class="SCst">Point</span>)-&gt;*<span class="SCst">Point</span>
+    <span class="SLgc">where</span> result from point =&gt; point
 <span class="SKwd">func</span> <span class="SFct">makePoint</span>()-&gt;<span class="SCst">Point</span> =&gt; {<span class="SNum">1</span>, <span class="SNum">2</span>}
 
 <span class="SFct">#test</span>
 {
-    <span class="SFct">originPtr</span>().x = <span class="SNum">3</span>     <span class="SCmt">// Writes 'origin' through the returned pointer.</span>
+    <span class="SKwd">var</span> origin: <span class="SCst">Point</span>
+    <span class="SFct">pointPtr</span>(<span class="SKwd">ref</span> origin).x = <span class="SNum">3</span>     <span class="SCmt">// Writes 'origin' through the returned pointer.</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(origin.x == <span class="SNum">3</span>)
 
     <span class="SKwd">var</span> point = <span class="SFct">makePoint</span>()     <span class="SCmt">// Keeps the copy in storage the program can read.</span>
@@ -8592,7 +8681,9 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
 <p>The compiler compares the clauses with the body in a file with <span class="code-inline">Swag.StrictSafety</span> only. In another file, a clause can say less than what the body does, and nothing reports it.</p>
 </div>
-<p>A clause never takes part in overload resolution, unlike a condition. A function can have both, each one after its own <span class="code-inline">where</span>.</p>
+<p>A clause never takes part in overload resolution, unlike a condition. A function can have both, each with its own introducer.</p>
+<p>A comma joins clauses with the same wording. <span class="code-inline">where ends a, b</span> has the same meaning as <span class="code-inline">where ends a where ends b</span>. The list can name the places of <span class="code-inline">ends</span>, <span class="code-inline">holds</span>, <span class="code-inline">lends</span>, <span class="code-inline">result keeps</span>, and <span class="code-inline">keeps</span> with the same subject, or the types of <span class="code-inline">ends any</span> and <span class="code-inline">drops</span>. The word <span class="code-inline">any</span> applies to every item in its list. In <span class="code-inline">where lends a, b to group</span>, the target <span class="code-inline">group</span> applies to both places.</p>
+<p><span class="code-inline">result from a or b</span> still uses <span class="code-inline">or</span> for alternative sources. <span class="code-inline">ends tls</span>, <span class="code-inline">on</span>, <span class="code-inline">locks</span>, <span class="code-inline">waits</span>, and <span class="code-inline">never</span> have their own clauses.</p>
 <h3 id="_007_009_clauses_swg_Views">Views</h3>
 <p>A place is a parameter, <span class="code-inline">me</span>, a global, or a field of one. <span class="code-inline">.items</span> is a field of the receiver.</p>
 <table class="table-markdown">
@@ -8616,7 +8707,7 @@ swc test -w path/to/workspace -m messages</span></div>
 </table>
 <p>A call cannot give a text, a slice or a value moved with <span class="code-inline">#move</span> that is in what <span class="code-inline">ends any</span> names: the function takes these as apart.</p>
 <p>A clause <span class="code-inline">keeps</span> names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or in what it owns, the clause means what the object shows: a pair of views has no text of its own, so <span class="code-inline">line keeps pair</span> is about the texts that the pair shows. In a generic function, <span class="code-inline">keeps value</span> with a <span class="code-inline">value</span> of type <span class="code-inline">*T</span> means both, since the signature cannot name the fields of <span class="code-inline">T</span>.</p>
-<p><span class="code-inline">result keeps</span> names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function that returns a new object or one that <span class="code-inline">value</span> has says both <span class="code-inline">result from value</span> and <span class="code-inline">result keeps value</span>.</p>
+<p><span class="code-inline">result keeps</span> names one object per item in its list. Use a field name for what the object owns or shows. A function that returns a new object or one that <span class="code-inline">value</span> has says both <span class="code-inline">result from value</span> and <span class="code-inline">result keeps value</span>.</p>
 <p><span class="code-inline">apart from</span> goes with a clause <span class="code-inline">ends</span> for the same place or for the one that has it, and names one parameter or several, as in <span class="code-inline">.items apart from first, second</span>. In a file with <span class="code-inline">Swag.StrictSafety</span>, the function keeps its views of these parameters after the end, and each call proves that they are apart. Without the clause, the function loses its views of any other parameter of a type that can lead there.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Pool</span>
 {
@@ -8680,8 +8771,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SCmt">// All that a round of the program releases.</span>
 <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">EndsGroup]</span>
 <span class="SKwd">func</span> <span class="SFct">released</span>()
-    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Pool</span>.first
-    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Counter</span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Pool</span>.first, <span class="SCst">Counter</span>
 {}
 
 <span class="SKwd">struct</span> <span class="SCst">Counter</span>
@@ -8729,6 +8819,12 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first != <span class="SKwd">null</span>)
     pool.<span class="SFct">clear</span>()
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first == <span class="SKwd">null</span>)
+
+    pool.<span class="SFct">keep</span>(<span class="SKwd">ref</span> <span class="SCst">Answer</span>)
+    <span class="SKwd">var</span> counter = <span class="SCst">Counter</span>{<span class="SNum">1</span>}
+    <span class="SFct">runRound</span>(<span class="SKwd">ref</span> pool, <span class="SKwd">ref</span> counter)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first == <span class="SKwd">null</span> <span class="SLgc">and</span> counter.value == <span class="SNum">0</span>)
+
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">longest</span>(<span class="SStr">"one"</span>, <span class="SStr">"three"</span>) == <span class="SStr">"three"</span>)
 
     <span class="SKwd">let</span> numbers = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>]
@@ -8836,7 +8932,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">min</span>(left, right) == <span class="SNum">7</span>)
 }</span></div>
 <h3 id="_008_000_intrinsics_swg_Failure_Behavior">Failure Behavior</h3>
-<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants, available without importing Core. It stops execution when an enabled assertion is false. <span class="code-inline">Swag.SafetyWhat.Assert</span> controls its emission through <span class="code-inline">Swag.Build.Config.safetyGuards</span> and '#[Swag.Safety(.Assert, true/false)]': enabled by default in devmode and disabled in release. The <span class="code-inline">test</span> command enables assertions by default in every configuration, including release; explicit local <span class="code-inline">Swag.Safety</span> overrides still apply. Disabled assertions evaluate none of their arguments, so keep required side effects outside them. Arguments still type-check, and the asserted invariant still narrows subsequent code. A message is optional and is evaluated only on failure.</p>
+<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants, available without importing Core. It stops execution when an enabled assertion is false. <span class="code-inline">Swag.SafetyWhat.Assert</span> controls its emission through <span class="code-inline">Swag.Build.Config.safetyGuards</span> and '#[Swag.Safety(.Assert, true/false)]'. The <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span> presets enable assertions by default. Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows the build's policy, so the <span class="code-inline">release</span> preset leaves them off by default. Local <span class="code-inline">Swag.Safety</span> overrides apply in all modes. Disabled assertions evaluate none of their arguments, so keep required side effects outside them. Arguments still type-check, and the asserted invariant still narrows subsequent code. A message is optional and is evaluated only on failure.</p>
 <p>Use <span class="code-inline">#assert</span> for an unconditional compile-time assertion, and <span class="code-inline">Swag.panic</span> for an unconditional stop. Compiler-facing code can report diagnostics with <span class="code-inline">Swag.compilerError</span> and <span class="code-inline">Swag.compilerWarning</span>. Memory and math intrinsics are also subject to the safety and sanity policies described later in this reference.</p>
 <div class="blockquote blockquote-warning">
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
@@ -10085,6 +10181,23 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(drained == <span class="SNum">4</span>)
 }</span></div>
+<h3 id="_011_002_defer_swg_Temporary_State">Temporary State</h3>
+<p>Save the original value before changing it, then use <span class="code-inline">defer</span> to restore it. The return expression is evaluated before the deferred assignment runs. Put the temporary change in a smaller <span class="code-inline">scope</span> when following work needs the original value.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">func</span> <span class="SFct">readTemporary</span>(state: *<span class="STpe">s32</span>, replacement: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SKwd">let</span> saved = <span class="SKwd">deref</span> state
+        <span class="SKwd">deref</span> state = replacement
+        <span class="SLgc">defer</span> <span class="SKwd">deref</span> state = saved
+        <span class="SLgc">return</span> <span class="SKwd">deref</span> state
+    }
+
+    <span class="SKwd">var</span> state = <span class="SNum">3</span>
+    <span class="SKwd">let</span> value = <span class="SFct">readTemporary</span>(<span class="SKwd">ref</span> state, <span class="SNum">11</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">11</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state == <span class="SNum">3</span>)
+}</span></div>
 <h3 id="_011_002_defer_swg_Deferred_Execution_Order">Deferred Execution Order</h3>
 <p>When multiple <span class="code-inline">defer</span> statements exist, they execute in reverse declaration order. The most recent defer runs first when the scope ends.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -10794,7 +10907,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">safeCount</span>(<span class="SKwd">null</span>) == <span class="SNum">0</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">countOrCode</span>(<span class="SKwd">null</span>) == <span class="SNum">7</span>)
 
-    <span class="SKwd">let</span> required = <span class="SKwd">catch</span> <span class="SFct">loadRequiredValue</span>() <span class="SLgc">orelse</span> <span class="SKwd">ref</span> requiredValue
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> required = <span class="SKwd">catch</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">null</span>) <span class="SLgc">orelse</span> <span class="SKwd">ref</span> stored
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> required == <span class="SNum">42</span>)
 
     <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">count</span>(<span class="SKwd">null</span>)
@@ -10979,13 +11093,21 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">4</span>)
 }
 
-<span class="SKwd">var</span> requiredValue: <span class="STpe">s32</span> = <span class="SNum">42</span>
+<span class="SKwd">func</span> <span class="SFct">loadRequiredValue</span>(value: <span class="SKwd">maybe</span> *<span class="STpe">s32</span>)-&gt;*<span class="STpe">s32</span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> result from value
+{
+    <span class="SLgc">if</span> <span class="SKwd">let</span> required = value
+    {
+        <span class="SLgc">return</span> required
+    }
 
-<span class="SKwd">func</span> <span class="SFct">loadRequiredValue</span>()-&gt;*<span class="STpe">s32</span> <span class="SKwd">fail</span> =&gt; <span class="SKwd">ref</span> requiredValue
+    <span class="SKwd">fail</span> <span class="SCst">MyError</span>{base: <span class="SNsp">Swag</span>.<span class="SCst">BaseError</span>{<span class="SStr">"value cannot be null"</span>}}
+}
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> value = <span class="SKwd">expect</span> <span class="SFct">loadRequiredValue</span>()
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> value = <span class="SKwd">expect</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">ref</span> stored)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(value) == *<span class="STpe">s32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> value == <span class="SNum">42</span>)
 }
@@ -11004,27 +11126,26 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">let</span> value = <span class="SKwd">assume</span> <span class="SFct">count</span>(<span class="SStr">"swag"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">4</span>)
-    <span class="SKwd">let</span> required = <span class="SKwd">assume</span> <span class="SFct">loadRequiredValue</span>()
+    <span class="SKwd">var</span> stored = <span class="SNum">42</span>
+    <span class="SKwd">let</span> required = <span class="SKwd">assume</span> <span class="SFct">loadRequiredValue</span>(<span class="SKwd">ref</span> stored)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> required == <span class="SNum">42</span>)
 }</span></div>
 <h3 id="_013_001_error_management_swg_Defer_on_Error_Paths">Defer on Error Paths</h3>
 <p>A plain <span class="code-inline">defer</span> still runs when a function exits through <span class="code-inline">fail</span>, because <span class="code-inline">fail</span> is an early return carrying an error value.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">var</span> <span class="SCst">DeferTrace</span>: <span class="STpe">s32</span> = <span class="SNum">0</span>
-
-<span class="SKwd">func</span> <span class="SFct">deferOnFail</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">deferOnFail</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>, trace: *<span class="STpe">s32</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span>
 {
-    <span class="SLgc">defer</span> <span class="SCst">DeferTrace</span> += <span class="SNum">1</span>
+    <span class="SLgc">defer</span> <span class="SKwd">deref</span> trace += <span class="SNum">1</span>
     <span class="SLgc">return</span> <span class="SKwd">try</span> <span class="SFct">count</span>(name)
 }
 
 <span class="SFct">#test</span>
 {
-    <span class="SCst">DeferTrace</span> = <span class="SNum">0</span>
+    <span class="SKwd">var</span> trace = <span class="SNum">0</span>
     <span class="SKwd">var</span> errOutcome: <span class="SNsp">Swag</span>.<span class="SCst">Error</span>
-    <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">deferOnFail</span>(<span class="SKwd">null</span>) into errOutcome
+    <span class="SKwd">discard</span> <span class="SKwd">catch</span> <span class="SFct">deferOnFail</span>(<span class="SKwd">null</span>, <span class="SKwd">ref</span> trace) into errOutcome
     <span class="SKwd">let</span> err = errOutcome.<span class="SFct">value</span>()
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(err != <span class="SKwd">null</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SCst">DeferTrace</span> == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(trace == <span class="SNum">1</span>)
 }</span></div>
 <h3 id="_013_002_safety_swg">Safety</h3>
 <h3 id="_013_002_safety_swg_Runtime_Safety_Checks">Runtime Safety Checks</h3>
@@ -11040,7 +11161,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Safety covers the RUNTIME guards. Their static, compile-time counterparts are controlled separately with <span class="code-inline">#[Swag.Sanity]</span> and stay enabled in <span class="code-inline">release</span>; see the dedicated 'Sanity Checks in Swag' section.</p>
 </div>
 <h3 id="_013_002_safety_swg_Assertions">Assertions</h3>
-<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants. <span class="code-inline">SafetyWhat.Assert</span> follows the same defaults as other runtime safety guards: enabled in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span>, disabled in <span class="code-inline">release</span>. Set 'buildCfg.safetyGuards |= .Assert' to keep assertions in a release module, or use a local <span class="code-inline">Swag.Safety</span> override. The <span class="code-inline">test</span> command enables assertions by default in every configuration, including release. Explicit local overrides still apply, and other runtime guards keep their configured defaults. <span class="code-inline">#safety(Swag.SafetyWhat.Assert)</span> reports the effective setting in tests too.</p>
+<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants. <span class="code-inline">SafetyWhat.Assert</span> follows the same defaults as other runtime safety guards: enabled in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span>, disabled in <span class="code-inline">release</span>. Set 'buildCfg.safetyGuards |= .Assert' to keep assertions in a release module, or use a local <span class="code-inline">Swag.Safety</span> override. Ordinary <span class="code-inline">test</span> runs enable assertions by default in every configuration. With <span class="code-inline">--delivery</span>, the test executable uses the build's assertion policy. Explicit local overrides apply in both modes. <span class="code-inline">#safety(Swag.SafetyWhat.Assert)</span> reports the effective setting in tests too.</p>
 <p>When disabled, the assertion emits no code and evaluates none of its arguments. Arguments still type-check. The invariant remains a precondition for subsequent flow-narrowed code. Keep required side effects outside the assertion. <span class="code-inline">#assert</span> is a separate compile-time check and is unaffected by this flag.</p>
 <div class="code-block"><span class="SCde"><span class="SCmt">// This test shows the assertion itself, so its body writes 'Swag.assert' on purpose.</span>
 <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Warning("sema_warn_assert_in_test", .Disable)]</span>
@@ -11349,7 +11470,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>The proof follows the pointer where a program actually puts it: a parameter, an element of a local table, a field of a local, a field of an object on the heap, or a copy into another local all carry the release, and a release still holds on the other side of an ordinary call, because nothing can reassign a local whose address the function never hands over. Handing that address to a callee ends the proof, and so does releasing on one path only — both are misses, never false positives. Reassigning the pointer makes it valid again.</p>
 <p>Returning a released pointer is the same error as returning the address of a local, on the other kind of storage: the value is dead as it crosses the return, and the caller has no way to know.</p>
 <h3 id="_013_003_sanity_swg_Allocation_Leaks">Allocation Leaks</h3>
-<p>The <span class="code-inline">.Lifecycle</span> proof does not establish that every allocated block is eventually released. A custom <span class="code-inline">Swag.IAllocator</span> may use an arena or temporary storage where individual frees are not required. Allocator leak reports can show outstanding blocks at runtime, but they are diagnostic instrumentation rather than a compile-time guarantee: the <span class="code-inline">Swag.AllocatorDiagnostics</span> capability is enabled by default in <span class="code-inline">devmode</span> and absent in <span class="code-inline">release</span>.</p>
+<p>The <span class="code-inline">.Lifecycle</span> proof does not establish that every allocated block is eventually released. A custom <span class="code-inline">Swag.IAllocator</span> may use an arena or temporary storage where individual frees are not required. Allocator leak reports can show outstanding blocks at runtime, but they are diagnostic instrumentation rather than a compile-time guarantee: the <span class="code-inline">Swag.AllocatorDiagnostics</span> capability is enabled by default in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span>. The <span class="code-inline">release</span> preset leaves it off by default.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">func</span> <span class="SFct">exampleAlloc</span>(size: <span class="STpe">u64</span>)-&gt;<span class="SKwd">maybe</span> *<span class="STpe">void</span>
@@ -11823,10 +11944,10 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 <span class="SCmp">#assert</span>(<span class="SCst">SumValue</span> == <span class="SNum">20</span>)</span></div>
 <h3 id="_014_002_run_swg_The___run__Block">The <span class="code-inline">#run</span> Block</h3>
 <p><span class="code-inline">#run</span> blocks execute arbitrary logic at compile time. They are useful for initializing globals or precomputing data before runtime.</p>
-<p>When a <span class="code-inline">#run</span> block writes a global declared with its normal safe default, the compiler promotes that global to emitted initialized storage automatically. The computed bytes therefore survive into the native artifact without requiring a special initializer in source.</p>
+<p>When a <span class="code-inline">#run</span> block writes a global declared with its normal safe default, the compiler promotes that global to emitted initialized storage automatically. The computed bytes therefore survive into the native artifact without requiring a special initializer in source. The array below uses <span class="code-inline">tls</span> so each thread has its own copy.</p>
 <p>The <span class="code-inline">#run</span> blocks of one file run in the order they are written. Files have no order, so a <span class="code-inline">#run</span> block cannot change a global of its module that a <span class="code-inline">#run</span> block of another file uses. Keep those blocks in one file, or give the variable one writer.</p>
-<div class="code-block"><span class="SCde"><span class="SCmt">// Global array initialized at compile time</span>
-<span class="SKwd">var</span> <span class="SCst">G</span>: [<span class="SNum">5</span>] <span class="STpe">f32</span>
+<div class="code-block"><span class="SCde"><span class="SCmt">// Thread-local array initialized at compile time</span>
+<span class="SKwd">tls</span> <span class="SKwd">var</span> <span class="SCst">G</span>: [<span class="SNum">5</span>] <span class="STpe">f32</span>
 
 <span class="SFct">#run</span>
 {
@@ -11849,7 +11970,7 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 }</span></div>
 <p>Swag can act like a scripting language: if a project only contains <span class="code-inline">#run</span> blocks, it behaves like a compile-time script.</p>
 <h3 id="_014_002_run_swg_The___run__Expression">The <span class="code-inline">#run</span> Expression</h3>
-<p><span class="code-inline">#run</span> can also be used as an expression block. Its return type is inferred from the <span class="code-inline">return</span> statement inside the block.</p>
+<p>A <span class="code-inline">#run</span> used as an expression computes a value. A block expression gets its result from its <span class="code-inline">return</span> statements. Each evaluation gets its own view of the program's data. It can change that data while it runs, and only its result is kept. Its changes to globals do not carry into other evaluations or the emitted program. Use a file-scope <span class="code-inline">#run</span> block to initialize globals in the emitted program.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SFct">#run</span>
@@ -11986,8 +12107,8 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 <tbody>
 <tr><td><span class="code-inline">Swag.Endian</span></td><td><span class="code-inline">string</span></td><td>Every configuration</td><td>Target byte order; <span class="code-inline">"little"</span> on x86-64</td></tr>
 <tr><td><span class="code-inline">swag.test</span></td><td><span class="code-inline">bool</span></td><td>The <span class="code-inline">test</span> command</td><td>Compile-time test marker</td></tr>
-<tr><td><span class="code-inline">Swag.AllocatorSafety</span></td><td><span class="code-inline">bool</span></td><td><span class="code-inline">devmode</span></td><td>Compile allocator address checks, double-free checks, freed-block canaries and keyed free-list links</td></tr>
-<tr><td><span class="code-inline">Swag.AllocatorDiagnostics</span></td><td><span class="code-inline">bool</span></td><td><span class="code-inline">devmode</span></td><td>Compile allocator tracking, stack capture, leak reports, memory filling, quarantine and electric mode</td></tr>
+<tr><td><span class="code-inline">Swag.AllocatorSafety</span></td><td><span class="code-inline">bool</span></td><td><span class="code-inline">devmode</span>, <span class="code-inline">release-safe</span></td><td>Compile allocator address checks, double-free checks, freed-block canaries and keyed free-list links</td></tr>
+<tr><td><span class="code-inline">Swag.AllocatorDiagnostics</span></td><td><span class="code-inline">bool</span></td><td><span class="code-inline">devmode</span>, <span class="code-inline">release-safe</span></td><td>Compile allocator tracking, stack capture, leak reports, memory filling, quarantine and electric mode</td></tr>
 </tbody>
 </table>
 <p>Both allocator tags are absent by default in <span class="code-inline">release</span>, including <span class="code-inline">release --debug</span>: debug information is independent of allocator instrumentation. Add or remove either capability on the command line. A name without a value means <span class="code-inline">true</span>; <span class="code-inline">false</span> removes the tag. Only Boolean values are accepted, and the last occurrence of each allocator tag wins.</p>
@@ -12836,6 +12957,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Creating a Starter|_001_004_swc_command_line_swg_Creating_a_Starter|",
 "h|Selecting Input|_001_004_swc_command_line_swg_Selecting_Input|",
 "h|Build Configurations|_001_004_swc_command_line_swg_Build_Configurations|",
+"h|Test the Delivery Configuration|_001_004_swc_command_line_swg_Test_the_Delivery_Configuration|",
 "h|Common Workflows|_001_004_swc_command_line_swg_Common_Workflows|",
 "h|Cleaning|_001_004_swc_command_line_swg_Cleaning|",
 "h|Formatting|_001_004_swc_command_line_swg_Formatting|",
@@ -12976,6 +13098,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Spaceship Operator|_003_006_operators_swg_Spaceship_Operator|",
 "h|Null-Coalescing Operator|_003_006_operators_swg_Null-Coalescing_Operator|",
 "h|Type Promotion|_003_006_operators_swg_Type_Promotion|",
+"h|Membership Tests|_003_006_operators_swg_Membership_Tests|",
 "h|Operator Precedence|_003_006_operators_swg_Operator_Precedence|",
 "h|Cast|_003_007_cast_swg|",
 "h|Explicit Cast with cast|_003_007_cast_swg_Explicit_Cast_with__cast_|",
@@ -13169,6 +13292,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Skipping Iterations with continue|_005_004_while_swg_Skipping_Iterations_with__continue_|",
 "h|Nested while Loops|_005_004_while_swg_Nested__while__Loops|",
 "h|Using while with Complex Conditions|_005_004_while_swg_Using__while__with_Complex_Conditions|",
+"h|Declaring a Value with 'while let'|_005_004_while_swg_Declaring_a_Value_with__while_let_|",
 "h|Switch|_005_005_switch_swg|",
 "h|The switch Statement|_005_005_switch_swg_The__switch__Statement|",
 "h|Multiple Values in a case|_005_005_switch_swg_Multiple_Values_in_a__case_|",
@@ -13268,7 +13392,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Function Declarations|_007_001_declaration_swg_Function_Declarations|",
 "h|Returning Values from Functions|_007_001_declaration_swg_Returning_Values_from_Functions|",
 "h|Every Path Must Produce the Value|_007_001_declaration_swg_Every_Path_Must_Produce_the_Value|",
-"h|Inferring Return Types|_007_001_declaration_swg_Inferring_Return_Types|",
+"h|Expression Bodies|_007_001_declaration_swg_Expression_Bodies|",
 "h|Defining Parameters in Functions|_007_001_declaration_swg_Defining_Parameters_in_Functions|",
 "h|Using Default Parameter Values|_007_001_declaration_swg_Using_Default_Parameter_Values|",
 "h|Inferred Parameter Types|_007_001_declaration_swg_Inferred_Parameter_Types|",
@@ -13432,6 +13556,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|The defer Statement|_011_002_defer_swg_The__defer__Statement|",
 "h|Deferring a Block|_011_002_defer_swg_Deferring_a_Block|",
 "h|defer and Control Flow|_011_002_defer_swg__defer__and_Control_Flow|",
+"h|Temporary State|_011_002_defer_swg_Temporary_State|",
 "h|Deferred Execution Order|_011_002_defer_swg_Deferred_Execution_Order|",
 "h|Example: Resource Management|_011_002_defer_swg_Example__Resource_Management|",
 "h|Example: Error Handling|_011_002_defer_swg_Example__Error_Handling|",

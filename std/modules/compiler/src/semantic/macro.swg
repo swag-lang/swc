@@ -172,6 +172,22 @@ func enterExpansion(body: *Body, index: u32)
     body.builder.markExpansion(next.number)
 }
 
+// Starts the code of a function that a caller holds, whose variables start at `first`. The names that it sees stay the same.
+private func enterCode(body: *Body, index: u32, info: *const FunctionInfo, first: u64, parent: SymbolId)
+    where ends body.builder.marks.expansions
+    where ends body.subjects
+{
+    body.subjects.clear()
+    let view = body.view
+    enterExpansion(body, index)
+    body.view           = view
+    body.acceptsFailure = false
+    body.isDiscarding   = false
+    body.scopeStart     = first
+    body.parent         = parent
+    body.before         = info.before
+}
+
 // Makes the names declared from now on hide those met since there were `resume` of them.
 func openView(body: *Body, resume: u64, parent: u32)
     where ends body.views
@@ -183,16 +199,23 @@ func openView(body: *Body, resume: u64, parent: u32)
 // ------------------------------------------------------------------------------------------------
 // Code
 
-// Returns whether a parameter receives code, whose type is known in its own source.
-func isCodeParam(program: *const Program, unit: u32, param: *const Parameter)->bool
+// Returns the type that a parameter of a type of function has after its name, or `node` when it has none.
+func unnamedType(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
-    let tree = program.treeOf(unit)
-    var item = param.typeNode
+    var item = node
     while tree.kindOf(item) == .NamedType
     {
         item = tree.slot(item, 0)
     }
 
+    return item
+}
+
+// Returns whether a parameter receives code, whose type is known in its own source.
+func isCodeParam(program: *const Program, unit: u32, param: *const Parameter)->bool
+{
+    let tree = program.treeOf(unit)
+    let item = unnamedType(tree, param.typeNode)
     return tree.kindOf(item) == .CodeType
 }
 
@@ -263,12 +286,7 @@ func typeCode(body: *Body, code: Operand, param: *const Parameter)->Operand
 private func paramsOfCode(body: *Body, code: *const CodeValue)->[..] const u32
 {
     let tree = body.tree()
-    var item = code.signature
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, code.signature)
     return tree.childList(item, Slot.CodeType.Params)
 }
 
@@ -609,15 +627,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
         openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
     }
 
-    body.subjects.clear()
-    let view = body.view
-    enterExpansion(body, current)
-    body.view           = view
-    body.acceptsFailure = false
-    body.isDiscarding   = false
-    body.scopeStart     = first
-    body.parent         = isMixin ? site.parent : info.container
-    body.before         = info.before
+    enterCode(body, current, ref info, first, isMixin ? site.parent : info.container)
     findAddressed(body, info.before, content)
     var given: Array!{Operand}
     for i in info.paramCount
@@ -727,15 +737,7 @@ private func testCondition(body: *Body, index: u32, condition: NodeId, values: [
     let mark     = openScope(body)
     let isInside = isInsideBlock(program, info.container)
     openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
-    body.subjects.clear()
-    let view = body.view
-    enterExpansion(body, current)
-    body.view           = view
-    body.acceptsFailure = false
-    body.isDiscarding   = false
-    body.scopeStart     = first
-    body.parent         = info.container
-    body.before         = info.before
+    enterCode(body, current, ref info, first, info.container)
     for i in info.paramCount
     {
         bindParam(body, deref ref program.params[info.firstParam + i], values[i], false)

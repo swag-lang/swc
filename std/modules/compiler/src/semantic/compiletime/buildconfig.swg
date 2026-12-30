@@ -138,8 +138,7 @@ private func addTexts(type: *const Swag.TypeInfoStruct, start: u64, result: *Arr
 func setupPlace(program: *Program)->u64
     where ends program.names
 {
-    let space = program.library.hasBuild ? program.find(RootSymbol, program.names.intern("Swag")) : 0_u32
-    let found = space != 0 ? program.find(space, program.names.intern("__currentCompiler")) : 0_u32
+    let found = program.library.hasBuild ? librarySymbol(program, "__currentCompiler") : 0_u32
     return found != 0 and program.symbols[found].state == .Done ? program.symbols[found].value.bits : NoSetup
 }
 

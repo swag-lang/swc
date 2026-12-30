@@ -325,7 +325,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return body.reject(.SemaErrTypeNotIndexable, place, {"type", program.typeName(value.type)})
     }
 
-    let isLost = record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    let isLost = mayBeNull(record, value)
     if isLost and not isPresent(body, body.tree().slot(node, 0))
     {
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
@@ -459,8 +459,9 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     // A device finds the member that holds an array from what comes before the index: no offset can wait for the access.
     let isApart = body.program.machine.isDevice and base.bits != 0
     let start   = isApart ? builder.compute(.Add, .I64, base.first, builder.constant(.I64, base.bits)) : base.first
-    let address = builder.markElement(builder.compute(.Add, .I64, start, distance), room, size, body.has(.BoundCheck))
-    let result  = Operand.place(element, address, isApart ? 0 : base.bits, flags)
+    let deferredOffset = isApart ? 0_u64 : base.bits
+    let address = builder.markElement(builder.compute(.Add, .I64, start, distance), room, size, body.has(.BoundCheck), deferredOffset)
+    let result  = Operand.place(element, address, deferredOffset, flags)
     body.lastElement = {result.first, number, 0, room, size}
     return result
 }
@@ -549,7 +550,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
         return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
     }
 
-    if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    if mayBeNull(record, value)
     {
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
     }

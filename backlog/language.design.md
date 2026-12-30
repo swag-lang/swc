@@ -69,7 +69,7 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
 - Tags: #feature #design #safety #language #compiler #tooling
-- Evidence: release disables `.Assert` outside `swc test`, so an assertion's argument is not
+- Evidence: release disables `.Assert` outside ordinary `swc test` runs, so an assertion's argument is not
   evaluated there. `Swag.assert(re.match(deref l))` in `examples/modules/aoc2017` silently
   skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
   the argument's effect.
@@ -80,21 +80,6 @@ propose language declarations where they can express facts that the compiler can
   existing assertions in the Swag workspaces the rule would flag, and pick the severity from that count.
 - Done when: a call with proven observable effects in an assertion operand is rejected and the workspaces
   is clean.
-
-### language.design.049 — Start new projects with guards and test the shipped configuration
-
-- Tags: #design #test #safety #language #build #tooling
-- Evidence: `release-safe` already enables runtime guards with release optimization. A
-  `release` test enables `.Assert` by default even though a `release` program normally
-  disables it. The assertions change with the command
-  ([sourceprogram.swg](../std/modules/compiler/src/driver/sourceprogram.swg), `asserts`).
-- Next: make `release-safe` the default for new script and module starters. Add a native
-  delivery check that can run targeted tests with the actual shipped safety and optimization
-  settings, including assertion elision when the application ships that way. Keep test verdicts
-  on `Swag.require` and `Swag.check` and report the effective artifact settings.
-- Done when: a new project starts guarded, the delivery check detects regressions hidden by
-  a guard present only in tests, and explicit preset choices retain their defined behavior.
-- Related: language.design.048, std.compiler.069.
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
@@ -567,17 +552,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.088 — A `#run` value that writes a global depends on the file names
-
-- Tags: #bug #design #language #compiler
-- Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
-  global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
-  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/compiletime/buildrun.swg)) does not see them:
-  they are evaluated when their value is first needed, and write through `keepWrites`.
-- Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
-- Next: count the `#run` values of the workspaces that change a global, then choose.
-- Done when: renaming a source cannot change what a `#run` value returns or leaves in a global.
-
 ### language.design.089 — Check the code that nothing instantiates or selects
 
 - Tags: #bug #feature #design #language #compiler
@@ -588,37 +562,6 @@ propose language declarations where they can express facts that the compiler can
   definition. Then check the rest against the `where` constraints.
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
-
-### language.design.096 — Keep one spelling per declaration and per loop
-
-- Tags: #refactor #design #language
-- Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
-  `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
-  form of `for`, `for {}` and `while true`.
-- Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
-  function states its return type instead of inferring it from `=>`.
-- Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
-  reports adjacent lists with a source edit that the formatter applies. Module interface exports
-  add their foreign binding to the same list.
-- Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
-  as an edit and the formatter applies it. Brace initializers use `{ ... }`.
-- Implemented: write `for { ... }` for unconditional iteration. The parser reports `while true` and
-  parenthesized spellings of that literal condition, with a source edit for the formatter.
-- Implemented: write `for binding in expression` for iteration and use `_` to discard the binding.
-  The formatter adds `_ in` to old headers. The C-style form can specify its own step and condition.
-- Next: require an explicit return type on public expression-bodied functions.
-- Done when: the listed pairs have one accepted form.
-
-### language.design.099 — Decide each construct without scanning ahead
-
-- Tags: #refactor #design #language #compiler
-- Evidence: every `cast(` searches its parentheses for a comma (`hasTopLevelComma`), and a statement that
-  starts with `{` or `(` searches for a later `=` to know whether it destructures (`atDestructuring`), both
-  in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: the first tokens tell what a construct is, for example with a keyword before a
-  destructuring into existing places.
-- Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
-- Done when: these two scans are gone.
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
@@ -648,30 +591,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
 - Related: language.design.094.
-
-### language.design.102 — Test a value against a set
-
-- Tags: #feature #optim #design #language
-- Evidence: a membership test repeats its subject, as the four tests of `next` in `parser.swg` before a variable
-  declaration ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)). A `case` list only exists in a
-  `switch`, and a flags enum does not suit a large one such as the token kinds.
-- Proposed contract: `value in (.A, .B)` and `value not in (.A, .B)` evaluate the value once, with the values and
-  ranges that a `case` accepts.
-- Decisions: the spelling, its precedence, and whether constant sets compile to a bit test.
-- Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
-- Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
-- Related: language.design.094.
-
-### language.design.104 — Name several places in one clause
-
-- Tags: #feature #design #safety #language
-- Evidence: `ends` takes one place (`parseClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg)), so
-  `clear` and `reserve` of [syntaxtree.swg](../std/modules/compiler/src/syntax/syntaxtree.swg) repeat `where ends`. The
-  compiler has about 1100 such lines.
-- Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
-  accept a list the same way.
-- Next: count the signatures with several clauses of the same word.
-- Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
 
 ### language.design.105 — Declare the absent value of an index type
 

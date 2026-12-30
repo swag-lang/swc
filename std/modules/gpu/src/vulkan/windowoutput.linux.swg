@@ -263,7 +263,7 @@ impl VulkanWindow
         .gpu            = null
     }
 
-    mtd opDrop() => .close()
+    mtd opDrop()->void => .close()
 }
 
 private impl VulkanWindow

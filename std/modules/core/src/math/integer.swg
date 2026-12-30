@@ -115,42 +115,42 @@ func hasByte(value: u64, byte: u8)->bool => hasZeroByte(value ^ makeRepeat64(byt
 #[ConstExpr, Inline]
 {
     // Returns the sign of `x`: -1 when negative, 1 when positive, and 0 for zero.
-    func sign(x: s8)  => cast(s8, (x > 0)) - cast(s8, (x < 0))
-    func sign(x: s16) => cast(s16, (x > 0)) - cast(s16, (x < 0))
-    func sign(x: s32) => cast(s32, (x > 0)) - cast(s32, (x < 0))
-    func sign(x: s64) => cast(s64, (x > 0)) - cast(s64, (x < 0))
+    func sign(x: s8)->s8  => cast(s8, (x > 0)) - cast(s8, (x < 0))
+    func sign(x: s16)->s16 => cast(s16, (x > 0)) - cast(s16, (x < 0))
+    func sign(x: s32)->s32 => cast(s32, (x > 0)) - cast(s32, (x < 0))
+    func sign(x: s64)->s64 => cast(s64, (x > 0)) - cast(s64, (x < 0))
 }
 
 #[ConstExpr, Inline]
 {
     // Returns the smaller of `x` and `y`.
-    func min(x, y: s8)  => Swag.min(x, y)
-    func min(x, y: s16) => Swag.min(x, y)
-    func min(x, y: s32) => Swag.min(x, y)
-    func min(x, y: s64) => Swag.min(x, y)
+    func min(x, y: s8)->s8  => Swag.min(x, y)
+    func min(x, y: s16)->s16 => Swag.min(x, y)
+    func min(x, y: s32)->s32 => Swag.min(x, y)
+    func min(x, y: s64)->s64 => Swag.min(x, y)
 
     // Returns the larger of `x` and `y`.
-    func max(x, y: s8)  => Swag.max(x, y)
-    func max(x, y: s16) => Swag.max(x, y)
-    func max(x, y: s32) => Swag.max(x, y)
-    func max(x, y: s64) => Swag.max(x, y)
+    func max(x, y: s8)->s8  => Swag.max(x, y)
+    func max(x, y: s16)->s16 => Swag.max(x, y)
+    func max(x, y: s32)->s32 => Swag.max(x, y)
+    func max(x, y: s64)->s64 => Swag.max(x, y)
 
-    func min(x, y: u8)  => Swag.min(x, y)
-    func min(x, y: u16) => Swag.min(x, y)
-    func min(x, y: u32) => Swag.min(x, y)
-    func min(x, y: u64)
+    func min(x, y: u8)->u8  => Swag.min(x, y)
+    func min(x, y: u16)->u16 => Swag.min(x, y)
+    func min(x, y: u32)->u32 => Swag.min(x, y)
+    func min(x, y: u64)->u64
         where never writes => Swag.min(x, y)
 
-    func max(x, y: u8)  => Swag.max(x, y)
-    func max(x, y: u16) => Swag.max(x, y)
-    func max(x, y: u32) => Swag.max(x, y)
-    func max(x, y: u64) => Swag.max(x, y)
+    func max(x, y: u8)->u8  => Swag.max(x, y)
+    func max(x, y: u16)->u16 => Swag.max(x, y)
+    func max(x, y: u32)->u32 => Swag.max(x, y)
+    func max(x, y: u64)->u64 => Swag.max(x, y)
 
     // Returns the absolute value of `x`.
-    func abs(x: s8)  => Swag.abs(x)
-    func abs(x: s16) => Swag.abs(x)
-    func abs(x: s32) => Swag.abs(x)
-    func abs(x: s64) => Swag.abs(x)
+    func abs(x: s8)->s8  => Swag.abs(x)
+    func abs(x: s16)->s16 => Swag.abs(x)
+    func abs(x: s32)->s32 => Swag.abs(x)
+    func abs(x: s64)->s64 => Swag.abs(x)
 }
 
 // Returns the greatest common divisor of `a` and `b`.

@@ -179,12 +179,7 @@ private impl Linker
             try refuse(Format.toString("'%' is not an object for Linux on x86-64", file.name))
         }
 
-        var object = InputObject{name: file.name, bytes: bytes}
-        try readSections(ref object)
-        for ref section in object.sections where section.type == cast(u32, InputType.Symbols)
-        {
-            try readSymbols(ref object, section)
-        }
+        var object = try readObject(file, cast(u32, InputType.Symbols))
 
         let index = cast(u32, .objects.count)
         for ref it in object.symbols where it.binding != 0 and it.section != Undefined and it.name.count
@@ -208,12 +203,7 @@ private impl Linker
             try refuse(Format.toString("'%' is not a shared library for Linux", file.name))
         }
 
-        var object = InputObject{name: file.name, bytes: bytes}
-        try readSections(ref object)
-        for ref section in object.sections where section.type == cast(u32, SectionType.DynamicSymbols)
-        {
-            try readSymbols(ref object, section)
-        }
+        let object = try readObject(file, cast(u32, SectionType.DynamicSymbols))
 
         for ref it in object.symbols where it.binding != 0 and it.section != Undefined and it.name.count
         {
@@ -820,28 +810,25 @@ private impl Linker
             slots[slots.count - 1] = cast(u32, .slotOf(place).offset)
         }
 
-        for ref it in .program.code.relocations where it.kind == .Import
-        {
-            let old = it.target
-            if slots[old] != NoValue
-            {
-                it.kind   = .Linked
-                it.target = slots[old]
-            }
-            else
-            {
-                it.target = moved[old]
-            }
-        }
-
-        kept.add(.program.added.toSlice())
-        .program.imports = #move kept
-        .program.linked  = .out
+        .program.linkImports(#move kept, moved.toSlice(), slots.toSlice(), .out)
         .out.frames.sort(func(a, b) => a.function <=> b.function)
     }
 }
 
 private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop
+
+// Reads the sections of an object or of a library, and the symbols of its sections of type `symbols`.
+private func readObject(file: *const NativeArchive, symbols: u32)->InputObject fail
+{
+    var object = InputObject{name: file.name, bytes: file.bytes}
+    try readSections(ref object)
+    for ref section in object.sections where section.type == symbols
+    {
+        try readSymbols(ref object, section)
+    }
+
+    return object
+}
 
 private func readSections(object: *InputObject) fail
 {

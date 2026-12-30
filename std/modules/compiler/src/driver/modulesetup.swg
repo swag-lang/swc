@@ -116,7 +116,14 @@ impl ModuleSetup
             return false
         }
 
-        .unit.parse(ref .file)
+        var lexical: LexOptions
+        if options.command == .Audit
+        {
+            lexical.os      = options.os
+            lexical.command = options.readsTests() ? .Test : .Build
+        }
+
+        .unit.parse(ref .file, lexical)
         if .unit.diagnostics.hasErrors()
         {
             var text: String
@@ -183,7 +190,7 @@ impl ModuleSetup
         var lowered = lowerSources(sources, {
             isSetup: true,
             target: options.os,
-            hasTests: options.command == .Test,
+            hasTests: options.command == .Test and not options.isDelivery,
             isDevmode: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             config: ref config,
@@ -321,7 +328,7 @@ impl ModuleSetup
     // Returns the directory that the locations of the imports start from.
     mtd const place()->string => .isScript ? Path.directoryName(.directory) orelse "" : .directory.toString()
 
-    // Lists the sources of the module: those of `src`, then those of `tests` for the test command.
+    // Lists the sources of the module: those of `src`, then those of `tests` when requested.
     //
     // `module.swg` is one of them only when nothing gives it a meaning.
     mtd const sources(options: *const Options, writer: *RecordWriter)->Array!{String}
@@ -363,7 +370,7 @@ impl ModuleSetup
             appendDirectory(ref result, options, source, writer)
         }
 
-        if options.command == .Test and Directory.exists(tests)
+        if options.readsTests() and Directory.exists(tests)
         {
             appendDirectory(ref result, options, tests, writer)
         }

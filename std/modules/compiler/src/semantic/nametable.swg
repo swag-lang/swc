@@ -54,17 +54,10 @@ impl NameTable
         }
 
         let hash = Hash.hash32(name)
-        let mask = .buckets.count - 1
-        var slot = hash & mask
-        while .buckets[slot] != 0
+        let slot = .slotOf(name, hash)
+        if .buckets[slot] != 0
         {
-            let id = .buckets[slot]
-            if .hashes[id] == hash and .get(id) == name
-            {
-                return id
-            }
-
-            slot = (slot + 1) & mask
+            return .buckets[slot]
         }
 
         let id = cast(u32, .hashes.count)
@@ -84,7 +77,13 @@ impl NameTable
     mtd const find(name: string)->NameId
         where never writes
     {
-        let hash = Hash.hash32(name)
+        return .buckets[.slotOf(name, Hash.hash32(name))]
+    }
+
+    // Returns the bucket of `name`, or the free one that would receive it.
+    private mtd const slotOf(name: string, hash: u32)->u64
+        where never writes
+    {
         let mask = .buckets.count - 1
         var slot = hash & mask
         while .buckets[slot] != 0
@@ -92,13 +91,13 @@ impl NameTable
             let id = .buckets[slot]
             if .hashes[id] == hash and .get(id) == name
             {
-                return id
+                return slot
             }
 
             slot = (slot + 1) & mask
         }
 
-        return 0
+        return slot
     }
 
     // Returns the text of a name, valid until the next one is added.

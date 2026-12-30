@@ -142,6 +142,14 @@ private const SectionEntrySize = 40_u64
 private const RelocationSize   = 10_u64
 private const SlotPrefix       = "__imp_"
 
+// Describes a field of a section that holds the address of a symbol.
+private struct Relocation
+{
+    offset: u64     // Place in the section
+    symbol: u32
+    type:   u16
+}
+
 // Numbers of the lists of functions to call.
 private const EarlyCalls  = 0_u64
 private const FirstCalls  = 1_u64
@@ -1057,16 +1065,23 @@ private impl Linker
         }
     }
 
+    // Reads one of the relocations of a section.
+    func relocationOf(bytes: [..] const u8, section: *const InputSection, index: u64)->Relocation
+    {
+        let at = section.relocation + index * RelocationSize
+        return {
+            cast(u64, Math.readLittleEndian!{u32}(bytes, at)),
+            Math.readLittleEndian!{u32}(bytes, at + 4),
+            Math.readLittleEndian!{u16}(bytes, at + 8)}
+    }
+
     mtd writeFields(object: u32, section: *const InputSection) fail
     {
         let bytes = .objects[object].bytes
         let name  = .objects[object].name
         for i in section.count
         {
-            let at     = section.relocation + i * RelocationSize
-            let offset = cast(u64, Math.readLittleEndian!{u32}(bytes, at))
-            let symbol = Math.readLittleEndian!{u32}(bytes, at + 4)
-            let type   = Math.readLittleEndian!{u16}(bytes, at + 8)
+            let {offset, symbol, type} = relocationOf(bytes, section, i)
             if type == 0
             {
                 continue
@@ -1134,10 +1149,7 @@ private impl Linker
         fields.resize(section.size / 4)
         for i in section.count
         {
-            let at     = section.relocation + i * RelocationSize
-            let offset = cast(u64, Math.readLittleEndian!{u32}(bytes, at))
-            let symbol = Math.readLittleEndian!{u32}(bytes, at + 4)
-            let type   = Math.readLittleEndian!{u16}(bytes, at + 8)
+            let {offset, symbol, type} = relocationOf(bytes, section, i)
             if type != 3 or
                offset + 4 > section.size or
                offset & 3 or
@@ -1476,23 +1488,7 @@ private impl Linker
             }
         }
 
-        for ref it in .program.code.relocations where it.kind == .Import
-        {
-            let old = it.target
-            if slots[old] != NoValue
-            {
-                it.kind   = .Linked
-                it.target = slots[old]
-            }
-            else
-            {
-                it.target = moved[old]
-            }
-        }
-
-        kept.add(.program.added.toSlice())
-        .program.imports = #move kept
-        .program.linked  = .out
+        .program.linkImports(#move kept, moved.toSlice(), slots.toSlice(), .out)
     }
 }
 

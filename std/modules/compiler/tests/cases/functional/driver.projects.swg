@@ -23,6 +23,22 @@ using Core
     work.require("run -w one -m two -s", "Hello, world!\nexit 0\n")
 }
 
+// A starter uses the guarded optimized preset, and an explicit choice takes precedence.
+#test
+{
+    var work = DriverWorkspace{options: {}}
+    work.add("keep", "")
+    discard work.run("new script hello")
+    work.add("hello.swgs", String.join(work.text("hello.swgs"), "\n#run { Swag.print(#cfg, \"\\n\") }\n"))
+    work.require("hello.swgs", "release-safe\nHello, world!\nexit 0\n")
+    work.require("-bc release hello.swgs", "release\nHello, world!\nexit 0\n")
+
+    discard work.run("new module project")
+    work.add("project/modules/project/src/config.swg", "#run { Swag.print(#cfg, \"\\n\") }\n")
+    work.require("run -w project -m project -s", "release-safe\nHello, world!\nexit 0\n")
+    work.require("run -w project -m project -s -bc devmode", "devmode\nHello, world!\nexit 0\n")
+}
+
 // The arguments of `new` are checked before anything is written.
 #test
 {

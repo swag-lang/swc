@@ -26,7 +26,7 @@ struct DepCalculator
     public base: s32
 }
 
-struct StaticInferredDepOwner
+struct StaticQualifiedDepOwner
 {
     public namespaced: DepTools.DepNamespaced
 }
@@ -62,10 +62,10 @@ impl DepCalculator
     mtd const addTwice(value: s32)->s32 => .add(value) + value
 }
 
-impl StaticInferredDepOwner
+impl StaticQualifiedDepOwner
 {
     #[Swag.Inline]
-    mtd getNamespaced() => ref .namespaced
+    mtd getNamespaced()->*DepTools.DepNamespaced => ref .namespaced
 }
 
 impl StaticInlineBuffer

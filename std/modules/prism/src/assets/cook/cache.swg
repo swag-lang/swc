@@ -928,7 +928,7 @@ impl Cache
     // Removes the result of `cooker` under `key` from the writable local tiers.
     //
     // A reader calls it when it finds a result damaged after the lookup.
-    mtd remove(cooker: Cooker, key: Key) => .removePack(cooker, key, null)
+    mtd remove(cooker: Cooker, key: Key)->void => .removePack(cooker, key, null)
 
     // Removes the result under `key` when its file is still `seen`, the one the reader opened: a pack published since replaces the
     // damaged one, and stays.
@@ -1095,7 +1095,7 @@ impl Cache
     //
     // This restores the free-space reserve when the cache can make room. Quota-only cleanup trims
     // to 90% of the fixed ceiling. Interrupted writes older than an hour are removed.
-    mtd evict() => .evictAt(Time.Timestamp.utcNow())
+    mtd evict()->void => .evictAt(Time.Timestamp.utcNow())
 
     internal mtd evictAt(now: Time.Timestamp, pressureOnly = false)
     {

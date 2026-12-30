@@ -11,7 +11,15 @@ compiler, which refuses a name that does not exist, and it is part of the interf
 > file, a clause can say less than what the body does, and nothing reports it.
 
 A clause never takes part in overload resolution, unlike a condition. A function can have both,
-each one after its own `where`.
+each with its own introducer.
+
+A comma joins clauses with the same wording. `where ends a, b` has the same meaning as
+`where ends a where ends b`. The list can name the places of `ends`, `holds`, `lends`, `result keeps`,
+and `keeps` with the same subject, or the types of `ends any` and `drops`. The word `any` applies to
+every item in its list. In `where lends a, b to group`, the target `group` applies to both places.
+
+`result from a or b` still uses `or` for alternative sources. `ends tls`, `on`, `locks`, `waits`, and
+`never` have their own clauses.
 */
 
 /**
@@ -39,7 +47,7 @@ A clause `keeps` names what is kept, and not what this leads to. When the object
 in what it owns, the clause means what the object shows: a pair of views has no text of its own, so `line keeps pair` is about the texts that
 the pair shows. In a generic function, `keeps value` with a `value` of type `*T` means both, since the signature cannot name the fields of `T`.
 
-`result keeps` names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function
+`result keeps` names one object per item in its list. Use a field name for what the object owns or shows. A function
 that returns a new object or one that `value` has says both `result from value` and `result keeps value`.
 
 `apart from` goes with a clause `ends` for the same place or for the one that has it, and names one parameter or several, as in
@@ -109,8 +117,7 @@ impl Pool
 // All that a round of the program releases.
 #[Swag.EndsGroup]
 func released()
-    where ends any Pool.first
-    where ends any Counter
+    where ends any Pool.first, Counter
 {}
 
 struct Counter
@@ -158,6 +165,12 @@ var Answer = 42_s32
     Swag.require(pool.first != null)
     pool.clear()
     Swag.require(pool.first == null)
+
+    pool.keep(ref Answer)
+    var counter = Counter{1}
+    runRound(ref pool, ref counter)
+    Swag.require(pool.first == null and counter.value == 0)
+
     Swag.require(longest("one", "three") == "three")
 
     let numbers = [1, 2, 3]

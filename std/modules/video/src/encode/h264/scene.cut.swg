@@ -3,6 +3,7 @@
 //! Not supported: Fades and dissolves, whose pictures still resemble the one before.
 //! Role: This file tells the recording path which pictures share nothing with their reference.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -35,6 +36,10 @@ impl SceneCutDetector
     // Compares a picture with the one passed before it and returns whether a new scene starts.
     // The first picture, and any of another size, has nothing to be compared with.
     mtd isCut(frame: *const Nv12Frame)->bool
+        where ends .current
+        where .current apart from frame
+        where ends .previous
+        where .previous apart from frame
     {
         let width      = cast(u64, frame.width) / SceneScale
         let height     = cast(u64, frame.height) / SceneScale
@@ -64,14 +69,15 @@ impl SceneCutDetector
         var zero: Simd.U8x16
         for y in .height
         {
-            let out = .current.storage() + y * .width
+            let out = .current.toSlice()[y * .width until (y + 1) * .width]
             for pair in .width / 2
             {
                 // The distance to zero is the sum of eight samples in each half.
                 var sums: Simd.U64x2
                 for row in SceneScale
                 {
-                    sums += Swag.vecSumAbsDiff(Simd.load(luma.buffer + (y * SceneScale + row) * stride + pair * 16), zero)
+                    let offset = (y * SceneScale + row) * stride + pair * 16
+                    sums += Swag.vecSumAbsDiff(Core.Slice.loadAt!{Simd.U8x16}(luma, offset), zero)
                 }
 
                 out[pair * 2]     = cast(u8, (sums[0] + 32) >> 6)
@@ -102,13 +108,16 @@ impl SceneCutDetector
         let rows    = .height / SceneBlock
         var inter   = 0_u64
         var intra   = 0_u64
+        let samples = .current.toSlice()
+        let span    = (SceneBlock - 1) * .width + SceneBlock
         for row in rows
         {
             for column in columns
             {
                 let x      = column * SceneBlock
                 let y      = row * SceneBlock
-                let block  = .current.storage() + y * .width + x
+                let start  = y * .width + x
+                let block  = samples[start until start + span]
                 let within = .flatDistance(block)
                 intra += within
                 inter += .movedDistance(block, cast(s32, x), cast(s32, y), within)
@@ -123,7 +132,7 @@ impl SceneCutDetector
     }
 
     // Returns the distance of a block to its own average.
-    private mtd const flatDistance(block: [*] const u8)->u32
+    private mtd const flatDistance(block: [..] const u8)->u32
     {
         var sum = 32_u32
         for row in SceneBlock
@@ -138,7 +147,7 @@ impl SceneCutDetector
         var result = 0_u32
         for row in SceneBlock / 2
         {
-            result += Simd.sumAbsoluteDifferences(loadLossyPair(block + row * 2 * .width, block + (row * 2 + 1) * .width), mean)
+            result += Simd.sumAbsoluteDifferences(loadLossyPair(block, row * 2 * .width, (row * 2 + 1) * .width), mean)
         }
 
         return result
@@ -146,10 +155,11 @@ impl SceneCutDetector
 
     // Returns the distance of a block to the closest one within reach in the previous picture, or
     // `bound` when none comes closer. A block already matched in place is not searched.
-    private mtd const movedDistance(block: [*] const u8, x, y: s32, bound: u32)->u32
+    private mtd const movedDistance(block: [..] const u8, x, y: s32, bound: u32)->u32
     {
-        let source = .previous.storage()
-        var best   = lossySad8Below(block, .width, source + cast(u64, y) * .width + cast(u64, x), .width, SceneBlock, bound)
+        let source = .previous.toSlice()
+        let start  = cast(u64, y) * .width + cast(u64, x)
+        var best   = lossySad8Below(block, .width, source[start until start + block.count], .width, SceneBlock, bound)
         if best * 4 <= bound
         {
             return best
@@ -161,7 +171,8 @@ impl SceneCutDetector
         {
             for dx in Math.max(-SceneReach, -x) to Math.min(SceneReach, right - x)
             {
-                best = lossySad8Below(block, .width, source + cast(u64, y + dy) * .width + cast(u64, x + dx), .width, SceneBlock, best)
+                let offset = cast(u64, y + dy) * .width + cast(u64, x + dx)
+                best = lossySad8Below(block, .width, source[offset until offset + block.count], .width, SceneBlock, best)
             }
         }
 

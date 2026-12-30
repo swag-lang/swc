@@ -1195,7 +1195,7 @@ public func helpUntil(done: func||()->bool)
 // The caller executes no queued work. Use this on an external thread when
 // the relevant jobs can finish on their workers. The predicate only reads
 // state published by those jobs and can run under the scheduler lock.
-public func waitUntilWork(done: func||()->bool) => waitWorkChange(done)
+public func waitUntilWork(done: func||()->bool)->void => waitWorkChange(done)
 
 // Runs ready work until every unit submitted to the process has finished.
 //

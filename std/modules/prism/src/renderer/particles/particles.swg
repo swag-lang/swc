@@ -252,12 +252,12 @@ impl ParticleSystem
     // render-world coordinates. `drag` is the response to air velocity per second.
     // `acceleration` is in meters per second squared. Fails for nonfinite inputs, a
     // negative time step, or a negative drag. A zero time step leaves particles unchanged.
-    mtd advance(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail
+    mtd advance(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3)->void fail
         => try .advanceStep!{false}(seconds, wind, drag, acceleration)
 
     // Advances particles as in [[Prism.ParticleSystem.advance]] and records the last positive
     // step of sprite motion for [[Prism.ParticleSystem.sampleSprites]]. Volumes advance normally.
-    mtd advanceInterpolated(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail
+    mtd advanceInterpolated(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3)->void fail
         => try .advanceStep!{true}(seconds, wind, drag, acceleration)
 
     private mtd advanceStep!{TrackSprites: bool}(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail

@@ -780,7 +780,7 @@ public impl Crc64
     }
 
     // Returns the checksum accumulated since construction or the latest [[reset]].
-    mtd value() => .currentValue
+    mtd value()->u64 => .currentValue
 
     // Computes the CRC-64 checksum of `buffer` with the `kind` algorithm in one operation.
     #[Swag.ConstExpr]

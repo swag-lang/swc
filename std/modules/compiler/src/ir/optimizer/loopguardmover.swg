@@ -559,13 +559,8 @@ private impl LoopGuardMover
         }
 
         let root = code[defs.at[row.a]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return {}
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
-        if obj == NoValue or places[obj].offset != root.imm or places[obj].size < count * 4
+        let obj  = KeptCode.objectAt(places, ref root, count * 4)
+        if obj == NoValue
         {
             return {}
         }
@@ -739,13 +734,8 @@ private impl LoopGuardMover
         }
 
         let root = code[defs.at[base]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return {}
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
-        if obj == NoValue or places[obj].offset != root.imm
+        let obj  = KeptCode.objectAt(places, ref root, 0)
+        if obj == NoValue
         {
             return {}
         }
@@ -1197,15 +1187,8 @@ private impl LoopGuardMover
         }
 
         let root = f.code[defs.at[line.a]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return false
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
+        let obj  = KeptCode.objectAt(places, ref root, row.bytes)
         if obj == NoValue or
-           places[obj].offset != root.imm or
-           places[obj].size < row.bytes or
            not .prover.offsetFits(defs.at[row.dest], entry, places[obj].size - row.bytes)
         {
             return false
@@ -1294,13 +1277,8 @@ private impl LoopGuardMover
         }
 
         let root = code[defs.at[line.a]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return false
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
-        if obj == NoValue or places[obj].offset != root.imm or places[obj].size < row.bytes
+        let obj  = KeptCode.objectAt(places, ref root, row.bytes)
+        if obj == NoValue
         {
             return false
         }

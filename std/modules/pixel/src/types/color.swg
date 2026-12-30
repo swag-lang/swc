@@ -57,19 +57,19 @@ impl Color
 
     // Returns whether the packed value equals `argb`.
     #[Inline]
-    mtd const opEquals(argb: u32) => .argb == argb
+    mtd const opEquals(argb: u32)->bool => .argb == argb
 
     // Returns whether the color equals a named color.
     #[Inline]
-    mtd const opEquals(argb: Argb) => .argb == cast(u32, argb)
+    mtd const opEquals(argb: Argb)->bool => .argb == cast(u32, argb)
 
     // Returns whether both colors have the same four components.
     #[Inline]
-    mtd const opEquals(other: Color) => .argb == other.argb
+    mtd const opEquals(other: Color)->bool => .argb == other.argb
 
     // Returns whether alpha is 255.
     #[Inline]
-    mtd const isOpaque() => .a == 255
+    mtd const isOpaque()->bool => .a == 255
 
     // Sets the four components from bytes.
     #[Inline]
@@ -697,7 +697,7 @@ impl Core.StrConv.IPokeValue for Color
 
         if remaining.count >= 2 and remaining[0] == '0' and remaining[1] | 32 == 'x'
         {
-            {value: .argb, eat: consumedBytes, ovf: overflow} = try parseU32(remaining)
+            destructure {value: .argb, eat: consumedBytes, ovf: overflow} = try parseU32(remaining)
             if overflow
             {
                 fail OverflowError{}
@@ -707,7 +707,7 @@ impl Core.StrConv.IPokeValue for Color
         }
         else if Latin1.isDigit(remaining[0])
         {
-            {value: .a, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
+            destructure {value: .a, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
             if overflow
             {
                 fail OverflowError{}
@@ -716,7 +716,7 @@ impl Core.StrConv.IPokeValue for Color
             remaining = Tokenize.eatCount(remaining, consumedBytes)
 
             remaining = Tokenize.eatSpaces(remaining)
-            {value: .r, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
+            destructure {value: .r, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
             if overflow
             {
                 fail OverflowError{}
@@ -725,7 +725,7 @@ impl Core.StrConv.IPokeValue for Color
             remaining = Tokenize.eatCount(remaining, consumedBytes)
 
             remaining = Tokenize.eatSpaces(remaining)
-            {value: .g, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
+            destructure {value: .g, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
             if overflow
             {
                 fail OverflowError{}
@@ -734,7 +734,7 @@ impl Core.StrConv.IPokeValue for Color
             remaining = Tokenize.eatCount(remaining, consumedBytes)
 
             remaining = Tokenize.eatSpaces(remaining)
-            {value: .b, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
+            destructure {value: .b, eat: consumedBytes, ovf: overflow} = try parseU8(remaining)
             if overflow
             {
                 fail OverflowError{}

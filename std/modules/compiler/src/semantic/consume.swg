@@ -28,14 +28,7 @@ func consume(body: *Body, value: Operand, node: NodeId)->bool
         return false
     }
 
-    var source = node
-    while tree.kindOf(source) == .ParenExpr or
-          tree.kindOf(source) == .InitializerExpr or
-          tree.kindOf(source) == .UnaryExpr and
-          isMoveWord(body, source)
-    {
-        source = tree.slot(source, 0)
-    }
+    let source = movedNode(body, node)
 
     let local = deref ref body.locals[index - 1]
     if tree.kindOf(source) != .Identifier or

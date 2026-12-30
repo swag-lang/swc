@@ -93,6 +93,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .RelationalExpr:
         return evaluateRelational(body, node)
 
+    case .MembershipExpr:
+        return evaluateMembership(body, node)
+
     case .LogicalExpr:
         return evaluateLogical(body, node)
 
@@ -515,6 +518,19 @@ func lookQuietly(body: *Body, node: NodeId, keepsFacts = false)->Operand
     let tried = beginAttempt(body.program)
     let value = evaluateItemQuietly(body, node, keepsFacts: keepsFacts)
     endAttempt(body.program, tried)
+    return value
+}
+
+// Evaluates an expression as it is where it stands, but without its code and what it proves.
+func evaluateAside(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+{
+    let mark  = body.builder.mark()
+    let ends  = body.defers.count
+    let facts = saveFacts(body)
+    let value = evaluate(body, node, expected)
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     return value
 }
 

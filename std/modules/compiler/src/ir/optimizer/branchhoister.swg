@@ -357,12 +357,11 @@ private impl BranchHoister
     mtd rebuild(function: *IrFunction)
     {
         .code.clear()
-        for ref block, i in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             .code.add(function.code[block.first until block.first + block.count])
             let last = .code.popBack()
-            var at   = .firstNew[i]
+            var at   = .firstNew[index]
             while at != NoValue
             {
                 .code.add(.added[at])
@@ -370,9 +369,6 @@ private impl BranchHoister
             }
 
             .code.add(last)
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 }

@@ -101,13 +101,12 @@ private impl ProgramJudge
             summaries.keepNothing(function, 0, 0)
         }
 
-        let space = program.find(RootSymbol, program.names.intern("Swag"))
         for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
         {
             summaries.markVariable(symbol.value.bits, program.types.get(symbol.type).size)
         }
 
-        let keep = space != 0 ? program.find(space, program.names.intern("keepError")) : 0_u32
+        let keep = librarySymbol(program, "keepError")
         if keep != 0
         {
             summaries.settled = program.function(program.symbols[keep].index).target
@@ -177,8 +176,7 @@ private func findDroppers(program: *Program, summaries: *BorrowSummaries)
 // States what the functions that take a request for memory do: a block that is given back is no view.
 private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
 {
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let request = space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
+    let request = librarySymbol(program, "AllocatorRequest")
     if request == 0 or program.symbols[request].type == Native.Invalid
     {
         return
@@ -453,14 +451,7 @@ func reportViewFindings(program: *Program, function: u32, findings: *const Array
     for ref finding in deref findings
     {
         // Several instances of a generic function come from one source.
-        let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
-        if program.foundValues.contains(key)
-        {
-            continue
-        }
-
-        program.foundValues.add(key)
-        let place = stopPlace(program, finding.position)
+        let place = placeOfNew(program, finding.position, finding.id)
         if place.token == NoToken
         {
             continue

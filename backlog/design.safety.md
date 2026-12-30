@@ -406,9 +406,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
-- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
-  what the other captured too (`tests/strict/open/memory.two_closures.swg`). No source of `std`, `apps`, `examples`
-  or `runtime` gives two closures to one variable on 2026-12-26, so this waits.
+- Open: copying two closures into the same local joins their captured regions, even if a later call
+  uses one original closure directly (`tests/strict/open/memory.two_closures.swg`). Directional copy
+  links accept the direct call but lose the required ended-view diagnostic for a call through the
+  local. Tracking the original copies restores that diagnostic but still rejects the direct call
+  and five existing valid fixtures. Distinguish the effects of each original closure from the union
+  of effects at a call through the local.
 - Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
   object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
   is no longer refused after the end of another list.
@@ -821,9 +824,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 19 memory fixtures outside the normal strict suite. Twelve
-  produce an unexpected diagnostic, five miss an expected diagnostic, and two depend on the
-  unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 18 memory fixtures outside the normal strict suite. Eleven
+  produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
+  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
+  `raw_release`. Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -851,16 +855,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 30 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 62 of 396 | 75 of 326 |
+  | `core` | 62 of 396 | 76 of 327 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 96 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 74 of 160 | 29 of 167 |
-  | `video` | 115 of 315 | 156 of 202 |
-  | `gui` | 213 of 281 | 333 of 358 |
-  | `compiler` | 533 of 534 | 386 of 387 |
+  | `gpu` | 73 of 160 | 29 of 167 |
+  | `video` | 113 of 316 | 152 of 202 |
+  | `gui` | 209 of 281 | 336 of 361 |
+  | `compiler` | 539 of 540 | 365 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -950,9 +954,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  `shortcuts.swg` needs a contract for the IDs and window targets that `effectiveShortcuts` borrows
+  from the default bindings. Model the views held by the application before mutating its shortcut
+  arrays, so views of its renderer and animator stay valid.
+  `print/document.swg` still needs contracts for font views in shaped runs, the painter
+  and its render target, and writes to the HTML layout cache.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
-  and recursive appends to its output.
+  and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries
+  whose lifetime is separate from the resizable index. Keep workers stopped before releasing
+  the entries, and preserve the lock around ready-state publication.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.
@@ -960,12 +971,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   glyph slot of the face under its mutex, and `Swag.Trusted` does not remove a clause that is missing: the methods cannot stay `const` without a
   rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
   part ends the stream of `me`, which no clause can set apart from these pixels.
-- Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
-  (`tests/strict/open/memory.fixed_array_element_end.swg`). The varying index loses its offset in the
-  checker, so clause comparison asks for `ends me`. Carry the bounds of the indexed field into that
-  comparison while retaining uncertainty about its individual elements. A function taking the array
-  as `*[4] Array!{u32}` is accepted, as in `device/cpu/scancoverage.swg`. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
-  is refused: the clause that is accepted is `where ends rows`.
+- Problem: the help for a missing clause can propose `where ends rows.overflow` for a slice
+  `rows`. The compiler accepts `where ends rows` for that slice.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
 - Problem: `TileData.append` of `jp2.swg` is refused: `.first`, a view of the input, is said to show what `.parameters = #move fresh` and the `add` of
@@ -1236,11 +1243,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.034 — Make the strict trust inventory complete and reviewable
 
 - Tags: #feature #test #safety #compiler #tooling
-- Evidence: `swc audit --os` inventories active sources for the selected target. A workspace audit omits
-  test sources. The call count for `NeedsTrust` matches names within the audited source set, which leaves
-  resolved calls across module boundaries and the application's full import graph unaccounted for.
-- Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
-  application's actual imports, include legacy allocator implementations and other trust boundaries, and
+- Evidence: `swc audit --os` inventories active sources for the selected target and checks for strict
+  safety in each file's global attributes. The default uses Build mode. The `--include-tests` audit
+  includes module tests and reads their conditional code in Test mode. Module audits report the
+  strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
+  matches names within the audited source set. Resolved calls across module boundaries and the
+  application's full import graph are still outside the inventory.
+- Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.
 - Done when: the inventory accounts for the complete trust boundary of each shipped application and
@@ -1252,10 +1261,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
   the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
-  setup files are strict. Of 764 application test files, 761 remain unmarked. The three strict
-  Vault test files passed their eight tests natively on Linux and passed the Windows target check.
-  Vault still has application-level trust around platform calls. Window creation and stored callbacks
-  depend on the rules used by `gui`.
+  setup files are strict. Of 764 application test files, 743 remain unmarked. Scope has strict DOCX,
+  ODT and PPTX fixtures, but the remaining chart fixtures need the result contract of
+  `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
+  trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation
@@ -1278,7 +1287,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
-  reference has 25 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
 - Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,

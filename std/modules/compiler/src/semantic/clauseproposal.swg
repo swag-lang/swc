@@ -787,12 +787,17 @@ private func isInside(program: *const Program, info: *const FunctionInfo, owner:
     return program.symbols[owner].unit == info.unit or isImplementer(program, owner, info.unit)
 }
 
+// Returns the number of the generic instance that the struct of a method is, or zero.
+func instanceAround(program: *const Program, info: *const FunctionInfo)->u32
+{
+    let isStruct = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
+    return isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0
+}
+
 // Returns whether a type is a generic argument of a function, or of the type that it belongs to.
 func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId)->bool
 {
-    let isStruct = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
-    let owner    = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
-    for instance in [info.bindings, owner] where instance != 0
+    for instance in [info.bindings, instanceAround(program, info)] where instance != 0
     {
         let item  = ref program.instances[instance - 1]
         let count = program.generics[item.generic].paramCount
@@ -1019,14 +1024,70 @@ private func readWritten(program: *const Program, info: *const FunctionInfo, end
     var result: Array!{String}
     let tree  = program.treeOf(info.unit)
     let nodes = tree.childList(info.node, Slot.FunctionDecl.Constraints)
-    for node, i in nodes where tree.kindOf(node) == .ClauseDecl
+    var i = 0_u64
+    while i < nodes.count
     {
-        let last = i + 1 < nodes.count ? tree.node(nodes[i + 1]).token : end
-        result.add("")
-        for token in tree.node(node).token + 1 until last
+        let node = nodes[i]
+        let head = tree.node(node).token
+        let first = i
+        i += 1
+        while i < nodes.count and tree.node(nodes[i]).token == head
         {
-            result.backPtr().append(program.tokenText(info.unit, token))
+            i += 1
         }
+
+        if tree.kindOf(node) != .ClauseDecl
+        {
+            continue
+        }
+
+        let last = i < nodes.count ? tree.node(nodes[i]).token : end
+        let word = tree.child(node, Slot.ClauseDecl.Word)
+        let name = program.tokenText(info.unit, word)
+        if i == first + 1 or name == "lends"
+        {
+            // The writer makes no lends clauses, so it only needs their raw text.
+            result.add(writtenTokens(program, info.unit, head + 1, last))
+            continue
+        }
+
+        let hasQualifier = name == "result" or tree.node(node).flags & NodeFlag.ClauseAny != 0
+        let start = word + (hasQualifier ? 2_u32 : 1_u32)
+        let prefix = writtenTokens(program, info.unit, head + 1, start)
+        let tokens = ref program.units[info.unit].syntax.tokens
+        var nested = 0_u32
+        var place  = start
+        for token in start until last
+        {
+            switch tokens.items[token].kind
+            {
+            case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:
+                nested += 1
+
+            case .SymRightParen, .SymRightBracket, .SymRightCurly where nested != 0:
+                nested -= 1
+
+            case .SymComma where nested == 0:
+                result.add(writtenTokens(program, info.unit, place, token, prefix.toString()))
+                place = token + 1
+
+            default:
+                break
+            }
+        }
+
+        result.add(writtenTokens(program, info.unit, place, last, prefix.toString()))
+    }
+
+    return result
+}
+
+private func writtenTokens(program: *const Program, unit: u32, first, last: TokenId, prefix = "")->String
+{
+    var result = String.from(prefix)
+    for token in first until last
+    {
+        result.append(program.tokenText(unit, token))
     }
 
     return result

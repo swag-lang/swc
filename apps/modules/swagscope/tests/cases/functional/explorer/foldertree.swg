@@ -1667,9 +1667,22 @@ func treeSession(workspace: *ViewerWorkspace)->Array!{String}
     let window = workspace.activeDocument()
     let tree   = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     tree.pace = {listing: 20, drives: 20}
+
+    // Nothing shows until every branch is open and the current folder is selected.
+    Swag.require(tree.arriving and tree.list.presentationOpacity == 0)
+    Threading.waitUntil("The tree did not appear", func|ref host, tree|()->bool
+    {
+        host.pump()
+        return not tree.arriving
+    })
+    let arrived = tree.list.selectedLine()
+    Swag.require(arrived != null and arrived == treeFolder(tree, reports))
+    Swag.require(treeFolder(tree, Path.combine(live, "Year")) != null)
+    Swag.require(treeFolder(tree, Path.combine(archive, "Old", "Older")) != null)
+    host.finishAnimations()
+    Swag.require(tree.list.presentationOpacity == 1)
+
     completeExplorer(ref host, unwrap window.explorer)
-    waitFolder(ref host, tree, Path.combine(live, "Year"))
-    waitFolder(ref host, tree, Path.combine(archive, "Old", "Older"))
     completeFolderSelection(ref host, tree, reports)
     Swag.require(not treeFolder(tree, vault)!.expanded and not treeFolder(tree, Path.combine(disk, "Gone")))
 
@@ -1699,6 +1712,29 @@ func treeSession(workspace: *ViewerWorkspace)->Array!{String}
     tree.list.collapse(unwrap treeFolder(tree, archive))
     completeTreeWork(ref host, tree)
     Swag.require(not treeFolder(tree, archive)!.expanded and not tree.openFolders().contains(archive))
+}
+
+// A drive that is slow to answer does not hide the tree for long.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-arrival-", "")
+    createFolders(root, ["Library"])
+    defer catch Directory.delete(root, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [root])
+    window.openExplorer(root)
+    completeExplorer(ref host, unwrap window.explorer)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    Swag.require(tree.arriving and tree.arrivalTimer != null)
+    host.fireTimer(tree.arrivalTimer)
+    host.finishAnimations()
+    Swag.require(not tree.arriving and tree.arrivalTimer == null and tree.list.presentationOpacity == 1)
+    completeTreeWork(ref host, tree)
 }
 
 struct OlderSceneView

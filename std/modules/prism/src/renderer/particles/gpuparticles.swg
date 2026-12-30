@@ -236,7 +236,7 @@ impl GpuParticleSystem
     }
 
     // Releases the storage and pipeline while the device is live, also done at scope exit.
-    mtd release() => .opDrop()
+    mtd release()->void => .opDrop()
 
     mtd opDrop()
     {

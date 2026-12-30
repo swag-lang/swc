@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Pixel
@@ -90,8 +91,13 @@ struct HtmlValuePool
 impl HtmlValuePool
 {
     mtd clear()
-        where ends .gridTemplates
+        where ends .calc
         where ends .strings
+        where ends .gridTracks
+        where ends .gridTemplates
+        where ends .boxShadows
+        where ends .hoverVisibility
+        where ends .hoverVisibilityRules
     {
         .calc.clear()
         .strings.clear()
@@ -298,6 +304,8 @@ private func htmlReadCssEscape(source: string, index: *u64)->rune
 // Reads a CSS string starting at its quote. Scanners can skip a string without allocating it.
 // An unescaped newline ends a bad string token and remains available to the surrounding parser.
 func htmlScanCssString(source: string, start: u64, output: maybe *String = null)->struct { next: u64, valid: bool }
+    where ends output.buffer
+    where output.buffer apart from source
 {
     let quote  = source[start]
     var index  = start + 1
@@ -562,6 +570,7 @@ private func htmlParseCalcTerm(text: string, context: HtmlLengthContext)->struct
 // The grammar is the CSS one: `+` and `-` at the lowest precedence, then `*` and `/`, then
 // parentheses and the `min`, `max` and `clamp` functions.
 private func htmlParseCalcExpression(pool: *HtmlValuePool, text: string, context: HtmlLengthContext)->u32
+    where ends pool.calc
 {
     var scan = 0_u64
     return htmlParseCalcSum(pool, text, ref scan, context)

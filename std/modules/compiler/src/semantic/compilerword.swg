@@ -428,14 +428,8 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
         return body.reject(.SemaErrInvalidOffsetof, node)
     }
 
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let facts = saveFacts(body)
-    let owner = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
-    restoreFacts(body, ref facts)
-    let kind = owner.isError() ? TypeKind.Invalid : body.kindOf(owner.type)
+    let owner = evaluateAside(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    let kind  = owner.isError() ? TypeKind.Invalid : body.kindOf(owner.type)
     if owner.isError()
     {
         return owner
@@ -618,13 +612,7 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
                : body.program.stringOperand(body.program.names.get(body.nameOf(name)))
 
     default:
-        let mark  = body.builder.mark()
-        let ends  = body.defers.count
-        let facts = saveFacts(body)
-        let value = evaluate(body, node)
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
-        restoreFacts(body, ref facts)
+        let value = evaluateAside(body, node)
         if value.kind == .Type
         {
             return body.program.stringOperand(body.program.typeName(value.type).toString())
@@ -743,8 +731,7 @@ private func fullNameOf(body: *Body, node: NodeId)->Operand
 private func namedConstant(body: *Body, node: NodeId, type, value: string)->Operand
 {
     let program = body.program
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let found   = symbolOperand(body, program.find(space, program.names.intern(type)), node)
+    let found   = symbolOperand(body, librarySymbol(program, type), node)
     completeType(program, found.type)
     return enumValue(program, found.type, program.names.intern(value))
 }

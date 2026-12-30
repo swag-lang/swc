@@ -155,6 +155,19 @@ private func startJudging(program: *Program, index: u32)->bool
     return true
 }
 
+// Returns the place of a mistake that is found for the first time, or one without a token.
+func placeOfNew(program: *Program, position: u32, id: DiagnosticId)->StopPlace
+{
+    let key = cast(u64, position) << 16 | cast(u16, id)
+    if program.foundValues.contains(key)
+    {
+        return {}
+    }
+
+    program.foundValues.add(key)
+    return stopPlace(program, position)
+}
+
 // Reports the mistakes found in the function that has these marks.
 private func reportFindings(program: *Program, findings: *const Array!{ValueFinding}, target: u32)
 {
@@ -162,14 +175,7 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
     for ref finding in deref findings
     {
         // Several instructions, and several instances of a generic function, come from one operation.
-        let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
-        if program.foundValues.contains(key)
-        {
-            continue
-        }
-
-        program.foundValues.add(key)
-        let place = stopPlace(program, finding.position)
+        let place = placeOfNew(program, finding.position, finding.id)
         if place.token != NoToken
         {
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})

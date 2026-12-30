@@ -33,6 +33,8 @@ struct MemoryPlace
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
     from:   u64                         // Where this address is
     bytes:  TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
+    indexedFirst: u64                    // Start of a bounded array argument, for checking a clause that covers all of it
+    indexedSize:  u64                    // Size of this span, zero when none is known
 }
 
 // Holds something that ends a place.
@@ -914,17 +916,22 @@ impl MemoryChecker
         }
 
         result.isHeld = false
+        if result.indexedSize != 0
+        {
+            let first = place.steps[0].first
+            if place.count != 1 or first > result.size or place.steps[0].size > result.size - first
+            {
+                result.indexedSize = 0
+            }
+        }
+
         for k in place.count
         {
             let step = ref place.steps[k]
             if k != 0
             {
                 let word = .graph.wordAt(result.region, result.first, ref .types)
-                result.base   = NoValue
-                result.holder = result.region
-                result.from   = .graph.words[word].offset
-                result.region = .graph.words[word].target
-                result.first  = .graph.words[word].shift
+                .goBehind(ref result, word)
             }
 
             result.first = shifted(result.first, step.first)
@@ -933,6 +940,16 @@ impl MemoryChecker
 
         result.type = place.type
         return result
+    }
+
+    // Moves a place to what one of its words shows.
+    private mtd const goBehind(place: *MemoryPlace, word: u32)
+    {
+        place.base   = NoValue
+        place.holder = place.region
+        place.from   = .graph.words[word].offset
+        place.region = .graph.words[word].target
+        place.first  = .graph.words[word].shift
     }
 
     mtd globalRegion(symbol: SymbolId)->u32

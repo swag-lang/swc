@@ -26,7 +26,7 @@ func isAttached()->bool
 // An attached debugger can resume execution after the trap. Without a tracer or a handler,
 // Linux's default SIGTRAP action terminates the process. This call does not attach a debugger
 // or test whether one is present; callers can use [[Core.Debugger.isAttached]] for that query.
-func debugBreak() => Swag.breakpoint()
+func debugBreak()->void => Swag.breakpoint()
 
 // Writes the exact bytes of `msg` to standard error, without adding a newline.
 //

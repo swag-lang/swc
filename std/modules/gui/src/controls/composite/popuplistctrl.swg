@@ -233,7 +233,7 @@ internal impl IWnd for PopupListView
         {
             let v = unwrap vIt
             let h = v.isSeparator ? .list.separatorHeight : .list.itemHeight
-            if y <= h
+            if y < h
             {
                 if v.isSeparator
                 {
@@ -543,16 +543,16 @@ impl PopupListCtrl
     private mtd listView()->*PopupListView => assume cast (*PopupListView, .scrollWnd.view)
 
     // Moves the highlighted item by a signed distance, skipping separators.
-    mtd moveHighlight(direction: s32) => .listView().moveHot(direction)
+    mtd moveHighlight(direction: s32)->void => .listView().moveHot(direction)
 
     // Highlights the first selectable item.
-    mtd highlightFirst() => .listView().moveHotEdge(forward: true)
+    mtd highlightFirst()->void => .listView().moveHotEdge(forward: true)
 
     // Highlights the last selectable item.
-    mtd highlightLast() => .listView().moveHotEdge(forward: false)
+    mtd highlightLast()->void => .listView().moveHotEdge(forward: false)
 
     // Closes the popup and reports cancellation.
-    mtd cancel() => .listView().close(Swag.U32.Max)
+    mtd cancel()->void => .listView().close(Swag.U32.Max)
 
     // Closes the popup and commits the highlighted item, if any.
     mtd commitHighlighted()

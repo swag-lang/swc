@@ -167,8 +167,8 @@
                 let {a, b} = value
                 var {x: left, y: right} = value
                 const {x: first} = value
-                {a, b} = value
-                {x: a, y: b} = value
+                destructure {a, b} = value
+                destructure {x: a, y: b} = value
         }
 
         """
@@ -179,8 +179,8 @@
             let {a, b} = value
             var {x: left, y: right} = value
             const {x: first} = value
-            {a, b} = value
-            {x: a, y: b} = value
+            destructure {a, b} = value
+            destructure {x: a, y: b} = value
         }
 
         """
@@ -206,8 +206,8 @@
                 let (a, b) = value
                 var (x, {y: left}) = value
                 const (first,) = value
-                (a, b) = value
-                ({x: left}, (first, second)) = value
+                destructure (a, b) = value
+                destructure ({x: left}, (first, second)) = value
                 let single = (42,)
                 var pair: (s32, s32) = (1, 2)
         }
@@ -220,8 +220,8 @@
             let (a, b) = value
             var (x, {y: left}) = value
             const (first,) = value
-            (a, b) = value
-            ({x: left}, (first, second)) = value
+            destructure (a, b) = value
+            destructure ({x: left}, (first, second)) = value
             let single = (42,)
             var pair: (s32, s32) = (1, 2)
         }
@@ -1357,7 +1357,7 @@
 #test
 {
     const Source = """
-        func longest(a, b: string)->string where result from a or b where a keeps b where ends .x where ends any Pool.items
+        func longest(a, b: string)->string where result from a or b where a keeps b,c where ends .x,.y where ends any Pool.items,Counter
         {
             return a
         }
@@ -1367,16 +1367,16 @@
     const Expected = """
         func longest(a, b: string)->string
             where result from a or b
-            where a keeps b
-            where ends .x
-            where ends any Pool.items
+            where a keeps b, c
+            where ends .x, .y
+            where ends any Pool.items, Counter
         {
             return a
         }
 
         """
 
-    requireFormat(Source, Expected, "break-before-where = true")
+    requireFormat(Source, Expected, "break-before-where = true\nspace-after-comma = true")
 }
 
 // Methods declare their receiver in the keyword, including when another parameter follows.

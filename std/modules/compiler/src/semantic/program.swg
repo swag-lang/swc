@@ -236,8 +236,6 @@ struct Program
     ranImports:      bool                               // The `#run` of the imported modules ran, and their variables hold what these wrote
     unset:           HashSet!{u64}                      // Variables that these would give a value, by their place in the data
     unsetUses:       Array!{UnsetUse}                   // Whether each function of the module uses one of them
-    changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables
-    changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     globals:         Array!{GlobalVariable}             // Global variables, in the order they were resolved
     endedGlobals:    u64                                // Number of them that the functions below know
@@ -835,14 +833,7 @@ impl Program
             return
         }
 
-        var values: Array!{DiagnosticArgument}
-        values.add(DiagnosticArgument{"", ""})
-        for arg in args
-        {
-            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
-        }
-
-        .addNote(unit, id, start, length, values.toSlice())
+        .addNote(unit, id, start, length, noteArguments(args).toSlice())
     }
 
     // Adds a note after the error or the warning that was just reported.
@@ -872,14 +863,7 @@ impl Program
             return
         }
 
-        var values: Array!{DiagnosticArgument}
-        values.add(DiagnosticArgument{"", ""})
-        for arg in args
-        {
-            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
-        }
-
-        .addNote(place.unit, id, place.start, place.length, values.toSlice())
+        .addNote(place.unit, id, place.start, place.length, noteArguments(args).toSlice())
         .units[.notedUnit].diagnostics().items.backPtr().isBare = true
     }
 
@@ -1422,18 +1406,14 @@ private func isConsequence(id: DiagnosticId)->bool
 // Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
 func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
 {
-    let source = ref program.units[unit]
-    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+    return positionOfToken(program, unit, program.units[unit].syntax.tree.node(node).token)
 }
 
-// Names a `#run` that has a value, in a function, an instance or an expansion.
-struct RunPlace
+// Returns the position of a token of the source `unit` in the program.
+func positionOfToken(program: *const Program, unit: u32, token: TokenId)->u32
 {
-    unit:      u32
-    node:      NodeId
-    function:  u32
-    parent:    SymbolId
-    expansion: u32
+    let source = ref program.units[unit]
+    return source.base + source.syntax.tokens.items[token].start
 }
 
 // Tells which function a constant names, such as the first value of a variable or of a field. No code takes its address.
@@ -1443,13 +1423,6 @@ struct DataFunction
     position: u32     // As in [[Compiler.IrInst.position]]
     target:   u32
     isMade:   bool     // Only an instance or an expansion has it
-}
-
-// Holds the value of a `#run` that changed variables of the program.
-struct ChangingRun
-{
-    place: RunPlace
-    value: Operand
 }
 
 // Returns whether writing a constant in the module data writes an address too.
@@ -1468,4 +1441,17 @@ func holdsAddress(program: *const Program, value: Operand)->bool
     let kind = program.types.storageKind(value.type)
     let end  = value.bits + program.types.sizeOf(value.type)
     return not TypeTable.isAggregate(kind) or program.nextAddress(value.bits, end) < end
+}
+
+// Returns the arguments of a note, after the empty one that starts them.
+private func noteArguments(args: Argument...)->Array!{DiagnosticArgument}
+{
+    var result: #returntype
+    result.add(DiagnosticArgument{"", ""})
+    for arg in args
+    {
+        result.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+    }
+
+    return result
 }

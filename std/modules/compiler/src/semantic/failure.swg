@@ -569,16 +569,14 @@ private func errorType(program: *Program)->TypeId => libraryType(program, progra
 func knownErrorType(program: *Program)->TypeId
     where ends program.names
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]
+    let known = ref program.symbols[librarySymbol(program, program.hasRuntime ? "__Failure" : "Error")]
     return known.state == .Done ? known.type : Native.Invalid
 }
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let id    = program.find(space, program.names.intern(name))
+    let id = librarySymbol(program, name)
     resolveSymbol(program, id)
     completeType(program, program.symbols[id].type)
     return program.symbols[id].type
@@ -588,8 +586,7 @@ func libraryType(program: *Program, name: string)->TypeId
 func callLibrary(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let index   = program.symbols[program.find(space, program.names.intern(name))].index
+    let index   = program.symbols[librarySymbol(program, name)].index
     resolveSignature(program, index)
     return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }
@@ -722,12 +719,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     let mark = openScope(body)
-    let held = keepCaught(body, target, true)
-    bindError(body, guard.name, held, held == state)
-    if guard.name != NoToken and guard.capture == 0
-    {
-        nameState(body, held, guard.name)
-    }
+    let held = holdCaught(body, ref guard, target, state)
 
     if isFallback
     {
@@ -932,12 +924,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     }
 
     let mark = openScope(body)
-    let held = keepCaught(body, target, true)
-    bindError(body, guard.name, held, held == state)
-    if guard.name != NoToken and guard.capture == 0
-    {
-        nameState(body, held, guard.name)
-    }
+    let held = holdCaught(body, ref guard, target, state)
 
     lowerHandler(body, guard.handler, held)
     closeScope(body, mark)
@@ -1007,6 +994,19 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
         defers: body.defers.count,
         isAssumed: guard.word == .KwdAssume and not body.has(.Assume)})
     return state
+}
+
+// Keeps the caught error for its handler, under the name that the guard gives it, and returns it.
+private func holdCaught(body: *Body, guard: *const Guard, target: ErrorTarget, state: IrValue)->IrValue
+{
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
+    return held
 }
 
 // Gives the variable that `into` names the error of a guard that just ended, or none without a failure.

@@ -25,6 +25,12 @@ struct MemoryPlace
     offset:  u64
 }
 
+impl MemoryPlace
+{
+    // Tells whether two places that are fixed start at the same byte.
+    mtd const isAt(other: *const MemoryPlace)->bool => .object == other.object and .number == other.number and .offset == other.offset
+}
+
 // `value * scale`, a part of an address.
 private struct AddressTerm
 {
@@ -191,14 +197,9 @@ impl PlaceFinder
                 return false
             }
 
-            let base = function.code[at]
-            if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
-            {
-                return false
-            }
-
-            let index = KeptCode.findPlace(places, base.imm)
-            if index == NoValue or places[index].offset != base.imm or not places[index].size
+            let base  = function.code[at]
+            let index = KeptCode.objectAt(places, ref base, 1)
+            if index == NoValue
             {
                 return false
             }

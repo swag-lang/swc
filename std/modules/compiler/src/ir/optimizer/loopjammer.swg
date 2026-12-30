@@ -29,6 +29,10 @@ struct LoopJammer
         position: u32
         start:    u64
         step:     u64
+        width:    u32 = NoValue     // Length of a run for a pair of rows, or `NoValue` for constant steps
+        before:   u32     // Where the step and the scale of the shared table are computed
+        stride:   u32
+        limit:    u64
         turns:    u64
         firstEnd: u32              // First instruction of `inner` that writes a variable that all turns share
         store:    u32              // The only store of `inner`, or `NoValue`
@@ -90,6 +94,13 @@ impl LoopJammer
             if .check != NoValue
             {
                 if not .canStopEarly(function, indices)
+                {
+                    continue
+                }
+            }
+            else if .width != NoValue
+            {
+                if not .classValues(function, indices) or not .checkTiles(function, graph, indices)
                 {
                     continue
                 }
@@ -266,8 +277,7 @@ private impl LoopJammer
 
         if writer.op != .Add or
            writer.a != .counter or
-           writer.type != test.type or
-           not indices.isConstant(function, writer.b, ref .step)
+           writer.type != test.type
         {
             return false
         }
@@ -282,6 +292,35 @@ private impl LoopJammer
             return false
         }
 
+        .width = NoValue
+        if not indices.isConstant(function, writer.b, ref .step)
+        {
+            if .check != NoValue or
+               .start != 0 or
+               test.type != .I64 or
+               .growth >= .test or
+               limit < MinTurns or
+               limit > MaxLimit
+            {
+                return false
+            }
+
+            let growth = indices.definitions.instructionOf(function, writer.b)
+            var shift: u64
+            if not growth or
+               growth.op != .Shl or
+               not indices.isConstant(function, growth.b, ref shift) or
+               shift != 1
+            {
+                return false
+            }
+
+            .width  = growth.a
+            .stride = writer.b
+            .limit  = limit
+            return true
+        }
+
         if not .step or .step > MaxLimit or limit > MaxLimit or .start >= limit
         {
             return false
@@ -289,6 +328,185 @@ private impl LoopJammer
 
         .turns = (limit - .start + .step - 1) / .step
         return .turns >= MinTurns
+    }
+
+    // One turn visits two neighboring runs of width w. The next starts 2*w elements later.
+    // The turns can share a read from another table when their runs never reach that table.
+    mtd checkTiles(function: *IrFunction, graph: *const FlowGraph, indices: *IndexSimplifier)->bool
+    {
+        // The width can be a variable of an enclosing loop. Every expression that depends
+        // on it must have read its current value on the way into this pair of loops.
+        let incoming = graph.predecessorsOf(.head)
+        .before = incoming[0] == .tail ? incoming[1] : incoming[0]
+        if .countWriters(function, .before, .width) or indices.definitions!.block[.stride] != .before
+        {
+            return false
+        }
+
+        let it = function.blocks[.inner]
+        if .isIn[.width] or
+           .isIn[.stride] or
+           it.count < 5 or
+           it.count > 40 or
+           function.terminatorOf(.inner).a != .inner or
+           function.blocks[.tail].count != (.next == NoValue ? 3_u32 : 4)
+        {
+            return false
+        }
+
+        let last = it.first + it.count - 1
+        let test = ref function.code[last - 1]
+        let move = ref function.code[last - 2]
+        let add  = move.op == .Copy ? ref function.code[last - 3] : move
+        var step: u64
+        if test.dst != function.code[last].dst or
+           (test.op != .LtS and test.op != .LtU) or
+           test.b != .width or
+           test.a != add.dst or
+           add.op != .Add or
+           add.a != move.dst or
+           (move.op == .Copy and move.a != add.dst) or
+           not indices.isConstant(function, add.b, ref step) or
+           step != 1 or
+           .countWriters(function, .inner, add.a) != 1 or
+           .countWriters(function, .head, add.a) != 1
+        {
+            return false
+        }
+
+        let head = function.blocks[.head]
+        for at in head.first until head.first + head.count - 1 where function.code[at].dst == add.a
+        {
+            let init = ref function.code[at]
+            var first: u64
+            if init.op != .Copy or not indices.isConstant(function, init.a, ref first) or first
+            {
+                return false
+            }
+        }
+
+        var table, shared: Reach
+        var store = false
+        for access in .accesses
+        {
+            if access.block != .inner
+            {
+                return false
+            }
+
+            let inst  = ref function.code[access.at]
+            let own   = .isOwn[inst.a]
+            let reach = .tileRange(function, indices, inst, add.a, own)
+            if not reach.isKnown or (not own and inst.op != .Load)
+            {
+                return false
+            }
+
+            let known = own ? ref table : ref shared
+            if known.isKnown and (known.low != reach.low or known.high != reach.high)
+            {
+                return false
+            }
+
+            deref known = reach
+            store       = store or inst.op == .Store
+        }
+
+        return store and shared.isKnown and (shared.high <= table.low or table.high <= shared.low)
+    }
+
+    // Returns a half-open interval of module data. The field must fit in one element.
+    mtd tileRange(function: *IrFunction, indices: *IndexSimplifier, inst: *const IrInst, index: u32, own: bool)->Reach
+    {
+        let defs    = unwrap indices.definitions
+        let address = defs.instructionOf(function, inst.a)
+        if not address or address.op != .Add or defs.block[inst.a] != .inner
+        {
+            return Reach{}
+        }
+
+        let offset = defs.instructionOf(function, address.b)
+        var shift: u64
+        if not offset or
+           offset.op != .Shl or
+           defs.block[address.b] != .inner or
+           not indices.isConstant(function, offset.b, ref shift) or
+           shift > 8 or
+           inst.imm > 1_u64 << shift or
+           inst.imm + sizeOf(inst.type) > 1_u64 << shift
+        {
+            return Reach{}
+        }
+
+        var base   = address.a
+        var length = .limit
+        if own
+        {
+            let row = defs.instructionOf(function, base)
+            if offset.a != index or not row or row.op != .Add or defs.block[base] != .head
+            {
+                return Reach{}
+            }
+
+            let start = defs.instructionOf(function, row.b)
+            if not start or
+               start.op != .Shl or
+               start.a != .counter or
+               start.b != offset.b or
+               defs.block[row.b] != .head
+            {
+                return Reach{}
+            }
+
+            base = row.a
+            let half = defs.instructionOf(function, base)
+            if half and half.op == .Add
+            {
+                let bytes = defs.instructionOf(function, half.b)
+                if not bytes or
+                   bytes.op != .Shl or
+                   bytes.a != .width or
+                   bytes.b != offset.b or
+                   defs.block[half.b] != .before
+                {
+                    return Reach{}
+                }
+
+                base = half.a
+            }
+        }
+        else
+        {
+            // k < w, so k * (length / w) < length when the length is positive.
+            let product = defs.instructionOf(function, offset.a)
+            if not product or
+               product.op != .Mul or
+               product.a != index or
+               defs.block[offset.a] != .inner
+            {
+                return Reach{}
+            }
+
+            let stride = defs.instructionOf(function, product.b)
+            if not stride or
+               defs.block[product.b] != .before or
+               (stride.op != .DivS and stride.op != .DivU) or
+               stride.b != .width or
+               not indices.isConstant(function, stride.a, ref length) or
+               not length or
+               length > 1_u64 << 31
+            {
+                return Reach{}
+            }
+        }
+
+        let root = defs.instructionOf(function, base)
+        if not root or root.op != .GlobalAddress or root.imm > cast(u64, MaxReach)
+        {
+            return Reach{}
+        }
+
+        return Reach{true, ModuleData, cast(s64, root.imm), cast(s64, root.imm + (length << shift))}
     }
 
     // A turn can stop at its limit or on a comparison of floats. All turns start their counters at
@@ -472,7 +690,7 @@ private impl LoopJammer
                 if inst.op == .Load or inst.op == .Store
                 {
                     .accesses.add(JamAccess{at, block, Reach{}})
-                    if inst.op == .Store and block == .inner
+                    if inst.op == .Store and block == .inner and .width == NoValue
                     {
                         if .store != NoValue
                         {
@@ -483,7 +701,9 @@ private impl LoopJammer
                     }
                 }
                 else if inst.op != .Nop and
-                        ((traits & (IrTraits.LoadsMemory | IrTraits.Effect | IrTraits.Divides)) or isOptional(inst))
+                        ((traits & (IrTraits.LoadsMemory | IrTraits.Effect | IrTraits.Divides)) or
+                         (.width != NoValue and traits & .ReadsList) or
+                         isOptional(inst))
                 {
                     return false
                 }
@@ -1062,10 +1282,10 @@ private impl LoopJammer
     mtd rebuild(function: *IrFunction)
     {
         // With two exits each turn gets a branch and both blocks to resume on its own.
-        let added = .check == NoValue ? 3_u32 : 4 + 3 * Copies
+        let added = .width != NoValue ? 5_u32 : .check == NoValue ? 3_u32 : 4 + 3 * Copies
         let old   = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: added}
 
-        let isAll = .turns % Copies == 0
+        let isAll = .width == NoValue and .turns % Copies == 0
         reset(ref .shared, function.values.count, NoValue)
         reset(ref .names, function.values.count * Copies, NoValue)
         .code.clear()
@@ -1089,21 +1309,41 @@ private impl LoopJammer
         // Before the loop inside.
         var first = cast(u32, .code.count)
         let type  = function.values[.counter]
+        var head  = place
+        var growth, limit, bound: u32
+        if .width != NoValue
+        {
+            // A complete group fits exactly when 0 < w <= limit / (2 * Copies).
+            let one     = .constant(function, type, 1)
+            let less    = function.compute(ref .code, IrInst{op: .Sub, type: type, dst: NoValue, a: .width, b: one})
+            let maximum = .constant(function, type, .limit / (Copies * 2))
+            let run     = function.addValue(.I8)
+            .code.add(IrInst{op: .LtU, type: type, dst: run, a: less, b: maximum})
+            let copies = .constant(function, type, Copies)
+            growth = function.compute(ref .code, IrInst{op: .Mul, type: type, dst: NoValue, a: .stride, b: copies})
+            bound  = .constant(function, type, .limit)
+            limit  = function.compute(ref .code, IrInst{op: .Sub, type: type, dst: NoValue, a: bound, b: growth})
+            .branch(first, run, place + 1, place + old.added)
+            head  += 1
+            first = cast(u32, .code.count)
+        }
+
         .names[.counter] = .counter
         for copy in 1 until Copies
         {
-            let distance = .constant(function, type, .step * copy)
-            .names[copy * .shared.count + .counter] = function.compute(ref .code, IrInst{op: .Add, type: type, dst: NoValue, a: .counter, b: distance, position: .position})
+            let distance = .width != NoValue ? .stride : .constant(function, type, .step * copy)
+            let base     = .width != NoValue ? .names[(copy - 1) * .shared.count + .counter] : .counter
+            .names[copy * .shared.count + .counter] = function.compute(ref .code, IrInst{op: .Add, type: type, dst: NoValue, a: base, b: distance, position: .position})
         }
 
         .copyTurns(function, .head, NoValue)
-        .code.add(IrInst{op: .Jump, dst: NoValue, a: place + 1, position: .position})
+        .code.add(IrInst{op: .Jump, dst: NoValue, a: head + 1, position: .position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
 
         // The loop inside.
         if .check != NoValue
         {
-            .writeUntilExit(function, place + 1, place + old.added - 1)
+            .writeUntilExit(function, head + 1, place + old.added - 1)
         }
         else
         {
@@ -1116,22 +1356,40 @@ private impl LoopJammer
             }
 
             let last = .code.backPtr()
-            last.a = last.a == .inner ? place + 1 : place + 2
-            last.b = last.b == .inner ? place + 1 : place + 2
+            last.a = last.a == .inner ? head + 1 : head + 2
+            last.b = last.b == .inner ? head + 1 : head + 2
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
         // After it.
         first = cast(u32, .code.count)
         .copyTurns(function, .tail, NoValue)
-        let growth = .constant(function, type, .step * Copies)
+        if .width == NoValue
+        {
+            growth = .constant(function, type, .step * Copies)
+        }
+
         .code.add(IrInst{op: .Add, type: type, dst: .counter, a: .counter, b: growth, position: .position})
-        let limit = .constant(function, type, .start + .step * (.turns / Copies * Copies))
+        if .width == NoValue
+        {
+            limit = .constant(function, type, .start + .step * (.turns / Copies * Copies))
+        }
+
         let truth = function.addValue(.I8)
-        .code.add(IrInst{op: function.code[.test].op, type: type, dst: truth, a: .counter, b: limit, position: .position})
-        let done = isAll ? old.targetOf(.tail, .exit) : place + old.added
-        .code.add(IrInst{op: .Branch, dst: truth, a: place, b: done, position: .position})
-        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+        let cmp   = .width != NoValue ? IrOp.LeU : function.code[.test].op
+        .code.add(IrInst{op: cmp, type: type, dst: truth, a: .counter, b: limit, position: .position})
+        if .width == NoValue
+        {
+            .branch(first, truth, head, isAll ? old.targetOf(.tail, .exit) : place + old.added)
+        }
+        else
+        {
+            .branch(first, truth, head, head + 3)
+            first = cast(u32, .code.count)
+            let remains = function.addValue(.I8)
+            .code.add(IrInst{op: .LtU, type: type, dst: remains, a: .counter, b: bound, position: .position})
+            .branch(first, remains, place + old.added, old.targetOf(.tail, .exit))
+        }
     }
 
     // Run the turns together until their limit or the first different answer. In the latter

@@ -157,8 +157,11 @@ impl IWnd for Slider
                 .upperStepAnimation.apply(me, colors.slider_HilightStepBk)
             }
 
-            for var x = 0_f32; x < 1 + .steps; x += .steps
+            // Every step inside the bounds, the last one included however its ratio rounds.
+            let lastStep = cast(u32, 1 / .steps + 0.001)
+            for i in 0 to lastStep
             {
+                let x       = i * .steps
                 let posStep = .thumbRectAt(x, metrics.slider_StepSize)
 
                 let isFilled = x <= .lowerRatio or (isRange and x <= .upperRatio)
@@ -279,12 +282,19 @@ private impl Slider
     }
 
     // Returns the track ratio under `pos`, less the offset at which the marker was grabbed.
+    //
+    // A control too small to hold a track reads as its start.
     mtd trackRatioAt(pos: Math.Point)->f32
     {
-        let rect = .offsetClientRect()
-        return .flags.has(.Vertical) ?
-               (pos.y - .grabOffset - rect.y) / rect.height :
-               (pos.x - .grabOffset - rect.x) / rect.width
+        let rect   = .offsetClientRect()
+        let extent = .flags.has(.Vertical) ? rect.height : rect.width
+        if extent <= 0
+        {
+            return 0
+        }
+
+        let distance = .flags.has(.Vertical) ? pos.y - rect.y : pos.x - rect.x
+        return (distance - .grabOffset) / extent
     }
 
     // Returns the distance along the track from the center of a marker to `pos`.

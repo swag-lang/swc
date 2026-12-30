@@ -425,7 +425,7 @@ impl TypeWriter
         case .CharacterLiteral:
             .result.append("rune")
 
-        case .BoolLiteral, .LogicalExpr, .RelationalExpr:
+        case .BoolLiteral, .LogicalExpr, .RelationalExpr, .MembershipExpr:
             .result.append("bool")
 
         case .SuffixLiteral:

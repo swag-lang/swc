@@ -34,9 +34,8 @@ const ImageOperands: [?] u32 = [ImgBias, ImgLod, ImgGradX, ImgConstOffset, ImgOf
 
 impl Decoder
 {
-    // Emits the operations of one image instruction.
-    mtd emitImage(at, len: u32, opcode: SpvOp) fail
-        where ends .sharedSlots
+    // Emits an image instruction and returns the coordinate slots shared by its quad, if any.
+    mtd emitImage(at, len: u32, opcode: SpvOp)->SlotRange fail
         where ends any Module.code
         where ends any Module.sites
     {
@@ -138,11 +137,7 @@ impl Decoder
                        opcode == SpvOp.ImageSampleProjDrefImplicitLod or
                        opcode == SpvOp.ImageQueryLod
         rec[ImgSync] = implicit ? 1 : 0
-        if implicit
-        {
-            .shareValue(rec[ImgCoord], rec[ImgCoordWords])
-        }
-
         .emitIns(.Img, rec[1 until ImgLen])
+        return implicit ? SlotRange{rec[ImgCoord], rec[ImgCoordWords]} : {}
     }
 }

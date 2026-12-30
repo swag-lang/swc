@@ -80,13 +80,13 @@ impl View
 
     // Places the pointer at `x`, `y`, in pixels of the frame: following frames highlight the
     // close mark or link under it.
-    mtd setHudPointer(x, y: f32) => .hud.setPointer(x, y)
+    mtd setHudPointer(x, y: f32)->void => .hud.setPointer(x, y)
 
     // Takes the pointer away from the frames.
-    mtd clearHudPointer() => .hud.clearPointer()
+    mtd clearHudPointer()->void => .hud.clearPointer()
 
     // Closes the log message `id`, as [[Prism.View.hudTarget]] reports it, from the next frame on.
-    mtd dismissHudMessage(id: u64) => .hud.dismiss(id)
+    mtd dismissHudMessage(id: u64)->void => .hud.dismiss(id)
 
     // Shows the owner's `message` in the bottom-right log for `lifetime` milliseconds, unless the
     // log is turned off.

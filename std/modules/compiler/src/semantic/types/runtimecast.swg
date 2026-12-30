@@ -53,7 +53,7 @@ func castToInfo(body: *Body, goal: Operand, operand, node: NodeId)->Operand
     let given = Operand.place(source, builder.addSlot(16, 8))
     let room  = builder.addSlot(StorageSize, 8)
     body.store(given, value)
-    let index  = runtimeCast(program, "__runtimeValueCast")
+    let index  = runtimeFunction(program, "__runtimeValueCast")
     let params = program.paramsOf(index)
     let from   = Operand.value(params[1].type, given.first)
     let into   = Operand.value(params[2].type, room)
@@ -63,17 +63,9 @@ func castToInfo(body: *Body, goal: Operand, operand, node: NodeId)->Operand
     return body.detach(Operand.place(program.types.withFlags(Native.Any, isFixed), room))
 }
 
-// Returns a function of the runtime by its name.
-private func runtimeCast(program: *Program, name: string)->u32
-{
-    let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
-    resolveSignature(program, index)
-    return index
-}
-
 private func callRuntimeCast(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
-    let index   = runtimeCast(program, name)
+    let index   = runtimeFunction(program, name)
     return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }

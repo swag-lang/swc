@@ -348,6 +348,14 @@ impl MemoryChecker
     // ------------------------------------------------------------------------------------------------
     // Where a pointer comes from
 
+    private mtd addOrigin(at: u32)
+    {
+        if not .origins.contains(at)
+        {
+            .origins.add(at)
+        }
+    }
+
     // Finds the calls that gave a pointer, in `origins`. Returns false when it can come from elsewhere.
     private mtd findOrigins(value: IrValue, depth: u32)->bool
     {
@@ -386,18 +394,12 @@ impl MemoryChecker
                     return false
                 }
 
-                if not .origins.contains(cast(u32, i))
-                {
-                    .origins.add(cast(u32, i))
-                }
+                .addOrigin(cast(u32, i))
 
             case .Load:
                 if .ownedWord(cast(u32, i)).region != NoValue
                 {
-                    if not .origins.contains(cast(u32, i))
-                    {
-                        .origins.add(cast(u32, i))
-                    }
+                    .addOrigin(cast(u32, i))
 
                     break
                 }
@@ -455,10 +457,7 @@ impl MemoryChecker
                 return false
             }
 
-            if not .origins.contains(cast(u32, i))
-            {
-                .origins.add(cast(u32, i))
-            }
+            .addOrigin(cast(u32, i))
         }
 
         return true

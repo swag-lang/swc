@@ -265,17 +265,7 @@ impl MemoryChecker
         {
             cover.sets.empty(one)
             cover.sets.put(one, cast(u32, bit))
-            var at = .graph.regions[region].firstLink
-            while at != NoValue
-            {
-                let link = .graph.links[at]
-                at = link.next
-                .graph.steps += 1
-                if link.kind == .Inside
-                {
-                    .givePart(link.region, link.first, link.size, one, Swag.U64.Max)
-                }
-            }
+            .giveInside(region, one)
         }
 
         // First what is new for the places, then for their parts: a place receives its regions together as often as possible.
@@ -296,14 +286,10 @@ impl MemoryChecker
         }
     }
 
-    // Gives the new regions of a place to the places that it is inside.
-    private mtd spreadPlace(index: u32, fresh: u64)
+    // Gives a set of regions to the places that a region is inside.
+    private mtd giveInside(region: u32, set: u64)
     {
-        let cover = ref .cover
-        let place = cover.places[index]
-        cover.places[index].isQueued = false
-        cover.sets.take(place.fresh, fresh)
-        var at = .graph.regions[place.region].firstLink
+        var at = .graph.regions[region].firstLink
         while at != NoValue
         {
             let link = .graph.links[at]
@@ -311,9 +297,19 @@ impl MemoryChecker
             .graph.steps += 1
             if link.kind == .Inside
             {
-                .givePart(link.region, link.first, link.size, fresh, Swag.U64.Max)
+                .givePart(link.region, link.first, link.size, set, Swag.U64.Max)
             }
         }
+    }
+
+    // Gives the new regions of a place to the places that it is inside.
+    private mtd spreadPlace(index: u32, fresh: u64)
+    {
+        let cover = ref .cover
+        let place = cover.places[index]
+        cover.places[index].isQueued = false
+        cover.sets.take(place.fresh, fresh)
+        .giveInside(place.region, fresh)
     }
 
     // Gives the new regions of a part to what stands for the same place, and to what the place owns there.

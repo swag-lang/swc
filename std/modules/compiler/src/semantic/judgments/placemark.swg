@@ -27,8 +27,7 @@ func nameLocal(body: *Body)
         return
     }
 
-    let source    = ref program.units[local.source]
-    let position  = source.base + source.syntax.tokens.items[local.token].start
+    let position  = positionOfToken(program, local.source, local.token)
     let isDropped = value.kind == .Place and
                     lifetimeOf(program, value.type) & .Drop != .Zero and
                     not isCaughtError(program, value.type)
@@ -39,8 +38,7 @@ func nameLocal(body: *Body)
 // Returns whether a type is `Swag.Error`: what runs at its end frees its text, and takes back no address.
 private func isCaughtError(program: *Program, type: TypeId)->bool
 {
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    let id    = space == 0 ? 0_u32 : program.find(space, program.names.intern("Error"))
+    let id = librarySymbol(program, "Error")
     return id != 0 and program.symbols[id].type == type
 }
 
@@ -55,8 +53,7 @@ func nameParam(body: *Body, local: *const Local, isCopied: bool)
     }
 
     let program  = body.program
-    let source   = ref program.units[local.source]
-    let position = source.base + source.syntax.tokens.items[local.token].start
+    let position = positionOfToken(program, local.source, local.token)
     let isBox    = body.framed.contains(local.name) and holdsAddress(program, local.value.type)
     let kind     = isBox ? PlaceMarkKind.Frame : isCopied ? PlaceMarkKind.Named : PlaceMarkKind.Parameter
     body.builder.markPlace(kind, local.value.first, local.value.type, position, local.name)
@@ -67,8 +64,7 @@ func nameState(body: *Body, state: IrValue, token: TokenId)
     where ends body.builder.marks.places
     where ends body.builder.marks.strict
 {
-    let source   = ref body.program.units[body.unit]
-    let position = source.base + source.syntax.tokens.items[token].start
+    let position = positionOfToken(body.program, body.unit, token)
     let name     = body.program.nameOf(body.unit, token)
     body.builder.markPlace(.Caught, state, 0, position, name)
 }

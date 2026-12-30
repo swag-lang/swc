@@ -79,11 +79,22 @@ impl DeclReader
         }
     }
 
-    // Returns the last token that a node or one of its children is reported at.
+    // Returns the last token recorded by a node or one of its children.
     mtd const lastToken(node: NodeId)->TokenId
     {
-        let token  = .tree.node(node).token
-        var result = token == NoToken ? 0_u32 : token
+        let item   = .tree.node(node)
+        var result = item.token == NoToken ? 0_u32 : item.token
+        if item.kind == .ClauseDecl
+        {
+            // A clause stores its verb separately from its operand nodes.
+            let word = .tree.slot(node, cast(u32, Slot.ClauseDecl.Word))
+            if word != NoToken
+            {
+                let end = item.flags & NodeFlag.ClauseTls != 0 ? word + 1 : word
+                result = Math.max(result, end)
+            }
+        }
+
         var children: Array!{NodeId}
         .tree.children(node, ref children)
         for child in children

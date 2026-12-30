@@ -1326,7 +1326,7 @@ public impl Json
     }
 
     // Begins an object section.
-    mtd beginSection(_: SectionKind) fail
+    mtd beginSection(_: SectionKind)->void fail
         where ends me => try .beginObject()
 
     // Ends an object section.
@@ -1349,7 +1349,7 @@ public impl Json
     }
 
     // Ends a reflected struct object.
-    mtd endStruct() fail
+    mtd endStruct()->void fail
         where ends .objects => try .endSection()
 
     // Finds a property by name in the current object.

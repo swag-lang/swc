@@ -263,6 +263,17 @@ private impl Application
         return .fixedWorkArea.isEmpty() ? Env.monitorForPoint(point).physicalWorkArea : .fixedWorkArea
     }
 
+    // Shows `evt` to every global hook. One may remove itself, another one, or add one on it: walk a
+    // copy, and skip those that left meanwhile.
+    internal mtd callHooks(evt: IEvent)
+    {
+        let hooks = .hookOnEvent
+        for hook in hooks where .hookOnEvent.contains(hook)
+        {
+            hook.itf.onHookEvent(evt)
+        }
+    }
+
     // Delivers one node of an application-wide notification without routing it to an owner or
     // parent. The broadcast already walks every node, so bubbling would notify ancestors again
     // and could follow an ownership link invalidated by an earlier notification handler.
@@ -272,11 +283,7 @@ private impl Application
         evt.kind   = kind
         evt.target = wnd
 
-        for hook in .hookOnEvent
-        {
-            hook.itf.onHookEvent(ref evt)
-        }
-
+        .callHooks(ref evt)
         if not evt.target
         {
             return
@@ -304,11 +311,7 @@ private impl Application
     // Sends an event through the global hooks, its target, then the owners of the target until one accepts it.
     mtd dispatchEvent(evt: IEvent, stopAt: maybe *Wnd)
     {
-        // Global hook events
-        for hook in .hookOnEvent
-        {
-            hook.itf.onHookEvent(evt)
-        }
+        .callHooks(evt)
 
         if evt is QuitEvent as ptr
         {
@@ -1735,13 +1738,13 @@ impl Application
     #[Swag.Inline]
     {
         // Returns a mutable borrow of the keyboard state.
-        mtd keyboardRef() => ref .keyboard
+        mtd keyboardRef()->*Input.Keyboard => ref .keyboard
 
         // Returns a mutable borrow of the mouse state.
-        mtd mouseRef() => ref .mouse
+        mtd mouseRef()->*Input.Mouse => ref .mouse
 
         // Returns the duration of the current frame, in seconds.
-        mtd const deltaSeconds() => .timing.deltaSeconds
+        mtd const deltaSeconds()->f32 => .timing.deltaSeconds
     }
 
     // Sets the lower and upper bounds applied to measured frame durations, in seconds.
@@ -2256,7 +2259,11 @@ impl Application
             wnd.style.dirty = true
             wnd.computeStyle()
             wnd.invalidate()
-            for c in wnd.children
+
+            // A handler can rebuild its content: walk a snapshot, and skip what left the tree.
+            var children: Array!{*Wnd}
+            children.add(wnd.children.toSlice())
+            for c in children where c.surface != null
             {
                 updateTheme(app, c)
             }
@@ -2583,16 +2590,11 @@ impl Application
     }
 
     // Tells the global hooks that a press went where no window of the application hears it, so
-    // that a transient popup closing on a click outside it closes then too. A hook may unregister
-    // itself on it: walk a copy.
+    // that a transient popup closing on a click outside it closes then too.
     internal mtd notifyPressedElsewhere()
     {
-        var evt   = NotifyEvent{kind: .PressedElsewhere}
-        let hooks = .hookOnEvent
-        for hook in hooks
-        {
-            hook.itf.onHookEvent(ref evt)
-        }
+        var evt = NotifyEvent{kind: .PressedElsewhere}
+        .callHooks(ref evt)
     }
 
     // Schedules every surface for a complete repaint.

@@ -731,17 +731,8 @@ private func structInstance(body: *Body, index: u32, binding: *Binding, node: No
     item.parent = instance.place
     item.next   = 0
     item.index  = number
-    let id = program.declare(item)
-    var name: String = program.names.get(decl.name)
-    name.append("!{")
-    for i in decl.paramCount
-    {
-        name.append(i != 0 ? ", " : "")
-        name.append(argumentText(program, program.genericArgs[instance.firstArg + i]).toString())
-    }
-
-    name.append("}")
-    let type = addStructType(program, program.names.intern(name.toString()), id)
+    let id   = program.declare(item)
+    let type = addStructType(program, program.names.intern(nameOfInstance(program, number - 1).toString()), id)
     program.symbols[id].type = type
     program.instances[number - 1].type = type
     program.generics[index].instances.add(number - 1)
@@ -831,15 +822,7 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
 
         appendKey(program, ref key, value)
         binding.values[i] = value
-        discard program.declare({
-            kind: param.isValue ? .Constant : .Alias,
-            state: .Done,
-            name: param.name,
-            parent: place,
-            unit: decl.unit,
-            token: param.token,
-            type: value.type,
-            value: param.isValue ? value : Operand{}})
+        declareBound(program, ref param, value, decl.unit, place)
     }
 
     let known = program.instanceKeys.tryFind(key)
@@ -977,6 +960,23 @@ private func appendWord(key: *String, word: u64)
 {
     var bits = word
     key.append(Swag.makeString(cast([*] const u8, ref bits), 8))
+}
+
+// Returns the name of an instance, with its arguments as [[argumentText]] writes them.
+func nameOfInstance(program: *const Program, number: u32, isFull = false)->String
+{
+    let instance     = program.instances[number]
+    let decl         = program.generics[instance.generic]
+    var name: String = program.names.get(decl.name)
+    name.append("!{")
+    for i in decl.paramCount
+    {
+        name.append(i != 0 ? ", " : "")
+        name.append(argumentText(program, program.genericArgs[instance.firstArg + i], isFull).toString())
+    }
+
+    name.append("}")
+    return name
 }
 
 // Returns a generic argument as a message shows it.
@@ -1615,15 +1615,7 @@ private func deduceLambda(body: *Body, deduction: *Deduction, pattern, node: Nod
         let value = deduction.binding.values[i]
         if value.kind != .Nothing
         {
-            discard program.declare({
-                kind: param.isValue ? .Constant : .Alias,
-                state: .Done,
-                name: param.name,
-                parent: place,
-                unit: decl.unit,
-                token: param.token,
-                type: value.type,
-                value: param.isValue ? value : Operand{}})
+            declareBound(program, ref param, value, decl.unit, place)
         }
     }
 
@@ -1644,12 +1636,7 @@ private func deduceLambda(body: *Body, deduction: *Deduction, pattern, node: Nod
 // when the parameter takes no code.
 private func codeResult(tree: *const SyntaxTree, pattern: NodeId)->NodeId
 {
-    var item = pattern
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, pattern)
     return tree.kindOf(item) == .CodeType ? tree.child(item, Slot.CodeType.Type) : NoValue
 }
 
@@ -1703,12 +1690,7 @@ func lookAt(body: *Body, node: NodeId)->Operand
 
 private func variadicElement(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
-    var item = node
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, node)
     return tree.kindOf(item) == .TypedVariadicType ? tree.slot(item, 0) : item
 }
 
@@ -2172,4 +2154,18 @@ private func reportConflict(body: *Body, deduction: *const Deduction, request: *
         program.extentOf(body.unit, request.nodes[previous - 1], ref first, ref last)
         program.note(body.unit, .SemaNoteGenericPreviousDeduction, first, last, {"value", name}, {"prev-index", before})
     }
+}
+
+// Declares a generic parameter with what it is bound to.
+private func declareBound(program: *Program, param: *const GenericParam, value: Operand, unit: u32, place: SymbolId)
+{
+    discard program.declare({
+        kind: param.isValue ? .Constant : .Alias,
+        state: .Done,
+        name: param.name,
+        parent: place,
+        unit: unit,
+        token: param.token,
+        type: value.type,
+        value: param.isValue ? value : Operand{}})
 }

@@ -70,7 +70,7 @@
             struct P { a, b: O }
             #main { var s = P{{1}, {2}}
               var t = P{{3}, {4}}
-              {a: t.a, b: t.b} = s
+              destructure {a: t.a, b: t.b} = s
               Swag.print("| ") }
             """
     expectOutput(source, "~3 copy ~4 copy | ~2 ~1 ~2 ~1 ")

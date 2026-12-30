@@ -11,6 +11,46 @@ private struct RangeCapture
     name:  NameId
 }
 
+// Lists the arguments of a call that runs a range on the device.
+private struct RangeArguments
+{
+    items: [7] Operand
+    count: u64
+}
+
+private impl RangeArguments
+{
+    func of(items: [..] const Operand)->RangeArguments
+    {
+        var result: RangeArguments
+        result.add(items)
+        return result
+    }
+
+    mtd add(items: [..] const Operand)
+    {
+        for ref item in items
+        {
+            .items[.count] = item
+            .count         += 1
+        }
+    }
+
+    mtd const toSlice()->[..] const Operand => .items[until .count]
+}
+
+// Returns the size of a grid, whose `depth` is `NoValue` when it is flat.
+private func areaOf(width, height, depth: IrValue)->RangeArguments
+{
+    var result = RangeArguments.of([Operand.value(Native.U32, width), Operand.value(Native.U32, height)])
+    if depth != NoValue
+    {
+        result.add([Operand.value(Native.U32, depth)])
+    }
+
+    return result
+}
+
 private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source, second, scalar: *RangeCapture, element = Native.U32)->bool
 {
     let tree     = body.tree()
@@ -336,7 +376,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
                   : floating ? "__parallelTryAutoFloatTransform"
                   : second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
                   : grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
-    let symbol = program.find(runtimeScope(program), program.names.intern(service))
+    let symbol = runtimeSymbol(program, service)
     if symbol == 0 or program.symbols[symbol].kind != .Function
     {
         return NoValue
@@ -351,6 +391,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
+    let area      = grid ? areaOf(width, height, volume ? depth : NoValue) : RangeArguments.of([low, high, inclusive])
     if transform
     {
         let input = convert(body, source.value, program.types.sliceOf(element, .Const), source.node)
@@ -367,6 +408,8 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
         }
 
         let argument = scalar.name == 0 ? Operand.constant(element, 0) : scalar.value
+        var arguments: RangeArguments
+        arguments.add([shader, values, input])
         if second.name != 0
         {
             let other = convert(body, second.value, program.types.sliceOf(element, .Const), second.node)
@@ -375,41 +418,16 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
                 return NoValue
             }
 
-            if not grid
-            {
-                let call = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Bool, {}, node)
-                return body.scalar(call)
-            }
-
-            let columns = Operand.value(Native.U32, width)
-            let rows    = Operand.value(Native.U32, height)
-            if volume
-            {
-                let layers = Operand.value(Native.U32, depth)
-                let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows, layers], Native.Bool, {}, node)
-                return body.scalar(placed)
-            }
-
-            let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Bool, {}, node)
-            return body.scalar(placed)
+            arguments.add([other])
+            arguments.add(area.toSlice())
         }
-
-        if grid
+        else
         {
-            let columns = Operand.value(Native.U32, width)
-            let rows    = Operand.value(Native.U32, height)
-            if volume
-            {
-                let layers = Operand.value(Native.U32, depth)
-                let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, layers, argument], Native.Bool, {}, node)
-                return body.scalar(placed)
-            }
-
-            let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
-            return body.scalar(placed)
+            arguments.add(area.toSlice())
+            arguments.add([argument])
         }
 
-        let result = emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Bool, {}, node)
+        let result = emitCall(body, .Call, targetOf(program, index), arguments.toSlice(), Native.Bool, {}, node)
         return body.scalar(result)
     }
 
@@ -580,8 +598,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                      : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
     let volumeEntry = floating and second.name != 0 ? "__parallelFloatBinaryVolumeTransform"
                       : floating ? "__parallelFloatVolumeTransform" : transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
-    let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
-    let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
+    let entry  = volume ? volumeEntry : grid ? gridEntry : rangeEntry
+    let symbol = runtimeSymbol(program, entry)
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -608,7 +626,14 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if transform
+    let area = grid ? areaOf(width, height, volume ? depth : NoValue) : RangeArguments.of([low, high, inclusive])
+    var arguments: RangeArguments
+    arguments.add([shader, values])
+    if not transform
+    {
+        arguments.add(area.toSlice())
+    }
+    else
     {
         let input = convert(body, source.value, program.types.sliceOf(element, .Const), source.node)
         if input.isError()
@@ -616,6 +641,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
             return
         }
 
+        arguments.add([input])
         if second.name != 0
         {
             let other = convert(body, second.value, program.types.sliceOf(element, .Const), second.node)
@@ -624,69 +650,21 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                 return
             }
 
-            if grid
-            {
-                let columns = Operand.value(Native.U32, width)
-                let rows    = Operand.value(Native.U32, height)
-                if volume
-                {
-                    let layers = Operand.value(Native.U32, depth)
-                    discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows, layers], Native.Void, {}, node, errorState(body))
-                }
-                else
-                {
-                    discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Void, {}, node, errorState(body))
-                }
-            }
-            else
-            {
-                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Void, {}, node, errorState(body))
-            }
-
-            return
-        }
-
-        // A vector is passed by address, even for the implicit zero value.
-        let argument = scalar.name != 0 ? scalar.value
-                       : vector ? Operand.data(element, program.addData(body.typeOf(element).size, body.typeOf(element).align))
-                       : Operand.constant(element, 0)
-        if grid
-        {
-            let columns = Operand.value(Native.U32, width)
-            let rows    = Operand.value(Native.U32, height)
-            if volume
-            {
-                let layers = Operand.value(Native.U32, depth)
-                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, layers, argument], Native.Void, {}, node, errorState(body))
-            }
-            else
-            {
-                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Void, {}, node, errorState(body))
-            }
+            arguments.add([other])
+            arguments.add(area.toSlice())
         }
         else
         {
-            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Void, {}, node, errorState(body))
+            // A vector is passed by address, even for the implicit zero value.
+            let argument = scalar.name != 0 ? scalar.value
+                           : vector ? Operand.data(element, program.addData(body.typeOf(element).size, body.typeOf(element).align))
+                           : Operand.constant(element, 0)
+            arguments.add(area.toSlice())
+            arguments.add([argument])
         }
     }
-    else if grid
-    {
-        let columns = Operand.value(Native.U32, width)
-        let rows    = Operand.value(Native.U32, height)
-        if volume
-        {
-            let layers = Operand.value(Native.U32, depth)
-            discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows, layers], Native.Void, {}, node, errorState(body))
-        }
-        else
-        {
-            discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows], Native.Void, {}, node, errorState(body))
-        }
-    }
-    else
-    {
-        discard emitCall(body, .Call, targetOf(program, index), [shader, values, low, high, inclusive], Native.Void, {}, node, errorState(body))
-    }
+
+    discard emitCall(body, .Call, targetOf(program, index), arguments.toSlice(), Native.Void, {}, node, errorState(body))
 }
 
 // A reduction joins one value to the initial value. Accept only the exact
@@ -746,7 +724,7 @@ private func lowerDeviceReduction(body: *Body, node: NodeId, low, high: Operand,
     }
 
     discard loadContext(program)
-    let symbol = program.find(runtimeScope(program), program.names.intern(reduction == .Add ? "__parallelSum" : "__parallelExtreme"))
+    let symbol = runtimeSymbol(program, reduction == .Add ? "__parallelSum" : "__parallelExtreme")
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device reduction support"})

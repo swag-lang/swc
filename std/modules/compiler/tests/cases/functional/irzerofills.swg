@@ -5,6 +5,35 @@ using Core
 
 // Variables that are cleared, then filled by a loop. What the loop does not write must still be zero.
 
+// Returns a number that depends on each word at `base`, and on the value `start`.
+private func writeHash(b: *IrWriter, base, start: u32, words: u64)
+{
+    var hash = start
+    for i in words
+    {
+        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, base, imm: i * 8))
+    }
+
+    b.ret(hash)
+}
+
+// Requires that `expected` bytes are still cleared once the pass has run, and that the function gives the same results.
+private func requireCleared(source: *const IrModule, expected: u64, loc = #callerlocation)
+{
+    Swag.require(verifyModule(source).isValid(), "", loc)
+    var module = deref source
+    discard trimZeros(ref module)
+    var left = 0_u64
+    for ref inst in module.functions[0].code where inst.op == .MemZero
+    {
+        left += inst.imm
+    }
+
+    Swag.require(left == expected, "", loc)
+    Swag.require(verifyModule(ref module).isValid(), "", loc)
+    Swag.require(checkModule(ref module, source), "", loc)
+}
+
 private struct FilledModule
 {
     module:  IrModule
@@ -244,25 +273,8 @@ private func trimZeros(module: *IrModule)->bool
 
         b.branch(test, loop, done)
         b.begin(done)
-        var hash = 3_u32
-        for i in 10_u64
-        {
-            hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, base, imm: i * 8))
-        }
-
-        b.ret(hash)
-        Swag.require(verifyModule(ref source).isValid())
-        var module = source
-        discard trimZeros(ref module)
-        var left = 0_u64
-        for ref inst in module.functions[0].code where inst.op == .MemZero
-        {
-            left += inst.imm
-        }
-
-        Swag.require(left == (kind <= .Reverse ? 0_u64 : kind == .Gap ? 8 : 64))
-        Swag.require(verifyModule(ref module).isValid())
-        Swag.require(checkModule(ref module, ref source))
+        writeHash(ref b, base, 3, 10)
+        requireCleared(ref source, kind <= .Reverse ? 0_u64 : kind == .Gap ? 8 : 64)
     }
 }
 
@@ -353,25 +365,8 @@ private func trimZeros(module: *IrModule)->bool
         b.emit(step)
         b.branch(b.op(.LtU, .I64, row, end), top, done)
         b.begin(done)
-        var hash = sum
-        for i in 32_u64
-        {
-            hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, base, imm: i * 8))
-        }
-
-        b.ret(hash)
-        Swag.require(verifyModule(ref source).isValid())
-        var module = source
-        discard trimZeros(ref module)
-        var left = 0_u64
-        for ref inst in module.functions[0].code where inst.op == .MemZero
-        {
-            left += inst.imm
-        }
-
-        Swag.require(left == (kind <= .Reverse ? 0_u64 : kind == .SkipRow ? 32 : 128))
-        Swag.require(verifyModule(ref module).isValid())
-        Swag.require(checkModule(ref module, ref source))
+        writeHash(ref b, base, sum, 32)
+        requireCleared(ref source, kind <= .Reverse ? 0_u64 : kind == .SkipRow ? 32 : 128)
     }
 }
 

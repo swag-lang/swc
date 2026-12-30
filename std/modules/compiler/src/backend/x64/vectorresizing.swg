@@ -112,6 +112,13 @@ private impl Vectorizer
         return .shiftOp(.ShrS, type, .shiftOp(.Shl, type, wide, unused), unused)
     }
 
+    // Returns an operation that does what `op` does, which is only added when there is none.
+    mtd sharedOp(op: VectorOp)->u32
+    {
+        let twin = .fields == 1 ? .findTwin(op) : NoValue
+        return twin != NoValue ? twin : .addOp(op)
+    }
+
     // Returns an operation of the loop with the same shape, type, operands and sign, or `NoValue`.
     mtd findTwin(op: VectorOp)->u32
     {
@@ -154,8 +161,7 @@ private impl Vectorizer
             // The two extensions of a value without a sign are the same.
             let isKept = isSigned and not from.isMask and from.max > greatestSigned(from.type)
             let op     = VectorOp{shape: .Widen, type: next, isSigned: isKept, isMask: from.isMask, a: at}
-            let twin   = .fields == 1 ? .findTwin(op) : NoValue
-            at = twin != NoValue ? twin : .addOp(op)
+            at = .sharedOp(op)
         }
 
         return at
@@ -365,9 +371,8 @@ private impl Vectorizer
                 continue
             }
 
-            let op   = VectorOp{shape: .Narrow, type: next, isMask: from.isMask, a: at}
-            let twin = .fields == 1 ? .findTwin(op) : NoValue
-            at = twin != NoValue ? twin : .addOp(op)
+            let op = VectorOp{shape: .Narrow, type: next, isMask: from.isMask, a: at}
+            at = .sharedOp(op)
         }
 
         if at == NoValue or sizeLog2(.body().vectorOps[at].type) == size

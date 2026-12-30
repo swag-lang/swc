@@ -151,12 +151,6 @@ private impl StackLayoutCtrl
 
     mtd mainWeight(wnd: *Wnd)->f32 => Math.max(.isHorizontal() ? wnd.layoutSpec.weightX : wnd.layoutSpec.weightY, 0)
 
-    mtd canShrinkMain(wnd: *Wnd)->bool
-    {
-        let pol = .mainPolicy(wnd)
-        return pol == SizePolicy.Expand
-    }
-
     mtd setRectMain(rect: *Math.Rectangle, pos, size: f32)
     {
         if .isHorizontal()
@@ -234,11 +228,9 @@ private impl StackLayoutCtrl
             return
         }
 
-        let count        = cast(f32, visible.count)
         let spacingTotal = cast(f32, (visible.count - 1)) * .spacing
 
         var totalPreferred = spacingTotal
-        var totalMinimum   = spacingTotal
         var totalMargins   = 0_f32
         var totalWeight    = 0_f32
         var shrinkPool     = 0_f32
@@ -248,44 +240,19 @@ private impl StackLayoutCtrl
             let marginMain = .mainMargin(margin)
             totalMargins   += marginMain
             totalPreferred += .preferredMain(hints[idx]) + marginMain
-            totalMinimum   += .minimumMain(hints[idx]) + marginMain
-            if .canShrinkMain(c)
+            if .mainPolicy(c) == .Expand
             {
-                shrinkPool += Math.max(.preferredMain(hints[idx]) - .minimumMain(hints[idx]), 0)
-            }
-
-            let pol = .mainPolicy(c)
-            if pol == SizePolicy.Expand or .isFitMain()
-            {
-                var itemWeight = 1_f32
-                if not .isFitMain()
-                {
-                    itemWeight = .mainWeight(c)
-                }
-
-                totalWeight += itemWeight
+                shrinkPool  += Math.max(.preferredMain(hints[idx]) - .minimumMain(hints[idx]), 0)
+                totalWeight += .mainWeight(c)
             }
         }
 
         var extra    = 0_f32
         var shortage = 0_f32
-        if .isFitMain()
+        if not .isFitMain() and not .fitToContent
         {
-            totalWeight    = count
-            extra          = Math.max(availableMain - totalMinimum, 0)
-            totalPreferred = totalMinimum
-        }
-        else if .fitToContent
-        {
-            shortage = 0
-        }
-        else if availableMain >= totalPreferred
-        {
-            extra = availableMain - totalPreferred
-        }
-        else
-        {
-            shortage = totalPreferred - availableMain
+            extra    = Math.max(availableMain - totalPreferred, 0)
+            shortage = Math.max(totalPreferred - availableMain, 0)
         }
 
         // A shared fit size is the water level: children clamped by a minimum or maximum leave
@@ -320,6 +287,35 @@ private impl StackLayoutCtrl
             fitSize = (low + high) * 0.5
         }
 
+        // Settle every size first: what the children leave free is what the stack aligns with.
+        var mainSizes: Array!{f32}
+        var totalMain = spacingTotal + totalMargins
+        for c, idx in visible
+        {
+            let hint     = hints[idx]
+            var mainSize = .preferredMain(hint)
+            if .isFitMain()
+            {
+                mainSize = fitSize
+            }
+            else if .mainPolicy(c) == .Expand
+            {
+                if extra > 0 and totalWeight > 0
+                {
+                    mainSize += extra * .mainWeight(c) / totalWeight
+                }
+                else if shortage > 0 and shrinkPool > 0
+                {
+                    mainSize -= shortage * (.preferredMain(hint) - .minimumMain(hint)) / shrinkPool
+                }
+            }
+
+            mainSize = Math.clamp(mainSize, .minimumMain(hint), .maximumMain(hint))
+            mainSizes.add(mainSize)
+            totalMain += mainSize
+        }
+
+        let free = Math.max(availableMain - totalMain, 0)
         var cursor: f32
         if .isReverse()
         {
@@ -327,11 +323,11 @@ private impl StackLayoutCtrl
         }
         else if .isEndingMain()
         {
-            cursor = client.x + Math.max(availableMain - totalPreferred, 0)
+            cursor = client.x + free
         }
         else if .isCenteringMain()
         {
-            cursor = (.isHorizontal() ? client.x : client.y) + Math.max(availableMain - totalPreferred, 0) * 0.5
+            cursor = (.isHorizontal() ? client.x : client.y) + free * 0.5
         }
         else
         {
@@ -339,37 +335,11 @@ private impl StackLayoutCtrl
         }
 
         var contentEnd = 0_f32
-        for idxLoop in visible.count
+        for c, idx in visible
         {
-            let idx    = idxLoop
-            let c      = visible[idx]
-            let hint   = hints[idx]
-            let margin = c.layoutMargin()
-
-            var mainSize = .preferredMain(hint)
-            if .isFitMain()
-            {
-                mainSize = fitSize
-            }
-            else if extra > 0 and totalWeight > 0
-            {
-                let pol = .mainPolicy(c)
-                if pol == SizePolicy.Expand
-                {
-                    let w = .mainWeight(c)
-                    mainSize += extra * w / totalWeight
-                }
-            }
-            else if shortage > 0 and shrinkPool > 0
-            {
-                if .canShrinkMain(c)
-                {
-                    let shrink = .preferredMain(hint) - .minimumMain(hint)
-                    mainSize -= shortage * shrink / shrinkPool
-                }
-            }
-
-            mainSize = Math.clamp(mainSize, .minimumMain(hint), .maximumMain(hint))
+            let hint     = hints[idx]
+            let mainSize = mainSizes[idx]
+            let margin   = c.layoutMargin()
 
             var crossSize: f32
             let crossAvailable = Math.max(availableCross - .crossMargin(margin), 0)
@@ -426,15 +396,9 @@ private impl StackLayoutCtrl
             {
                 if .isReverse()
                 {
+                    // The far edge stays where it was, on a whole pixel.
                     var pos = c.position
-                    if .isHorizontal()
-                    {
-                        pos.x -= mainDelta
-                    }
-                    else
-                    {
-                        pos.y -= mainDelta
-                    }
+                    .setRectMain(ref pos, Math.round(mainPos - mainDelta), actualMainSize)
 
                     c.setPosition(pos, false)
                     cursor -= mainDelta

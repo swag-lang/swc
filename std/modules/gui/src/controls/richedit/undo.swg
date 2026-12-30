@@ -5,53 +5,37 @@ using Core
 // Selects what a [[Gui.RichEditUndo]] record reverts.
 enum RichEditUndoType
 {
-    Delete        // Text was deleted; undoing inserts it back.
-    Insert        // Text was inserted; undoing deletes it.
-    Selection     // Only the selection changed.
-    Show          // Not produced by the editor.
-    Hide          // Not produced by the editor.
+    Delete     // Text was deleted; undoing inserts it back.
+    Insert     // Text was inserted; undoing deletes it.
 }
 
-// Stores one reversible rich-edit text or selection operation.
+// Stores one reversible rich-edit text operation.
+//
+// It covers one run of text. An edit of several lines at once, such as one of a rectangular
+// selection, is a group of these records with the same `serial`.
 struct RichEditUndo
 {
     public
     {
-        type:        RichEditUndoType = Selection     // What the record reverts.
-        concatChars: bool               // Whether typed runes may still be appended to this record.
-        selBeg:      RichEditCursor     // Selection anchor where the edit applies.
-        cursorPos:   RichEditCursor     // Caret where the edit applies.
-        runes:       Array!{rune}       // Runes inserted or deleted.
-        styles:      Array!{u8}         // Style index of each rune in `runes`.
-        serial:      u64                // Group number; records sharing it undo and redo together.
-        hasSelRect:  bool               // Whether the edit applied to a rectangular selection.
+        type:        RichEditUndoType     // What the record reverts.
+        concatChars: bool                 // Whether typed runes may still be appended to this record.
+        start:       RichEditCursor       // Where the inserted or deleted text begins.
+        end:         RichEditCursor       // Where it ends, in the document that holds it.
+        runes:       Array!{rune}         // Runes inserted or deleted.
+        styles:      Array!{u8}           // Style index of each rune in `runes`.
+        serial:      u64                  // Group number; records sharing it undo and redo together.
 
         begSelectionBefore: RichEditCursor     // Selection anchor before the edit.
         endSelectionBefore: RichEditCursor     // Caret before the edit.
         begSelectionAfter:  RichEditCursor     // Selection anchor after the edit.
         endSelectionAfter:  RichEditCursor     // Caret after the edit.
+        columnsBefore:      bool               // Whether the selection before the edit was rectangular.
+        columnsAfter:       bool               // Whether the selection after the edit was rectangular.
     }
 }
 
 private impl RichEditCtrl
 {
-    mtd lastModificationUndoIndex()->u64
-    {
-        var count = .currentUndo
-        while count
-        {
-            if (.undoMgr[count - 1]!.type == .Delete) or
-               (.undoMgr[count - 1]!.type == .Insert)
-            {
-                return count
-            }
-
-            count -= 1
-        }
-
-        return count
-    }
-
     mtd resetUndo()
     {
         // Its impossible to restore an unmodified state in that case
@@ -92,6 +76,7 @@ impl RichEditCtrl
             .serialUndo    += 1
             .selBegUndo    = .selBeg
             .cursorPosUndo = .cursorPos
+            .columnsUndo   = .hasSelRect
         }
 
         .undoCounter += 1
@@ -107,16 +92,55 @@ impl RichEditCtrl
         for i in .toUndo.count
         {
             let undo = unwrap .toUndo[i]
-            undo.serial = .serialUndo
+            undo.serial             = .serialUndo
             undo.begSelectionBefore = .selBegUndo
             undo.endSelectionBefore = .cursorPosUndo
             undo.begSelectionAfter  = .selBeg
             undo.endSelectionAfter  = .cursorPos
+            undo.columnsBefore      = .columnsUndo
+            undo.columnsAfter       = .hasSelRect
             .undoMgr.add(undo)
             .currentUndo += 1
         }
 
         .toUndo.detachAll()
+    }
+
+    // Opens a record of the current group for the text that starts at `start`, and drops what could be redone.
+    private mtd recordEdit(type: RichEditUndoType, start: RichEditCursor)->*RichEditUndo
+    {
+        let undo = Memory.new!{RichEditUndo}()
+        undo.type  = type
+        undo.start = start
+        .resetUndo()
+        .toUndo.add(undo)
+        return undo
+    }
+
+    // Inserts styled runes at `cp`, moves it after them, and records the insertion in the current group.
+    private mtd recordInsertion(cp: *RichEditCursor, runes: Array!{rune}, runeStyles: Array!{u8})
+    {
+        let undo = .recordEdit(.Insert, deref cp)
+        undo.runes  = runes
+        undo.styles = runeStyles
+        .insertTextPrivate(cp, undo.runes, undo.styles)
+        undo.end = deref cp
+    }
+
+    // Deletes the text between two positions and records the deletion in the current group.
+    private mtd recordDeletion(start, end: RichEditCursor)
+    {
+        if start.lineIndex == end.lineIndex and start.charPosInLine == end.charPosInLine
+        {
+            return
+        }
+
+        let undo  = .recordEdit(.Delete, start)
+        var range = .textRangeData(start, end)
+        undo.runes  = #move range.text
+        undo.styles = #move range.styles
+        undo.end    = end
+        .deleteTextPrivate(start, end)
     }
 
     // Returns whether an edit can be undone.
@@ -136,25 +160,19 @@ impl RichEditCtrl
 
         for
         {
-            if undo.type == .Delete
+            switch undo.type
             {
-                .selBeg    = undo.selBeg
-                .cursorPos = undo.cursorPos
-                var cp = .selectionStart()
-                .insertTextPrivate(ref cp, undo.runes, undo.styles, undo.hasSelRect)
-            }
-            else if undo.type == .Insert
-            {
-                .selBeg    = undo.selBeg
-                .cursorPos = undo.cursorPos
-                .setRectangularSelection(undo.hasSelRect)
-                .computeRectangularSelection(.cursorPos, undo.begSelectionAfter)
-                .deleteTextPrivate(.cursorPos, undo.begSelectionAfter, undo.hasSelRect)
+            case .Delete:
+                var cp = undo.start
+                .insertTextPrivate(ref cp, undo.runes, undo.styles)
+
+            case .Insert:
+                .deleteTextPrivate(undo.start, undo.end)
             }
 
             .selBeg    = undo.begSelectionBefore
             .cursorPos = undo.endSelectionBefore
-            .setRectangularSelection(undo.hasSelRect)
+            .setRectangularSelection(undo.columnsBefore)
             if not .currentUndo
             {
                 break
@@ -169,15 +187,7 @@ impl RichEditCtrl
             .currentUndo -= 1
         }
 
-        if .lastModificationUndoIndex() == .modifiedUndoMarker
-        {
-            .setModified(false)
-        }
-        else
-        {
-            .setModified(true)
-        }
-
+        .setModified(.currentUndo != .modifiedUndoMarker)
         .computeScrollY()
         .reportCaretMove()
     }
@@ -199,25 +209,19 @@ impl RichEditCtrl
 
         for
         {
-            if undo.type == .Delete
+            switch undo.type
             {
-                .selBeg    = undo.selBeg
-                .cursorPos = undo.cursorPos
-                .setRectangularSelection(undo.hasSelRect)
-                .computeRectangularSelection(.selectionStart(), .selectionEnd())
-                .deleteTextPrivate(.selectionStart(), .selectionEnd(), undo.hasSelRect)
-            }
-            else if undo.type == .Insert
-            {
-                .selBeg    = undo.selBeg
-                .cursorPos = undo.cursorPos
-                var cp = .selectionStart()
-                .insertTextPrivate(ref cp, undo.runes, undo.styles, undo.hasSelRect)
+            case .Delete:
+                .deleteTextPrivate(undo.start, undo.end)
+
+            case .Insert:
+                var cp = undo.start
+                .insertTextPrivate(ref cp, undo.runes, undo.styles)
             }
 
             .selBeg    = undo.begSelectionAfter
             .cursorPos = undo.endSelectionAfter
-            .setRectangularSelection(undo.hasSelRect)
+            .setRectangularSelection(undo.columnsAfter)
 
             if .currentUndo == .undoMgr.count
             {
@@ -233,15 +237,7 @@ impl RichEditCtrl
             .currentUndo += 1
         }
 
-        if .lastModificationUndoIndex() == .modifiedUndoMarker
-        {
-            .setModified(false)
-        }
-        else
-        {
-            .setModified(true)
-        }
-
+        .setModified(.currentUndo != .modifiedUndoMarker)
         .computeScrollY()
         .reportCaretMove()
     }

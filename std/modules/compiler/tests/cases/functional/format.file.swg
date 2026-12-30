@@ -128,10 +128,10 @@ using Core
          var first: s32
          var second: s32
          if true {
-          {x: first, y: second} = point
+          destructure {x: first, y: second} = point
          }
          if false {
-          {
+          destructure {
               x: first, y: second
           } = point
          }
@@ -146,10 +146,10 @@ using Core
             var first: s32
             var second: s32
             if true {
-                {x: first, y: second} = point
+                destructure {x: first, y: second} = point
             }
             if false {
-                {
+                destructure {
                     x: first, y: second
                 } = point
             }

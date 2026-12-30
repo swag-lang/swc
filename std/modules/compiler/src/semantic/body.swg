@@ -337,12 +337,7 @@ impl Body
     mtd const isVariadicType(node: NodeId)->bool
     {
         let tree = .tree()
-        var item = node
-        while tree.kindOf(item) == .NamedType
-        {
-            item = tree.slot(item, 0)
-        }
-
+        let item = unnamedType(tree, node)
         return tree.kindOf(item) == .TypedVariadicType or tree.kindOf(item) == .VariadicType
     }
 
@@ -447,15 +442,7 @@ impl Body
                     continue
                 }
 
-                if known.isParam
-                {
-                    .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
-                    .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
-                    known.isUsed = true
-                    break
-                }
-
-                .program.reportToken(unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
+                .program.reportToken(unit, known.isParam ? .SemaErrGhosting : .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
                 .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                 known.isUsed = true
                 break

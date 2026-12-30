@@ -307,6 +307,29 @@ func runtimeScope(program: *Program)->SymbolId
     return library.space
 }
 
+// Returns the declaration `name` of the runtime, or zero.
+func runtimeSymbol(program: *Program, name: string)->SymbolId
+    where ends program.names
+{
+    return program.find(runtimeScope(program), program.names.intern(name))
+}
+
+// Returns a function of the runtime by its name, with its signature known.
+func runtimeFunction(program: *Program, name: string)->u32
+{
+    let index = program.symbols[runtimeSymbol(program, name)].index
+    resolveSignature(program, index)
+    return index
+}
+
+// Returns the first declaration of `name` in the `Swag` namespace, whatever the source that it is in, or zero.
+func librarySymbol(program: *Program, name: string)->SymbolId
+    where ends program.names
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    return space != 0 ? program.find(space, program.names.intern(name)) : 0_u32
+}
+
 // Returns whether a type is one of those that describe others.
 func isInfoStruct(program: *const Program, type: TypeId)->bool
 {

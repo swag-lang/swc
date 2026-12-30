@@ -39,7 +39,7 @@ impl RichEditLine
     }
 
     // Returns the number of runes and style references in this line.
-    public mtd length() => .styles.count
+    public mtd length()->u64 => .styles.count
 
     #[Swag.Inline]
     mtd isVisible() => .hidden == 0

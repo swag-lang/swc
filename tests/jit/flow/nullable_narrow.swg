@@ -192,7 +192,7 @@ func narrowKillPair(p, q, nextP, nextQ: maybe *NarrowNode)->s32
     var second = q
     if first and second
     {
-        {nextP: first, nextQ: second} = {nextP, nextQ}
+        destructure {nextP: first, nextQ: second} = {nextP, nextQ}
         return (first?.value orelse -10) + (second?.value orelse -100)
     }
     return -1000

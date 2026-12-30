@@ -97,7 +97,7 @@ public func startGatedCompute(device: *VulkanDevice, desc: ComputePipelineDesc, 
 }
 
 #[Swag.NoDoc]
-public func waitForGatedCompute(prepared: PreparedCompute) => (unwrap prepared.job).work.wait()
+public func waitForGatedCompute(prepared: PreparedCompute)->void => (unwrap prepared.job).work.wait()
 
 // Occupies one already idle lane while the test waits for a different lane to do work.
 #[Swag.NoDoc, Swag.NoCopy]

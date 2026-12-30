@@ -353,7 +353,7 @@ impl Decoder
 
         case SpvOp.ImageSampleImplicitLod to SpvOp.ImageWrite,
              SpvOp.ImageQuerySizeLod to SpvOp.ImageQuerySamples:
-            try .emitImage(at, len, opcode)
+            .laneLayout.addShared(try .emitImage(at, len, opcode))
 
         case SpvOp.ImageTexelPointer:
             try .emitTexelPointer(at)
@@ -362,7 +362,7 @@ impl Decoder
              SpvOp.ImageSparseSampleDrefImplicitLod, SpvOp.ImageSparseSampleDrefExplicitLod,
              SpvOp.ImageSparseFetch, SpvOp.ImageSparseGather,
              SpvOp.ImageSparseDrefGather, SpvOp.ImageSparseRead:
-            try .emitSparse(at, len, opcode)
+            .laneLayout.addShared(try .emitSparse(at, len, opcode))
 
         case SpvOp.ImageSparseTexelsResident:
             .emitTexelsResident(at)
@@ -573,11 +573,11 @@ impl Decoder
 
     // Emits a derivative.
     mtd emitDerivative(at: u32, kind: Derivative)
-        where ends .sharedSlots
+        where ends .laneLayout.shared
         where ends any Module.code
         where ends any Module.sites
     {
-        .shareValue(.operand(at, 3), .operandWords(at, 3))
+        .laneLayout.addShared({.operand(at, 3), .operandWords(at, 3)})
         .emitIns(.Deriv, [.operand(at, 2), .operand(at, 3), .operandWords(at, 3), cast(u32, kind)])
     }
 

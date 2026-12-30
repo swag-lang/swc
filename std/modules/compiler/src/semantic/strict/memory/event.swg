@@ -1524,7 +1524,20 @@ impl MemoryChecker
                 continue
             }
 
-            .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
+            var first = event.place.first
+            var size  = event.place.size
+            if event.kind == .Ends and event.place.indexedSize != 0 and not .isInferred() and event.place.base != NoValue
+            {
+                let root = .paramOf(.sourceOf(event.place.base), 0)
+                if root < .paramPlace.count and .graph.find(.paramPlace[root].region) == .graph.find(event.place.region)
+                {
+                    // The clause must cover every possible element. The event itself still ends an unknown element.
+                    first = event.place.indexedFirst
+                    size  = event.place.indexedSize
+                }
+            }
+
+            .climb(event.place.region, first, size, .allowed.toSlice(), event.place.base)
             let isWhole = .isInWhole(event.place.region)
             var isFound, isFirstHeld: bool
             for ref root in .climbed
@@ -3067,11 +3080,7 @@ impl MemoryChecker
                     return {}
                 }
 
-                result.base   = NoValue
-                result.holder = result.region
-                result.from   = .graph.words[word].offset
-                result.region = .graph.words[word].target
-                result.first  = .graph.words[word].shift
+                .goBehind(ref result, word)
             }
 
             result.first = shifted(result.first, place.steps[k].first)
@@ -4027,9 +4036,7 @@ impl MemoryChecker
         let info      = unwrap .info
         let program   = unwrap .program
         let signature = .signatures!.of(.index)
-        let isStruct  = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
-        let owner     = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
-        for number in [info.bindings, owner] where number != 0
+        for number in [info.bindings, instanceAround(program, info)] where number != 0
         {
             let instance = ref program.instances[number - 1]
             let generic  = ref program.generics[instance.generic]

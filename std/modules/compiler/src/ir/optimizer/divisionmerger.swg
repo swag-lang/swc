@@ -140,9 +140,8 @@ private impl DivisionMerger
     {
         .code.clear()
         .blocks.clear()
-        for ref block in function.blocks
+        rebuildBlocks(function, ref .code, ref .blocks)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst = function.code[at]
@@ -173,12 +172,7 @@ private impl DivisionMerger
                 .code.add(IrInst{op: .Mul, type: type, dst: product, a: part.quotient, b: inst.b, position: position})
                 .code.add(IrInst{op: .Sub, type: type, dst: inst.dst, a: inst.a, b: product, position: position})
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
-
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
     }
 
     mtd const partAt(at: u32)->maybe *const DivisionPart

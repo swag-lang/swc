@@ -138,6 +138,8 @@ private struct SyntaxParser
     operandFirst:    TokenId = NoToken     // Tokens of the last operand of a type constructor
     operandLast:     TokenId = NoToken
     topLevelAccess:  TokenId = NoToken     // Access word that applies here
+    isPublicFile:    bool                 // A '#global' directive gives declarations public access
+    inStatement:     bool                 // A function declared here belongs to a local scope
     memberAccess:    TokenId = NoToken
     memberReadOnly:  TokenId = NoToken
     topLevelStorage: u16     // Storage words that apply here
@@ -1201,7 +1203,7 @@ private impl SyntaxParser
         return left
     }
 
-    // Reads the comparisons and the type test `is`.
+    // Reads comparisons, type tests, and membership tests.
     mtd parseComparison(minimum: s32)->NodeId
     {
         let start = .index
@@ -1216,21 +1218,34 @@ private impl SyntaxParser
         var left = first
         while left != 0
         {
-            let precedence = comparisonPrecedence(.kind)
+            let kind = .kind
+            let isNotIn = kind == .KwdNot and .nextIs(.KwdIn)
+            let precedence = comparisonPrecedence(isNotIn ? .KwdIn : kind)
             if precedence < minimum
             {
                 break
             }
 
-            let isTest = .kind == .KwdIs
-            let token  = .consume()
+            let token = .consume()
             .checkNotOperand(left, start, token)
             if .isComparisonNode(left)
             {
                 .errorOperand(.ParserErrChainedComparison, start, token - 1, token)
             }
 
-            if isTest
+            if kind == .KwdIn or isNotIn
+            {
+                if isNotIn
+                {
+                    discard .consume()
+                }
+
+                .addLink()
+                left = .parseMembership(left, token)
+                continue
+            }
+
+            if kind == .KwdIs
             {
                 .addLink()
                 let negation = .acceptToken(.KwdNot)
@@ -1279,6 +1294,37 @@ private impl SyntaxParser
         }
 
         return left
+    }
+
+    // Reads a nonempty parenthesized list of values and ranges.
+    mtd parseMembership(value: NodeId, token: TokenId)->NodeId
+    {
+        let open = .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
+        if open == NoToken
+        {
+            return 0
+        }
+
+        let mark = .scratch.count
+        if .kind == .SymRightParen
+        {
+            .error(.ParserErrEmptyMembership, .index)
+        }
+        else
+        {
+            for
+            {
+                .pushNode(.parseRange())
+                if not .accept(.SymComma) or .kind == .SymRightParen
+                {
+                    break
+                }
+            }
+        }
+
+        let items = .takeList(mark)
+        discard .expectClosing(.SymRightParen, open)
+        return .add(.MembershipExpr, token, value, items)
     }
 
     // Reads the arithmetic and bitwise operators by precedence climbing.
@@ -1376,7 +1422,7 @@ private impl SyntaxParser
     mtd const isComparisonNode(node: NodeId)->bool
     {
         let kind = .tree.kindOf(node)
-        return kind == .RelationalExpr or kind == .IsTypeExpr or
+        return kind == .RelationalExpr or kind == .MembershipExpr or kind == .IsTypeExpr or
                (kind == .UnaryExpr and .tree.kindOf(.tree.slot(node, 0)) == .IsTypeExpr)
     }
 
@@ -1977,65 +2023,67 @@ private impl SyntaxParser
         }
 
         let open = .consume()
-        if not .hasTopLevelComma()
-        {
-            .error(.ParserErrCastRequiresTarget, token)
-            let value = .kind == .SymRightParen ? 0_u32 : .parseExpression()
-            discard .expectClosing(.SymRightParen, open)
-            return value
-        }
-
-        // The target can be an expression that yields a type.
         var first = .index
-        while .items[first].kind == .SymLeftParen
+        while .kindAt(first) == .SymLeftParen
         {
             first += 1
         }
 
-        let target = .items[first].kind == .Identifier ? .parseDynamicType() : .parseType()
-        if target == 0
+        let firstKind = .kindAt(first)
+        let dynamic   = firstKind == .Identifier
+        let type      = dynamic or .canStartCastType(firstKind)
+        var target: NodeId
+        if dynamic
         {
-            discard .skipTo(false, .SymRightParen)
+            target = .parseDynamicType()
+        }
+        else if type
+        {
+            target = .parseType()
+        }
+        else if .kind != .SymRightParen
+        {
+            // Recover the operand of the retired one-argument form.
+            target = .parseExpression()
         }
 
-        discard .expectToken(.SymComma, .ParserErrExpectedTokenBefore)
+        if not .accept(.SymComma)
+        {
+            .error(.ParserErrCastRequiresTarget, token)
+            discard .skipTo(true, .SymRightParen, .SymRightCurly, .SymRightBracket)
+            discard .accept(.SymRightParen)
+            return target
+        }
+
+        if not type
+        {
+            .error(.ParserErrInvalidType, first)
+        }
+
         let value = .parseExpression()
         discard .accept(.SymComma)
         discard .expectClosing(.SymRightParen, open)
         return .add(.CastExpr, token, target, value, NodeFlag.CastExplicit, modifiers)
     }
 
-    // Returns whether a comma comes before the delimiter that closes the current list.
-    mtd const hasTopLevelComma()->bool
+    mtd const canStartCastType(kind: TokenKind)->bool
     {
-        var nested = 0_u32
-        for i in .index until .last
+        if kind.isType()
         {
-            switch .items[i].kind
-            {
-            case .SymComma:
-                if nested == 0
-                {
-                    return true
-                }
-
-            case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:
-                nested += 1
-
-            case .SymRightParen, .SymRightBracket, .SymRightCurly:
-                if nested == 0
-                {
-                    return false
-                }
-
-                nested -= 1
-
-            default:
-                break
-            }
+            return true
         }
 
-        return false
+        switch kind
+        {
+        case .KwdMaybe, .KwdConst, .KwdStruct, .KwdUnion, .KwdFunc, .KwdMtd,
+             .SymAsterisk, .SymLeftBracket, .SymLeftCurly, .SymDotDotDot,
+             .ModifierMove, .ModifierFwd, .ModifierSimd, .CompilerDeclType,
+             .CompilerReturnType, .CompilerCode:
+            return true
+
+        default:
+            return false
+        }
     }
 
     mtd parseModifiers()->u16
@@ -3116,7 +3164,14 @@ private impl SyntaxParser
         let mark  = .scratch.count
         while .kind == .CompilerGlobal
         {
-            .pushNode(.parseGlobal())
+            let directive = .parseGlobal()
+            let mode      = .tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode))
+            if mode == cast(u32, GlobalMode.Public) or mode == cast(u32, GlobalMode.Export)
+            {
+                .isPublicFile = true
+            }
+
+            .pushNode(directive)
         }
 
         let globals = .takeList(mark)
@@ -3513,7 +3568,7 @@ private impl SyntaxParser
     {
         let token = .index
         let list  = .parseDeclarationAttributes()
-        let block = .kind == .SymLeftCurly and not (kind == .Statements and .atDestructuring())
+        let block = .kind == .SymLeftCurly
         return .add(.AttributeList, token, list, block ? .parseBlockOf(kind) : .parseElement(kind))
     }
 
@@ -3665,6 +3720,13 @@ private impl SyntaxParser
         var body: NodeId
         if .accept(.SymEqualGreater)
         {
+            let access   = .topLevelAccess
+            let isPublic = access != NoToken ? .kindAt(access) == .KwdPublic : .isPublicFile
+            if returnType == 0 and isPublic and not .inStatement
+            {
+                .error(.ParserErrPublicExpressionReturn, .index - 1)
+            }
+
             flags |= NodeFlag.FuncShort
             body  = .parseExpression()
         }
@@ -3796,7 +3858,7 @@ private impl SyntaxParser
             let token    = .consume()
             if isClause and isFunction and .kind != .SymLeftCurly
             {
-                .pushNode(.parseSignatureClause(token))
+                .parseSignatureClause(token)
                 continue
             }
 
@@ -3822,7 +3884,7 @@ private impl SyntaxParser
     mtd const isWord(text: string)->bool => .kind == .Identifier and not .startsLine() and .textOf(.index) == text
 
     // Reads the clause after 'where', including clauses whose subject comes before their verb.
-    mtd parseSignatureClause(token: TokenId)->NodeId
+    mtd parseSignatureClause(token: TokenId)
     {
         if .kind == .Identifier
         {
@@ -3832,22 +3894,22 @@ private impl SyntaxParser
                 // A parameter named 'result' can also be the subject of an 'apart' or field clause.
                 if .nextIs(.Identifier) and .textOf(.index + 1) != "apart"
                 {
-                    return .parseClause(token)
+                    .parseClause(token)
+                    return
                 }
             }
             else if Slice.findLinear(ClauseWords, word) != Swag.U64.Max
             {
-                return .parseClause(token)
+                .parseClause(token)
+                return
             }
         }
 
         let subject = .parseExpression()
         if .isWord("keeps")
         {
-            let word = .consume()
-            let kept = .scratch.count
-            .pushNode(.parsePostfix())
-            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0)
+            .parsePlaceClauses(token, .consume(), subject: subject)
+            return
         }
 
         if .isWord("apart")
@@ -3861,26 +3923,26 @@ private impl SyntaxParser
                 .pushNode(.parsePostfix())
             }
 
-            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0)
+            .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0))
+            return
         }
 
         .error(.ParserErrConstraintIntroducer, token)
-        return .add(.ConstraintExpr, token, subject)
+        .pushNode(.add(.ConstraintExpr, token, subject))
     }
 
     // Reads a clause from its first word, after the `where` that `token` is.
-    mtd parseClause(token: TokenId)->NodeId
+    mtd parseClause(token: TokenId)
     {
         let word = .consume()
         let mark = .scratch.count
         var flags: u8
-        var subject, target: NodeId
         switch .textOf(word)
         {
         case "result" where .isWord("keeps"):
             discard .consume()
-            flags = NodeFlag.ClauseNew
-            .pushNode(.parsePostfix())
+            .parsePlaceClauses(token, word, flags: NodeFlag.ClauseNew)
+            return
 
         case "result":
             .expectWord("from")
@@ -3893,27 +3955,29 @@ private impl SyntaxParser
         case "ends":
             if .accept(.TypeAny)
             {
-                flags = NodeFlag.ClauseAny
-                .pushNode(.parseType())
+                .parsePlaceClauses(token, word, flags: NodeFlag.ClauseAny, typed: true)
+                return
             }
-            else if .accept(.KwdTls)
+
+            if not .accept(.KwdTls)
             {
-                flags = NodeFlag.ClauseTls
+                .parsePlaceClauses(token, word)
+                return
             }
-            else
-            {
-                .pushNode(.parsePostfix())
-            }
+
+            flags = NodeFlag.ClauseTls
 
         case "drops":
-            .pushNode(.parseType())
+            .parsePlaceClauses(token, word, typed: true)
+            return
 
         case "lends":
-            subject = .parsePostfix()
-            if .accept(.KwdTo)
-            {
-                target = .parsePostfix()
-            }
+            .parseLendsClauses(token, word)
+            return
+
+        case "holds":
+            .parsePlaceClauses(token, word)
+            return
 
         case "waits":
             if .kind == .Identifier and not .startsLine()
@@ -3922,7 +3986,6 @@ private impl SyntaxParser
             }
 
         case "never":
-
             // The words of an effect are names: `touches` says what.
             let isTouches = .isWord("touches")
             .pushNode(.parseName())
@@ -3935,7 +3998,167 @@ private impl SyntaxParser
             .pushNode(.parsePostfix())
         }
 
-        return .tree.addWide(.ClauseDecl, token, flags, 0, word, subject, .takeList(mark), target)
+        .pushNode(.tree.addWide(.ClauseDecl, token, flags, 0, word, 0, .takeList(mark), 0))
+    }
+
+    // Each place has the same meaning as a clause of its own.
+    mtd parsePlaceClauses(token, word: TokenId, flags = 0_u8, subject = 0_u32, typed = false)
+    {
+        for
+        {
+            let place = typed ? .parseType() : .parsePostfix()
+            if place != 0
+            {
+                .pushNode(.tree.addWide(.ClauseDecl, token, flags, 0, word, subject, .tree.addList([place]), 0))
+            }
+
+            if not .acceptClauseComma(typed)
+            {
+                break
+            }
+        }
+    }
+
+    // A group of lends clauses shares the optional target after its last place.
+    mtd parseLendsClauses(token, word: TokenId)
+    {
+        let mark = .scratch.count
+        .pushNode(.parsePostfix())
+        while .acceptClauseComma()
+        {
+            .pushNode(.parsePostfix())
+        }
+
+        let subjects = .takeList(mark)
+        let target   = .accept(.KwdTo) ? .parsePostfix() : 0_u32
+        let count    = .tree.list(subjects).count
+        for i in count
+        {
+            let subject = .tree.list(subjects)[i]
+            .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, 0, target))
+        }
+    }
+
+    // A comma before another declaration or a closing brace still belongs to the enclosing list.
+    mtd acceptClauseComma(typed = false)->bool
+    {
+        if .kind != .SymComma or not .startsClauseItem(typed)
+        {
+            return false
+        }
+
+        discard .consume()
+        return true
+    }
+
+    mtd const startsClauseItem(typed: bool)->bool
+    {
+        let next  = .next()
+        let after = .index + 2 <= .last ? .kindAt(.index + 2) : .EndOfFile
+        if next == .Identifier
+        {
+            return .list.kind != .TopLevel or not .startsCallAfterClause()
+        }
+
+        if not typed
+        {
+            return next == .SymDot or next == .KwdMe or next.isCompilerUniq()
+        }
+
+        if next.isType()
+        {
+            return true
+        }
+
+        switch next
+        {
+        case .KwdFunc, .KwdMtd:
+            return after == .SymLeftParen or after == .SymPipePipe
+
+        case .KwdStruct, .KwdUnion:
+            return after == .SymLeftCurly or (next == .KwdUnion and after == .SymLeftParen)
+
+        case .KwdConst:
+            return not .startsConstAfterClause()
+
+        case .KwdMaybe, .SymAsterisk, .SymLeftBracket, .SymLeftParen, .SymDotDotDot,
+             .ModifierMove, .ModifierFwd, .ModifierSimd, .CompilerCode, .CompilerDeclType, .CompilerReturnType:
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    // A name after a comma can call a mixin at module level instead of naming a place.
+    mtd const startsCallAfterClause()->bool
+    {
+        var i      = .index + 2
+        var braces = 0_u32
+        while i < .last
+        {
+            let item = .items[i]
+            if braces != 0
+            {
+                if item.kind == .SymLeftCurly
+                {
+                    braces += 1
+                }
+                else if item.kind == .SymRightCurly
+                {
+                    braces -= 1
+                }
+
+                i += 1
+                continue
+            }
+
+            switch item.kind
+            {
+            case .SymLeftParen:
+                return true
+
+            case .SymDot where (item.flags & .EolBefore) == .Zero:
+                i += 2
+
+            case .SymColon where (item.flags & .EolBefore) == .Zero and .touchesAfter(i, .SymColon):
+                i += 3
+
+            case .SymBang where (item.flags & (.EolBefore | .BlankBefore)) == .Zero and .touchesAfter(i, .SymLeftCurly):
+                braces = 1
+                i += 2
+
+            default:
+                return false
+            }
+        }
+
+        return false
+    }
+
+    // A const declaration introduces one or more names before its type or value.
+    mtd const startsConstAfterClause()->bool
+    {
+        var i = .index + 2
+        while i < .last and .kindAt(i) == .Identifier
+        {
+            switch .kindAt(i + 1)
+            {
+            case .SymEqual:
+                return true
+
+            case .SymColon:
+                return not .touchesAfter(i + 1, .SymColon)
+
+            case .SymComma:
+                i += 2
+
+            default:
+                return false
+            }
+        }
+
+        return false
     }
 
     mtd expectWord(text: string)
@@ -4593,41 +4816,25 @@ private impl SyntaxParser
         return field
     }
 
-    // Returns whether a `{` or a `(` opens the left side of a destructuring assignment.
-    mtd const atDestructuring()->bool
+    // Reads a pattern that assigns to existing places.
+    mtd parseDestructuringAssignment()->NodeId
     {
-        let isParen = .kind == .SymLeftParen
-        var nested  = 0_u32
-        var comma   = false
-        for i in .index until .last
+        let word = .consume()
+        if .kind != .SymLeftCurly and .kind != .SymLeftParen
         {
-            switch .items[i].kind
-            {
-            case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:
-                nested += 1
-
-            case .SymRightParen, .SymRightBracket, .SymRightCurly:
-                nested -= 1
-                if nested == 0
-                {
-                    let expected = isParen ? TokenKind.SymRightParen : TokenKind.SymRightCurly
-                    return .items[i].kind == expected and
-                           (comma or not isParen) and
-                           .items[i + 1].kind == .SymEqual
-                }
-
-            case .SymComma:
-                if nested == 1
-                {
-                    comma = true
-                }
-
-            default:
-                break
-            }
+            .error(.ParserErrDestructureNeedsPattern, word)
+            return 0
         }
 
-        return false
+        let left  = .parsePattern(null)
+        let token = .expectToken(.SymEqual, .ParserErrExpectedTokenBefore)
+        if token == NoToken
+        {
+            return 0
+        }
+
+        let modifiers = .parseModifiers()
+        return .add(.AssignStmt, token, left, .parseExpression(), 0, modifiers)
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4644,7 +4851,7 @@ private impl SyntaxParser
         }
 
         var node: NodeId
-        if .kind == .SymLeftCurly and not .atDestructuring()
+        if .kind == .SymLeftCurly
         {
             let afterCall = .isCallStatement(.lastStatement)
             if not afterCall
@@ -4715,9 +4922,13 @@ private impl SyntaxParser
         }
 
         defer .nesting -= 1
+        let saved = .inStatement
+        .inStatement = true
+        defer .inStatement = saved
+
         switch .kind
         {
-        case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen:
+        case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen, .KwdDestructure:
             return .parseAssignment()
 
         case .CompilerUniq0, .CompilerUniq1, .CompilerUniq2, .CompilerUniq3, .CompilerUniq4,
@@ -4788,7 +4999,7 @@ private impl SyntaxParser
             return .parseParallelFor(false)
 
         case .SymLeftCurly:
-            return .atDestructuring() ? .parseAssignment() : .parseCodeBlock()
+            return .parseCodeBlock()
 
         case .SymSemiColon:
             .reportStatementSemicolon()
@@ -4877,31 +5088,35 @@ private impl SyntaxParser
 
     mtd parseAssignment()->NodeId
     {
-        var left: NodeId
-        if .kind == .SymLeftCurly or (.kind == .SymLeftParen and .atDestructuring())
+        if .kind == .KwdDestructure
         {
-            left = .parsePattern(null)
+            return .parseDestructuringAssignment()
         }
-        else
+
+        let first = .index
+        var left  = .parseExpression()
+        if left == 0
         {
-            left = .parseExpression()
-            if left == 0
+            return 0
+        }
+
+        if .kind == .SymEqual and .tree.kindOf(left) == .StructLiteral and
+           .tree.node(left).token == first and .kindAt(first) == .SymLeftParen
+        {
+            .error(.ParserErrDestructureNeedsWord, first)
+        }
+
+        if .kind == .SymComma
+        {
+            let token = .index
+            let mark  = .scratch.count
+            .pushNode(left)
+            while .accept(.SymComma)
             {
-                return 0
+                .pushNode(.accept(.KwdUnnamed) ? .add(.AssignIgnore, .index) : .parseExpression())
             }
 
-            if .kind == .SymComma
-            {
-                let token = .index
-                let mark  = .scratch.count
-                .pushNode(left)
-                while .accept(.SymComma)
-                {
-                    .pushNode(.accept(.KwdUnnamed) ? .add(.AssignIgnore, .index) : .parseExpression())
-                }
-
-                left = .add(.AssignList, token, 0, .takeList(mark))
-            }
+            left = .add(.AssignList, token, 0, .takeList(mark))
         }
 
         if .kind == .SymColon and not .startsLine() and .touchesAfter(.index, .SymEqual)
@@ -5926,7 +6141,7 @@ private func isOperator(kind: TokenKind)->bool
     {
     case .SymAsterisk, .SymSlash, .SymPercent, .SymPlus, .SymMinus, .SymGreaterGreater,
          .SymLowerLower, .SymAmpersand, .SymCircumflex, .SymPipe, .SymEqualEqual, .SymBangEqual,
-         .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs,
+         .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs, .KwdIn, .KwdNot,
          .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe, .KwdOrElse, .SymQuestion, .KwdAs:
         return true
 
@@ -5939,7 +6154,7 @@ private func comparisonPrecedence(kind: TokenKind)->s32
     switch kind
     {
     case .SymEqualEqual, .SymBangEqual: return 5
-    case .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs: return 6
+    case .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs, .KwdIn: return 6
     default: return -1
     }
 }

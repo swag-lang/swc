@@ -21,7 +21,7 @@ impl IDevice for VulkanDevice
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
         => try .createDeviceBuffer(desc, data)
 
-    mtd impl destroyBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: false)
+    mtd impl destroyBuffer(buffer: BufferHandle)->void => .retireBuffer(buffer, tracked: false)
 
     mtd impl mapBuffer(buffer: BufferHandle)->[..] u8 fail
     {
@@ -1258,7 +1258,7 @@ internal impl VulkanDevice
     }
 
     // Releases a buffer and lets a residency budget query when its native memory is reclaimed.
-    public mtd destroyTrackedBuffer(buffer: BufferHandle) => .retireBuffer(buffer, tracked: true)
+    public mtd destroyTrackedBuffer(buffer: BufferHandle)->void => .retireBuffer(buffer, tracked: true)
 
     // Reports whether a buffer released by [[destroyTrackedBuffer]] still holds native memory.
     public mtd const bufferAwaitingRetirement(buffer: BufferHandle)->bool => .trackedRetirements.contains(buffer.id)
@@ -2122,8 +2122,8 @@ impl IStorageTextureLayers for VulkanDevice
 impl IPipelinePreparation for VulkanDevice
 {
     mtd impl canCookStage()->bool => .shaderStore()?.canCookStage() orelse false
-    mtd impl prepareGraphics(desc: PipelineDesc) => .preparePipeline(desc)
-    mtd impl prepareCompute(desc: ComputePipelineDesc) => .prepareComputePipeline(desc)
+    mtd impl prepareGraphics(desc: PipelineDesc)->void => .preparePipeline(desc)
+    mtd impl prepareCompute(desc: ComputePipelineDesc)->void => .prepareComputePipeline(desc)
 }
 
 impl IPipelineAdoption for VulkanDevice

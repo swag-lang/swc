@@ -362,7 +362,7 @@ impl RichString
 
     // Returns the UTF-8 byte length of the visible text.
     #[Swag.Inline]
-    mtd opCount() => .text.length
+    mtd opCount()->u64 => .text.length
 
     // Replaces the content with the literal text `str`, as [[Pixel.RichString.set]] does.
     #[Swag.Inline]
@@ -376,11 +376,11 @@ impl RichString
 
     // Returns whether the text is empty.
     #[Swag.Inline]
-    mtd const isEmpty() => .text.isEmpty()
+    mtd const isEmpty()->bool => .text.isEmpty()
 
     // Returns whether the whole text is plain: no run changes its style and it holds no link.
     #[Swag.Inline]
-    mtd const isPlain() => .spans.isEmpty()
+    mtd const isPlain()->bool => .spans.isEmpty()
 
     // Discards the last layout, so the next draw lays the text out again.
     mtd invalidate()
@@ -741,7 +741,7 @@ impl RichString
                     while eat and isBreakingSpace(c) and c != '\r' and c != '\n'
                     {
                         index    += eat
-                        {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
+                        destructure {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
                     }
 
                     .addChunk(chunkStart, index, span, space: true)

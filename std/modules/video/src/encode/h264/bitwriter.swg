@@ -3,6 +3,7 @@
 //! Not supported: CABAC.
 //! Role: This file is the bit-level writer the encoder paths share.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -30,6 +31,7 @@ impl EncoderBits
 
     // Drops everything written since `mark`.
     mtd rewind(mark: EncoderBitsMark)
+        where ends .bytes
     {
         .bytes.resize(mark.count)
         .current = mark.current
@@ -37,6 +39,7 @@ impl EncoderBits
     }
 
     mtd bit(value: u32)
+        where ends .bytes
     {
         .current = cast(u8, (cast(u32, .current) << 1) | (value & 1))
         .used    += 1
@@ -49,6 +52,7 @@ impl EncoderBits
     }
 
     mtd bits(value: u32, count: u32)
+        where ends .bytes
     {
         var remaining = count
         while remaining
@@ -68,6 +72,7 @@ impl EncoderBits
     }
 
     mtd unsigned(value: u32)
+        where ends .bytes
     {
         let code = value + 1
         var size = 0_u32
@@ -83,11 +88,13 @@ impl EncoderBits
     }
 
     mtd signed(value: s32)
+        where ends .bytes
     {
         .unsigned(cast(u32, value > 0 ? value * 2 - 1 : -value * 2))
     }
 
     mtd alignZero()
+        where ends .bytes
     {
         while .used
         {
@@ -96,18 +103,21 @@ impl EncoderBits
     }
 
     mtd trailing()
+        where ends .bytes
     {
         .bit(1)
         .alignZero()
     }
 
     mtd byte(value: u8)
+        where ends .bytes
     {
         Swag.assert(not .used)
         .bytes.add(value)
     }
 
     mtd alignedBytes(values: [..] const u8)
+        where ends .bytes
     {
         Swag.assert(not .used)
         .bytes.add(values)
@@ -115,17 +125,17 @@ impl EncoderBits
 
     // Returns the scan positions of a 4x4 block from `first` on that hold a level, one bit each.
     #[Swag.Inline]
-    func levelMask(levels: [*] const s16, first: u32)->u32
+    func levelMask(levels: [..] const s16, first: u32)->u32
     {
         let zero = Simd.splat(0_s16)
-        let low  = Swag.vecMask(Simd.load(levels) != zero)
-        let high = Swag.vecMask(Simd.load(levels + 8) != zero)
+        let low  = Swag.vecMask(Core.Slice.loadAt!{Simd.S16x8}(levels) != zero)
+        let high = Swag.vecMask(Core.Slice.loadAt!{Simd.S16x8}(levels, 8) != zero)
         return (cast(u32, low) | (cast(u32, high) << 8)) >> first << first
     }
 
     // Returns the bits [[residual]] would take for the levels of a 4x4 block from scan position
     // `first` on, without writing them.
-    func residualBitCount(levels: [*] const s16, first, nC: u32)->u32
+    func residualBitCount(levels: [..] const s16, first, nC: u32)->u32
     {
         var set   = levelMask(levels, first)
         let table = nC < 2 ? 0_u64 : (nC < 4 ? 1_u64 : (nC < 8 ? 2_u64 : 3_u64))
@@ -210,6 +220,7 @@ impl EncoderBits
     // CAVLC for a 4x4 block with zero or one DC coefficient. The one-coefficient
     // case has no leading zeros in scan order and therefore no run_before syntax.
     mtd singleDc(level: s32, nC: u32)
+        where ends .bytes
     {
         let table    = nC < 2 ? 0_u64 : (nC < 4 ? 1_u64 : (nC < 8 ? 2_u64 : 3_u64))
         let trailing = level == 1 or level == -1
@@ -247,17 +258,25 @@ impl EncoderBits
 
     // CAVLC for a quantized 4x4 block in zigzag order. Returns false only when
     // a level exceeds the bounded level-prefix form this encoder emits.
-    mtd residual4(levels: [*] const s16, nC: u32)->bool
-        => .residual(levels, nC, 16, false)
+    mtd residual4(levels: [..] const s16, nC: u32)->bool
+        where ends .bytes
+        where .bytes apart from levels
+            => .residual(levels, nC, 16, false)
 
-    mtd residual15(levels: [*] const s16, nC: u32)->bool
-        => .residual(levels, nC, 15, false)
+    mtd residual15(levels: [..] const s16, nC: u32)->bool
+        where ends .bytes
+        where .bytes apart from levels
+            => .residual(levels, nC, 15, false)
 
     // Chroma DC uses four coefficients and its own token/zero tables.
-    mtd chromaDc(levels: [*] const s16)->bool
-        => .residual(levels, 0, 4, true)
+    mtd chromaDc(levels: [..] const s16)->bool
+        where ends .bytes
+        where .bytes apart from levels
+            => .residual(levels, 0, 4, true)
 
-    mtd residual(levels: [*] const s16, nC, maxCoeffs: u32, chromaDc: bool)->bool
+    mtd residual(levels: [..] const s16, nC, maxCoeffs: u32, chromaDc: bool)->bool
+        where ends .bytes
+        where .bytes apart from levels
     {
         var positions: [16] u32
         var total = 0_u32
@@ -388,6 +407,8 @@ impl EncoderBits
 
 // Writes an escaped NAL with MP4's four-byte length prefix.
 func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
+    where ends packet.buffer
+    where packet.buffer apart from payload
 {
     let start = packet.count
     for _ in 4
@@ -414,14 +435,13 @@ func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
     }
 
     let length = cast(u32, packet.count - start - 4)
-    packet[start]     = cast #wrap(u8, length >> 24)
-    packet[start + 1] = cast #wrap(u8, length >> 16)
-    packet[start + 2] = cast #wrap(u8, length >> 8)
-    packet[start + 3] = cast #wrap(u8, length)
+    Math.writeBigEndian(packet.toSlice(), start, length)
 }
 
 #[Swag.Inline]
 private func appendEscapedBytes(packet: *Array!{u8}, bytes: [..] const u8, precedingZeros: u32)->u32
+    where ends packet.buffer
+    where packet.buffer apart from bytes
 {
     var zeros = precedingZeros
     for value in bytes
@@ -440,6 +460,8 @@ private func appendEscapedBytes(packet: *Array!{u8}, bytes: [..] const u8, prece
 }
 
 private func appendEscapedPayload(packet: *Array!{u8}, payload: [..] const u8)
+    where ends packet.buffer
+    where packet.buffer apart from payload
 {
     using Core.Math.Simd
     let zero      = splat(0_u8)
@@ -450,7 +472,7 @@ private func appendEscapedPayload(packet: *Array!{u8}, payload: [..] const u8)
     for group in groups
     {
         let at      = group * 16
-        let samples = load(payload.buffer + at)
+        let samples = Core.Slice.loadAt!{U8x16}(payload, at)
         let mask    = bitmask(samples == zero)
 
         // Prepend the last two byte positions so pairs spanning a group are checked too.
@@ -477,6 +499,8 @@ private func appendEscapedPayload(packet: *Array!{u8}, payload: [..] const u8)
 
 // Copies the unescaped spans of a long lossless slice between emulation-prevention triplets.
 func appendLosslessEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
+    where ends packet.buffer
+    where packet.buffer apart from payload
 {
     if payload.count < 128
     {
@@ -489,5 +513,5 @@ func appendLosslessEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] con
     packet.add(prefix)
     appendEscapedPayload(packet, payload)
     let length = cast(u32, packet.count - start - 4)
-    cast([*] u32, packet.storage() + start)[0] = Math.nativeToBigEndian(length)
+    Math.writeBigEndian(packet.toSlice(), start, length)
 }

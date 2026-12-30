@@ -841,13 +841,7 @@ private impl TaskChecker
         let code     = function.code
         let count    = .loans.count
         .reported.clear()
-        .order.clear()
-        for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0
-        {
-            .order.add(i)
-        }
-
-        .order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
+        listBlocks(code, ref .order)
         .entered.clear()
         .entered.resize(code.blocks.count * count)
         .live.resize(count)

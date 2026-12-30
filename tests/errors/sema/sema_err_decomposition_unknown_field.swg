@@ -13,7 +13,7 @@ struct Pair
 #test
 {
     var value: s32
-    {z: value} = Pair{1, 2}     // swc-expected-error {{sema_err_decomposition_unknown_field}}
+    destructure {z: value} = Pair{1, 2}     // swc-expected-error {{sema_err_decomposition_unknown_field}}
 }
 
 // Implicit 'itemN' names only address fields that have no explicit name.

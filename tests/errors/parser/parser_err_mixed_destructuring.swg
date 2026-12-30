@@ -14,11 +14,11 @@
 #test
 {
     var first, second: s32
-    (x: first, second) = (1, 2) // swc-expected-error {{parser_err_mixed_destructuring}}
+    destructure (x: first, second) = (1, 2) // swc-expected-error {{parser_err_mixed_destructuring}}
 }
 
 #test
 {
     var first, second: s32
-    (first, y: second) = (1, 2) // swc-expected-error {{parser_err_mixed_destructuring}}
+    destructure (first, y: second) = (1, 2) // swc-expected-error {{parser_err_mixed_destructuring}}
 }

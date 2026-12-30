@@ -81,9 +81,9 @@ left behind.
 | **Built to be driven** | One plain ASCII line grammar, a stable identifier on every diagnostic, and cheap `syntax` and `sema` commands. People, scripts and AI agents read the same output. |
 | **A language reference that runs** | The reference is written as Swag sources, and the compiler that publishes it parses, type-checks and tests them. |
 
-There are three build configurations. `devmode` (the default) keeps the safety checks with optimized
-code, `release` drops the runtime guards for speed, and `release-safe` keeps them in an optimized build.
-The borrow rules apply in all of them.
+The default build configuration is `release-safe`. It optimizes the program and keeps its runtime safety
+checks. Choose `-bc devmode` for faster compilation or `-bc release` to optimize without runtime guards.
+The borrow rules apply in all three configurations.
 
 ## Built with Swag
 

@@ -468,17 +468,15 @@ private func listTakenBy(program: *Program, type: TypeId)->TypeId
 {
     var result = Native.Invalid
     var symbol = program.find(program.types.structOf(type).symbol, program.names.intern("opSet"))
-    while symbol != 0
+    for
     {
-        let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
+        let index = nextFunction(program, ref symbol)
+        if index == NoValue
         {
-            continue
+            break
         }
 
-        resolveSignature(program, item.index)
-        let info  = deref program.function(item.index)
+        let info  = deref program.function(index)
         let param = info.paramCount == 2 ? program.params[info.firstParam + 1].type : Native.Invalid
         let kind  = program.types.kindOf(param)
         if param == Native.Invalid or info.generic != 0 or kind != .Array and kind != .Slice
@@ -652,7 +650,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     for i in layout.fieldCount where not isUnion or children.count == 0
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if not isGiven[i] and isRequired(body, field)
         {
             // The name of a field that another module hides would not help.
             if isForeign(body, ref layout, ref field)
@@ -730,7 +728,7 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if not isGiven[i] and isRequired(body, field)
         {
             return false
         }
@@ -772,7 +770,7 @@ func needsValue(body: *Body, type: TypeId)->bool
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = deref ref body.program.types.fields[i]
-            if field.init == 0 and not field.isLate and needsValue(body, field.type)
+            if isRequired(body, field)
             {
                 return true
             }
@@ -1511,14 +1509,8 @@ private func isWhole(body: *Body, children: [..] const u32, type: TypeId)->bool
     }
 
     // It is only looked at here, and written later.
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let facts = saveFacts(body)
     let tried = beginAttempt(body.program)
-    let value = evaluate(body, node)
+    let value = evaluateAside(body, node)
     endAttempt(body.program, tried)
-    restoreFacts(body, ref facts)
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
     return value.isValue() and body.program.types.plainOf(value.type) == body.program.types.plainOf(type)
 }

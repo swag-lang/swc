@@ -307,17 +307,14 @@ private impl StaleChecker
         let count = cast(u32, code.blocks.count)
         .blockOf.clear()
         .blockOf.resize(code.code.count)
-        .order.clear()
-        for i in count where code.blocks[i].count != 0
+        listBlocks(code, ref .order)
+        for i in .order
         {
-            .order.add(i)
             for at in code.blocks[i].first until code.blocks[i].first + code.blocks[i].count
             {
                 .blockOf[at] = i
             }
         }
-
-        .order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
 
         // The blocks from the end, each one after all or some of those that follow it. The end itself is `count`.
         var rank:   Array!{u32}     // Place of each block from the end plus one, or zero
@@ -891,13 +888,5 @@ private func isReturn(code: *const IrFunction, block: u32)->bool
 func nameOfAtomicCall(program: *const Program, function: u32)->string
 {
     let info = ref program.functions[function]
-    if info.symbol == 0 or
-       program.types.kindOf(info.receiver) != .Struct or
-       moduleOf(program, info.unit) != RuntimeModule
-    {
-        return ""
-    }
-
-    let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
-    return program.names.get(holder.name) == "AtomicValue" ? program.names.get(program.symbols[info.symbol].name) : ""
+    return isMethodOf(program, info, "AtomicValue") ? program.names.get(program.symbols[info.symbol].name) : ""
 }

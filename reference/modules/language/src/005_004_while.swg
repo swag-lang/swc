@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -134,6 +135,7 @@ The name belongs to one turn: its value ends with the turn, also when `continue`
     struct Node
     {
         value: s32
+        #[Swag.View]
         next:  maybe *Node
     }
 

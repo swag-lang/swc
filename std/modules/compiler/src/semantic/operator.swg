@@ -331,7 +331,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
-        if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+        if mayBeNull(record, value)
         {
             return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }
@@ -1413,13 +1413,7 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
        tree.kindOf(rightNode) != .AutoMemberAccessExpr and
        tree.kindOf(rightNode) != .NullLiteral
     {
-        let mark  = body.builder.mark()
-        let ends  = body.defers.count
-        let facts = saveFacts(body)
-        let peer  = evaluate(body, rightNode)
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
-        restoreFacts(body, ref facts)
+        let peer = evaluateAside(body, rightNode)
         let left = evaluate(body, leftNode, peer.isError() ? 0 : peer.type)
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }

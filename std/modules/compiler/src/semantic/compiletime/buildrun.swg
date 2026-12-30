@@ -233,6 +233,16 @@ private func evaluateAll(program: *Program, runs: *Array!{u32})
     }
 }
 
+// Adds the function that an instruction calls or gives the address of to those that wait, the first time.
+func queueNamed(inst: *const IrInst, seen: *HashSet!{u32}, waiting: *Array!{u32})
+{
+    if (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+    {
+        seen.add(inst.a)
+        waiting.add(inst.a)
+    }
+}
+
 // Tells whether a function, or one that it names, is in `targets`.
 private func reachesAny(program: *const Program, index: u32, targets: *const HashSet!{u32})->bool
 {
@@ -248,10 +258,9 @@ private func reachesAny(program: *const Program, index: u32, targets: *const Has
             return true
         }
 
-        for ref inst in program.module.functions[next].code where (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+        for ref inst in program.module.functions[next].code
         {
-            seen.add(inst.a)
-            waiting.add(inst.a)
+            queueNamed(inst, ref seen, ref waiting)
         }
     }
 
@@ -387,65 +396,6 @@ func keepVariables(body: *Body, reader: *ResultReader)
     }
 }
 
-// Keeps for the next `#run`, and for the program, the variables of its module that one with a value changed.
-//
-// They are kept together or not at all: one can tell what another one holds, such as a table made once.
-func keepWrites(body: *Body, reader: *ResultReader)
-{
-    let program = body.program
-    let own     = ref program.units[body.unit]
-    if not body.keepsWrites or own.isLazy
-    {
-        return
-    }
-
-    var changed: Array!{u64}
-    for start, id in program.variables
-    {
-        let symbol = ref program.symbols[id]
-        let unit   = ref program.units[symbol.unit]
-
-        // The threads of the program do not see what this one leaves in its copy of a `tls` variable, which has a key.
-        if not unit.isOwn and
-           not unit.isLazy and
-           unit.module == own.module and
-           symbol.value.count == 0 and
-           reader.isChanged(start, program.types.sizeOf(symbol.type))
-        {
-            changed.add(start)
-        }
-    }
-
-    if changed.isEmpty()
-    {
-        return
-    }
-
-    changed.sort()
-    var copies: Array!{u64}
-    reader.isWhole = true
-    for start in changed
-    {
-        let type = program.symbols[program.variables.find(start).value].type
-        let copy = program.addData(program.types.sizeOf(type), Math.max(cast(u64, program.types.get(type).align), 1))
-        if not reader.read(type, reader.start + start, copy)
-        {
-            return
-        }
-
-        copies.add(copy)
-    }
-
-    for start, i in changed
-    {
-        let size = program.types.sizeOf(program.symbols[program.variables.find(start).value].type)
-        discard program.forgetAddresses(start, size)
-        program.copyData(start, copies[i], size)
-    }
-
-    program.changeCount += 1
-}
-
 // Lists the functions that start the modules on which `runs` depend, all of the same module.
 private func startsOfRuns(program: *Program, runs: [..] const u32)->Array!{u32}
 {
@@ -477,10 +427,9 @@ func listVariables(program: *const Program, index: u32, places: *HashSet!{u64})
                     places.add(place)
                 }
             }
-            else if (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+            else
             {
-                seen.add(inst.a)
-                waiting.add(inst.a)
+                queueNamed(inst, ref seen, ref waiting)
             }
         }
     }

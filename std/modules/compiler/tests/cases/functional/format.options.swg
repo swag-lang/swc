@@ -62,3 +62,15 @@ private func requireConfigError(text: string, line: u32, message: string, loc = 
     requireConfigError("space-after-comma = maybe", 1, "this option does not accept this value")
     requireConfigError("format-on-comment = 'on", 1, "unterminated quoted value")
 }
+
+// Each complete style stays readable as a configuration without a style line.
+#test
+{
+    for style in [Formatting.Style.Preserve, Formatting.Style.Swag]
+    {
+        let expected = Formatting.Options.of(style).toText()
+        var options  = Formatting.Options.of(style == .Preserve ? .Swag : .Preserve)
+        expect options.load(expected.toString())
+        Swag.require(options.toText() == expected)
+    }
+}

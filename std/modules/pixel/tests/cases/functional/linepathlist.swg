@@ -518,3 +518,22 @@ const TouchingCells: [5] Cell = [
     painter.end()
     Swag.require(list.at(0).polygon.points.count == fine)
 }
+
+// Points further than the integers of the clipper reach are brought back to its limits, and the shape keeps its side.
+#test
+{
+    var list: LinePathList
+    with let far = list.newPath()
+    {
+        .start(0, 0)
+        .lineTo(1e20, 0)
+        .lineTo(1e20, 1e20)
+        .lineTo(0, 1e20)
+        .close()
+    }
+
+    list.flatten(.Normal)
+    list.offset(10, .Miter)
+    Swag.require(list.paths.count == 1)
+    Swag.require(list.minBounds == Vector2{-10, -10} and list.maxBounds.x > 1_000_000 and list.maxBounds.y > 1_000_000)
+}

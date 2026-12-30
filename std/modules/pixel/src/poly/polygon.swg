@@ -41,10 +41,13 @@ impl Polygon
             count -= 1
         }
 
-        for i in count
+        // Clipper multiplies the differences of two coordinates in 64 bits.
+        const MaxCoord = 1_500_000_000.0_f64
+        for pt in .points.toSlice()[until count]
         {
-            let pt = .points[i]
-            path.add(Clipper.IntPoint{cast(s64, (pt.x * ClipperScaleCoords)), cast(s64, (pt.y * ClipperScaleCoords))})
+            let x = Math.clamp(pt.x * ClipperScaleCoords, -MaxCoord, MaxCoord)
+            let y = Math.clamp(pt.y * ClipperScaleCoords, -MaxCoord, MaxCoord)
+            path.add(Clipper.IntPoint{cast(s64, x), cast(s64, y)})
         }
     }
 

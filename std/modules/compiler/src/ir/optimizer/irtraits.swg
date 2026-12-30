@@ -249,6 +249,20 @@ func visitTargets!{T}(inst: *T, stmt: #code(target: *u32))
     func writesValue(inst: *const IrInst)->bool => traitsOf(inst.op) & .Writes and inst.dst != NoValue
 }
 
+// Ends the block that `code` holds from `first` on, whose last instruction still names the old blocks. `target` points to
+// each one, for the new index to be written there.
+#[Swag.Macro]
+func closeBlock(code: *Array!{IrInst}, blocks: *Array!{IrBlock}, first: u32, stmt: #code(target: *u32))
+{
+    let last = code.backPtr()
+    visitTargets(last)
+    {
+        #inject(stmt, target = target)
+    }
+
+    blocks.add(IrBlock{first, cast(u32, code.count) - first})
+}
+
 // Returns `count` elements of `array` from `first` on. Unlike a slice of the array, it can be empty.
 func rangeOf!{T}(array: *const Array!{T}, first, count: u64)->[..] const T
 {

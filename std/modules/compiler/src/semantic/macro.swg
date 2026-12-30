@@ -229,13 +229,14 @@ func isCodeNode(tree: *const SyntaxTree, node: NodeId)->bool
 // Returns whether a node names code received by the function around.
 func namesCode(body: *Body, node: NodeId)->bool
 {
-    if body.expansion == 0 or body.tree().kindOf(node) != .Identifier
-    {
-        return false
-    }
-
-    let local = body.findLocal(body.nameOf(node))
+    let local = localOfExpansion(body, node)
     return local != 0 and body.locals[local - 1].value.kind == .Code
+}
+
+// Returns the variable that a node names in the code of a macro or a mixin, or zero.
+func localOfExpansion(body: *Body, node: NodeId)->u32
+{
+    return body.expansion != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0
 }
 
 // Keeps the argument of a parameter that receives code.

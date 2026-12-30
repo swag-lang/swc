@@ -168,7 +168,7 @@ private impl ProgramLinker
             guarded.name = "guardModule"
             let first = guarded.addBlock()
             guarded.beginBlock(first)
-            let isMet = entry.kind == .Drop ? .isOwned(ref guarded, mark) : isLibrary ? readData(ref guarded, .I8, mark.claim) : isNotSet(ref guarded, mark)
+            let isMet = entry.kind == .Drop ? .isOwned(ref guarded, mark) : isLibrary ? readData(ref guarded, 0, .I8, mark.claim) : isNotSet(ref guarded, mark)
             endFunction(ref guarded, callWhen(ref guarded, first, isMet, entry.function, []))
             entry.function = cast(u32, program.module.functions.count)
             program.module.functions.add(#move guarded)
@@ -210,9 +210,8 @@ private impl ProgramLinker
     mtd isOwned(function: *IrFunction, mark: *const ModuleMark)->IrValue
     {
         let own   = .addressOfCopy(function, 0, mark.place)
-        let place = function.addValue(.I64)
+        let place = addAddress(function, 0, mark.place)
         let isMet = function.addValue(.I8)
-        function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: place, a: NoValue, b: NoValue, position: NoValue, imm: mark.place})
         function.emit(0, IrInst{op: .Eq, type: .I64, dst: isMet, a: place, b: own, position: NoValue})
         return isMet
     }
@@ -324,10 +323,9 @@ private impl ProgramLinker
                     continue
                 }
 
-                let slot = made.addValue(.I64)
+                let slot = addAddress(ref made, block, .slotOf(variable))
                 let held = made.addValue(.I64)
                 let same = made.addValue(.I8)
-                made.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: slot, a: NoValue, b: NoValue, position: NoValue, imm: .slotOf(variable)})
                 made.emit(block, IrInst{op: .Load, type: .I64, dst: held, a: slot, b: NoValue, position: NoValue})
                 made.emit(block, IrInst{op: .Eq, type: .I64, dst: same, a: held, b: own, position: NoValue})
                 block = callWhen(ref made, block, same, inst.a, [own])
@@ -346,11 +344,7 @@ private impl ProgramLinker
         let cell   = addVariable(module, 8, 8)
         .copies.add(cast(u32, module.relocations.count))
         module.relocations.add(IrRelocation{offset: cell, target: place})
-        let address = function.addValue(.I64)
-        let result  = function.addValue(.I64)
-        function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: cell})
-        function.emit(block, IrInst{op: .Load, type: .I64, dst: result, a: address, b: NoValue, position: NoValue})
-        return result
+        return readData(function, block, .I64, cell)
     }
 
     // The data can hold the address of such a variable too, which the start then changes.
@@ -436,8 +430,7 @@ private impl ProgramLinker
         start.name = "startLibraries"
         let block = start.addBlock()
         start.beginBlock(block)
-        let chain = start.addValue(.I64)
-        start.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: chain, a: NoValue, b: NoValue, position: NoValue, imm: table})
+        let chain = addAddress(ref start, block, table)
         for host in starts
         {
             addCall(ref start, block, .CallHost, host, [chain])
@@ -482,9 +475,7 @@ private impl ProgramLinker
         discard stop.addBlock()
         stop.beginBlock(0)
         addCall(ref stop, 0, .CallHost, host, [])
-        endFunction(ref stop, 0)
-        .program.module.functions.add(#move stop)
-        return cast(u32, .program.module.functions.count - 1)
+        return addFunction(.program, 0, #move stop)
     }
 }
 
@@ -497,8 +488,7 @@ private func addStart(program: *LoweredProgram, table: u64, finder, claim: u32)-
     function.paramCount = 1
     let block = function.addBlock()
     function.beginBlock(block)
-    let own = function.addValue(.I64)
-    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: own, a: NoValue, b: NoValue, position: NoValue, imm: table})
+    let own = addAddress(ref function, block, table)
     addCall(ref function, block, .Call, finder, [own, chain])
     addCall(ref function, block, .Call, claim, [])
     for kind in [EntryKind.Need, .Run, .Init]
@@ -509,9 +499,7 @@ private func addStart(program: *LoweredProgram, table: u64, finder, claim: u32)-
         }
     }
 
-    endFunction(ref function, block)
-    program.module.functions.add(#move function)
-    return cast(u32, program.module.functions.count - 1)
+    return addFunction(program, block, #move function)
 }
 
 // Adds the function that a program calls to end this library.
@@ -526,36 +514,40 @@ private func addStop(program: *LoweredProgram)->u32
         addCall(ref function, block, .Call, entry.function, [])
     }
 
-    endFunction(ref function, block)
-    program.module.functions.add(#move function)
-    return cast(u32, program.module.functions.count - 1)
+    return addFunction(program, block, #move function)
 }
 
 // Adds the test of a mark that no program set yet, in the first block.
 private func isNotSet(function: *IrFunction, mark: *const ModuleMark)->IrValue
 {
-    let state = readData(function, .I64, mark.place)
+    let state = readData(function, 0, .I64, mark.place)
     let zero  = addNumber(function, 0)
     let isMet = function.addValue(.I8)
     function.emit(0, IrInst{op: .Eq, type: .I64, dst: isMet, a: state, b: zero, position: NoValue})
     return isMet
 }
 
-// Reads a value of the data, in the first block.
-private func readData(function: *IrFunction, type: IrType, place: u64)->IrValue
+// Computes the address of a place of the data.
+private func addAddress(function: *IrFunction, block: u32, place: u64)->IrValue
 {
-    let address = function.addValue(.I64)
+    let result = function.addValue(.I64)
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, position: NoValue, imm: place})
+    return result
+}
+
+// Reads a value of the data.
+private func readData(function: *IrFunction, block: u32, type: IrType, place: u64)->IrValue
+{
+    let address = addAddress(function, block, place)
     let result  = function.addValue(type)
-    function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: place})
-    function.emit(0, IrInst{op: .Load, type: type, dst: result, a: address, b: NoValue, position: NoValue})
+    function.emit(block, IrInst{op: .Load, type: type, dst: result, a: address, b: NoValue, position: NoValue})
     return result
 }
 
 // Writes a value in the data, in the first block.
 private func writeData(function: *IrFunction, type: IrType, place: u64, value: IrValue)
 {
-    let address = function.addValue(.I64)
-    function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: place})
+    let address = addAddress(function, 0, place)
     function.emit(0, IrInst{op: .Store, type: type, dst: NoValue, a: address, b: value, position: NoValue})
 }
 
@@ -584,6 +576,14 @@ private func callWhen(function: *IrFunction, block: u32, isMet: IrValue, callee:
     function.emit(work, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
     function.beginBlock(next)
     return next
+}
+
+// Ends a function of the program with its last block, and returns its index.
+private func addFunction(program: *LoweredProgram, block: u32, function: #move IrFunction)->u32
+{
+    endFunction(ref function, block)
+    program.module.functions.add(#move function)
+    return cast(u32, program.module.functions.count - 1)
 }
 
 private func endFunction(function: *IrFunction, block: u32)

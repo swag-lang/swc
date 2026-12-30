@@ -2236,18 +2236,7 @@ private func absentFamily(kind: TypeKind)->string
 // Returns whether an expression names a parameter of a macro that is declared `maybe`.
 private func isTestableParam(body: *Body, node: NodeId)->bool
 {
-    var item = node
-    while body.tree().kindOf(item) == .ParenExpr
-    {
-        item = body.tree().slot(item, 0)
-    }
-
-    if body.expansion == 0 or body.tree().kindOf(item) != .Identifier
-    {
-        return false
-    }
-
-    let local = body.findLocal(body.nameOf(item))
+    let local = localOfExpansion(body, insideParens(body.tree(), node))
     return local != 0 and body.locals[local - 1].isTestable
 }
 

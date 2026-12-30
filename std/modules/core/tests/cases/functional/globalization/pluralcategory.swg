@@ -42,6 +42,7 @@ using Swag
     let pl = Globalization.CultureInfo.fromName("pl-PL")
     Swag.require(pl.cardinalPlural(0) == .Many)
     Swag.require(pl.cardinalPlural(12) == .Many)
+    Swag.require(pl.cardinalPlural(1.5) == .Other)
 }
 
 #test

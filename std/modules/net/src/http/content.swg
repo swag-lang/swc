@@ -120,7 +120,9 @@ func decodeBody(response: *Response, maxBytes: u64) fail
         return
     }
 
-    var body = response.body
+    // The last coding applied is the first to undo.
+    var body = try decodeCoding(codings.back().toString(), response.body.toSlice(), maxBytes)
+    codings.removeBack()
     for coding in codings.reversed()
     {
         body = try decodeCoding(coding.toString(), body.toSlice(), maxBytes)

@@ -312,6 +312,7 @@ struct SortGrid
             {
                 texts[4].append("a")
             }
+
             owners.add(#move texts)
 
             var item: SortNames
@@ -320,6 +321,7 @@ struct SortGrid
             {
                 item.names[4].append("a")
             }
+
             named.add(#move item)
 
             var table: SortGrid

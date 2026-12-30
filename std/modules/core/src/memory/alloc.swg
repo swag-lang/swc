@@ -16,7 +16,7 @@ private impl IAllocator for AllocationPanicBufferAllocator
 
 internal func appendAllocationFailure(message: *ConcatBuffer,
                                       operation: string,
-                                      request: AllocatorRequest,
+                                      request:   AllocatorRequest,
                                       includeOldAllocation: bool)
     where ends message.firstBucket
 {
@@ -139,11 +139,11 @@ func freeAll(allocator: maybe IAllocator, hint: maybe string = null, loc = #call
 // allocator, and a zero `alignment` the default one. A zero `newSize` or an allocation failure
 // raises a panic, so the result is never null.
 func realloc(buffer: maybe [*] void,
-             newSize: u64,
-             oldSize: u64,
+             newSize:   u64,
+             oldSize:   u64,
              allocator: maybe IAllocator = null,
              alignment: u32 = 0,
-             hint: maybe string = null,
+             hint:      maybe string     = null,
              loc = #callerlocation)->[*] void
     where result from nothing
     where ends buffer

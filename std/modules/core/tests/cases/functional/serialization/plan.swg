@@ -24,7 +24,7 @@ attr DisplayCategory(name: string)
 struct PlanLookupProbe
 {
     #[DisplayCategory("Presentation"),
-      Serialization.Key("wire-value")]
+        Serialization.Key("wire-value")]
     value: s32
 
     #[DisplayCategory("Presentation")]
@@ -106,7 +106,7 @@ struct FirstUsedInScratch
 // The plans of a type live as long as the process, and not in the allocator that its first use happens to have.
 #test
 {
-    var scratch: ScratchPlanAllocator
+    var scratch:   ScratchPlanAllocator
     let type = assume cast(*const Swag.TypeInfoStruct, FirstUsedInScratch)
     var allocator: Swag.IAllocator
     #[Swag.Trusted("The allocator is a local of this test, which outlives the block that uses it")]

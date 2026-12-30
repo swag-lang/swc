@@ -333,12 +333,12 @@ private func setRedirects(request: HINTERNET, maxRedirects: u32, secure: bool) f
 }
 
 func requestNative(session: maybe *NativeSession,
-                   host: string,
-                   port: u16,
-                   path: string,
-                   secure: bool,
-                   method: Method,
-                   options: RequestOptions,
+                   host:          string,
+                   port:          u16,
+                   path:          string,
+                   secure:        bool,
+                   method:        Method,
+                   options:       RequestOptions,
                    followsBySelf: bool)->Response fail
 {
     var headers: String

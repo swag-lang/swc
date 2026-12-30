@@ -189,11 +189,11 @@ internal func decodeNamedValue(data: [*] u8, type: typeinfo, value: *const Value
 }
 
 private func restoreNamedValue(data: [*] u8,
-                               dataType: typeinfo,
-                               value: *const Value,
+                               dataType:    typeinfo,
+                               value:       *const Value,
                                allocations: *Array!{NamedInterfaceAllocation},
-                               depth: u64,
-                               substitute: maybe NamedValueDecoder) fail
+                               depth:       u64,
+                               substitute:  maybe NamedValueDecoder) fail
 {
     if depth > MaxDepth
     {
@@ -262,11 +262,11 @@ private func restoreNamedValue(data: [*] u8,
 }
 
 private func restoreNamedInterface(slot: *Swag.Interface,
-                                   type: typeinfo,
-                                   value: *const Value,
+                                   type:        typeinfo,
+                                   value:       *const Value,
                                    allocations: *Array!{NamedInterfaceAllocation},
-                                   depth: u64,
-                                   substitute: maybe NamedValueDecoder) fail
+                                   depth:       u64,
+                                   substitute:  maybe NamedValueDecoder) fail
 {
     if slot.itable
     {
@@ -305,10 +305,10 @@ private func restoreNamedInterface(slot: *Swag.Interface,
 
 private func restoreNamedItems(destination: [*] u8,
                                elementType: typeinfo,
-                               items: [..] const Value,
+                               items:       [..] const Value,
                                allocations: *Array!{NamedInterfaceAllocation},
-                               depth: u64,
-                               substitute: maybe NamedValueDecoder) fail
+                               depth:       u64,
+                               substitute:  maybe NamedValueDecoder) fail
 {
     for ref item, index in items
     {

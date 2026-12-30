@@ -258,6 +258,7 @@ func fillLetters(output: [..] u8)
     {
         parallelBacking = ref parallelAllocator
     }
+
     Memory.withAllocator(parallelBacking)
     {
         let packedFrames = Zstd.compressParallel(bytes, .Balanced)
@@ -311,6 +312,7 @@ func fillLetters(output: [..] u8)
     {
         allocator = ref scratch
     }
+
     Memory.withAllocator(allocator)
     {
         let fallback = Zstd.compressParallel(bytes, .Balanced)

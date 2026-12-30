@@ -16,7 +16,7 @@ struct DownloadOptions
         allowUnverified: bool     // Accepts a file for which the release gives no digest.
         progress:        maybe DownloadProgress       // Called on the calling thread as bytes arrive.
         #[Swag.View]
-        cancellation: maybe *Http.Cancellation     // Borrowed request to stop.
+        cancellation: maybe *Http.Cancellation        // Borrowed request to stop.
     }
 }
 

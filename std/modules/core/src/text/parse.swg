@@ -260,7 +260,7 @@ private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->str
 //
 // A magnitude below `Swag.F32.MinNormal` is kept as the subnormal value it rounds to, or as zero, the way
 // [[Core.StrConv.parseF64]] treats an `f64`: every `f32` written with enough digits reads back
-// unchanged. A magnitude above `Swag.F32.Max` saturates to that bound and sets `ovf`.
+// unchanged. A magnitude that rounds past `Swag.F32.Max` saturates to that bound and sets `ovf`.
 func parseF32(str: string)->struct { value: f32, eat: u32, ovf: bool } fail
     where never locks => try parseF32WithFormat(str, deref currentNumberFormat())
 
@@ -272,12 +272,14 @@ private func parseF32WithFormat(str: string, numberFormat: NumberFormatInfo)->st
     where never locks
 {
     let {value, eat, ovf} = try Atod.parse(str, numberFormat)
-    if Math.abs(value) > Swag.F32.Max
+    var overflow = ovf
+    let rounded  = overflow ? 0 : try Atod.roundF32WithOverflow(value, str, eat, numberFormat, ref overflow)
+    if overflow
     {
         return {value: value < 0 ? -Swag.F32.Max : Swag.F32.Max, eat: eat, ovf: true}
     }
 
-    return {value: try Atod.roundF32(value, str, eat, numberFormat), eat: eat, ovf: ovf}
+    return {value: rounded, eat: eat, ovf: false}
 }
 
 // Parses the floating-point number at the start of `str`.

@@ -23,6 +23,7 @@
         {
             Swag.require(Linux.symlinkat("target".buffer, Linux.AT_FDCWD, path.storage()) == 0)
         }
+
         #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
         {
             Swag.require(Linux.unlinkat(Linux.AT_FDCWD, path.storage(), 0) == 0)
@@ -111,6 +112,7 @@
     {
         linked = Linux.symlinkat(targetNative.storage(), Linux.AT_FDCWD, linkNative.storage())
     }
+
     Swag.require(linked == 0)
     var watcher = expect Directory.watch(root, {recurse: true})
     let file    = Path.combine(outside, "unobserved")

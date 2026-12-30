@@ -717,12 +717,12 @@ impl Decoder
         var left = .getBits1(16)
         let n    = .getBits1(8)
         .compsInScan = n
-        left         -= 3
-
-        if (left != (n * 2 + 3)) or (n < 1) or (n > MaxCompsInScan)
+        if (left != (n * 2 + 6)) or (n < 1) or (n > MaxCompsInScan)
         {
             fail InvalidFormatError{"bad sos length"}
         }
+
+        left -= 3
 
         for i in n
         {

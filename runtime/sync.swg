@@ -27,6 +27,7 @@ impl Mutex
     mtd tryLock()->bool => __hostTryLockExclusive(ref .storage)
 
     // Waits until `condition` is true, for `milliseconds` at most. Returns whether it is.
+    // [[Swag.InfiniteWait]] waits without a deadline.
     //
     // The caller holds the lock. `condition` runs with it, and only reads what the lock guards. The lock is free during the
     // wait, so that another thread can change this, and the caller holds it again after, whatever the result.
@@ -46,20 +47,27 @@ impl Mutex
         // Nobody wakes it: the change comes under the lock alone.
         const LongestPause = 8_u32
         var never: Condition
-        var pause = 1_u32
-        let start = __hostMonotonicTicks()
-        let limit = cast(u64, milliseconds) * __hostMonotonicFrequency() / 1_000
+        var longest   = 1_u32
+        let frequency = __hostMonotonicFrequency()
+        let start     = __hostMonotonicTicks()
+        let limit     = cast(u64, milliseconds) * frequency / 1_000
         while not condition()
         {
-            let spent = __hostMonotonicTicks() - start
-            if spent >= limit
+            var pause = longest
+            if milliseconds != InfiniteWait
             {
-                return false
+                let spent = __hostMonotonicTicks() - start
+                if spent >= limit
+                {
+                    return false
+                }
+
+                let rest = (limit - spent) * 1_000 / frequency + 1
+                pause = cast(u32, Swag.min(cast(u64, longest), rest))
             }
 
-            let rest = cast(u32, (limit - spent) * 1_000 / __hostMonotonicFrequency()) + 1
-            discard never.waitFor(me, rest < pause ? rest : pause)
-            pause = pause < LongestPause ? pause * 2 : pause
+            discard never.waitFor(me, pause)
+            longest = Swag.min(longest * 2, LongestPause)
         }
 
         return true

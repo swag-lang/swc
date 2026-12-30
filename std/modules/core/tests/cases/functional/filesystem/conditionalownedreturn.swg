@@ -26,8 +26,9 @@ func resolveOwnedPath(currentName, legacyName: string)->String
     {
         backing = ref allocator
     }
+
     let context = Swag.getContext()
-    let originalAllocator        = context.allocator
+    let originalAllocator = context.allocator
     context.allocator = backing
     defer context.allocator = originalAllocator
 
@@ -80,6 +81,7 @@ func requireConditionalFileRead(fileName, expected: string, strict: bool, alloca
         {
             backing = ref allocator
         }
+
         Memory.withAllocator(backing)
         {
             requireConditionalFileRead(fileName, Content, strict, ref allocator)

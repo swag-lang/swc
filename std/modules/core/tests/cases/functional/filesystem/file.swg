@@ -163,6 +163,7 @@ func requireWholeFileText(value: *const String, expected: string)
     {
         allocator = ref scratch
     }
+
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)

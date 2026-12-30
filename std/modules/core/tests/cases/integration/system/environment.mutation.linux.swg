@@ -10,6 +10,7 @@ func checkNativeEnvironmentMutation()
     {
         Swag.require(Linux.unsetenv(Name.buffer) == 0)
     }
+
     #[Swag.Trusted("The names and values are literals, which end with a zero byte")]
     {
         Swag.require(Linux.unsetenv(OtherCase.buffer) == 0)
@@ -22,6 +23,7 @@ func checkNativeEnvironmentMutation()
     {
         Swag.require(Linux.setenv(Name.buffer, "first".buffer, 1) == 0)
     }
+
     Swag.require(Env.variable(Name) == "first")
     let first = Env.currentEnvironment()
     Swag.require(first.value(Name) == "first" and before.value(Name) == null)
@@ -30,10 +32,12 @@ func checkNativeEnvironmentMutation()
     {
         Swag.require(Linux.setenv(Name.buffer, "second".buffer, 1) == 0)
     }
+
     #[Swag.Trusted("The names and values are literals, which end with a zero byte")]
     {
         Swag.require(Linux.setenv(OtherCase.buffer, "lower".buffer, 1) == 0)
     }
+
     Swag.require(Env.variable(Name) == "second" and Env.variable(OtherCase) == "lower")
     let second = Env.currentEnvironment()
     Swag.require(second.value(Name) == "second" and second.value(OtherCase) == "lower")
@@ -43,6 +47,7 @@ func checkNativeEnvironmentMutation()
     {
         Swag.require(Linux.setenv(Name.buffer, "".buffer, 1) == 0)
     }
+
     Swag.require(Env.variable(Name) == "")
     let empty = Env.currentEnvironment()
     Swag.require(empty.value(Name) == "" and empty.value(OtherCase) == "lower")
@@ -51,6 +56,7 @@ func checkNativeEnvironmentMutation()
     {
         Swag.require(Linux.unsetenv(Name.buffer) == 0)
     }
+
     Swag.require(Env.variable(Name) == "")
     let absent = Env.currentEnvironment()
     Swag.require(absent.value(Name) == null and absent.value(OtherCase) == "lower")

@@ -82,8 +82,11 @@ func refuse(value: s32) fail
     for i in 1_s32 to 3
     {
         var plain = Item{ref drops, i}
-        task.submit(func|#move plain|()->s32 { plain.value += 1
-            return plain.value })
+        task.submit(func|#move plain|()->s32
+        {
+            plain.value += 1
+            return plain.value
+        })
         Swag.require(assume task.take() == i + 1)
         var failing = Item{ref drops, i}
         task.submit(func|#move failing|()->s32 fail

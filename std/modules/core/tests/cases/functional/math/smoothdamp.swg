@@ -30,3 +30,14 @@ using Swag
     Swag.require(zeroTime == minimumTime and negativeTime == minimumTime)
     Swag.require(zeroVelocity == minimumVelocity and negativeVelocity == minimumVelocity)
 }
+
+// At the target, a velocity in either direction stops there.
+#test
+{
+    for velocity in [2_f32, -2]
+    {
+        var current = velocity
+        Swag.require(Math.smoothDamp(5_f32, 5_f32, ref current, 0.3_f32, 0.1_f32) == 5)
+        Swag.require(current == 0)
+    }
+}

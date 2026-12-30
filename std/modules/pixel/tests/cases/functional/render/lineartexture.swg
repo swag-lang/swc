@@ -212,3 +212,53 @@ impl Painter
         }
     }
 }
+
+// At these sizes, the coordinate of the first texel rounds to just below zero, and its weight to a whole one.
+// The picture drawn at its own size must still come out unchanged, but for the two truncations of a filter.
+#test
+{
+    for size in [41_s32, 47, 55, 61]
+    {
+        for format in [Pixel.PixelFormat.Gray8, .BGR8, .RGBA8, .BGRA8]
+        {
+            var source = Image.create(size, size, format)
+            let hasAlpha = source.bytesPerPixel == 4
+            for index in source.pixels.count
+            {
+                source.pixels[index] = hasAlpha and index % 4 == 3 ? 255 : cast(u8, (index * 37 + index / 91) & 127)
+            }
+
+            var cpu:      RenderCpu
+            let renderer: IRenderer = ref cpu
+            renderer.init()
+            var texture = renderer.addImage(source)
+            defer renderer.removeTexture(ref texture)
+            var target = renderer.createRenderTarget(size + 4, size + 4)
+            defer renderer.deleteRenderTarget(ref target)
+
+            var painter = Painter.create(renderer)
+            painter.begin()
+            painter.useScanlineFills = true
+            painter.bindRenderTarget(ref target)
+            painter.clear(Color.fromArgb(Argb.Black))
+            painter.setInterpolationMode(.Linear)
+            painter.drawTexture({2, 2, size, size}, texture)
+            painter.unbindRenderTarget()
+            painter.end()
+            expect renderer.draw(ref painter)
+
+            let image = renderer.readRenderTarget(ref target, 0, 0, size + 4, size + 4)
+            for y in size
+            {
+                for x in size
+                {
+                    let drawn    = image.pixelColor(x + 2, y + 2)
+                    let expected = source.pixelColor(x, y)
+                    Swag.require(Math.abs(cast(s32, drawn.r) - cast(s32, expected.r)) <= 2)
+                    Swag.require(Math.abs(cast(s32, drawn.g) - cast(s32, expected.g)) <= 2)
+                    Swag.require(Math.abs(cast(s32, drawn.b) - cast(s32, expected.b)) <= 2)
+                }
+            }
+        }
+    }
+}

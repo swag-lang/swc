@@ -1888,8 +1888,8 @@ impl Reader
 // The chunk owner must keep its own crash-safe integrity data in the mutable payload. This operation
 // validates the file version before writing, writes exactly `replacement.count` bytes, and flushes them.
 func patchMutableChunk(fileName: string,
-                       id: Guid128,
-                       offset: u64,
+                       id:          Guid128,
+                       offset:      u64,
                        replacement: [..] const u8) fail
 {
     if not replacement.count

@@ -241,8 +241,8 @@ private func catalogHeader(checkpointOffset: u64 = CatalogHeaderSize)->Array!{u8
 }
 
 private func catalogWriteRecord(stream: *File.FileStream,
-                                kind: CatalogEventKind,
-                                id: Guid128,
+                                kind:  CatalogEventKind,
+                                id:    Guid128,
                                 entry: maybe *const CatalogEntry,
                                 flush: bool = true)->u64 fail
 {

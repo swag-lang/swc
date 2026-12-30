@@ -17,6 +17,7 @@ alias UnaryDouble = func(f64)->f64
     {
         cosine = cast(UnaryDouble, address)
     }
+
     let result = cosine(0)
     Swag.require(result == 1)
     Swag.require((unwrap library.load!{UnaryDouble}("cos"))(0) == 1)

@@ -11,6 +11,7 @@ func openFullByteSink()->ByteSink
     {
         descriptor = Linux.openat(Linux.AT_FDCWD, "/dev/full".buffer, Linux.O_RDWR | Linux.O_CLOEXEC)
     }
+
     Swag.require(descriptor >= 0)
     var stream: File.FileStream
     stream.open("/dev/full", File.nativeFileHandle(descriptor), true, true, true)

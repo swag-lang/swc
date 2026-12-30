@@ -143,10 +143,10 @@ struct StartInfo
 {
     public
     {
-        fileName:         string           // Executable to start, as a full path or a name to look up.
-        arguments:        maybe [..] const string     // Argument values after argv[0]; null or an empty slice supplies none.
-        nativeArguments:  maybe string     // Windows-only verbatim argument text for a program with its own command-line grammar.
-        workingDirectory: maybe string     // Directory the child starts in, or null to inherit the current one.
+        fileName:         string                              // Executable to start, as a full path or a name to look up.
+        arguments:        maybe [..] const string             // Argument values after argv[0]; null or an empty slice supplies none.
+        nativeArguments:  maybe string                        // Windows-only verbatim argument text for a program with its own command-line grammar.
+        workingDirectory: maybe string                        // Directory the child starts in, or null to inherit the current one.
         #[Swag.View]
         environment:      maybe *const ProcessEnvironment     // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
         standardInput:    StreamRedirection = .Inherit        // How the child reads standard input.

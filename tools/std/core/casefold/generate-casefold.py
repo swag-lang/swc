@@ -118,6 +118,8 @@ def pack_mappings(
 def render(mappings: dict[int, list[int]], turkic: dict[int, list[int]]) -> str:
     ranges, expansions = pack_mappings(mappings, turkic)
     lines = [
+        "#global #[Swag.StrictSafety, Swag.NeverLocks]",
+        "",
         "// @LICENCE: Unicode-3.0",
         "// @ORIGIN: Unicode 17.0.0 CaseFolding.txt",
         "// @MODIFIED: Generated from the UCD input for Swag.",

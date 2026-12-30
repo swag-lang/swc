@@ -1135,9 +1135,13 @@ internal func roundF32(value: f64, source: [..] const u8, length: u32, numberFor
     return cast(f32, value)
 }
 
-// Reports overflow when a finite invariant decimal rounds to infinity in binary32.
+// Reports overflow when a finite decimal rounds to infinity in binary32.
 #[Swag.Inline]
-internal func roundF32WithOverflow(value: f64, source: [..] const u8, length: u32, overflow: *bool)->f32 fail
+internal func roundF32WithOverflow(value: f64,
+                                   source:       [..] const u8,
+                                   length:       u32,
+                                   numberFormat: NumberFormatInfo,
+                                   overflow:     *bool)->f32 fail
 {
     const MaxF32Bits       = cast #bit(u64, cast(f64, Swag.F32.Max))
     const HalfUlp          = 1_u64 << (Swag.F64.MantBits - Swag.F32.MantBits - 1)
@@ -1159,10 +1163,10 @@ internal func roundF32WithOverflow(value: f64, source: [..] const u8, length: u3
         }
 
         // Binary64 can land on the midpoint even when the original decimal lies below it.
-        let rounded = try roundF32Midpoint(source[until length], {})
+        let rounded = try roundF32Midpoint(source[until length], numberFormat)
         deref overflow = not Math.isFinite(rounded)
         return rounded
     }
 
-    return try roundF32(value, source, length, {})
+    return try roundF32(value, source, length, numberFormat)
 }

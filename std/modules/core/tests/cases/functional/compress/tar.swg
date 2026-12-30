@@ -14,7 +14,14 @@ func octal(result: [..] u8, value: u64)
 }
 
 // Appends one header and its payload, padded to whole blocks.
-func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: string = "", mode: u64 = 420)
+func append(archive: *Array!{u8},
+            name,
+            content: string,
+            type:   u8     = '0',
+            link:   string = "",
+            mode:   u64    = 420,
+            magic:  string = "ustar",
+            prefix: string = "")
 {
     var header: [512] u8
     Slice.copy(header[0 until name.count], name)
@@ -22,7 +29,8 @@ func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: s
     octal(header[124 until 136], content.count)
     header[156] = type
     Slice.copy(header[157 until 157 + link.count], link)
-    Slice.copy(header[257 until 262], "ustar")
+    Slice.copy(header[257 until 257 + magic.count], magic)
+    Slice.copy(header[345 until 345 + prefix.count], prefix)
 
     for index in 148 until 156
     {
@@ -146,6 +154,7 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault)
         {
             Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
         }
+
         Swag.require((status.st_mode & 0x40) != 0)
     }
 }
@@ -208,4 +217,24 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault)
     var linked: Array!{u8}
     append(ref linked, "link", "payload", '2', "target")
     requireFault(linked.toSlice(), .LinkPayload)
+}
+
+// Only a POSIX header has a path prefix: GNU and Version 7 headers give these bytes other uses.
+#test
+{
+    var archive: Array!{u8}
+    append(ref archive, "file", "", prefix: "long/folder")
+    append(ref archive, "file", "", magic: "ustar  ", prefix: "14371573220")
+    append(ref archive, "file", "", magic: "", prefix: "unused")
+    terminate(ref archive)
+
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry: Tar.Entry
+    for path in ["long/folder/file", "file", "file"]
+    {
+        Swag.require(expect reader.next(ref entry))
+        Swag.require(entry.path == path)
+    }
+
+    Swag.require(not expect reader.next(ref entry))
 }

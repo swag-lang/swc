@@ -167,6 +167,7 @@ using Swag, Core.Errors
             {
                 Swag.require(text == "kept" and text.storage()[4] == 0)
             }
+
             return
         }
 

@@ -431,3 +431,31 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
 
     requireError(try StrConv.parseString("\"unfinished"), Errors.ParseIncompleteError)
 }
+
+// A number that rounds to the largest `f32` is not an overflow, and the first one past the halfway point is.
+#test
+{
+    for text in ["3.4028235e38", "340282350000000000000000000000000000000", "3.4028235677973366e38"]
+    {
+        let parsed = expect StrConv.parseF32(text)
+        Swag.require(parsed.value == Swag.F32.Max and not parsed.ovf)
+    }
+
+    let {value: lowest, eat: _, ovf: isLowestOverflow} = expect StrConv.parseF32("-3.4028235e38")
+    Swag.require(lowest == -Swag.F32.Max and not isLowestOverflow)
+
+    for text in ["3.4028236e38", "1e39", "340282356779733661637539395458142568448"]
+    {
+        let parsed = expect StrConv.parseF32(text)
+        Swag.require(parsed.value == Swag.F32.Max and parsed.ovf)
+    }
+}
+
+// Both widths read an infinity, which is a value and not an overflow.
+#test
+{
+    let positive = expect StrConv.parseF32("Inf")
+    Swag.require(positive.value == Swag.F32.Inf and not positive.ovf)
+    let negative = expect StrConv.parseF32("-Inf")
+    Swag.require(negative.value == Swag.F32.NegInf and not negative.ovf)
+}

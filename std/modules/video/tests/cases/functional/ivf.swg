@@ -175,3 +175,20 @@ func hashPicture(digest: *Hash.Md5, picture: *const PlanarFrame)
     discard catch Reader.openMemory("header.ivf", bytes.toSlice()[until 32]) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
+
+// A timestamp so large that the times of a stream could not be subtracted is refused.
+#test
+{
+    const FirstTime = 32_u64 + 4
+    var bytes = expect File.readAllBytes(videoFixturePath("av1-aom-motion-field.ivf"))
+    for time in [Swag.S64.Min, Swag.S64.Max]
+    {
+        Math.writeLittleEndian(bytes.toSlice(), FirstTime, time)
+        requireError(try Reader.openMemory("time.ivf", bytes.toSlice()), InvalidFormatError)
+    }
+
+    // A stream can start before the origin of its clock.
+    Math.writeLittleEndian(bytes.toSlice(), FirstTime, -1000_s64)
+    let reader = expect Reader.openMemory("time.ivf", bytes.toSlice())
+    Swag.require(reader.frameTimestamp(0) == 0)
+}

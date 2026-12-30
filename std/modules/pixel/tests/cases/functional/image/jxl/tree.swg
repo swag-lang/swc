@@ -57,3 +57,16 @@ using Swag, Core
         }
     }
 }
+
+// A size that a two-bit choice selects must fit in 32 bits, whatever its offset.
+#test
+{
+    const Tiers = [Jxl.Tier{offset: 1, width: 32}, Jxl.Tier{offset: 2, width: 32}, Jxl.Tier{offset: 1, width: 8}, {}]
+    let ones: [8] u8 = [0xFC, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+    var input = Jxl.BitInput{source: ones}
+    requireError(try input.tier(Tiers), Errors.InvalidFormatError)
+
+    let narrow: [2] u8 = [0xFE, 0xFF]
+    input = Jxl.BitInput{source: narrow}
+    Swag.require(expect input.tier(Tiers) == 256)
+}

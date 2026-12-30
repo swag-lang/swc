@@ -190,7 +190,7 @@ private struct Block
 private impl Block
 {
     // Decodes one block into `result` and verifies its checksum.
-    mtd decode(reader: *BitReader, result: *Array!{u8}, limit: u64) fail
+    mtd decode(reader: *BitReader, result: *Array!{u8}, limit: u64)->u32 fail
     {
         let storedCrc = try reader.read(16) << 16 | try reader.read(16)
         if try reader.read(1)
@@ -223,6 +223,8 @@ private impl Block
         {
             fail InvalidFormatError{"bzip2 block checksum does not match"}
         }
+
+        return storedCrc
     }
 
     // Reads the bytes that occur in the block, as a two-level bitmap.
@@ -438,7 +440,7 @@ private impl Block
 // Decompresses the bzip2 streams in `buffer` into an owned array.
 //
 // Concatenated streams, as parallel compressors write them, decode as one. Bytes after the last
-// stream are ignored. Block checksums are verified; a mismatch or malformed block fails with
+// stream are ignored. Block and stream checksums are verified; a mismatch or malformed block fails with
 // [[Core.Errors.InvalidFormatError]]. Output beyond `maxOutputSize` fails with
 // [[Core.Errors.OverflowError]], and randomised blocks, which no current compressor writes, with
 // [[Core.Errors.UnsupportedFormatError]].
@@ -455,27 +457,34 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             break
         }
 
-        let level = cast(u32, buffer[reader.at + 3]) - '0'
-        if level < 1 or level > 9
+        let level = buffer[reader.at + 3]
+        if level < '1' or level > '9'
         {
             fail InvalidFormatError{"bzip2 stream has an invalid block size"}
         }
 
         reader.at      += 4
         streams        += 1
-        block.capacity = level * 100000
+        block.capacity = cast(u32, level - '0') * 100000
+
+        // The end of the stream holds the checksums of its blocks, folded in one value.
+        var streamCrc = 0_u32
         for
         {
             let high = try reader.read(24)
             let low  = try reader.read(24)
             if high == BlockMagicHigh and low == BlockMagicLow
             {
-                try block.decode(ref reader, ref result, maxOutputSize)
+                let blockCrc = try block.decode(ref reader, ref result, maxOutputSize)
+                streamCrc = Math.rol(streamCrc, 1) ^ blockCrc
             }
             else if high == EndMagicHigh and low == EndMagicLow
             {
-                discard try reader.read(16)
-                discard try reader.read(16)
+                if try reader.read(16) << 16 | try reader.read(16) != streamCrc
+                {
+                    fail InvalidFormatError{"bzip2 stream checksum does not match"}
+                }
+
                 reader.align()
                 break
             }

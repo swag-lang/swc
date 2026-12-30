@@ -880,7 +880,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 110 of 316 | 151 of 202 |
+  | `video` | 110 of 316 | 146 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -981,6 +981,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
   as already ended. A local temporary and explicit provenance from the sink buffer did not remove
   the refusal. Preserve the in-place write and check both memory and file output when fixing it.
+  The planar decode fixtures in `selection` and `discard.padding` still fail when their target
+  outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
+  Clarify the contract for returning or reusing the supplied planes.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Day 10: Balance Bots ---
 You come upon a factory in which many robots are zooming around handing small microchips to each other.
@@ -30,126 +31,142 @@ What do you get if you multiply together the values of one chip in each of outpu
 
 using Core
 
-internal struct Bot
+private struct Target
 {
-    id:      s32
-    count:   s32
-    val:     [2] s32 = Swag.S32.Max
-    out:     s32
-    pending: Array!{String}
+    id:    u64
+    isBot: bool
 }
 
-internal var result = 0
-internal var bots: Array!{Bot}
-internal var r0:   Parser.RegExp
-internal var r1:   Parser.RegExp
-
-internal impl Bot
+private struct Route
 {
-    mtd add(v: s32)
+    low:  Target
+    high: Target
+}
+
+private struct Bot
+{
+    count:   u64
+    values:  [2] s32 = Swag.S32.Max
+    output:  s32
+    pending: Array!{Route}
+}
+
+private impl Bot
+{
+    mtd add(value: s32)
     {
-        .val[.count] = v
-        orderMinMax(ref .val[0], ref .val[1])
+        .values[.count] = value
+        orderMinMax(ref .values[0], ref .values[1])
         .count += 1
-
-        if .count == 2 and .val[0] == 17 and .val[1] == 61
-        {
-            result = .id
-            Swag.assert(.id == 47)
-        }
     }
 
-    mtd eatLow()->s32
+    mtd takeLow()->s32
     {
-        let v = .val[0]
-        .val[0] = .val[1]
-        .count  -= 1
-        return v
+        let value = .values[0]
+        .values[0] = .values[1]
+        .count    -= 1
+        return value
     }
 
-    mtd eatHigh()->s32
+    mtd takeHigh()->s32
     {
-        let v = .count == 1 ? .val[0] : .val[1]
+        let value = .count == 1 ? .values[0] : .values[1]
         .count -= 1
-        return v
+        return value
     }
+}
 
-    mtd execute()
+private struct BotSimulation
+{
+    bots:        Array!{Bot}
+    comparedBot: u64
+}
+
+private impl BotSimulation
+{
+    mtd addChip(id: u64, value: s32)
     {
-        if .count == 2 and .pending.count
+        .bots.growResize(id + 1)
+        let bot = ref .bots[id]
+        bot.add(value)
+        if bot.count == 2 and bot.values[0] == 17 and bot.values[1] == 61
         {
-            let cpy = .pending
-            .pending.clear()
-            executeLines(cpy)
+            .comparedBot = id
+            Swag.assert(id == 47)
         }
     }
-}
 
-internal func getBot(x: s32)->*Bot
-{
-    bots.growResize(x + 1)
-    bots[x].id = x
-    return bots.ptr1(x)
-}
-
-internal func executeLines(lines: Array!{String})
-{
-    for l in lines
+    mtd deliver(target: Target, value: s32)
     {
-        switch
+        if target.isBot
         {
-        case r0.match(deref l):
-            let bot = getBot(expect StrConv.toS32(r0[2]))
-            bot.add(expect StrConv.toS32(r0[1]))
-            bot.execute()
+            .addChip(target.id, value)
+        }
+        else
+        {
+            .bots[target.id].output = value
+        }
+    }
 
-        case r1.match(deref l):
-            let bot = getBot(expect StrConv.toS32(r1[1]))
-            if bot.count != 2
-            {
-                bot.pending.add(deref l)
-                break
-            }
+    mtd routeChips(id: u64, route: Route)
+    {
+        .bots.growResize(id + 1)
+        if .bots[id].count != 2
+        {
+            .bots[id].pending.add(route)
+            return
+        }
 
-            let low  = getBot(expect StrConv.toS32(r1[3]))
-            let high = getBot(expect StrConv.toS32(r1[5]))
+        .bots.growResize(Math.max(route.low.id, route.high.id) + 1)
+        let low = .bots[id].takeLow()
+        .deliver(route.low, low)
+        let high = .bots[id].takeHigh()
+        .deliver(route.high, high)
+        .runReady(route.low.id)
+        .runReady(route.high.id)
+    }
 
-            if r1[2] == "bot"
-            {
-                low.add(bot.eatLow())
-            }
-            else
-            {
-                low.out = bot.eatLow()
-            }
+    mtd runReady(id: u64)
+    {
+        if .bots[id].count != 2 or .bots[id].pending.isEmpty()
+        {
+            return
+        }
 
-            if r1[4] == "bot"
-            {
-                high.add(bot.eatHigh())
-            }
-            else
-            {
-                high.out = bot.eatHigh()
-            }
-
-            low.execute()
-            high.execute()
+        // The routes can add bots and queue more routes. Run this snapshot without borrowing a slot.
+        let pending = .bots[id].pending
+        .bots[id].pending.clear()
+        for route in pending
+        {
+            .routeChips(id, route)
         }
     }
 }
 
 func day10AB()
 {
-    // Time.Stopwatch.scopeMeasure()
-
     let dataPath = Path.combine(Path.directoryName(#file), "10.txt")
     let lines    = expect File.readAllLines(dataPath)
+    var values   = expect Parser.RegExp.create(#raw "value (\d+) goes to bot (\d+)")
+    var routes   = expect Parser.RegExp.create(#raw "bot (\d+) gives low to (\w+) (\d+) and high to (\w+) (\d+)")
+    var simulation: BotSimulation
+    for line in lines
+    {
+        if values.match(deref line)
+        {
+            let id = expect StrConv.toU64(values[2])
+            simulation.addChip(id, expect StrConv.toS32(values[1]))
+            simulation.runReady(id)
+        }
+        else if routes.match(deref line)
+        {
+            let id   = expect StrConv.toU64(routes[1])
+            let low  = Target{expect StrConv.toU64(routes[3]), routes[2] == "bot"}
+            let high = Target{expect StrConv.toU64(routes[5]), routes[4] == "bot"}
+            simulation.routeChips(id, {low, high})
+        }
+    }
 
-    expect r0.compile(#raw "value (\d+) goes to bot (\d+)")
-    expect r1.compile(#raw "bot (\d+) gives low to (\w+) (\d+) and high to (\w+) (\d+)")
-
-    executeLines(lines)
-
-    Swag.assert(result == 47)
-    Swag.assert(bots[0].out * bots[1].out * bots[2].out == 2666)
+    Swag.assert(simulation.comparedBot == 47)
+    Swag.assert(simulation.bots[0].output * simulation.bots[1].output * simulation.bots[2].output == 2666)
 }

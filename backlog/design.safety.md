@@ -1309,14 +1309,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 119 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
-  locally and use bounded views for grid and sequence writes. Three sources in `aoc2015`
-  and `aoc2016` remain without the annotation.
+  locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
+  routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
+  without the annotation.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

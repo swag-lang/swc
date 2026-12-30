@@ -1608,3 +1608,51 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectTrap(Format.toString("%\n#main { bytes[63] = 128\n Swag.print(run(64)) }", source), .Bounds, 8, 17)
     expectTrap(Format.toString("%\n#main { for i in 10 { bytes[i] = 128 }\n Swag.print(run(11)) }", source), .BadShift, 15, 34)
 }
+
+// A complete rectangular fill bounds both operands of each decreasing update.
+// When the fill admits a larger magnitude, overflow must still be reported.
+#test
+{
+    const Relax = """
+        const Rows = 24
+        const Columns = 64
+        const Far = %
+        var table: [Rows][Columns] s32
+        func run()->s32
+        {
+            for i in Rows
+            {
+                for j in Columns
+                {
+                    table[i][j] = i == j ? 0 : (i + j) & 7 == 0 ? 1 : Far
+                }
+            }
+
+            for k in Rows
+            {
+                for i in Rows
+                {
+                    let distance = table[i][k]
+                    for j in Columns
+                    {
+                        let proposed = distance + table[k][j]
+                        if proposed < table[i][j]
+                        {
+                            table[i][j] = proposed
+                        }
+                    }
+                }
+            }
+
+            return table[2][22]
+        }
+        """
+
+    let small = Format.toString(Relax, 1000000)
+    let large = Format.toString(Relax, 1500000000)
+    let below = Format.toString(Relax, -1500000000)
+    requireStops(small, 0)
+    expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "1")
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 22, 41)
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", below), .Overflow, 22, 41)
+}

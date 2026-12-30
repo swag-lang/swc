@@ -686,6 +686,7 @@ impl String
     }
 
     // Appends `format` formatted with `values`, following the rules of [[Core.Format.toString]].
+    #[Format.CheckedArguments]
     mtd appendFormat(format: string, values: ...)
         where ends .buffer
     {

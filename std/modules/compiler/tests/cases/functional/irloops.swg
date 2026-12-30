@@ -45,9 +45,7 @@ private func buildTest(module: *IrModule, operand: Operand)
         b.copy(sum, b.op(.Add, .I64, sum, b.op(.ExtendU, .I64, test)))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), loop, end)
-    b.begin(end)
+    b.nextTurnBelow(index, 50, loop, end)
     b.ret(sum)
 }
 

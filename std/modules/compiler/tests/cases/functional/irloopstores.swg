@@ -71,17 +71,13 @@ private func buildLoads(module: *IrModule, written: Written, isNested: bool)
         addWrite(ref b, written, table, other, place, moved, sum)
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 20)), loop, next)
-    b.begin(next)
+    b.nextTurnBelow(index, 20, loop, next)
     if isNested
     {
         addWrite(ref b, written, table, other, place, moved, sum)
     }
 
-    b.copy(round, b.op(.Add, .I64, round, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, round, b.integer(.I64, 9)), outer, done)
-    b.begin(done)
+    b.nextTurnBelow(round, 9, outer, done)
     for i in 8_u64
     {
         b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 7)), b.op(.Load, .I64, table, imm: i * 8)))

@@ -54,9 +54,7 @@ func buildPair(b: *IrBuilder, pair: PairCase)
         let second = pair.isKnown ? b.constant(.I64, i + 3) : b.binary(.Add, .I64, 1, turn)
         let result = b.call(.Call, .I64, shared, [0, second])
         b.copy(total, b.binary(.Xor, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 7)), result))
-        b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-        b.branch(b.compare(.LtU, .I64, turn, 1), loop, done)
-        b.enter(done)
+        b.nextTurn(turn, 1, loop, done)
         b.ret(.I64, total)
     }
 

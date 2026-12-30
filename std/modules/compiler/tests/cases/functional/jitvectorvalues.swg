@@ -286,9 +286,7 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
         b.copy(total, b.op(.Add, .I64, b.op(.DivU, .I64, total, b.op(.Or, .I64, counter, b.integer(.I64, 1))), b.op(.Load, .I64, into)))
         b.jump(next)
         b.begin(next)
-        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 50)), loop, end)
-        b.begin(end)
+        b.nextTurnBelow(counter, 50, loop, end)
         b.ret(total)
 
         let result = optimizedCopy(ref module)

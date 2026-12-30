@@ -21,12 +21,7 @@ impl CursorWriter
     {
         let b     = ref .b
         let slot  = b.op(.SlotAddress, .I64, b.slot(1024, 16))
-        let fill  = b.value(.I64)
-        let first = b.addBlock()
-        let ready = b.addBlock()
-        b.copy(fill, b.integer(.I64, 0))
-        b.jump(first)
-        b.begin(first)
+        let {index: fill, loop: first, done: ready} = b.beginTurns()
         let item = b.op(.Mul, .I64, b.op(.Add, .I64, fill, .params[1]), b.integer(.I64, 0x1E37_79B9_7F4A_7C15))
         b.store(.I64, b.op(.Add, .I64, slot, fill), item)
         b.copy(fill, b.op(.Add, .I64, fill, b.integer(.I64, 8)))
@@ -77,9 +72,7 @@ impl CursorWriter
             b.copy(cursor, b.op(.And, .I64, cursor, b.integer(.I64, 31)))
         }
 
-        b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, turn, b.integer(.I64, 9)), head, done)
-        b.begin(done)
+        b.nextTurnBelow(turn, 9, head, done)
         for cursor in .cursors
         {
             .mix(cursor)

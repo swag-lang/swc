@@ -98,9 +98,7 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
         }
     }
 
-    b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, turn, b.integer(.I64, 9)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(turn, 9, head, done)
     b.ret(b.op(.Xor, .I64, hash, b.op(.Mul, .I64, 0, b.integer(.I64, dice.pick(Factors)))))
     return b.index
 }

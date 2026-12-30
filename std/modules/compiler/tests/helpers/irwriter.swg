@@ -125,6 +125,14 @@ impl IrWriter
         .begin(done)
     }
 
+    // Does the same with a limit that is a constant, computed after the addition.
+    mtd nextTurnBelow(index: u32, limit: s64, loop, done: u32)
+    {
+        .copy(index, .op(.Add, .I64, index, .integer(.I64, 1)))
+        .branch(.op(.LtU, .I64, index, .integer(.I64, limit)), loop, done)
+        .begin(done)
+    }
+
     mtd ret(value: u32)
     {
         .emit({op: .Return, type: .function().returnType, dst: NoValue, a: value})

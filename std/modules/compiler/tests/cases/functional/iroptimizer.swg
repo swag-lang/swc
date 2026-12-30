@@ -494,9 +494,7 @@ using Core
         caller.copy(total, caller.call(.Call, .I64, 2, [total]))
     }
 
-    caller.copy(counter, caller.op(.Add, .I64, counter, caller.integer(.I64, 1)))
-    caller.branch(caller.op(.LtU, .I64, counter, caller.integer(.I64, 100)), loop, done)
-    caller.begin(done)
+    caller.nextTurnBelow(counter, 100, loop, done)
     caller.ret(total)
 
     for f in 2

@@ -74,9 +74,7 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
     b.begin(loop)
     let target = b.op(.Load, .I64, slot)
     b.copy(sum, b.call(.CallIndirect, .I64, target, [sum, b.integer(.I64, 0), b.op(.Add, .I64, slot, b.integer(.I64, 8))]))
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 6)), loop, end)
-    b.begin(end)
+    b.nextTurnBelow(index, 6, loop, end)
     b.ret(sum)
 }
 

@@ -5,6 +5,12 @@ using Core
 
 // Reads values that can be null: `?.`, `orelse` and `unwrap`.
 
+// Returns whether a value of a type can be null, and nothing proved that it is not.
+func mayBeNull(record: *const TypeRecord, value: Operand)->bool => record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+
+// Returns the place where the sides of an expression leave their value.
+func newResult(body: *Body, type: TypeId)->Operand => body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
+
 // Evaluates the value before `?.`: the code that follows only runs when it is not null.
 func requirePresent(body: *Body, node: NodeId)->Operand
 {
@@ -138,7 +144,7 @@ func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)->Operand
         builder.begin(present)
     }
 
-    var result: Operand = body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
+    var result: Operand = newResult(body, type)
     let slot = cast(u32, builder.target.slots.count)
     var kept = value
     kept.type = type

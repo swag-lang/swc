@@ -666,17 +666,23 @@ func placesOfParams(program: *const Program, function: u32)->Array!{u32}
     return places
 }
 
+private func typesOf(body: *const Body, values: [..] const IrValue)->Array!{IrType}
+{
+    var result: #returntype
+    for value in values
+    {
+        result.add(body.builder.target.values[value])
+    }
+
+    return result
+}
+
 // Returns the place in the hosts of the one that calls an address with these arguments and the convention of
 // Windows, in a program for another system.
 private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: IrType)->u32
 {
-    var params: Array!{IrType}
-    for value in arguments
-    {
-        params.add(body.builder.target.values[value])
-    }
-
-    let hosts = ref body.program.module.hosts
+    var params = typesOf(body, arguments)
+    let hosts  = ref body.program.module.hosts
     for ref known, i in hosts
         where known.isWindows and
               known.returnType == type and
@@ -700,12 +706,7 @@ private func loadsLibrary(program: *const Program, function: u32)->bool
 // Returns the place in the hosts of a foreign function called with these arguments.
 private func hostFor(body: *Body, function: u32, arguments: [..] const IrValue, type: IrType, words: [2] const IrType)->u32
 {
-    var params: Array!{IrType}
-    for value in arguments
-    {
-        params.add(body.builder.target.values[value])
-    }
-
+    var params  = typesOf(body, arguments)
     let program = body.program
     for ref known in program.foreignHosts where known.function == function
     {

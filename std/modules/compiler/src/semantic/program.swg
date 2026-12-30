@@ -1405,8 +1405,14 @@ private func isConsequence(id: DiagnosticId)->bool
 // Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
 func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
 {
+    return positionOfToken(program, unit, program.units[unit].syntax.tree.node(node).token)
+}
+
+// Returns the position of a token of the source `unit` in the program.
+func positionOfToken(program: *const Program, unit: u32, token: TokenId)->u32
+{
     let source = ref program.units[unit]
-    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+    return source.base + source.syntax.tokens.items[token].start
 }
 
 // Tells which function a constant names, such as the first value of a variable or of a field. No code takes its address.

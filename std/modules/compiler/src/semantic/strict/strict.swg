@@ -70,6 +70,13 @@ func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
     return program.placeOf(function.info.unit, node)
 }
 
+// Returns a finding at an instruction of a function, whose values are for the caller to give.
+func findingAt(function: *const StrictFunction, at: u32, id: DiagnosticId)->StrictFinding
+{
+    let place = strictPlace(function, at)
+    return StrictFinding{unit: place.unit, start: place.start, length: place.length, id: id}
+}
+
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {

@@ -1078,3 +1078,38 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         }
     }
 }
+
+// The next position of a bucket goes back to the counter and indexes the output.
+#test
+{
+    var source: IrModule
+    var b        = IrWriter.start(ref source, "bucket", .I64, [.I64, .I64, .I64, .I64])
+    let overflow = b.addBlock()
+    let store    = b.addBlock()
+    let bad      = b.addBlock()
+    let done     = b.addBlock()
+    let slot     = b.op(.SlotAddress, .I64, b.slot(4))
+    let count    = b.integer(.I64, 8192)
+    let old      = b.op(.Truncate, .I32, 0)
+    let index    = b.op(.Add, .I32, old, b.integer(.I32, -1))
+    b.branch(b.op(.LtS, .I32, old, index), overflow, store)
+    b.begin(overflow)
+    b.trap(.Overflow)
+    b.begin(store)
+    b.store(.I32, slot, index)
+    let wide = b.op(.ExtendS, .I64, index)
+    b.branch(b.op(.LeU, .I64, count, wide), bad, done)
+    b.begin(bad)
+    b.trap(.Bounds)
+    b.begin(done)
+    b.ret(wide)
+    Swag.require(verifyModule(ref source).isValid())
+    var module   = source
+    let function = ref module.functions[0]
+    var optimizer: Optimizer
+    optimizer.graph.build(function)
+    discard optimizer.guards.run(function, ref optimizer.graph)
+    Swag.require(countOf(ref module, 0, .Add) == 1)
+    Swag.require(countOf(ref module, 0, .Branch) == 2)
+    requireSame(238, ref source, ref module)
+}

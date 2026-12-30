@@ -976,9 +976,12 @@ private impl GuardProver
                 let inst = ref function.code[at]
                 let name = .code[at].a
                 let def  = .definitionOf(name)
+                // A store of the sum already needs it at 32 bits. Extend that result for the index
+                // instead of repeating the addition at 64 bits.
                 if def and
                    def.op == .Add and
                    not .definitions!.isVariable[inst.a] and
+                   not (.code[first].op == .Store and .code[first].b == name) and
                    .constantOf(def.b).isKnown and
                    .isExact(name, true, {block}, MaxDepth)
                 {

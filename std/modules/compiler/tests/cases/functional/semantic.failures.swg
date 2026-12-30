@@ -50,13 +50,13 @@ using Core
             func f(x: s32)->s32 fail { if x < 0 { fail x }
              return x }
             #main { var s = 0
-             for i in 5 { let v = catch f(2 - i) { continue }
+             for i in 5_u32 { let v = catch f(2 - i) { continue }
               s += v }
-             for i in 5 { let v = catch f(2 - i) { break }
+             for i in 5_u32 { let v = catch f(2 - i) { break }
               s += v * 10 }
              Swag.print(s) }
             """
-    expectTrap(source, .Overflow, 4, 33)
+    expectTrap(source, .Overflow, 4, 37)
 }
 
 #test

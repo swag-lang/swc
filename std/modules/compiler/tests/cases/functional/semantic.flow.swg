@@ -935,7 +935,7 @@ using Core
                 }
                 deref p = 4
                 deref p += 5
-                for i in 2 { deref p = deref p + i }
+                for i in 2_u32 { deref p = deref p + i }
                 Swag.print(x)
             }
             """

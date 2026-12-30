@@ -74,7 +74,7 @@ private const ThreadText = #raw """
         for round in 20_u64
         {
         var list: [64] s32
-        for i in 64 { list[i] = cast(s32, (i * 37 + round * 11) & 63) }
+        for i in 64_u32 { list[i] = cast(s32, (i * 37 + round * 11) & 63) }
         qsort(ref list, 64, 4, ref order)
         for i in 63 { if list[i] > list[i + 1] { return null } }
         discard Swag.atomicAdd(ref total, deep(200))

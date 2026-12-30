@@ -928,7 +928,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 488 | 99 of 487 |
+  | `pixel` | 43 of 488 | 98 of 487 |
   | `gpu` | 65 of 170 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
@@ -965,6 +965,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.
+- Evidence: all three Pixel CPU resolve fixtures are strict and keep the same target across
+  the optimized and general passes. Render-target pool fixtures still need an ownership
+  transfer for the descriptor returned by acquisition and handed back at release.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

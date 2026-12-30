@@ -302,6 +302,27 @@
     expectOutput(source, "0")
 }
 
+// Each signed qword has its own direction and count, including zero and the highest bit.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [4] s64)
+            {
+            const X: #simd [4] s64 = [-1, 8, -9223372036854775808, -32]
+            let q = a / X
+            let r = a % X
+            Swag.print(q[0], " ", q[1], " ", q[2], " ", q[3], " ", r[0], " ", r[1], " ", r[2], " ", r[3])
+            }
+            #main
+            {
+            check([-9223372036854775808, -17, -9223372036854775808, 95])
+            }
+            """
+    expectOutput(source, "-9223372036854775808 -2 1 -2 0 -1 0 31")
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

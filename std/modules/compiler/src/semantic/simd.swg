@@ -721,13 +721,14 @@ private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, c
     return vectorAt(shape.type, code.shiftBy(op, shape.machine, body.addressOf(value), by))
 }
 
-// Divides every lane by the same nonzero power of two.
-private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: WideInteger)->Operand
+// A power of two in every lane. The shifts of 32 and 64 bits can take a vector of counts.
+private func divideByPowers(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisors: [..] const Operand, isUniform: bool)->Operand
 {
     var code   = codeOf(body, shape)
     let type   = shape.machine
     let source = body.addressOf(left)
-    if divisor.magnitude == 1
+    let first  = body.program.wideOf(divisors[0])
+    if isUniform and first.magnitude == 1
     {
         if not isQuotient
         {
@@ -735,42 +736,69 @@ private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, le
         }
 
         // Negation wraps for the least signed lane, just as division by -1 does.
-        return vectorAt(shape.type, divisor.isNegative ? code.run(.Sub, type, code.zero(), source) : code.copy(source))
+        return vectorAt(shape.type, first.isNegative ? code.run(.Sub, type, code.zero(), source) : code.copy(source))
     }
 
-    let shift = Swag.trailingZeros(divisor.magnitude)
-    let mask  = divisor.magnitude - 1
+    var amount: IrValue
+    var signs = NoValue
+    if isUniform
+    {
+        amount = isQuotient ? code.fill(.I64, Swag.trailingZeros(first.magnitude)) : code.fill(type, first.magnitude - 1)
+    }
+    else
+    {
+        var amounts, directions: [16] u64
+        var hasNegative = false
+        for item, i in divisors
+        {
+            let by        = body.program.wideOf(item)
+            amounts[i]    = isQuotient ? Swag.trailingZeros(by.magnitude) : by.magnitude - 1
+            directions[i] = type == .I64 ? (by.isNegative ? Swag.U64.Max : 0) : by.toBits()
+            hasNegative   = hasNegative or by.isNegative
+        }
+
+        amount = code.known(sizeOf(type), amounts)
+        if isQuotient and hasNegative
+        {
+            signs = code.known(sizeOf(type), directions)
+        }
+    }
+
+    let op = not isQuotient ? IrVector.And : isUniform ? .ShrU : .ShiftEachU
     if not shape.isSigned
     {
-        let result = isQuotient ? code.shift(.ShrU, type, source, shift) : code.both(source, code.fill(type, mask))
-        return vectorAt(shape.type, result)
+        return vectorAt(shape.type, code.run(op, type, source, amount))
     }
 
+    let negate = isUniform and isQuotient and first.isNegative
     if type != .I64
     {
         let size   = code.run(.Abs, type, source)
-        let amount = isQuotient ? code.shift(.ShrU, type, size, shift) : code.both(size, code.fill(type, mask))
-        let result = code.run(.ApplySign, type, amount, source)
-        return vectorAt(shape.type, isQuotient and divisor.isNegative ? code.run(.Sub, type, code.zero(), result) : result)
+        let result = code.run(.ApplySign, type, code.run(op, type, size, amount), source)
+        if signs != NoValue
+        {
+            return vectorAt(shape.type, code.run(.ApplySign, type, result, signs))
+        }
+
+        return vectorAt(shape.type, negate ? code.run(.Sub, type, code.zero(), result) : result)
     }
 
-    let zero = code.zero()
-    let sign = code.run(.Gt, type, zero, source)
+    let sign = code.run(.Gt, type, code.zero(), source)
     if isQuotient
     {
         // There is no arithmetic shift of 64-bit lanes. Shift the unsigned magnitude,
         // which also represents the magnitude of the least signed number.
         let magnitude = code.run(.Sub, type, code.differ(source, sign), sign)
-        let quotient  = code.differ(code.shift(.ShrU, type, magnitude, shift), sign)
-        let result    = divisor.isNegative ? code.run(.Sub, type, sign, quotient) : code.run(.Sub, type, quotient, sign)
+        let direction = signs == NoValue ? sign : code.differ(sign, signs)
+        let quotient  = code.differ(code.run(op, type, magnitude, amount), direction)
+        let result    = negate ? code.run(.Sub, type, direction, quotient) : code.run(.Sub, type, quotient, direction)
         return vectorAt(shape.type, result)
     }
 
     // Bias the negative lanes, then remove the bias from their low bits.
-    let low      = code.fill(type, mask)
-    let bias     = code.both(sign, low)
+    let bias     = code.both(sign, amount)
     let adjusted = code.run(.Add, type, source, bias)
-    return vectorAt(shape.type, code.run(.Sub, type, code.both(adjusted, low), bias))
+    return vectorAt(shape.type, code.run(.Sub, type, code.both(adjusted, amount), bias))
 }
 
 // A uniform non-power divisor on 16- or 32-bit lanes uses the high half of a product.
@@ -931,10 +959,14 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
             return rejectOperator(body, shape.type, node)
         }
 
+        if isPower and not shape.isSmall and (isUniform or not isQuotient or shape.bits >= 32)
+        {
+            return divideByPowers(body, isQuotient, shape, left, divisors.toSlice(), isUniform)
+        }
+
         if isUniform and not shape.isSmall
         {
-            let by = body.program.wideOf(divisors[0])
-            return isPower ? divideByPower(body, isQuotient, shape, left, by) : divideByProduct(body, isQuotient, shape, left, by)
+            return divideByProduct(body, isQuotient, shape, left, body.program.wideOf(divisors[0]))
         }
     }
 

@@ -66,9 +66,7 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
 
     b.begin(done)
     b.ret(sum)
-    Swag.require(verifyModule(ref module).isValid())
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     return not hasLoop(ref module)
 }
 
@@ -138,9 +136,7 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
         b.trap(.Overflow)
         b.begin(done)
         b.ret(sum)
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require((countOf(ref module, 0, .Trap) != 0) == wide)
         Swag.require(hasLoop(ref module) == wide)
     }

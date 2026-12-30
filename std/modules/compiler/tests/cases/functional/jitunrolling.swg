@@ -359,9 +359,7 @@ func addPasses(b: *IrBuilder, use: CounterUse)
         markConstants(ref b.module)
         var module   = b.module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var unroller: LoopUnroller
         Swag.require(unroller.run(function, ref graph) == (use == .Shift or use == .Test or use == .Table), place.toString())
         Swag.require(checkModule(ref module, ref b.module), place.toString())

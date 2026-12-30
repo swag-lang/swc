@@ -381,8 +381,7 @@ func buildCycles(seed: u64)->IrModule
         let source = buildCycles(seed)
         var module = source
         Swag.require(verifyModule(ref source).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         var before, after: Interpreter
         requireLoaded(ref before, ref source)
         requireLoaded(ref after, ref module)

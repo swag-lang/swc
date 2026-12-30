@@ -294,8 +294,7 @@ func buildBodies(b: *IrBuilder, isBlocked, isFused: bool)
     b.nextTurn(index, 2, loop, done)
     b.ret(.I64, index)
     var module = b.module
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     let body = bodyOf(ref module)
     Swag.require(body.vectorOps.count != 0)
 

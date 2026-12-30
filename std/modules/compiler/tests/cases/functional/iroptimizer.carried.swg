@@ -38,9 +38,7 @@ private func carriedIn(type: IrType, body: func(b: *IrWriter, one: u32, other: u
     b.jump(test)
     b.begin(done)
     b.retVoid()
-    Swag.require(verifyModule(ref module).isValid())
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     return countCarried(ref module)
 }
 

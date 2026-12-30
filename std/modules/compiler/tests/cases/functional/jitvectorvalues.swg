@@ -291,9 +291,7 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
 
         let result = optimizedCopy(ref module)
         let f      = ref result.functions[0]
-        var graph: FlowGraph
-        graph.build(f)
-        graph.findLoops()
+        var graph = loopsOf(f)
         var found = false
         for block in graph.order
         {

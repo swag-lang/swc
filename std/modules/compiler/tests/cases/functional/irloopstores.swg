@@ -119,9 +119,7 @@ private func addWrite(b: *IrWriter, written: Written, table, other, place, moved
 // Returns how many loads the inner loop contains.
 private func loadsInInner(function: *IrFunction)->u32
 {
-    var graph: FlowGraph
-    graph.build(function)
-    graph.findLoops()
+    var graph = loopsOf(function)
     var result: u32
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue and graph.loops[graph.loopOf[i]].parent != NoValue
     {
@@ -146,9 +144,7 @@ private func loadsInInner(function: *IrFunction)->u32
             requireValid(ref source)
             var module   = source
             let function = ref module.functions[1]
-            var graph: FlowGraph
-            graph.build(function)
-            graph.findLoops()
+            var graph = loopsOf(function)
             var mover: LoopInvariantMover
             discard mover.run(function, [], ref graph)
             Swag.require(verifyModule(ref module).isValid(), place.toString())

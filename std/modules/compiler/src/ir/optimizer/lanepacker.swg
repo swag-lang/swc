@@ -1313,12 +1313,7 @@ private impl LanePacker
                 .writeNodes(function, position)
                 for root in results
                 {
-                    for i in .width
-                    {
-                        let vector = .nodes[root].result
-                        let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
-                        .packed.add(IrInst{op: .Packed, type: .F32, dst: .nodes[root].lanes[i], a: vector, b: vector, imm: vector, detail: detail, position: position})
-                    }
+                    .takeLanes(ref .nodes[root], position)
                 }
 
                 for i in last where .isLate[i]
@@ -2187,11 +2182,17 @@ private impl LanePacker
     {
         for ref node in .nodes where node.kind == .Work
         {
-            for i in .width
-            {
-                let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
-                .packed.add(IrInst{op: .Packed, type: .F32, dst: node.lanes[i], a: node.result, b: node.result, imm: node.result, detail: detail, position: position})
-            }
+            .takeLanes(node, position)
+        }
+    }
+
+    // Takes each lane out of the vector of a node.
+    mtd takeLanes(node: *const LaneNode, position: u32)
+    {
+        for i in .width
+        {
+            let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
+            .packed.add(IrInst{op: .Packed, type: .F32, dst: node.lanes[i], a: node.result, b: node.result, imm: node.result, detail: detail, position: position})
         }
     }
 }

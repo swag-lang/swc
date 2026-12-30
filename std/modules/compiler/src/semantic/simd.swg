@@ -739,42 +739,74 @@ private func divideByPowers(body: *Body, isQuotient: bool, shape: VectorShape, l
         return vectorAt(shape.type, first.isNegative ? code.run(.Sub, type, code.zero(), source) : code.copy(source))
     }
 
+    var op = IrVector.And
+    if isQuotient
+    {
+        op = isUniform ? .ShrU : type == .I16 ? .MulHighU : .ShiftEachU
+    }
+
     var amount: IrValue
     var signs = NoValue
+    var keep  = NoValue
     if isUniform
     {
         amount = isQuotient ? code.fill(.I64, Swag.trailingZeros(first.magnitude)) : code.fill(type, first.magnitude - 1)
     }
     else
     {
-        var amounts, directions: [16] u64
-        var hasNegative = false
+        var amounts, directions, units: [16] u64
+        var hasNegative, hasUnit:       bool
         for item, i in divisors
         {
-            let by        = body.program.wideOf(item)
-            amounts[i]    = isQuotient ? Swag.trailingZeros(by.magnitude) : by.magnitude - 1
+            let by = body.program.wideOf(item)
+            if op == .MulHighU
+            {
+                // Words have no variable shift. Keep the high half of the product with 2^16 / d.
+                // For d = 1 that factor wraps to zero, so preserve the dividend itself.
+                amounts[i] = 0x1_0000_u64 / by.magnitude
+                if by.magnitude == 1
+                {
+                    units[i] = 0xFFFF
+                    hasUnit  = true
+                }
+            }
+            else
+            {
+                amounts[i] = isQuotient ? Swag.trailingZeros(by.magnitude) : by.magnitude - 1
+            }
+
             directions[i] = type == .I64 ? (by.isNegative ? Swag.U64.Max : 0) : by.toBits()
             hasNegative   = hasNegative or by.isNegative
         }
 
         amount = code.known(sizeOf(type), amounts)
+        if hasUnit
+        {
+            keep = code.known(sizeOf(type), units)
+        }
+
         if isQuotient and hasNegative
         {
             signs = code.known(sizeOf(type), directions)
         }
     }
 
-    let op = not isQuotient ? IrVector.And : isUniform ? .ShrU : .ShiftEachU
-    if not shape.isSigned
-    {
-        return vectorAt(shape.type, code.run(op, type, source, amount))
-    }
-
     let negate = isUniform and isQuotient and first.isNegative
-    if type != .I64
+    if not shape.isSigned or type != .I64
     {
-        let size   = code.run(.Abs, type, source)
-        let result = code.run(.ApplySign, type, code.run(op, type, size, amount), source)
+        let size = shape.isSigned ? code.run(.Abs, type, source) : source
+        var part = code.run(op, type, size, amount)
+        if keep != NoValue
+        {
+            part = code.either(part, code.both(size, keep))
+        }
+
+        if not shape.isSigned
+        {
+            return vectorAt(shape.type, part)
+        }
+
+        let result = code.run(.ApplySign, type, part, source)
         if signs != NoValue
         {
             return vectorAt(shape.type, code.run(.ApplySign, type, result, signs))
@@ -855,7 +887,7 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
     let type      = shape.machine
     let isUniform = divisor != NoValue
     var factors, sizes: IrValue
-    var signs = NoValue
+    var signs     = NoValue
     if isUniform
     {
         var size = divisor
@@ -867,8 +899,8 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
         }
 
         let factor = builder.compute(.DivU, type, builder.constant(type, maskOf(type)), size)
-        factors    = splat(body, shape, Operand.value(shape.lane, factor))
-        sizes      = splat(body, shape, Operand.value(shape.lane, size))
+        factors = splat(body, shape, Operand.value(shape.lane, factor))
+        sizes   = splat(body, shape, Operand.value(shape.lane, size))
         if isQuotient and shape.isSigned
         {
             signs = splat(body, shape, Operand.value(shape.lane, divisor))
@@ -881,7 +913,7 @@ private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape,
         var hasNegative = false
         for item, i in divisors
         {
-            let by      = body.program.wideOf(item)
+            let by = body.program.wideOf(item)
             size[i]     = by.magnitude
             factor[i]   = maskOf(type) / by.magnitude
             bits[i]     = by.toBits()
@@ -959,7 +991,7 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
             return rejectOperator(body, shape.type, node)
         }
 
-        if isPower and not shape.isSmall and (isUniform or not isQuotient or shape.bits >= 32)
+        if isPower and not shape.isSmall
         {
             return divideByPowers(body, isQuotient, shape, left, divisors.toSlice(), isUniform)
         }

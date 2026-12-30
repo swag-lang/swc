@@ -323,6 +323,34 @@
     expectOutput(source, "-9223372036854775808 -2 1 -2 0 -1 0 31")
 }
 
+// A word divided by one needs its original bits, including the high bit.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s16, b: #simd [8] u16)
+            {
+            const X: #simd [8] s16 = [-1, 1, 2, -4, 8, 16, -32, -32768]
+            const Y: #simd [8] u16 = [1, 8, 32768, 2, 4, 256, 1, 16384]
+            let qa = a / X
+            let qb = b / Y
+            var bad = 0
+            for i in 8
+            {
+                let x = cast(s32, a[i]) / cast(s32, X[i])
+                if qa[i] != cast(s16, x == 32768 ? -32768 : x) or qb[i] != b[i] / Y[i] { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            check([-32768, -1, 31, -8, -15, 7, 64, -32768], [65535, 32768, 65535, 7, 5, 771, 32769, 32768])
+            }
+            """
+    expectOutput(source, "0")
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

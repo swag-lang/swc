@@ -406,3 +406,55 @@ impl CrowdWriter
     Swag.require(regions > seeds / 8 and stores > seeds / 15 and floats > 0 and exits > seeds / 30, Format.toString("% % % %", regions, stores, floats, exits).toString())
     Swag.require(skipped > seeds / 10, Format.toString("%", skipped).toString())
 }
+
+// The loop bounds start on the stack under pressure. The entry
+// condition can use the same register as the loop, even if the
+// branch skips the loop entirely.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "bounds", .I64, [.I64, .I64, .I64, .I64])
+    var limits: [24]u32
+    let mask = b.integer(.I64, 15)
+    let one  = b.integer(.I64, 1)
+    let sum  = b.value(.I64)
+    b.copy(sum, 0)
+    for i in 24_u32
+    {
+        let shifted = b.op(.ShrU, .I64, i & 3, b.integer(.I64, cast(s64, i)))
+        limits[i] = b.op(.And, .I64, shifted, mask)
+    }
+
+    for limit in limits
+    {
+        let index = b.value(.I64)
+        b.copy(index, b.op(.And, .I64, sum, mask))
+        let loop = b.addBlock()
+        let next = b.addBlock()
+        b.branch(b.op(.LtU, .I64, index, limit), loop, next)
+        b.begin(loop)
+        b.copy(sum, b.op(.Add, .I64, sum, index))
+        b.copy(index, b.op(.Add, .I64, index, one))
+        b.branch(b.op(.LtU, .I64, index, limit), loop, next)
+        b.begin(next)
+    }
+
+    b.ret(sum)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(checkModule(ref module))
+    var body:      X64.Body
+    var allocator: X64.Allocator
+    let abi = X64.abiOf(.SystemV)
+    body.build(ref module, 0)
+    allocator.run(ref module, 0, ref body, ref abi, ref abi)
+    var loaded = false
+    for transfer in allocator.transfers where transfer.isLoad
+    {
+        for limit in limits where limit == transfer.value
+        {
+            loaded = true
+        }
+    }
+
+    Swag.require(loaded)
+}

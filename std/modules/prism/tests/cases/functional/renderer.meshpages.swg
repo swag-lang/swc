@@ -1182,7 +1182,9 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     {
         for key in held.shadowKeys[index * 3]
         {
-            let level = held.pipelines[key & Renderer.DrawIndexMask].level
+            // The casters follow the draws of the camera, and keep their state apart from theirs.
+            let draw  = key & Renderer.DrawIndexMask
+            let level = draw < held.pipelines.count ? held.pipelines[draw].level : held.casterDraws[draw - held.pipelines.count].level
             if level != NoLevel and slots.tryFind(level)
             {
                 result += renderer.meshLevels[level].indexCount / 3

@@ -85,6 +85,18 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
         Swag.require(sheet.depth() == 1 and not sheet.isClosed())
     })
 
+    // The reader who goes back before the sheet does goes back once.
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
+    {
+        sheet.afterChoice = .Back
+        Swag.require(sheet.activateRow("Speed"))
+        host.finishAnimations()
+        Swag.require(sheet.activateRow("1.5x"))
+        host.keyPress(.Left)
+        host.fireTimers()
+        Swag.require(sheet.depth() == 1 and not sheet.isClosed())
+    })
+
     runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         sheet.afterChoice = .Close

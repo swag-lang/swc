@@ -182,6 +182,12 @@ enum ClassicPolicyEdit
     meshes[1].rootBytes = 1_000
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 160, 0, 1, 1) == 80)
 
+    // Small roots still leave the clusters their share: a quarter of 140 bytes keeps a level of 60
+    // out, though it would fit beside the root alone.
+    meshes[1].rootBytes = 1
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
+    Swag.require(meshes[0].target == 0 and meshes[1].target == 1)
+
     // A hierarchy out of view asks for nothing, and one that needs no finer level leaves it free.
     meshes[1].seen = false
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)

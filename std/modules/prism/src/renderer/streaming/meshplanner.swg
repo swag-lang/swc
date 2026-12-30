@@ -53,6 +53,8 @@ struct MeshPlanScratch
 
 impl MeshPlanScratch
 {
+    const ClusterShare = 4_u64     // Part of the bytes left to the clusters: one in this many.
+
     // Plans the finest level each primitive with levels keeps within `budget` bytes of GPU
     // memory (`target`). The bytes no plan takes back come first: the primitives drawn whole and
     // the coarsest level of each, down to its proxy level when the traced scene takes one. Then the finer levels of every primitive, most needed first, a
@@ -64,8 +66,10 @@ impl MeshPlanScratch
     //
     // The proxy levels the traced scene has yet to take are bounded first ([[coarsenProxies]]).
     //
-    // The roots of the visible cluster hierarchies are set aside before the finer levels, up to half
-    // of the bytes: a root replaces those levels, and until it is resident the camera asks for them.
+    // With visible cluster hierarchies, their roots, or a share of the bytes when it is more
+    // (`ClusterShare`), are set aside before the finer levels, up to half of the bytes: clusters
+    // replace those levels, and until a root is resident the camera asks for them. Room for the roots
+    // alone would leave the page pool none to spare: each mesh that arrives would evict a root.
     // Returns the bytes left to the clusters, those of the roots included.
     mtd planMeshes!{T}(meshes: [..] T, active: [..] const u32, budget, wholeBytes: u64, levelError, shadowError: f32)->u64
         where ends .keys
@@ -79,7 +83,8 @@ impl MeshPlanScratch
             roots += meshes[index].rootBytes
         }
 
-        let aside  = Math.min(roots, (budget - Math.min(budget, wholeBytes)) / 2)
+        let free   = budget - Math.min(budget, wholeBytes)
+        let aside  = roots ? Math.min(Math.max(roots, free / ClusterShare), free / 2) : 0
         let levels = budget - aside
         coarsenProxies!{T}(meshes, active, levels - Math.min(levels, wholeBytes))
         .steps.clear()

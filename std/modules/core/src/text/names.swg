@@ -34,20 +34,6 @@ public struct NameSpan
     }
 }
 
-// Compares names for a consumer-defined ordering, returning negative, zero or positive.
-public alias NameCompare = func||([..] const u8, [..] const u8)->s32
-
-// Selects the shared textual ordering for names.
-public struct NameOrderOptions
-{
-    public
-    {
-        matchCase: bool = false          // Whether letter case affects the order.
-        natural:   bool = true           // Whether ASCII digit runs compare by numeric value.
-        compare:   maybe NameCompare     // Overrides the built-in order for consumer-specific or typed text.
-    }
-}
-
 // A prepared text query that can be reused across many candidate names.
 //
 // Literal matching is a UTF-8 substring search using `comparisonType` when `matchCase` is false;
@@ -128,7 +114,7 @@ public impl NameMatcher
             return false
         }
 
-        return .nextLiteralMatch(candidate, 0).found
+        return nextLiteralNameMatch(.query.toString(), candidate, .options, 0).found
     }
 
     // Appends each non-overlapping, non-empty match as a byte range in `candidate`.
@@ -158,7 +144,7 @@ public impl NameMatcher
         var start = 0_u64
         for
         {
-            let match = .nextLiteralMatch(candidate, start)
+            let match = nextLiteralNameMatch(.query.toString(), candidate, .options, start)
             if not match.found
             {
                 return result
@@ -172,38 +158,6 @@ public impl NameMatcher
 
 private impl NameMatcher
 {
-    // Returns the first literal match at or after `start` that every option accepts.
-    mtd const nextLiteralMatch(candidate: string, start: u64)->struct { found: bool, index: u64, length: u64 }
-    {
-        let comparison = .options.matchCase ? Utf8.ComparisonType.Latin1 : .options.comparisonType
-        if .options.mode == .Exact
-        {
-            let isEqual = start == 0 and Utf8.compare(candidate, .query.toString(), comparison) == 0
-            return {isEqual, 0, candidate.count}
-        }
-
-        var from = start
-        while from < candidate.count
-        {
-            let match = Utf8.indexOfMatch(candidate, .query.toString(), from, comparison)
-            if not match.found or (.options.mode == .StartsWith and match.index)
-            {
-                break
-            }
-
-            if not .options.wholeWord or isNameWordBoundary(candidate, match.index, match.index + match.length)
-            {
-                return {true, match.index, match.length}
-            }
-
-            // The rejected match may overlap an accepted one, so only its first rune is skipped.
-            let {eat} = Utf8.decodeRune(candidate[match.index to])
-            from = match.index + eat
-        }
-
-        return {false, 0, 0}
-    }
-
     mtd const acceptsRegexSpan(candidate: string, start, end: u64)->bool
     {
         if end <= start or (.options.mode == .StartsWith and start != 0)
@@ -228,57 +182,4 @@ private impl NameMatcher
 
         return ref .expression
     }
-}
-
-// Orders names ordinally or naturally, with case-insensitive natural ordering by default.
-//
-// For a domain-specific order, compare the consumer's typed keys first and use this operation as
-// a textual tie-breaker. This keeps dates, sizes and other typed values out of name heuristics.
-func compareNames(left, right: [..] const u8, options: NameOrderOptions = {})->s32
-{
-    if options.compare
-    {
-        return options.compare(left, right)
-    }
-
-    if options.natural
-    {
-        return Latin1.compareNatural(left, right, ignoreCase: not options.matchCase)
-    }
-
-    return Utf8.compare(left, right, options.matchCase ? .Latin1 : .Latin1NoCase)
-}
-
-// Returns whether a byte range in `text` is separated from word characters on both sides.
-func isWholeWordMatch(text: string, start, length: u64)->bool
-{
-    if start > text.count or length > text.count - start
-    {
-        return false
-    }
-
-    return isNameWordBoundary(text, start, start + length)
-}
-
-private func isNameWordBoundary(text: string, start, end: u64)->bool
-{
-    if start
-    {
-        let {c, eat: _} = Utf8.decodeLastRune(text[until start])
-        if Unicode.isWord(c)
-        {
-            return false
-        }
-    }
-
-    if end < text.count
-    {
-        let {c, eat: _} = Utf8.decodeRune(text[end to])
-        if Unicode.isWord(c)
-        {
-            return false
-        }
-    }
-
-    return true
 }

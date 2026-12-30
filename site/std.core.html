@@ -21529,7 +21529,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Text_NameCompare" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Text.NameCompare</span> <a class="api-item-permalink" href="#Core_Text_NameCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L38">src</a></div>
+<div class="api-item api-item-alias"><span id="Core_Text_NameCompare" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Text.NameCompare</span> <a class="api-item-permalink" href="#Core_Text_NameCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L8">src</a></div>
 <p>Compares names for a consumer-defined ordering, returning negative, zero or positive.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">NameCompare</span> = <span class="SKwd">func</span>||([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
@@ -21580,7 +21580,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Text_NameMatcher" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameMatcher</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L69">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Text_NameMatcher" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameMatcher</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L55">src</a></div>
 <p>A prepared text query that can be reused across many candidate names.</p>
 <p>Literal matching is a UTF-8 substring search using <span class="code-inline">comparisonType</span> when <span class="code-inline">matchCase</span> is false; setting <span class="code-inline">matchCase</span> selects exact case. Regular expressions use <a href="#Core_Parser_RegExp">Core.Parser.RegExp</a> and report malformed patterns from <a href="#Core_Text_NameMatcher_create">Core.Text.NameMatcher.create</a>. Whole-word boundaries use Unicode word-character rules. Results are byte ranges in the original candidate; empty regular-expression matches are skipped.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">using</span> <span class="SCst"><a href="#namespace_Core">Core</a></span>
@@ -21627,7 +21627,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Text_NameOrderOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameOrderOptions</span> <a class="api-item-permalink" href="#Core_Text_NameOrderOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L41">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Text_NameOrderOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Text.NameOrderOptions</span> <a class="api-item-permalink" href="#Core_Text_NameOrderOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L11">src</a></div>
 <p>Selects the shared textual ordering for names.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">NameOrderOptions</span></span></div>
 </section>
@@ -34052,14 +34052,14 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.create</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.create</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L73">src</a></div>
 <p>Prepares a query for repeated matching; fails when a regular expression is invalid.</p>
 <p><span class="code-inline">expression</span> can reuse a compiled regular expression owned by the caller. The caller keeps it alive and unchanged until the matcher is no longer used, and compiles it with the same case behavior selected by <span class="code-inline">options</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(query: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Core_Text_NameMatchOptions">NameMatchOptions</a></span> = {}, expression: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Text_NameMatcher">NameMatcher</a></span> <span class="SKwd">fail</span>
     <span class="SLgc">where</span> result from expression</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L135">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L121">src</a></div>
 <p>Appends each non-overlapping, non-empty match as a byte range in <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">findAll</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>}
     <span class="SLgc">where</span> .borrowedExpression keeps candidate
@@ -34068,7 +34068,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .borrowedExpression</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L95">src</a></div>
 <p>Returns whether the query has at least one non-empty match in <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isMatch</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> .borrowedExpression keeps candidate
@@ -39190,7 +39190,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bomLength</span>(encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L237">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.order.swg#L25">src</a></div>
 <p>Orders names ordinally or naturally, with case-insensitive natural ordering by default.</p>
 <p>For a domain-specific order, compare the consumer's typed keys first and use this operation as a textual tie-breaker. This keeps dates, sizes and other typed values out of name heuristics.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compareNames</span>(left, right: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Core_Text_NameOrderOptions">NameOrderOptions</a></span> = {})-&gt;<span class="STpe">s32</span></span></div>
@@ -39220,7 +39220,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasBom</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.swg#L253">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/names.literal.swg#L40">src</a></div>
 <p>Returns whether a byte range in <span class="code-inline">text</span> is separated from word characters on both sides.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isWholeWordMatch</span>(text: <span class="STpe">string</span>, start, length: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>

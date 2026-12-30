@@ -903,7 +903,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 166 | 28 of 170 |
   | `video` | 101 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 516 of 559 | 356 of 402 |
+  | `compiler` | 515 of 559 | 356 of 402 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -922,9 +922,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
   the previous output intact until the final render. The reuse fixture borrows the
   format markers from that output and verifies they still freeze the rewritten source.
-- Waiting in the compiler formatter: the option fields read and written by address
-  still need typed reflection. The public entry needs a checked output borrow
-  contract that permits reading markers from the previous output before replacing it.
+- Evidence: the formatter reads and writes its configuration through typed field references.
+  The field order is checked against the declared options at compile time. Enum cases are
+  copied from compiler metadata at compile time, and `Options.load` states that it borrows
+  the option text. The complete styles round-trip, and the dumped configuration and formatted
+  corpus keep the same bytes.
+- Waiting in the compiler formatter: the public entry needs a checked output borrow contract
+  that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism

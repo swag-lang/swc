@@ -885,6 +885,10 @@ A function that is dangerous to call for a reason that no clause says has `#[Swa
 trusted code. A constant, a default value and the first value of a field or of a variable of the program cannot name it, since no code is around
 them. An operator cannot have the mark, and a method of an implementation has it only with the one of the interface.
 
+A `Swag.Trusted` function declared in a strict source also needs trust at its call or address when its
+signature takes a block pointer. The caller establishes the length the function assumes. The counted
+memory operations keep their direct-call checks for a length the compiler can prove.
+
 - The copies of the values of a slice are safe code: `Slice.copy`, `copyOverlapping`, `fill` and `clear` compare the counts, and take only values
   that hold numbers, with no address and no owner.
 - A slice of several values made from a `*T` is refused in this block too (`strict_err_one_value`): the callers only know that it shows one value, so

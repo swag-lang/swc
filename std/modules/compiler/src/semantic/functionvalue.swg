@@ -144,13 +144,18 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
             return body.reject(.StrictErrUntrustedOperation, node, {"sym", name}, {"reason", danger})
         }
 
+        if needsBlockTrust(program, program.function(found))
+        {
+            return body.reject(.StrictErrUntrustedOperation, node, {"what", TrustedBlockExtent})
+        }
+
         if isForeignCode(program, program.function(found))
         {
             return body.reject(.StrictErrUntrustedOperation, node, {"what", "what a foreign function does"})
         }
     }
 
-    markDanger(body, found, node)
+    markDanger(body, found, node, takesAddress: true)
     if isForeignCode(program, program.function(found))
     {
         markRaw(body, .Foreign, node)

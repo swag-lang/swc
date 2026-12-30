@@ -75,15 +75,16 @@ internal impl ScanScratch
         where ends .coverage
     {
         .coverage.growResize(cast(u64, width))
-        var coverage: [*] f32
-        #[Swag.Trusted("'growResize' just gave 'coverage' at least the 'width' values that this address is used for")]
+        let coverage = .coverage.toSlice()[until cast(u64, width)]
+        var data: [*] f32
+        #[Swag.Trusted("The returned address shows the coverage slice that belongs to this scratch")]
         {
-            coverage = .coverage.storage()
+            data = coverage.buffer
         }
 
-        let start    = cast(u64, row) * VerticalSamples
-        let samples  = rows[start until start + VerticalSamples]
-        var low      = cast(f32, width)
+        let start   = cast(u64, row) * VerticalSamples
+        let samples = rows[start until start + VerticalSamples]
+        var low     = cast(f32, width)
         var high: f32
         #[Swag.Trusted("'storage' gives the 'count' intervals of the row, and each index and slice here stays below this count")]
         {
@@ -135,23 +136,23 @@ internal impl ScanScratch
         let end   = cast(u64, Math.ceil(high))
         if first >= end
         {
-            return {coverage, 0, 0}
+            return {data, 0, 0}
         }
 
-        #[Swag.Trusted("'coverage' has 'width' values, and 'addStrokeIntervals' clamps each interval between bounds that its caller keeps there")]
+        Slice.clear(coverage[first until end])
+        #[Swag.Trusted("'storage' gives the 'count' intervals of each row")]
         {
-            Memory.clear(coverage + first, (end - first) * #sizeof(f32))
             for ref sample in samples where sample.count
             {
                 paintIntervals(coverage, Swag.makeSlice(sample.storage(), sample.count))
             }
         }
 
-        return {coverage, first, end}
+        return {data, first, end}
     }
 
     #[Swag.Inline]
-    func paintIntervals(coverage: [*] f32, intervals: [..] const ScanInterval)
+    func paintIntervals(coverage: [..] f32, intervals: [..] const ScanInterval)
     {
         var covered = intervals[0]
         for interval in intervals[1 until intervals.count]
@@ -179,20 +180,19 @@ private struct IntervalEdge
 }
 
 // Projects a quad's four vertices onto the same sample grid as the scalar collector.
-#[Swag.Inline, Swag.Trusted("The only caller passes a source of four points, and 'points' and 'samples' of at least four elements")]
-private func projectStrokeQuad(source: [*] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->struct {valid: bool, low, high: s32, top, bottom: u64}
+#[Swag.Inline]
+private func projectStrokeQuad(source: [..] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [..] Vector2, samples: [..] s32)->struct {valid: bool, low, high: s32, top, bottom: u64}
 {
     using Math.Simd
     #assert(#sizeof(Vector2) == 2 * #sizeof(f32))
-    let input = cast([*] const u32, source)
-    let p01   = load(input)
-    let p23   = load(input + 4)
-    let lo    = Swag.vecInterleaveLo(p01, p23)
-    let hi    = Swag.vecInterleaveHi(p01, p23)
-    let x     = cast #bit(F32x4, Swag.vecInterleaveLo(lo, hi))
-    let y     = cast #bit(F32x4, Swag.vecInterleaveHi(lo, hi))
-    let px    = x * transform.m11 + y * transform.m21 + transform.tx - origin.x
-    let py    = x * transform.m12 + y * transform.m22 + transform.ty - origin.y
+    let p01 = Slice.loadAt!{U32x4}(source, 0)
+    let p23 = Slice.loadAt!{U32x4}(source, 2)
+    let lo  = Swag.vecInterleaveLo(p01, p23)
+    let hi  = Swag.vecInterleaveHi(p01, p23)
+    let x   = cast #bit(F32x4, Swag.vecInterleaveLo(lo, hi))
+    let y   = cast #bit(F32x4, Swag.vecInterleaveHi(lo, hi))
+    let px  = x * transform.m11 + y * transform.m21 + transform.tx - origin.x
+    let py  = x * transform.m12 + y * transform.m22 + transform.ty - origin.y
     if not allTrue((Math.abs(px) <= splat(Swag.F32.Max)) & (Math.abs(py) <= splat(Swag.F32.Max)))
     {
         return {false, 0, 0, 0, 0}
@@ -200,13 +200,12 @@ private func projectStrokeQuad(source: [*] const Vector2, transform: *const Tran
 
     let abscissae = cast #bit(U32x4, px)
     let ordinates = cast #bit(U32x4, py)
-    let output    = cast([*] u32, points)
-    store(output, Swag.vecInterleaveLo(abscissae, ordinates))
-    store(output + 4, Swag.vecInterleaveHi(abscissae, ordinates))
+    Slice.storeAt(points, 0, Swag.vecInterleaveLo(abscissae, ordinates))
+    Slice.storeAt(points, 2, Swag.vecInterleaveHi(abscissae, ordinates))
 
     let grid = Math.ceil(py * cast(f32, VerticalSamples) - 0.5)
     let rows = truncateToS32(Math.clamp(grid, splat(cast(f32, start)), splat(cast(f32, end))))
-    store(samples, rows)
+    Slice.storeAt(samples, 0, rows)
     let low    = minimum(rows)
     let high   = maximum(rows)
     let top    = cast(u64, Math.trailingZeros(bitmask(rows == splat(low))))
@@ -234,7 +233,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] cons
     var top, bottom: u64
     if source.count == 4
     {
-        let quad = projectStrokeQuad(source.buffer, transform, origin, start, end, ref points[0], ref samples[0])
+        let quad = projectStrokeQuad(source, transform, origin, start, end, points[until 4], samples[until 4])
         if not quad.valid
         {
             return false

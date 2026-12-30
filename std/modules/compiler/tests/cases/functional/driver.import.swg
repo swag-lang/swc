@@ -2,7 +2,6 @@
 
 using Core
 
-private const Library = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
 private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n#import(\"beta\")\n"
 
 // The module `alpha` needs `beta`, which needs `delta`.
@@ -35,9 +34,9 @@ private func prepare(work: *DriverWorkspace, alpha: string)
 {
     work.add("w/modules/alpha/module.swg", Program)
     work.add("w/modules/alpha/src/a.swg", alpha)
-    work.add("w/modules/beta/module.swg", String.join(Library, "#import(\"delta\")\n"))
+    work.add("w/modules/beta/module.swg", String.join(LibrarySetup, "#import(\"delta\")\n"))
     work.add("w/modules/beta/src/b.swg", Beta)
-    work.add("w/modules/delta/module.swg", Library)
+    work.add("w/modules/delta/module.swg", LibrarySetup)
     work.add("w/modules/delta/src/d.swg", "#global public\nfunc three()->s32 => 3\ninternal func inner()->s32 => 1\n")
 }
 

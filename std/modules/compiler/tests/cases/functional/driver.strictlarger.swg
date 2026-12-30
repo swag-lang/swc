@@ -5,9 +5,6 @@ using Core
 // A module cannot know the structs of those that import it. When such a struct has a part that a function of the module takes, and an object of it
 // can end in this function, the call says so: only the source of the call knows the struct.
 
-private const Library = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Shelves =
     """
       #global #[Swag.StrictSafety]
@@ -88,10 +85,7 @@ private const Main =
 private func check(first, second, third: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/mm/module.swg", Library)
-    work.add("w/modules/mm/src/m.swg", Shelves)
-    work.add("w/modules/use/module.swg", Program)
-    work.add("w/modules/use/src/u.swg", Format.toString(Main, first, second, third))
+    work.addPair(Shelves, Format.toString(Main, first, second, third))
     return work.run("sema -w w -m use")
 }
 
@@ -99,7 +93,7 @@ private func check(first, second, third: string)->String
 {
     // The module alone has no error: it has no larger object.
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/mm/module.swg", Library)
+    work.add("w/modules/mm/module.swg", CoreLibrarySetup)
     work.add("w/modules/mm/src/m.swg", Shelves)
     let alone = work.run("sema -w w -m mm")
     Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())

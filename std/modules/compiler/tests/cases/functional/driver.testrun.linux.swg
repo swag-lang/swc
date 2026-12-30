@@ -2,8 +2,6 @@
 
 using Core
 
-private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 // The host decides the suffix of the files that a build writes.
 private const ProgramSuffix = #os == .Windows ? ".exe" : ""
 private const LibrarySuffix = #os == .Windows ? ".dll" : ".so"
@@ -40,7 +38,7 @@ private func requirePart(work: *DriverWorkspace, command, part: string, isThere 
 #test
 {
     var work: DriverWorkspace
-    work.add("w/modules/a/module.swg", Setup)
+    work.add("w/modules/a/module.swg", ProgramSetup)
     work.add("w/modules/a/src/a.swg", "#main {}\n#test {}\n")
     requirePart(ref work, "test -w w -bc release", "workspace ok")
     Swag.require(work.has(Format.toString("w/.output/a/test/release/x86_64/a.test%", ProgramSuffix)))

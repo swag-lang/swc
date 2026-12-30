@@ -152,9 +152,8 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 // A source can hold an `impl` that uses the private methods of the type. The rest of the module cannot.
 #test
 {
-    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
     var work: DriverWorkspace
-    work.add("w/modules/one/module.swg", Project)
+    work.add("w/modules/one/module.swg", ProgramSetup)
     work.add("w/modules/one/src/a.swg", "using Lib\nstruct S { n: s32 }\nprivate impl S { mtd one()->s32 => .n + value() }\n")
     work.add("w/modules/one/src/b.swg", "using Lib\nimpl S { mtd all()->s32 => .one() * 10 + value() }\nnamespace Lib { func value()->s32 => 4 }\n")
     work.add("w/modules/one/src/c.txt", "abc")
@@ -170,9 +169,8 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 // A source whose `#global if` is false lends nothing, whatever its `using` names.
 #test
 {
-    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
     var work: DriverWorkspace
-    work.add("w/modules/one/module.swg", Project)
+    work.add("w/modules/one/module.swg", ProgramSetup)
     work.add("w/modules/one/src/a.swg", "#global if false\nusing Missing\nfunc a() { nothing() }\n")
     work.add("w/modules/one/src/b.swg", "#main { Swag.print(\"right\\n\") }\n")
     let actual = work.run("run -w w -m one")
@@ -184,9 +182,8 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 // What a source lends to itself comes before what the others lend to it.
 #test
 {
-    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
     var work: DriverWorkspace
-    work.add("m/module.swg", Project)
+    work.add("m/module.swg", ProgramSetup)
     work.add("m/src/shape.swg", "#global namespace Shapes\nfunc size()->s32 => 1\nstruct Shape { n: s32 }\n")
     work.add("m/src/paint.swg", "#global namespace Paint\nusing Shapes\nfunc tint()->s32 => 2\nimpl Shapes.Shape { mtd paint()->s32 => .n + tint() }\n")
     work.add("m/src/other.swg", "#global namespace Other\nusing Paint\nfunc size()->s32 => 5\n")

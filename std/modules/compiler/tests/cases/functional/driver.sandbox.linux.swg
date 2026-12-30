@@ -3,13 +3,11 @@
 
 using Core
 
-private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 // The tests of a module cannot reach the machine, whatever runs them, and its `#main` is as it is outside.
 #test
 {
     var work: DriverWorkspace
-    work.add("w/modules/m/module.swg", Setup)
+    work.add("w/modules/m/module.swg", CoreProgramSetup)
     work.add("w/modules/m/src/a.swg", "using Core\n#main { Swag.print(\"main \", Env.isSandboxed(), \" \", Swag.args().count, \"\\n\") }\n")
     let outside = Path.combine(work.directory, "escaped")
     let test    = Format.toString("using Core\nconst Outside = \"%\"\n", outside)
@@ -61,9 +59,9 @@ private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    l
 {
     var work: DriverWorkspace
     work.root = "tree"
-    work.add("tree/std/modules/core/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n")
+    work.add("tree/std/modules/core/module.swg", LibrarySetup)
     work.add("tree/std/modules/core/src/a.swg", "#global public\nfunc three()->s32 => 3\n")
-    work.add("w/modules/m/module.swg", Setup)
+    work.add("w/modules/m/module.swg", CoreProgramSetup)
     work.add("w/modules/m/tests/t.swg", "#test { Swag.print(\"ran \", Core.three(), \"\\n\") }\n")
     for engine in ["interpreter", "jit"]
     {

@@ -14,9 +14,6 @@ private enum Judge
     Start     // The same, and it runs with no other
 }
 
-private const Library = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Head =
     """
       #global #[Swag.StrictSafety]
@@ -53,10 +50,7 @@ private const Main =
 private func check(code, call, module: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/mm/module.swg", Library)
-    work.add("w/modules/mm/src/m.swg", Format.toString("%\n%\n", Head, code))
-    work.add("w/modules/use/module.swg", Program)
-    work.add("w/modules/use/src/u.swg", Format.toString(Main, call))
+    work.addPair(Format.toString("%\n%\n", Head, code), Format.toString(Main, call))
     return work.run(Format.toString("sema -w w -m %", module).toString())
 }
 

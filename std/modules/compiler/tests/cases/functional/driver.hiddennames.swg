@@ -2,9 +2,6 @@
 
 using Core
 
-private const Library = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Generics =
     """
       #global #[Swag.StrictSafety]
@@ -68,11 +65,11 @@ private func check(called, method, module: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
     let core = "#import(\"core\", location: \"swag@std\")\n"
-    work.add("w/modules/lib/module.swg", Library)
+    work.add("w/modules/lib/module.swg", LibrarySetup)
     work.add("w/modules/lib/src/l.swg", Generics)
-    work.add("w/modules/mm/module.swg", Format.toString("%\n%#import(\"lib\")\n", Library, core))
+    work.add("w/modules/mm/module.swg", Format.toString("%\n%#import(\"lib\")\n", LibrarySetup, core))
     work.add("w/modules/mm/src/m.swg", Format.toString(Owner, called))
-    work.add("w/modules/use/module.swg", Format.toString("%\n%#import(\"lib\")\n#import(\"mm\")\n", Program, core))
+    work.add("w/modules/use/module.swg", Format.toString("%\n%#import(\"lib\")\n#import(\"mm\")\n", ProgramSetup, core))
     work.add("w/modules/use/src/u.swg", Format.toString(Generic, method))
     return work.run(Format.toString("sema -w w -m %", module).toString())
 }
@@ -164,11 +161,11 @@ private func give(clause: string, isAlone: bool)->String
     let core  = "#import(\"core\", location: \"swag@std\")\n"
     let owner = isAlone ? "" : "Mm."
     work.add(isAlone ? "w/modules/use/src/m.swg" : "w/modules/mm/src/m.swg", Format.toString(Giver, clause))
-    work.add("w/modules/use/module.swg", Format.toString("%\n% %", Program, core, isAlone ? "" : "#import(\"mm\")\n"))
+    work.add("w/modules/use/module.swg", Format.toString("%\n% %", ProgramSetup, core, isAlone ? "" : "#import(\"mm\")\n"))
     work.add("w/modules/use/src/u.swg", Format.toString(Taker, owner, owner, owner))
     if not isAlone
     {
-        work.add("w/modules/mm/module.swg", Format.toString("%\n%", Library, core))
+        work.add("w/modules/mm/module.swg", Format.toString("%\n%", LibrarySetup, core))
     }
 
     return work.run("sema -w w -m use")

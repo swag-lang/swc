@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -122,14 +123,14 @@ func pngAnimationPath()->String => makeTempImagePath(".apng", prefix: "png-anima
         defer discard catch File.delete(path)
 
         var first   = Image.create(Width, Height, .RGBA16)
-        let samples = cast([*] u16, first.pixels.storage())
+        let samples = pixelValues!{u16}(first.pixels.toSlice())
         for index in first.pixels.count / 2
         {
             samples[index] = cast(u16, ((index * 541 + 0xAA31) & 0xFFFF))
         }
 
         var second  = first
-        let changed = cast([*] u16, second.pixels.storage())
+        let changed = pixelValues!{u16}(second.pixels.toSlice())
         changed[((Height - 1 - 4) * Width + 8) * 4 + 3] ^= 0x5001
         changed[((Height - 1 - 8) * Width + 20) * 4]    ^= 0x00E3
         let third = first.convertedTo(.RGB16)
@@ -156,8 +157,8 @@ func pngAnimationPath()->String => makeTempImagePath(".apng", prefix: "png-anima
         let pixels = expect reader.read(1)
         Swag.require(Slice.equals(pixels.pixels.toSlice(), second.pixels.toSlice()))
         let opaque = expect reader.read(2)
-        let rgb    = cast([*] const u16, third.pixels.storage())
-        let rgba   = cast([*] const u16, opaque.pixels.storage())
+        let rgb    = pixelValues!{u16}(third.pixels.toSlice())
+        let rgba   = pixelValues!{u16}(opaque.pixels.toSlice())
         for index in Width * Height
         {
             for channel in 3

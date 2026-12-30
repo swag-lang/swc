@@ -77,6 +77,7 @@ public impl AnimationWriter
     // 2 GiB minus one byte. The selected pixel format must be RGBA8 or RGBA16.
     // File failures are reported through `fail`.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
+        where result from nothing
     {
         if width <= 0 or height <= 0
         {

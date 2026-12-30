@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -66,7 +67,7 @@ using Swag, Core, Core.Errors
     let sensor = expect Raw.decodeSonySensor(fixture.toSlice(), {})
     Swag.require(sensor.width == 4 and sensor.height == 4 and sensor.bits == 14 and sensor.orientation == 6)
     Swag.require(sensor.samples.count == 16)
-    Swag.require(Memory.compare(sensor.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(sensor.samples.toSlice()), Slice.asBytes(Samples)))
 
     let name = makeTempImagePath(".ARW", prefix: "swag-sony-lossless-")
     defer discard catch File.delete(name)
@@ -76,7 +77,7 @@ using Swag, Core, Core.Errors
     Swag.require(full.encodedBytes == Tile.count and full.format == .Developed)
     let small = expect Raw.loadPreview(name, {maxDecodedBytes: 32}, rasterSide: 1)
     Swag.require(small.image.width == 1 and small.image.height == 1 and small.orientation == 6)
-    Swag.require(Memory.compare(small.image.pixels.storage(), full.image.pixels.storage() + 3, 3) == 0)
+    Swag.require(Slice.equals(small.image.pixels.toSlice()[0 until 3], full.image.pixels.toSlice()[3 until 3 + 3]))
 
     requireError(try Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1), UnsupportedFormatError)
     requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}), UnsupportedFormatError)

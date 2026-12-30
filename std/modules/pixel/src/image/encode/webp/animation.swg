@@ -76,6 +76,7 @@ public impl AnimationWriter
     // 1 and 16383 for lossy VP8. Lossy quality ranges from 0 to 100. Invalid settings
     // fail before the file is opened.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
+        where result from nothing
     {
         if width <= 0 or height <= 0
         {

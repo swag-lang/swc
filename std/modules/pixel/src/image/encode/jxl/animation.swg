@@ -63,6 +63,7 @@ public impl AnimationWriter
     //
     // Dimensions must be positive. File failures are reported through `fail`.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
+        where result from nothing
     {
         if width <= 0 or height <= 0
         {

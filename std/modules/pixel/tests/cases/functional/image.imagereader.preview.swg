@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 // JPEG previews expose quarter/eighth reduced decoding directly and through ImageReader.
@@ -108,7 +109,7 @@ using Swag, Core, Core.Errors
     {
         for x in source.width
         {
-            let pixel = source.pixels.storage() + cast(u64, y * source.rowStride + x * 4)
+            let pixel = source.pixels.toSlice()[cast(u64, y * source.rowStride + x * 4) until source.pixels.count]
             pixel[0] = cast(u8, (x * 3 + y * 7) & 255)
             pixel[1] = cast(u8, (x * 11 + y * 5) & 255)
             pixel[2] = cast(u8, (x * 13 + y * 17) & 255)

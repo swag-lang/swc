@@ -40,6 +40,7 @@ public impl PageWriter
 {
     // Creates or replaces `fileName`. `options` is the default compression of its pages.
     func create(fileName: string, options: EncodeOptions = {})->PageWriter fail
+        where result from nothing
     {
         const FirstLink = 4_u64
         var result: #returntype

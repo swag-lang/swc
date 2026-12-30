@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -73,7 +74,7 @@ func srwFixture(large, medium: [..] const u8, invalidPreview = false)->Array!{u8
     let reference = expect Image.decode("reference.jpg", medium.toSlice())
     Swag.require(preview.image.width == reference.width and preview.image.height == reference.height)
     Swag.require(preview.orientation == 8 and preview.encodedBytes == medium.count)
-    Swag.require(Memory.compare(preview.image.pixels.storage(), reference.pixels.storage(), reference.pixels.count) == 0)
+    Swag.require(Slice.equals(preview.image.pixels.toSlice(), reference.pixels.toSlice()))
 
     let malformed = srwFixture(large.toSlice(), medium.toSlice(), invalidPreview: true)
     expect File.writeAllBytes(name, malformed.toSlice())

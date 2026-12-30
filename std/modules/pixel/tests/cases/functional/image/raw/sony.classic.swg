@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -40,7 +41,7 @@ using Swag, Core, Core.Errors
     let sensor = expect Raw.decodeSonySensor(fixture.toSlice(), {})
     Swag.require(sensor.width == 2 and sensor.height == 10 and sensor.bits == 12 and sensor.orientation == 6)
     Swag.require(sensor.samples.count == 20)
-    Swag.require(Memory.compare(sensor.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(sensor.samples.toSlice()), Slice.asBytes(Samples)))
 
     requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 39}), UnsupportedFormatError)
     requireError(try Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}), InvalidFormatError)

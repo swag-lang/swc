@@ -745,6 +745,7 @@ public impl ImageReader
     // decoder value, and active animation buffers. Decoder-private indexes and scratch storage
     // are not included.
     func decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {})->ImageReader fail
+        where result from nothing
     {
         try checkEncodedInput(bytes.count, options)
 
@@ -868,6 +869,7 @@ public impl ImageReader
     // Loads a file into owned storage and indexes its images using content and the filename hint.
     #[Swag.Propagate]
     func load(fileName: string, options: DecodeOptions = {})->ImageReader fail
+        where result from nothing
     {
         var file = File.MappedFile.open(fileName)
         if options.maxInputBytes and file.size() > options.maxInputBytes
@@ -889,6 +891,7 @@ public impl ImageReader
     // while a snapshot is taken. The mapped content selects the decoder, with the extension as a
     // tie-breaker and fallback. Use [[Pixel.ImageReader.load]] to own a heap copy.
     func map(fileName: string, options: DecodeOptions = {})->ImageReader fail
+        where result from nothing
     {
         var file = try File.MappedFile.open(fileName, share: .Read | .Delete)
         let size = try file.size()

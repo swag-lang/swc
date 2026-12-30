@@ -900,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 161 | 28 of 169 |
   | `video` | 109 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 514 of 546 | 371 of 395 |
+  | `compiler` | 515 of 547 | 350 of 396 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1375,6 +1375,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.
+- Waiting: the Pixel examples need the renderer and render target ownership of `pixelcommon`,
+  and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
+  In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
+  needs to be tied to the view before the callbacks can be checked in strict code.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.
@@ -1397,9 +1401,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.039 — Verify public safety clauses across the dependency graph
 
 - Tags: #test #safety #compiler #tooling
-- Evidence: the default [clause check](../tools/repo/clauses.py) covers seven of 13 standard modules.
-  `linux`, `win32`, `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime
-  and applications. A strict caller relies on the signature even when its callee is in a non-strict file.
+- Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
+  `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
+  The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
+- Waiting in Core: start, wait, waitFor, join, run and reset of `TaskGraph` report 17 missing
+  end effects. Trace the effects of stored jobs that can run during these calls and distinguish
+  them from reset, which expires the graph's node handles.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

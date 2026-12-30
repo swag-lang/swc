@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Allman moves brace to own line.
 #test
 {

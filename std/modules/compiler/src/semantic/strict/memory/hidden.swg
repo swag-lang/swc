@@ -653,11 +653,9 @@ impl MemoryChecker
         }
 
         .addEnded(type, place.first, place.size, hiders)
-        var at = event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue
-        while at != NoValue
+        for at in .graph.linksFrom(event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue)
         {
             let link = .graph.links[at]
-            at = link.next
             if link.kind == .Inside
             {
                 .addEnded(.graph.regions[.graph.find(link.region)].type, link.first, link.size, hiders)
@@ -749,12 +747,10 @@ impl MemoryChecker
             return true
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             .addPart(known.type, offset, size)
-            at = known.next
         }
 
         return item.firstType != NoValue
@@ -1376,12 +1372,10 @@ impl MemoryChecker
 
             // Nobody else has seen yet what a variable has, nor what is in new storage.
             let isOwn = item.flags == .Local or item.flags == .Zero and not .graph.hasPlace(region)
-            var at    = isOwn or owner != NoValue ? item.firstWord : NoValue
-            while at != NoValue
+            for at in .graph.wordsFrom(isOwn or owner != NoValue ? item.firstWord : NoValue)
             {
                 let word = .graph.words[at]
                 let next = .graph.find(word.target)
-                at = word.next
                 let from = word.use == .Owned ? region : NoValue
                 if word.use != .None and .shownFrom.add(.shownKeyOf(shownKey(next, from)), 1)
                 {

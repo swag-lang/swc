@@ -473,11 +473,9 @@ impl MemoryChecker
         }
 
         var isKnown = item.firstType != NoValue
-        var at      = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
-            at = known.next
             if known.type == Native.Invalid
             {
                 isKnown = false
@@ -531,12 +529,11 @@ impl MemoryChecker
                 }
             }
 
-            var word    = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
+            let first   = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
             let isKnown = .listTypes(holder)
-            while word != NoValue
+            for word in .graph.wordsFrom(first)
             {
                 let item = .graph.words[word]
-                word         = item.next
                 .graph.steps += 1
                 let shown = .graph.regions[.graph.find(item.target)].type
                 var isOwn = not isKnown

@@ -178,3 +178,39 @@ using Swag, Core
     requireError(try appendSimpleGlyph(ref face, glyph.toSlice(), 16, 16))
     Swag.require(face.work.points.count == Points)
 }
+
+// The left side bearing of `hmtx` says where a glyph starts, even when its coordinates start elsewhere.
+#test
+{
+    var bytes = loadFontBytes("arial-regular.ttf")
+    let hmtx  = cast(u64, readBigU32(ref bytes, parseTestTableRecord(ref bytes, TAG_HMTX) + 8))
+    let face  = expect Face.load(bytes.toSlice())
+    defer face.destroy()
+
+    // An accented letter is a composite, whose components keep their own places.
+    for character in ['H', 'é']
+    {
+        let glyph   = face.glyphIndex(character)
+        let bearing = hmtx + cast(u64, glyph) * 4 + 2
+        let stated  = cast #bit(s16, readBigU16(ref bytes, bearing))
+        writeBigU16(ref bytes, bearing, cast #bit(u16, cast(s16, stated + 200)))
+        let moved = expect Face.load(bytes.toSlice())
+        defer moved.destroy()
+
+        for loaded in [face, moved]
+        {
+            expect loaded.setPixelSize(loaded.unitsPerEm, loaded.unitsPerEm)
+            expect loaded.loadGlyph(glyph)
+        }
+
+        let before = face.glyph.outline.points.toSlice()
+        let after  = moved.glyph.outline.points.toSlice()
+        Swag.require(before.count and before.count == after.count)
+        for index in before.count
+        {
+            Swag.require(after[index].x == before[index].x + 200 * 64 and after[index].y == before[index].y)
+        }
+
+        Swag.require(moved.glyph.advance.x == face.glyph.advance.x)
+    }
+}

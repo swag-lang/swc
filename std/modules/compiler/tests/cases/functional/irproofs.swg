@@ -1123,48 +1123,65 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
 {
     for width in [0_s64, 60, 0x7FFF_FFFC, 0x7FFF_FFFD, -2]
     {
-        var source: IrModule
-        var b      = IrWriter.start(ref source, "difference", .I64, [.I64, .I64, .I64, .I64])
-        let first  = b.addBlock()
-        let next   = b.addBlock()
-        let second = b.addBlock()
-        let done   = b.addBlock()
-        let limit  = b.integer(.I32, width)
-        let zero   = b.integer(.I32, 0)
-        let input  = b.op(.Truncate, .I32, 0)
-        let offset = b.op(.Add, .I32, input, b.integer(.I32, -3))
-        b.branch(b.op(.LtS, .I32, input, offset), first, next)
-        b.begin(first)
-        b.trap(.Overflow)
-        b.begin(next)
-        let gap   = b.op(.Sub, .I32, limit, offset)
-        let left  = b.op(.Xor, .I32, limit, offset)
-        let right = b.op(.Xor, .I32, limit, gap)
-        let both  = b.op(.And, .I32, left, right)
-        b.branch(b.op(.LtS, .I32, both, zero), second, done)
-        b.begin(second)
-        b.trap(.Bounds)
-        b.begin(done)
-        b.ret(b.op(.ExtendS, .I64, gap))
-        Swag.require(verifyModule(ref source).isValid())
-        var module   = source
-        let function = ref module.functions[0]
-        var optimizer: Optimizer
-        optimizer.graph.build(function)
-        discard optimizer.guards.run(function, ref optimizer.graph)
-        Swag.require(verifyModule(ref module).isValid())
-        Swag.require(function.blocks.count == (width >= 0 and width <= 0x7FFF_FFFC ? 6 : 5))
-        for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0]
-        {
-            let args: [4] u64 = [x, 0, 0, 0]
-            var before = IrInterpreter{module: ref source, steps: 100}
-            var after  = IrInterpreter{module: ref module, steps: 100}
-            Swag.require(before.run(0, args) == after.run(0, args))
-            Swag.require(before.trap == after.trap)
-        }
-
-        requireSame(241, ref source, ref module)
+        checkGap(width, false)
+        checkGap(width, true)
     }
+}
+
+private func checkGap(width: s64, testSign: bool)
+{
+    var source: IrModule
+    var b      = IrWriter.start(ref source, "difference", .I64, [.I64, .I64, .I64, .I64])
+    let first  = b.addBlock()
+    let next   = b.addBlock()
+    let second = b.addBlock()
+    let done   = b.addBlock()
+    let limit  = b.integer(.I32, width)
+    let zero   = b.integer(.I32, 0)
+    let input  = b.op(.Truncate, .I32, 0)
+    let offset = b.op(.Add, .I32, input, b.integer(.I32, -3))
+    b.branch(b.op(.LtS, .I32, input, offset), first, next)
+    b.begin(first)
+    b.trap(.Overflow)
+    b.begin(next)
+    let gap   = b.op(.Sub, .I32, limit, offset)
+    let left  = b.op(.Xor, .I32, limit, offset)
+    let right = b.op(.Xor, .I32, limit, gap)
+    let both  = b.op(.And, .I32, left, right)
+    b.branch(b.op(.LtS, .I32, both, zero), second, done)
+    b.begin(second)
+    b.trap(.Bounds)
+    b.begin(done)
+    if testSign
+    {
+        let below = b.addBlock()
+        let above = b.addBlock()
+        b.branch(b.op(.LtS, .I32, gap, zero), below, above)
+        b.begin(below)
+        b.ret(b.integer(.I64, -1))
+        b.begin(above)
+    }
+
+    b.ret(b.op(.ExtendS, .I64, gap))
+    Swag.require(verifyModule(ref source).isValid())
+    var module   = source
+    let function = ref module.functions[0]
+    var optimizer: Optimizer
+    optimizer.graph.build(function)
+    discard optimizer.guards.run(function, ref optimizer.graph)
+    Swag.require(verifyModule(ref module).isValid())
+    let fits = width >= 0 and width <= 0x7FFF_FFFC
+    Swag.require(function.blocks.count == (testSign ? (fits ? 9 : 7) : (fits ? 6 : 5)))
+    for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0]
+    {
+        let args: [4] u64 = [x, 0, 0, 0]
+        var before = IrInterpreter{module: ref source, steps: 100}
+        var after  = IrInterpreter{module: ref module, steps: 100}
+        Swag.require(before.run(0, args) == after.run(0, args))
+        Swag.require(before.trap == after.trap)
+    }
+
+    requireSame(241, ref source, ref module)
 }
 
 // On recursive descent the scanner can share its checked index with its caller.

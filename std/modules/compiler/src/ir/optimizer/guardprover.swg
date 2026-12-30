@@ -561,6 +561,36 @@ impl GuardProver
         f.code.add(IrInst{op: .Const, type: .I32, dst: low, imm: 0x8000_0000 + k, position: dec.position})
         f.code.add(IrInst{op: .LtS, type: .I32, dst: check.dst, a: dec.a, b: low, position: check.position})
         f.code.add(IrInst{op: .Branch, dst: check.dst, a: first.a, b: last.a, position: first.position})
+
+        // The new left operand is nonnegative. Only a negative x can
+        // overflow, and then the wrapped result is always negative. If
+        // the next branch tests its sign, check x only on that edge.
+        let follow = f.blocks[last.b]
+        if follow.count == 2 and last.b == .code[start + 5].b and
+           graph.predecessorsOf(last.b).count == 1 and .indexReads[test.dst] == 1
+        {
+            let sign = f.code[follow.first]
+            let exit = f.code[follow.first + 1]
+            if sign.op == .LtS and sign.type == .I32 and sign.a == sub.dst and sign.b == test.b and
+               exit.op == .Branch and exit.dst == sign.dst and
+               not .definitions!.isVariable[sign.dst] and .indexReads[sign.dst] == 1
+            {
+                let negative = f.addBlock()
+                for at in start + 1 until start + 4
+                {
+                    f.code[at] = {op: .Nop, dst: NoValue}
+                }
+
+                f.code[start + 4].a      = sub.dst
+                f.code[start + 5].a      = negative
+                f.code[follow.first]     = {op: .Nop, dst: NoValue}
+                f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
+                f.blocks[negative]       = {cast(u32, f.code.count), 2}
+                f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: dec.a, b: test.b, position: sign.position})
+                f.code.add(IrInst{op: .Branch, dst: sign.dst, a: cold, b: exit.a, position: exit.position})
+            }
+        }
+
         return true
     }
 

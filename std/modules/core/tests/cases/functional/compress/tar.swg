@@ -238,3 +238,44 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault)
 
     Swag.require(not expect reader.next(ref entry))
 }
+
+// Appends an extended header that gives `value` as the modification time.
+func appendModified(archive: *Array!{u8}, value: string, type: u8 = 'x')
+{
+    let body = Format.toString("mtime=%\n", value)
+    var size = body.count + 2
+    while Format.toString("% %", size, body).count != size
+    {
+        size += 1
+    }
+
+    append(archive, "record", Format.toString("% %", size, body), type)
+}
+
+// The time of an extended header replaces the one of the member, with its fraction and its sign.
+#test
+{
+    var archive: Array!{u8}
+    appendModified(ref archive, "1704067201", 'g')
+    append(ref archive, "global", "")
+    for value in ["1704067201.25", "1704067201.0098", "-1.5", "0", "1e9", "", "1.x", "99999999999999999999", "9999999999999", "-62135596801"]
+    {
+        appendModified(ref archive, value)
+        append(ref archive, "local", "")
+    }
+
+    append(ref archive, "after", "")
+    terminate(ref archive)
+
+    let start = Time.DateTime{2024, 1, 1, 0, 0, 1}
+    let expected: [?] Time.DateTime = [
+        start, {2024, 1, 1, 0, 0, 1, 250}, {2024, 1, 1, 0, 0, 1, 9}, {1969, 12, 31, 23, 59, 58, 500}, {1970, 1, 1},
+        {}, {}, {}, {}, {}, {}, start]
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry: Tar.Entry
+    for time in expected
+    {
+        Swag.require(expect reader.next(ref entry))
+        Swag.require(entry.modified == (time.year ? time.toLocal() : time))
+    }
+}

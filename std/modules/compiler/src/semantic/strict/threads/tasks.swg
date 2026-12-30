@@ -425,7 +425,7 @@ private impl TaskChecker
             sent.isWrite = isBehind or sent.isWrite and (not isLoop or sent.position != NoValue)
             sent.isKnown = true
             sent.isShown = not capture.isAddress and TypeTable.isAggregate(program.types.storageKind(capture.type))
-            let offset = place.offset + #sizeof(u64) + capture.offset
+            let offset = place.offset + ClosureCaptureStart + capture.offset
             let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
             .found.clear()
             if write == NoValue

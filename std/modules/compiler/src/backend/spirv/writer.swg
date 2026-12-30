@@ -324,11 +324,9 @@ private impl SpirvWriter
         {
             let first  = .states[.incoming[meeting.first].state + i]
             var isSame = true
-            var at     = meeting.first
-            while at != NoValue
+            for at in chainOf(ref .incoming, meeting.first)
             {
                 isSame = isSame and .states[.incoming[at].state + i] == first
-                at     = .incoming[at].next
             }
 
             .current[i] = isSame ? first : 0_u32
@@ -339,13 +337,11 @@ private impl SpirvWriter
 
             let type = .typeOfVariable(value)
             var ways: Array!{u32}
-            at = meeting.first
-            while at != NoValue
+            for at in chainOf(ref .incoming, meeting.first)
             {
                 let way = .incoming[at]
                 let id  = .states[way.state + i]
                 ways.add([id != 0 ? id : .undefined(type), way.from])
-                at = way.next
             }
 
             .current[i] = .words.compute(.Phi, type, ways.toSlice())

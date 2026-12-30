@@ -65,7 +65,7 @@ impl CheckedRows
                 var exit = NoValue
                 // On longer streams a scalar tail costs less than keeping
                 // addresses live across the branch out of the vector loop.
-                if .count * sizeOf(.lane) <= 8192 and .count % .rowSize == 0 and .canFinish(function, graph, header)
+                if .isShort() and .count % .rowSize == 0 and .canFinish(function, graph, header)
                 {
                     exit = function.terminatorOf(latch).b
                 }
@@ -143,6 +143,8 @@ private impl CheckedRows
 
         return false
     }
+
+    mtd isShort()->bool => .count * sizeOf(.lane) <= 8192
 
     mtd emit(inst: IrInst)->u32
     {
@@ -260,7 +262,7 @@ private impl CheckedRows
         var displacement = NoValue
         var known: [8] u32
         var used         = 0_u32
-        var checkSigns   = .count <= 2048
+        var checkSigns   = .isShort()
         var bias         = NoValue
         for _ in 8
         {
@@ -591,9 +593,12 @@ private impl CheckedRows
             mask = .valid == NoValue ? .signs : .packed(.AndNot, .signs, .valid)
         }
 
+        // Reserve one scalar turn when needed, then pair only an even
+        // number of complete rows so the scalar tail never grows.
+        let rows   = (exit == NoValue ? .count - 1 : .count) / .rowSize
         let store  = function.code[.store]
         var second = NoValue
-        if exit != NoValue and .count % (2 * .rowSize) == 0 and .types.count <= MaxPairValues
+        if .isShort() and rows & 1 == 0 and .types.count <= MaxPairValues
         {
             second = .nextRow(ref mask, .lanes[store.b])
         }
@@ -611,10 +616,11 @@ private impl CheckedRows
             .code.add(IrInst{op: .Store, type: .V256, dst: NoValue, a: .lanes[store.a], b: second, imm: 32, position: store.position})
         }
 
-        let step = .literal(.I64, second == NoValue ? .rowSize : .rowSize * 2)
+        let width = second == NoValue ? .rowSize : .rowSize * 2
+        let step  = .literal(.I64, width)
         .code.add(IrInst{op: .Add, type: .I64, dst: .counter, a: .counter, b: step, position: .position})
 
-        let end  = .literal(.I64, exit == NoValue ? .count - .rowSize : .count)
+        let end  = .literal(.I64, exit == NoValue ? .count - width : .count)
         let more = .emit(IrInst{op: .LtU, type: .I64, a: .counter, b: end})
         .code.add(IrInst{op: .Branch, dst: more, a: row, b: exit == NoValue ? header : exit, position: .position})
         function.blocks[commit] = {cast(u32, function.code.count) + size, cast(u32, .code.count) - size}

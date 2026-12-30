@@ -1,6 +1,7 @@
 #global private
 #global #[Swag.Safety(.Overflow, true)]
 
+// Four pairs of eight 32-bit lanes followed by three scalar turns.
 const Count = 67
 var left:   [Count] u32
 var right:  [Count] u32

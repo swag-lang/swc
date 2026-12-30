@@ -60,6 +60,44 @@ func addDivision(b: *IrBuilder, op: IrOp, type: IrType, form: Shortening, diviso
     b.ret(.I64, type == .I64 ? result : b.emit(.ExtendU, .I64, .I64, result))
 }
 
+// Keep the first quotient and the other arguments live across a second
+// multiply. Vary which argument starts the chain, including the implicit factor.
+#test
+{
+    var b: IrBuilder
+    for source in 4_u32
+    {
+        discard b.begin("chain", .I64, [.I64, .I64, .I64, .I64])
+        let first = b.binary(.DivU, .I64, source, b.constant(.I64, 10))
+        let next  = b.binary(.DivU, .I64, first, b.constant(.I64, 100))
+        var sum   = b.binary(.Xor, .I64, first, next)
+        for i in 4_u32 where i != source
+        {
+            sum = b.binary(.Xor, .I64, sum, i)
+        }
+
+        b.ret(.I64, sum)
+    }
+
+    var dice = IrDice{509}
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for _ in 256
+        {
+            let args = [dice.next(), dice.next(), dice.next(), dice.next()]
+            let all  = args[0] ^ args[1] ^ args[2] ^ args[3]
+            for source in 4_u32
+            {
+                let first = compute(.DivU, .I64, .I64, args[source], 10)
+                let next  = compute(.DivU, .I64, .I64, first, 100)
+                let value = variant.call(source, args[0], args[1], args[2], args[3])
+                Swag.require(value == (first ^ next ^ all ^ args[source]))
+            }
+        }
+    }
+}
+
 #test
 {
     const Types: [4] IrType = [.I8, .I16, .I32, .I64]

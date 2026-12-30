@@ -82,6 +82,11 @@ A recorder and a still capture can use the same source. `std/video` owns media f
   still needs clauses. The two integration files also need contracts for the mutable polling callback
   and for the native views. Marking the Linux and Windows integration files produced 56 and 45 diagnostics
   on their respective targets. They include XCB and DXGI calls, cursor bytes and mapped backing storage.
+- Evidence: DXGI row copies take bounded source and destination ranges. Parallel workers
+  receive disjoint destination lanes and leave row padding intact. The five heap-backed cases
+  pass natively on Linux in Release and Release Safe, and the three portable copy cases check
+  on Windows in both configurations. Constructing the mapped source view remains at the Win32
+  boundary. Native screen grab tests still need the host integration run.
 - Next: state what the polling callback can end and model which native buffers stay valid across a grab.
   Separate those views from the arrays that `changedBounds`, `beginGrab` and `finishGrab` can replace.
 - Done when: the three files have `#[Swag.StrictSafety]` and the capture tests pass natively on Linux and Windows.

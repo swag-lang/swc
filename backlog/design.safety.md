@@ -852,10 +852,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 12 memory fixtures outside the normal strict suite. Seven
-  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
-  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
-  Two depend on the unfinished arena and pin rules.
+- Evidence: the 12 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
+  Seven still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
+  `stored_after`, `tied_locals` and `two_lists` account for seven refusals, and `tree_views` adds 16
+  beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
+  `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -869,9 +870,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
-- Next: classify each open fixture by checker and prerequisite. Check that the cases for the documented
-  guarantees run in the normal suite when their rule is implemented, including view fields written as
-  slices and strings. Rerun the extended watcher on stored closures with real `core` and repeated task orders.
+- Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
+  focused cases. Move each fixture into the normal suite once its documented verdict holds, including
+  view fields written as slices and strings. Rerun the extended watcher on stored closures with real `core`
+  and repeated task orders.
 - Done when: `tests/strict/open` is empty, the normal corpus and randomized checks cover the design across
   the supported targets, and each checker meets the pilot and performance gates.
 - Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006, design.safety.013,
@@ -899,10 +901,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 162 | 28 of 170 |
+  | `gpu` | 71 of 163 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 512 of 552 | 350 of 396 |
+  | `compiler` | 513 of 553 | 351 of 397 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -910,9 +912,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the strict formatter piece splitter edits the piece, gap and token-index arrays
   from bounded source bytes. It reads the format-off and format-on comments through arguments
   while marking frozen regions.
-- Waiting in the compiler formatter: `Model` still copies the formatter option markers
-  with the layout settings. The checker cannot declare two fields of that receiver apart.
-  Separate their lifetime from the reusable text buffer. The configuration cursor is strict
+- Evidence: the formatter passes format-off and format-on strings to the operations that read
+  them. Its reusable model keeps only scalar layout settings. The comment reflow fixture
+  checks that the original custom markers remain intact.
+- Waiting in the compiler formatter: the layout type still has two string fields, which are
+  empty in the model. The checker assumes they can show the reusable text buffer. Give the
+  model a scalar style representation, or prove this invariant across calls.
+  The configuration cursor is strict
   and keeps only byte and line positions. Each entry borrows bounded names and values
   from the caller's text. The formatter options still need typed reflection for the fields
   read and written by address.
@@ -922,11 +928,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
   pipeline-cache cases pass on native Linux and in Windows semantic checks.
+- Evidence: the Vulkan feature, adapter and extension queries are strict. Borrowed features
+  and extension names are tied to the device fields that hold them. The native Prism
+  profile probe also verifies extension names copied across device closure.
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
   contracts of the `open` family. Checking the close body reports the device identity
   view after deletion. Stating ownership of the headless result removes 40 escaping-view
   reports on each target in the close-contract probe. The Linux probe still ends a concrete
   device view across `IDevice.createHeap`, whose signature ends the receiver.
+  Reconstructing the feature name and identity views only on request did not change the
+  close diagnostic. Check the whole-receiver deletion rule for views in the disposed type.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -1435,11 +1446,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
-- Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
-  `ends any TaskGraphNode`. A read-only capture still appears to end its owner through
-  `Work.submit` and `dispatchWork`, even when `Work` is a separate argument. Follow the
-  submitted callback through dispatch while preserving its effects when it runs inline.
-  Reset already describes expiration of its node storage.
+- Evidence: Core clause checks pass on Linux and Windows after correcting capture lookup
+  for the plain function address in `Work`. The checker omits capture effects only for
+  an exact function field in an unambiguous layout. The adjacent closure still keeps
+  its captured owner. The earlier `String.clear` probe only writes existing storage.
+  The clause fixture checks that a submitted `Array.free` callback ends `items.buffer`,
+  and the strict Work fixture rejects reuse of a view after the callback and wait. The
+  layout fixture checks that overlays cannot prove a plain function slot. The five
+  `TaskGraph` findings are resolved.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

@@ -312,3 +312,23 @@ func ofRest() fail
     discard try CommandLine.parse(ref things[0], [])
     discard try Commands.parse(ref things[0], [])
 }
+
+public struct ClauseWorkOwner
+{
+    value: u32
+}
+
+// The entry address of Work has no captures. The scheduled closure keeps a view of `owner`.
+public func submitReadingOwner(owner: *ClauseWorkOwner, work: *Swag.Work)
+    where work.body keeps owner
+{
+    work.submit(func|owner|() { discard owner.value })
+}
+
+// The scheduled closure can release the buffer, including when submission runs it inline.
+public func submitFreeingItems(items: *Array!{u32}, work: *Swag.Work)
+    where work.body keeps items
+    where ends items.buffer
+{
+    work.submit(func|items|() { items.free() })
+}

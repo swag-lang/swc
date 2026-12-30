@@ -62,7 +62,7 @@ impl Formatter
         }
         else
         {
-            .arrange()
+            .arrange(options.formatOffComment, options.formatOnComment)
         }
 
         return cast(string, .output.toSlice())
@@ -121,11 +121,11 @@ impl Formatter
             classify(ref .model, ref .rewritten.tree)
         }
 
-        .arrange()
+        .arrange(options.formatOffComment, options.formatOnComment)
     }
 
     // Runs the passes and writes the text. Each pass relies on what the previous ones did.
-    private mtd arrange()
+    private mtd arrange(off, on: string)
     {
         let model = ref .model
         arrangeUsings(model)
@@ -144,7 +144,7 @@ impl Formatter
         }
 
         arrangeCaseBlanks(model)
-        arrangeComments(model)
+        arrangeComments(model, off, on)
         arrangeColumns(model)
         model.render(ref .output)
     }

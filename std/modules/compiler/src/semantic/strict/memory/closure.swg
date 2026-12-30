@@ -1309,7 +1309,20 @@ impl MemoryChecker
     // Ends all that a closure captured, when nothing tells what it does.
     private mtd endCaptured(at: u32, place: MemoryPlace)
     {
-        for word in .graph.wordsOf(.graph.find(place.region))
+        let region = .graph.find(place.region)
+        let holder = ref .graph.regions[region]
+        if .graph.isOne(region) and not holder.isLost and not holder.isCarved and place.first < .types.sizeOf(holder.type)
+        {
+            let type = .typeAt(holder.type, place.first, #sizeof(u64), unshared: true)
+            // A plain function address has no captures. Other fields can follow it in the same object.
+            if .program!.types.storageKind(type) == .Function and
+               not .types.hasUnion(holder.type) and not .types.hasUnion(holder.type, false)
+            {
+                return
+            }
+        }
+
+        for word in .graph.wordsOf(region)
         {
             let item   = .graph.words[word]
             let target = .graph.find(item.target)

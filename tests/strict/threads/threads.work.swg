@@ -20,6 +20,17 @@ func readsBeforeTheWait()->s32
     return early
 }
 
+func readsEndedViewAfterTheWait()->s32
+{
+    var values: Array!{s32}
+    values.add(5)
+    let before = values.toSlice()
+    var work: Swag.Work
+    work.submit(func|ref values|() { discard values.popBack() })
+    work.wait()
+    return before[0]     // swc-expected-error {{strict_err_ended_view}}
+}
+
 // Right.
 func readsAfterTheWait()->s32
 {

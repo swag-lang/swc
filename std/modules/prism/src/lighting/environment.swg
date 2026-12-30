@@ -823,7 +823,7 @@ internal impl EnvironmentBaker
     {
         .cache.cook?.noteLimitedCook()
         reportViewCook(.activity, .Environment, .Unavailable)
-        let reason = Format.toString("Environment bake could not reserve % of CPU cook memory. The current lighting stays active.", formatBytes(bytes))
+        let reason = Format.toString("Environment bake could not reserve % of CPU cook memory. The current lighting stays active.", Format.byteSize(bytes))
         reportViewCookProblem(.activity, .Environment, "Environment", reason.toString(), DebugDraw.Hud.Lifetime)
     }
 

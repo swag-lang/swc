@@ -83,7 +83,7 @@ private func justifiedBytes(inputBytes: u64)->u64
 
 func copyLimitError(limit: u64)->Errors.OverflowError
 {
-    return limitError("glTF images, morph targets and keyframes exceed the limit of % bytes", limit)
+    return limitError("glTF images, morph targets and keyframes exceed the limit of %", Format.byteSize(limit))
 }
 
 // The vertex attributes of a primitive.
@@ -392,14 +392,14 @@ impl Parser
             let payload = uri[comma + 1 until uri.count]
             if remaining == 0 and payload.count != 0
             {
-                fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
             }
 
             bytes = catch Base64.decode(payload, remaining) as e
             {
                 if e is Errors.UnsupportedFormatError
                 {
-                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                    fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
                 }
 
                 fail invalidError("glTF % has malformed base64 data: %", element, Errors.message(e))
@@ -426,7 +426,7 @@ impl Parser
 
                 if e is Errors.OverflowError
                 {
-                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                    fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
                 }
 
                 fail invalidError("glTF % cannot read \"%\": %", element, uri, Errors.message(e))
@@ -441,7 +441,7 @@ impl Parser
             {
                 if e is Errors.OverflowError
                 {
-                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                    fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
                 }
 
                 fail invalidError("glTF % cannot read \"%\": %", element, uri, Errors.message(e))
@@ -451,7 +451,7 @@ impl Parser
         .loadedBytes += bytes.count
         if .loadedBytes > .options.maxInputBytes
         {
-            fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+            fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
         }
 
         .storage.add(#move bytes)
@@ -484,7 +484,7 @@ impl Parser
         let limit = .decodedByteLimit(.loadedBytes)
         if count > limit or .decodedBytes > limit - count
         {
-            fail limitError("glTF decoded data exceeds the limit of % bytes", limit)
+            fail limitError("glTF decoded data exceeds the limit of %", Format.byteSize(limit))
         }
 
         .decodedBytes += count
@@ -523,7 +523,7 @@ impl Parser
            .document.buffers[0].uri.isEmpty() and
            .document.buffers[0].byteLength > .binary.size
         {
-            fail invalidError("glTF buffer % declares % bytes but holds %", 0, .document.buffers[0].byteLength, .binary.size)
+            fail invalidError("glTF buffer % declares % but holds %", 0, Format.byteSize(.document.buffers[0].byteLength), Format.byteSize(.binary.size))
         }
 
         if .options.deferMeshBuffers or .glbRead
@@ -573,7 +573,7 @@ impl Parser
 
         if bytes.count < buffer.byteLength
         {
-            fail invalidError("glTF buffer % declares % bytes but holds %", index, buffer.byteLength, bytes.count)
+            fail invalidError("glTF buffer % declares % but holds %", index, Format.byteSize(buffer.byteLength), Format.byteSize(bytes.count))
         }
 
         .buffers[index]      = bytes[until buffer.byteLength]
@@ -601,7 +601,7 @@ impl Parser
 
                 if byteLength > .options.maxInputBytes - .loadedBytes
                 {
-                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                    fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
                 }
 
                 var bytes: Array!{u8}
@@ -672,7 +672,7 @@ impl Parser
             let source = try .bufferRange(compressed.buffer, compressed.byteOffset, compressed.byteLength, index)
             if compressed.count and compressed.byteStride > Swag.U64.Max / compressed.count
             {
-                fail limitError("glTF buffer view % decompresses beyond the limit of % bytes", index, .options.maxInputBytes)
+                fail limitError("glTF buffer view % decompresses beyond the limit of %", index, Format.byteSize(.options.maxInputBytes))
             }
 
             try .countDecodedBytes(compressed.byteStride * compressed.count)
@@ -784,7 +784,7 @@ impl Parser
         // Build the elements: a packed copy of the buffer view, or zeros without one.
         if accessor.count > Swag.U64.Max / elementSize
         {
-            fail limitError("glTF decoded data exceeds the limit of % bytes", .decodedByteLimit(.loadedBytes))
+            fail limitError("glTF decoded data exceeds the limit of %", Format.byteSize(.decodedByteLimit(.loadedBytes)))
         }
 
         try .countDecodedBytes(accessor.count * elementSize)
@@ -1140,7 +1140,7 @@ impl Parser
 
             if fileSize > .options.maxInputBytes - .loadedBytes
             {
-                fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                fail limitError("glTF input exceeds the limit of %", Format.byteSize(.options.maxInputBytes))
             }
 
             .loadedBytes += fileSize
@@ -1209,7 +1209,7 @@ impl Parser
             bytes += image.pixels.count
             if bytes > .options.maxImageBytes
             {
-                fail limitError("glTF roughness images exceed the limit of % bytes", .options.maxImageBytes)
+                fail limitError("glTF roughness images exceed the limit of %", Format.byteSize(.options.maxImageBytes))
             }
 
             scene.images.add(#move image)
@@ -1903,7 +1903,7 @@ impl Parser
             let size    = request.count * request.components * componentSize(request.componentType)
             if bytes.count != size
             {
-                fail invalidError("glTF % decompresses accessor % to % bytes instead of %", user, accessors[position], bytes.count, size)
+                fail invalidError("glTF % decompresses accessor % to % instead of %", user, accessors[position], Format.byteSize(bytes.count), Format.byteSize(size))
             }
 
             try .countDecodedBytes(size)

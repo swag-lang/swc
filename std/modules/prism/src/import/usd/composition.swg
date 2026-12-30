@@ -1117,7 +1117,7 @@ private impl Composer
         .valueBytes += value.bytes.count + value.strings.count * #sizeof(String)
         if .valueBytes > .limits.maxValueBytes
         {
-            fail limitError("USD stage exceeds the limit of % bytes of values", .limits.maxValueBytes)
+            fail limitError("USD stage exceeds the limit of % of values", Format.byteSize(.limits.maxValueBytes))
         }
     }
 

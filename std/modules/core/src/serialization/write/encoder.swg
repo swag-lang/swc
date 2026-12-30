@@ -145,7 +145,7 @@ interface IEncoder
 // - A static array of valid values.
 //
 // > NOTE:
-// > Type `string` is not supported. Consider using [[Core.String]] instead.
+// > JSON can write borrowed `string` fields. Use [[Core.String]] for text that must also be read back from JSON.
 //
 // A struct can implement [[Core.Serialization.ISerialize]] to drive its own serialization. Otherwise it is saved field by field.
 struct Encoder!{T}
@@ -399,8 +399,11 @@ impl Encoder
                 return
             }
 
-            // The textual formats leave a borrowed string out.
-            #static if T == Write.TagBin
+            #static if T == Write.Json
+            {
+                .serializer.writeString(deref cast(*const maybe string, data))
+            }
+            else if T == Write.TagBin
             {
                 if type.flags & .Nullable
                 {

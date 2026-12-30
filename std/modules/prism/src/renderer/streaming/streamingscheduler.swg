@@ -104,7 +104,9 @@ impl StreamingFrameBudget
         return result
     }
 
-    mtd const hasRoom()->bool => not .clock.isRunning() or cast(f64, .clock.elapsedMicroseconds()) < 3000 * .pace
+    // Reserve room for follow-up work that runs after demand collection.
+    mtd const hasRoom(reservedUs: f64 = 0)->bool
+        => not .clock.isRunning() or (cast(f64, .clock.elapsedMicroseconds()) + reservedUs) * 1000 < .frameNs * GpuFrameShare * .pace
 }
 
 impl Renderer

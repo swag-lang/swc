@@ -64,6 +64,20 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(renderer.retexturedCasters.contains(material))
     renderer.streamedCasterChanges(ref world)
     Swag.require(not renderer.shadows.virtual.streamedParts.count)
+
+    var expired: StreamingFrameBudget
+    expired.clock.start()
+    // An arrival during the sweep must revisit placements already consumed.
+    renderer.retextureCaster(material, cast(u32, TextureSlot.BaseColor))
+    renderer.streamedCasterChanges(ref world, expired)
+    Swag.require(renderer.shadows.virtual.streamedParts.count == 1)
+    renderer.retextureCaster(material, cast(u32, TextureSlot.Opacity))
+    renderer.streamedCasterChanges(ref world, expired)
+    Swag.require(not renderer.shadows.virtual.streamedParts.count)
+    renderer.streamedCasterChanges(ref world, expired)
+    Swag.require(renderer.shadows.virtual.streamedParts.count == 1)
+    renderer.streamedCasterChanges(ref world, expired)
+    Swag.require(not renderer.shadows.virtual.streamLevels.count)
 }
 
 // A stream of many parts must not hold its storage once an update consumed it. A small one keeps it.

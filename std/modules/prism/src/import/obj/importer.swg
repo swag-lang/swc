@@ -6,7 +6,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 {
     if bytes.count > options.maxInputBytes
     {
-        fail limitError("OBJ input exceeds the limit of % bytes", options.maxInputBytes)
+        fail limitError("OBJ input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
     }
 
     if options.maxNodes == 0

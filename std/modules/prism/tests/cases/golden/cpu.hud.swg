@@ -3,7 +3,7 @@
 using Core, Core.Math, Gpu.Vulkan
 
 // The HUD over the cube when budgets are exceeded: the statistics panel at the top right, with
-// the readings of the memory and of the resolution under their heading, and above them the
+// the memory readings under their heading, and above them the
 // warnings, an error over a warning, each in a band on the red ground of its severity.
 #[Swag.TestTag("golden")]
 #test
@@ -38,12 +38,13 @@ using Core, Core.Math, Gpu.Vulkan
     memory.meshEvicted = 0
     state.updateWarnings(ref hud, memory, 1000)
     memory.meshEvicted = 4
+    state.budgets.checkQuality(size, true, 0.5, 1100)
     state.updateWarnings(ref hud, memory, 1100)
-    state.updateReadings(ref hud, ref stats, memory, size, true)
+    state.updateReadings(ref hud, ref stats, memory, true)
 
-    // The two warnings replace the readings of the device memory and of the geometry: the panel
-    // reads the images and the resolution.
-    Swag.require(hud.warningCount() == 2 and hud.lineCount(.TopRight) == 2)
+    // The memory warnings replace the readings of the device memory and of the geometry: the panel
+    // reads the images under the memory and frame time warnings.
+    Swag.require(hud.warningCount() == 4 and hud.lineCount(.TopRight) == 1)
 
     let overlays: [1] IRenderOverlay = [drawn]
     var image = expect rig.twice(ref world, camera, 840, 400, overlays)

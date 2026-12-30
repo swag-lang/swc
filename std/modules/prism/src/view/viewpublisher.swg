@@ -520,14 +520,21 @@ internal impl ViewOutput
 
         let memory = renderer.memoryReport()
         let cook   = renderer.cookStats()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook, view.shaderReload().message)
+        let now = Time.monotonicMilliseconds()
+        let size = record.resolution
+        let policy = renderer.settings.resolution.forTarget(size.outputWidth, size.outputHeight)
+        let goal = CameraFrame.renderSize(size.outputWidth, size.outputHeight, policy.clampScale(1), renderer.supportsUpscaling())
+        let below = size.renderWidth < goal.width or size.renderHeight < goal.height
+        let controller = renderer.dynamicResolution
+        .hudState.budgets.checkQuality(size, .hudState.settings.resolution and below and controller.reducedForTime, controller.detail.scale, now)
+        .hudState.updateWarnings(ref view.hud, memory, now, cook, view.shaderReload().message)
         scope
         {
             Sync.scopedLock(ref view.activity.mutex)
             view.activity.cache = cook
         }
 
-        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)

@@ -53,7 +53,7 @@ func readGlbLayout(size: u64, read: func||(u64, [..] u8)->bool fail)->GlbLayout 
     let length = cast(u64, readLittleEndian!{u32}(head, 8))
     if length > size or length < GlbHeaderSize + GlbChunkHeaderSize
     {
-        fail invalidError("GLB header declares % bytes but the file holds %", length, size)
+        fail invalidError("GLB header declares % but the file holds %", Format.byteSize(length), Format.byteSize(size))
     }
 
     var result: #returntype

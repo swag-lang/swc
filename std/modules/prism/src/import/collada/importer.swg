@@ -56,7 +56,7 @@ impl ISceneImporter for Importer
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("COLLADA input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("COLLADA input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
         if not Utf8.startsWith(cast(string, bytes), ZipSignature)

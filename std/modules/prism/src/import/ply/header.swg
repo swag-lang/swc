@@ -594,7 +594,7 @@ impl Header
 
         if bytes.count > MaxHeaderBytes
         {
-            fail limitError("PLY header exceeds the limit of % bytes", MaxHeaderBytes)
+            fail limitError("PLY header exceeds the limit of %", Format.byteSize(MaxHeaderBytes))
         }
 
         fail invalidError("PLY file ends before end_header")

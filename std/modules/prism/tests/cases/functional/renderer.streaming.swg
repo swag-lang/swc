@@ -469,7 +469,9 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         {
             let texture = streamed(ref renderer, cast(u32, index))
             Swag.require(texture.format == format)
-            Swag.require((texture.pack != null) == (pass != 0))
+            // Both the fresh tail and a warm hit must retain a source for
+            // later detail after the first complete chain has been shown.
+            Swag.require(texture.pack != null and texture.resident == 0)
         }
 
         let stats = renderer.imageStreamingStats()
@@ -1212,6 +1214,13 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         Swag.require(cooked.format == format)
         var fresh, packed: Array!{u8}
         deliverCookedTexture(ref fresh, cooked)
+        var tail: Array!{u8}
+        deliverCookedTexture(ref tail, cooked, 2)
+        let head = readLevelsHeader(tail.toSlice())
+        Swag.require(head.sourceFirst == 2 and head.width == 9 and head.height == 4)
+        Swag.require(head.levels + 2 == cooked.levels.count)
+        let start = #sizeof(StreamedLevels) + cooked.levels[0].count + cooked.levels[1].count
+        Swag.require(tail.toSlice()[#sizeof(StreamedLevels) to] == fresh.toSlice()[start to])
         for index in cooked.levels.count
         {
             packed.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
@@ -1339,6 +1348,34 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
             Swag.require(first.pixels[channel] == 0 and first.pixels[4 + channel] == 102)
             Swag.require(last.pixels[channel] == 51)
         }
+    }
+}
+
+// A temporary CPU reservation can buy the tail without publishing a reduced
+// chain. Below the decode footprint only the retry requirement is delivered.
+#test
+{
+    var image = Pixel.Image.create(256, 256, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let encoded = expect image.encode("texture.bmp")
+    let bytes = encoded.toArray()
+    let digests: [1] Hash.Md5.Digest = [Hash.Md5.compute(bytes.toSlice())]
+    var cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    cook.key = cook.recipe("", 0, 0).sourceKey(digests, [])
+    let directory = CookDirectory.create("temporary-texture")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    for stride in [20_u64, 24_u64, 32_u64]
+    {
+        var cache: Cook.Cache
+        cache.open({tiers: tiers, cookMemoryBudget: bytes.count * 2 + 256 * 256 * stride})
+        var context = Streaming.DecodeContext{input: bytes.toSlice()}
+        let result = expect decodeCooked(ref context, cook, ref cache, null)
+        let head = readLevelsHeader(context.output.toSlice())
+        Swag.require(head.width == (stride < 24 ? 0 : 128))
+        Swag.require(result.partial == (stride == 24))
+        Swag.require((head.retryBytes != 0) == (stride < 32))
+        cache.waitPublications()
+        Swag.require(cache.lookup(TextureCook.cooker(), cook.key).isHit() == (stride == 32))
     }
 }
 

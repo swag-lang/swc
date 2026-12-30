@@ -222,10 +222,15 @@ internal impl Renderer
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
             renderer.lodPixels = frame.lodPixels
             renderer.applyWorldMaterials(world)
-            let mark = profiler.beginJob("prepare draws")
-            defer profiler.endJob(mark)
-            try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(),
-                                      frame: frame, lightView: ref prepared.lightView)
+            scope
+            {
+                let mark = profiler.beginJob("prepare draws")
+                defer profiler.endJob(mark)
+                try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(),
+                                          frame: frame, lightView: ref prepared.lightView)
+            }
+            let occlusion = profiler.beginJob("prove draw occlusion")
+            defer profiler.endJob(occlusion)
             renderer.cullOccludedDraws(world, frame, picking)
         })
         result.first[0] = result.draws
@@ -495,6 +500,8 @@ private impl Renderer
             var items: [..] const DrawItem = state.drawItems.toSlice()
             if state.occlusion.usable
             {
+                let clipping = .frameProfiler.beginJob("occlusion demand")
+                defer .frameProfiler.endJob(clipping)
                 .streamVisible.clear()
                 .streamVisible.reserve(items.count)
                 state.occlusion.candidates.reserve(items.count)
@@ -525,10 +532,16 @@ private impl Renderer
                 discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
             }
 
+            let measuring = .frameProfiler.beginJob("measure draws")
             .measureDraws(world, items, frame.viewProjection, eye, scale, size)
+            .frameProfiler.endJob(measuring)
             let measures = .streamMeasures.toSlice()
+            let textures = .frameProfiler.beginJob("image demand")
             .measureImageDemand(world, items, measures, frame.viewProjection, eye, scale, size, size / area)
+            .frameProfiler.endJob(textures)
+            let geometry = .frameProfiler.beginJob("mesh demand")
             .measureMeshDemand(world, items, measures, frame.viewProjection, eye, scale, size / area, ref state.gpuCulling)
+            .frameProfiler.endJob(geometry)
 
             if not frame.gpuCulling
             {
@@ -994,8 +1007,8 @@ internal impl Renderer
 
         if .streamScheduler
         {
-        try .publishStreaming(profiler, viewDemandOnly)
-        return true
+            try .publishStreaming(profiler, viewDemandOnly, onlyPending)
+            return true
         }
 
         let before = .streamingState()
@@ -1005,7 +1018,7 @@ internal impl Renderer
         return .streamingNeedsService()
     }
 
-    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false) fail
     {
         .meshStreaming?.pageUploads.reclaimCharges()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}
@@ -1038,8 +1051,10 @@ internal impl Renderer
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
         }
 
-        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs,
-                                                StreamingFrameBudget.paceOf(.frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().cpuMs : 0, .settings.resolution.targetMs))
+        // A missed frame must not multiply the next interactive publication window.
+        // With no new view demand the scheduler can use the longer service slice.
+        let pace = onlyPending ? StreamingFrameBudget.paceOf(.frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().cpuMs : 0, .settings.resolution.targetMs) : 1.0_f64
+        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs, pace)
         if let meshes = .meshStreaming
         {
             meshes.pace = budget.pace

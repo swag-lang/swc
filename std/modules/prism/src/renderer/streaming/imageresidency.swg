@@ -113,6 +113,9 @@ internal impl ImageStreaming
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
+        var retryIndex = Swag.U32.Max
+        var room = 0_u64
+        var sampled = false
         .keys.clear()
         for index in .active.items
         {
@@ -141,7 +144,21 @@ internal impl ImageStreaming
 
             case .Whole:
                 let state = .loader.state(image.whole)
-                if state == .Failed or state == .Released
+                if state == .Ready
+                {
+                    let data = .loader.data(image.whole)
+                    if data.count >= #sizeof(StreamedLevels)
+                    {
+                        let head = readLevelsHeader(data)
+                        if head.retryBytes and not head.width
+                        {
+                            .stop(image)
+                            image.retryBytes = head.retryBytes
+                            image.stage = .WaitingCook
+                        }
+                    }
+                }
+                else if state == .Failed or state == .Released
                 {
                     // A failed shared source leaves the other copies free to try their own bytes.
                     let kind  = .loader.requestFailure(image.whole).kind
@@ -155,7 +172,28 @@ internal impl ImageStreaming
                     }
                     else
                     {
+                        image.retryBytes = 0
                         image.stage = .Failed
+                    }
+                }
+
+            case .WaitingCook:
+                if image.retryBytes and image.priority > 0 and image.demand != UnseenDemand and .cache
+                {
+                    // Recheck headroom without reading any files. Only wake the
+                    // most urgent admissible image before taking another sample.
+                    if not sampled
+                    {
+                        sampled = true
+                        if not Cook.holdsProcessCookMemory()
+                        {
+                            room = .cache.cookMemoryLimit()
+                        }
+                    }
+
+                    if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .need(image) > .need(ref .images[retryIndex]))
+                    {
+                        retryIndex = index
                     }
                 }
 
@@ -166,6 +204,11 @@ internal impl ImageStreaming
             default:
                 break
             }
+        }
+
+        if retryIndex != Swag.U32.Max
+        {
+            .requestWhole(ref .images[retryIndex], retry: true)
         }
 
         Slice.sort(.keys.toSlice())
@@ -204,7 +247,7 @@ internal impl ImageStreaming
     // Reports whether an image holds every level its plan gives it.
     mtd const isSettled(image: *const StreamedImage)->bool
     {
-        if image.repairing
+        if image.repairing or image.retryBytes
         {
             return false
         }
@@ -336,7 +379,7 @@ internal impl ImageStreaming
             }
             else if image.stage == .Whole
             {
-                fixed += .wholeDeliveryBytes(image, .loader.data(image.whole))
+                fixed += Math.max(image.residentBytes, .wholeDeliveryBytes(image, .loader.data(image.whole)))
             }
             else if image.stage != .Idle and image.stage != .Header
             {

@@ -30,7 +30,7 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 {
     if bytes.count > options.maxInputBytes
     {
-        fail limitError("STL input exceeds the limit of % bytes", options.maxInputBytes)
+        fail limitError("STL input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
     }
 
     // Some binary headers begin with `solid`, so a size that agrees with the declared facet count

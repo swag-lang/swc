@@ -252,7 +252,7 @@ impl FileSource
         {
             if e is Errors.OverflowError
             {
-                fail limitError("USD input exceeds the limit of % bytes", .maxBytes)
+                fail limitError("USD input exceeds the limit of %", Format.byteSize(.maxBytes))
             }
 
             fail invalidError("USD asset \"%\" cannot be read: %", path, Errors.message(e))
@@ -336,7 +336,7 @@ impl IReadAhead for FileSource
     {
         if size > .maxBytes - Math.min(.maxBytes, .readBytes)
         {
-            fail limitError("USD input exceeds the limit of % bytes", .maxBytes)
+            fail limitError("USD input exceeds the limit of %", Format.byteSize(.maxBytes))
         }
 
         .readBytes += size

@@ -41,6 +41,72 @@ struct DynamicResolution
     previousFov         : f32
     outputPixels        : f64     // Area of the last output used by the renderer.
     resizePixels        : f64     // Scene pixel budget carried through consecutive resizes until timings settle.
+    detail              : FrameDetail
+    reducedForTime      : bool
+}
+
+// Keep the projection used by mesh cuts and texture mips independent of the
+// render grid. Vertex work can still dominate at the smallest render size.
+internal struct FrameDetail
+{
+    scale:   f32 = 1
+    fastest: f32
+    over:    u32
+    roomy:   u32
+    settle:  u32 = DynamicResolution.SettleFrames
+}
+
+internal impl FrameDetail
+{
+    mtd observe(ms, target: f32, extent: u32, moving: bool)
+    {
+        if not extent or not Math.isFinite(ms) or ms <= 0 or not Math.isFinite(target) or target <= 0
+        {
+            return
+        }
+
+        if .settle
+        {
+            .settle -= 1
+            return
+        }
+
+        if ms > target
+        {
+            .roomy = 0
+            .fastest = .over ? Math.min(.fastest, ms) : ms
+            .over += 1
+            if .over < (moving ? 8 : 3)
+            {
+                return
+            }
+
+            // At most one mip per decision. Stop at a one-pixel projection.
+            .over = 0
+            let ratio = Math.max(Math.sqrt(target / .fastest), 0.5)
+            .scale = Math.max(1.0_f32 / extent, .scale * ratio)
+        }
+        else
+        {
+            .over = 0
+            if .scale >= 1 or ms >= target * DynamicResolution.Headroom
+            {
+                .roomy = 0
+                return
+            }
+
+            .roomy += 1
+            if .roomy < DynamicResolution.RaiseFrames
+            {
+                return
+            }
+
+            .roomy = 0
+            .scale = Math.min(1, .scale * Math.min(2, Math.sqrt(target * DynamicResolution.Headroom / ms)))
+        }
+
+        .settle = DynamicResolution.SettleFrames
+    }
 }
 
 impl DynamicResolution
@@ -80,6 +146,8 @@ impl DynamicResolution
     mtd reset(scale: f32, settings: ResolutionSettings)
     {
         .setScale(snapped(scale, settings))
+        .detail = {}
+        .reducedForTime = false
         .outputPixels = 0
         .previousFov  = 0
         .motionFrames = 0
@@ -161,6 +229,7 @@ internal impl DynamicResolution
             }
 
             .setScale(lower)
+            .reducedForTime = true
             return true
         }
 
@@ -186,6 +255,7 @@ internal impl DynamicResolution
         }
 
         .setScale(higher)
+        .reducedForTime = higher < settings.clampScale(1)
         return true
     }
 }

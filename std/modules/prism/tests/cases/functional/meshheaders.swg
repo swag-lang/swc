@@ -230,5 +230,12 @@ using Core
     streaming.loader.waitFor(request)
     Swag.require(cast(string, streaming.loader.data(request)) == "mesh")
     streaming.followDemandOf(64)
-    Swag.require(mesh.levels[0].request.isValid() and mesh.levels[1].request.isValid())
+    Swag.require(not mesh.levels[0].request.isValid() and not mesh.levels[1].request.isValid())
+    mesh.resident = 2
+    streaming.followDemandOf(64)
+    Swag.require(not mesh.levels[0].request.isValid() and mesh.levels[1].request.isValid())
+    streaming.loader.waitFor(mesh.levels[1].request)
+    mesh.resident = 1
+    streaming.followDemandOf(64)
+    Swag.require(mesh.levels[0].request.isValid())
 }

@@ -549,6 +549,7 @@ struct RayScene
     entered:            Array!{u32}     // Primitives the last update added, for the acceleration structures.
     left:               Array!{u32}     // Primitives the last update removed.
     readySinceNs:       u64             // First service of the current ready group.
+    placementNs:        f64             // Cost of the last full placement pass.
     baseVertices:       u64             // Ends of the arrays after the upload: a compaction moves only what follows.
     baseNodes:          u64
     baseTriangles:      u64
@@ -838,6 +839,7 @@ impl RayScene
         .left.clear()
         .stagedTriangles = 0
         .readySinceNs    = 0
+        .placementNs     = 0
         .garbage         = 0
         .counters        = {}
         .pendingUpload   = false
@@ -895,6 +897,23 @@ impl RayScene
             for primitive in mesh.primitives
             {
                 let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                // The rasterizer and ray queries share the same residency
+                // order, including for primitives decoded before upload.
+                if let streaming = renderer.meshStreaming where .primitives.count < streaming.byPrimitive.count
+                {
+                    let index = streaming.byPrimitive[.primitives.count]
+                    if index != MeshStreaming.NotStreamed and streaming.meshes[index].eagerIndices
+                    {
+                        .addTracedPrimitive({material: material})
+                        .deformation.add(0)
+                        .emission.add({})
+                        .errors.add(0)
+                        .spans.add({})
+                        .addVariants(cast(u32, .primitives.count - 1), primitive)
+                        continue
+                    }
+                }
+
                 let firstVertex = cast(u32, .vertices.count)
                 let streams     = GeometryStreams.build(primitive)
                 for vertex in streams.vertices
@@ -1653,6 +1672,10 @@ internal impl RayScene
         {
             return
         }
+
+        var placing: Time.Stopwatch
+        placing.start()
+        defer { .placementNs = cast(f64, placing.elapsedMicroseconds()) * 1000 }
 
         // A sparse edit to the current world can keep the topology. A new world, a change to
         // its live set or too many changed bounds take the full build path.
@@ -2418,8 +2441,8 @@ internal impl RayScene
         }
     }
 
-    // Gives ready proxies one target frame interval to accumulate, then publishes them within
-    // the service window. Departures and the last proxies on their way can publish immediately.
+    // Amortize rebuilding the placement hierarchy over enough frames to
+    // fit the streaming share. Departures and the final batch never wait.
     // After publication, `entered` and `left` list the primitives added and removed.
     mtd update(device: IDevice, moreComing: maybe func||()->bool = null, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
@@ -2504,7 +2527,8 @@ internal impl RayScene
                 }
             }
 
-            if budget.startNs and cast(f64, budget.startNs - .readySinceNs) < budget.frameNs and
+            let interval = Math.max(budget.frameNs, .placementNs / StreamingFrameBudget.GpuFrameShare)
+            if budget.startNs and cast(f64, budget.startNs - .readySinceNs) < interval and
                (not moreComing or moreComing())
             {
                 return false

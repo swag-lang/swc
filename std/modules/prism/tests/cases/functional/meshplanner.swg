@@ -156,6 +156,22 @@ enum ClassicPolicyEdit
 
     let dag = ref mesh.clusters
     Swag.require(not dag.isGroupResident(1))
+    // Both instances need more than the coarsest level. With no root they make
+    // the same request, but both still contribute to the visible area.
+    streaming.resetClusterDemand()
+    streaming.hasClusters = true
+    streaming.byPrimitive.add(0)
+    var world: RenderWorld
+    world.meshBoxes.add({})
+    discard world.add(0, Matrix4x4.createIdentity())
+    discard world.add(0, Matrix4x4.createIdentity())
+    let items: [2] DrawItem = [{instance: 0}, {instance: 1}]
+    let measures: [2] DrawMeasure = [{4, 0.25, true}, {5, 0.5, true}]
+    let before = renderer.gpuCulling.cpuClusterDraws
+    renderer.measureMeshDemand(ref world, items, measures, Matrix4x4.createIdentity(), {}, 1, 1)
+    Swag.require(renderer.gpuCulling.cpuClusterDraws - before == 1)
+    Swag.require(mesh.coverage == 0.75 and mesh.seen and streaming.clusterDemand.count == 2)
+
     dag.clusters[1].resident = true
     Swag.require(not dag.isGroupResident(1))
     mesh.clustersFailed = true

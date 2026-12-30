@@ -417,7 +417,7 @@ impl ViewCommands
                     provider.view.setPipelineStatistics(input.enabled)
                     if receive
                     {
-                        try receive(input.enabled)
+                        try receive(input)
                     }
                 }},
             {spec: Profile, invoke: func|provider = me|(_, arguments, receive) fail

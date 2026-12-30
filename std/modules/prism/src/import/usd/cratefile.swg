@@ -209,7 +209,7 @@ impl CrateFile
         let source = try cursor.take(try cursor.read!{u64}())
         if source.count > maxCompressedIntegerBytes(count, 4)
         {
-            fail invalidError("USD crate compresses % integers in % bytes", count, source.count)
+            fail invalidError("USD crate compresses % integers in %", count, Format.byteSize(source.count))
         }
 
         var result: Array!{u32}
@@ -241,7 +241,7 @@ impl CrateFile
 
         if .tokenText.count != size
         {
-            fail invalidError("USD crate tokens decode to % bytes instead of %", .tokenText.count, size)
+            fail invalidError("USD crate tokens decode to % instead of %", Format.byteSize(.tokenText.count), Format.byteSize(size))
         }
 
         // Each token ends with a zero byte.
@@ -297,7 +297,7 @@ impl CrateFile
             let reps   = try crateDecompress(source, count * 8)
             if reps.count != count * 8
             {
-                fail invalidError("USD crate has % bytes of field values for % fields", reps.count, count)
+                fail invalidError("USD crate has % of field values for % fields", Format.byteSize(reps.count), count)
             }
 
             let values = cast([*] const u64, reps.storage())
@@ -1027,7 +1027,7 @@ impl CrateFile
         let source = try cursor.take(try cursor.read!{u64}())
         if source.count > maxCompressedIntegerBytes(count, size)
         {
-            fail invalidError("USD crate compresses % integers in % bytes", count, source.count)
+            fail invalidError("USD crate compresses % integers in %", count, Format.byteSize(source.count))
         }
 
         return source

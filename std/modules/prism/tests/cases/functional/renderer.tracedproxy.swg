@@ -309,10 +309,17 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(traced.errors[0] == 0.1 and traced.errors[1] == 0.2 and traced.revision == 1)
     Swag.require(traced.stats().proxies == 2 and traced.stats().updates == 1)
 
-    // Without an asynchronous service window, publish the ready geometry straight away.
+    // A replacement with a costly placement pass groups more than one
+    // frame of arrivals, but must flush immediately when no more are due.
+    traced.placementNs = FrameNs
     traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
     traced.awaitStaged()
-    Swag.require(expect traced.update(gpu), "a full batch waited")
+    Swag.require(not expect traced.update(gpu, budget: window))
+    window.startNs += FrameNs
+    Swag.require(not expect traced.update(gpu, budget: window))
+    Swag.require(expect traced.update(gpu, func||()->bool => false, budget: window))
+    traced.placementNs = 0
+
     Swag.require(traced.entered.count == 1 and
                  traced.entered[0] == 2 and
                  traced.primitives[2].triangleCount == largeTriangles)

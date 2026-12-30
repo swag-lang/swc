@@ -304,6 +304,10 @@ struct VirtualShadowMaps
     serial:        u64
     stats:         VirtualShadowStats
     statsSerial:   u64     // Serial of the frame the stats count.
+    pacedSerial:   u64
+    fullQuota:     u32
+    grantCursor:   u32
+    nearTurn:      bool
     groups:        Array!{VirtualSlotGroup}     // Page slots of the current frame, by level and light.
     slots:         u32
     invalidations: Array!{VirtualInvalidation}
@@ -338,6 +342,12 @@ struct VirtualShadowMaps
     repeatedFeedback: u32                          // Older feedback already covered by the queued cluster invalidations.
     geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamedParts:    Array!{VirtualPlacement}     // Only changed primitives within those instances.
+    streamWorld:      u64
+    streamPartUs:     f64
+    streamSlot:       u64
+    streamPrimitive:  u32
+    streamLevels:     Array!{u32}
+    repeatLevels:     Array!{u32}
     streamed:         Array!{u32}                  // Instances whose streamed geometry changed since then.
     filtering:        Array!{u32}                  // Changed instances with a light-filtering caster, in the order of the changes.
 
@@ -1015,10 +1025,14 @@ impl VirtualShadowMaps
         .invalidateChanges(world, filtering)
         if .streamedParts.count
         {
+            var clock: Time.Stopwatch
+            clock.start()
             for part in .streamedParts
             {
                 .invalidatePieces(part, false)
             }
+
+            .streamPartUs = cast(f64, clock.elapsedMicroseconds()) / cast(f64, .streamedParts.count)
 
             // Many meshes can stream in at once in a large world. Later updates have far fewer parts.
             if .streamedParts.count > HeldStreamedParts
@@ -1043,7 +1057,8 @@ impl VirtualShadowMaps
             .mergeInvalidations()
         }
 
-        .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
+        let full = settings.virtual.fullPagesPerFrame
+        .planSlots(camera, slotLimit(settings.virtual), .fullQuota ? Math.min(full, .fullQuota) : full)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         .current.changedCasters   = cast(u32, streamed.count)
         .current.repeatedFeedback = .repeatedFeedback
@@ -1817,6 +1832,42 @@ private impl VirtualShadowMaps
         return result
     }
 
+    // Start with a probe on a new world. Increase throughput only on new
+    // feedback and charge both list construction and drawing to the frame.
+    internal mtd pacePages(world: u64, limit: u32, elapsedMs, targetMs: f64)
+    {
+        if not .fullQuota or world != .streamWorld
+        {
+            .fullQuota = Math.min(1_u32, limit)
+            .pacedSerial = .statsSerial
+            .grantCursor = 0
+            .nearTurn = false
+            return
+        }
+
+        .fullQuota = Math.min(.fullQuota, limit)
+        if not limit or .pacedSerial == .statsSerial
+        {
+            return
+        }
+
+        .pacedSerial = .statsSerial
+        let pages = .stats.drawingSlots
+        if not pages
+        {
+            return
+        }
+
+        var next = Math.min(limit, .fullQuota * 2)
+        if elapsedMs > 0 and targetMs > 0
+        {
+            let timed = cast(f64, pages) * targetMs / (4 * elapsedMs)
+            next = cast(u32, Math.min(timed, cast(f64, next)))
+        }
+
+        .fullQuota = Math.min(limit, Math.max(1_u32, next))
+    }
+
     // Gives the levels of the lights the page slots of the frame, at most `limit`, the coarsest
     // level first, as the GPU draws them.
     //
@@ -1934,8 +1985,8 @@ private impl VirtualShadowMaps
                 }
             }
 
-            // The full slots are shared evenly between the levels that want them, the coarsest
-            // first when they do not divide, so that no level waits for all the others.
+            // In paced views alternate near-first turns with a rotating
+            // start so even a single slot can service every light and level.
             for
             {
                 let budget  = round & 1 ? remaining : Math.min(remaining, full)
@@ -1954,25 +2005,34 @@ private impl VirtualShadowMaps
                 }
 
                 let share = round & 1 ? budget : Math.max(budget / wanting, 1)
-                for step in MaxLevels
+                let paced = .fullQuota != 0 and budget < wanting and not (round & 1)
+                let start = paced and not .nearTurn ? .grantCursor : 0
+                if paced
                 {
-                    let level = MaxLevels - 1 - step
-                    for slot in MaxLights
-                    {
-                        let grant = Math.min(left[slot][level], Math.min(share, round & 1 ? remaining : Math.min(remaining, full)))
-                        if round & 1
-                        {
-                            moving[slot][level] += grant
-                        }
-                        else
-                        {
-                            grants[slot][level] += grant
-                            full -= grant
-                        }
+                    .nearTurn = not .nearTurn
+                }
 
-                        left[slot][level] -= grant
-                        remaining         -= grant
+                for step in MaxLevels * MaxLights
+                {
+                    let at = (start + step) % (MaxLevels * MaxLights)
+                    let level = paced ? at / MaxLights : MaxLevels - 1 - at / MaxLights
+                    let slot = at % MaxLights
+                    let grant = Math.min(left[slot][level], Math.min(share, round & 1 ? remaining : Math.min(remaining, full)))
+                    if grant and paced and .nearTurn
+                    {
+                        .grantCursor = (at + 1) % (MaxLevels * MaxLights)
                     }
+                    if round & 1
+                    {
+                        moving[slot][level] += grant
+                    }
+                    else
+                    {
+                        grants[slot][level] += grant
+                        full -= grant
+                    }
+                    left[slot][level] -= grant
+                    remaining         -= grant
                 }
             }
         }

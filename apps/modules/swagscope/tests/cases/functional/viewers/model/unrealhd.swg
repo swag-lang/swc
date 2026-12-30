@@ -47,6 +47,8 @@ func packTexture(path: string, width, height: u32, color: [4] u8)->StoredTexture
     Swag.require((expect Directory.enumerate(root, {})).count == 1)
 
     let bytes = expect File.readAllBytes(path)
+    let preview = expect file.decoder.preview(bytes[file.offset until file.offset + file.size], 128)
+    Swag.require(preview.width == 128 and preview.height == 64 and preview.pixels[0] == 20)
     let image = expect file.decoder.decode(bytes[file.offset until file.offset + file.size])
     Swag.require(image.width == 512 and image.height == 256)
     Swag.require(image.pixels[0] == 20 and image.pixels[1] == 20 and image.pixels[2] == 20)

@@ -611,7 +611,7 @@ internal impl HlodBuild
             {
                 deref cookStats = cache ? cache.stats() : Cook.CacheStats{otherCookLimited: 1}
             }
-            fail Cook.MemoryBudgetError{Errors.mkString(Format.toString("HLOD could not reserve % bytes of CPU cook memory", bytes))}
+            fail Cook.MemoryBudgetError{Errors.mkString(Format.toString("HLOD could not reserve % of CPU cook memory", Format.byteSize(bytes)))}
         }
 
         var outputs: Array!{HlodOutput}

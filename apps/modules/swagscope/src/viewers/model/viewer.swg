@@ -52,7 +52,7 @@ struct ViewerSettings
 
 // Keep warnings and changes of mode visible. Performance counters and the shader
 // log can cover a whole grid cell, so leave them to the renderer's Overlay options.
-private const ScopeHud = Prism.ViewHud{log: false, frameRate: false, memory: false, resolution: false}
+private const ScopeHud = Prism.ViewHud{log: false, frameRate: false, memory: false}
 var g_RendererDefaults = Prism.ViewOptions{options: {hud: ScopeHud}}
 
 private var g_RendererDefaultsReady: bool

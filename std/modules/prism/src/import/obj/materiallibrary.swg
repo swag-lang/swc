@@ -391,7 +391,7 @@ impl MaterialLibrary
     {
         if name.length > MaxMaterialNameBytes
         {
-            fail limitError("OBJ material name exceeds the limit of % bytes", MaxMaterialNameBytes)
+            fail limitError("OBJ material name exceeds the limit of %", Format.byteSize(MaxMaterialNameBytes))
         }
 
         if .entries.count >= MaxMaterials

@@ -130,7 +130,7 @@ internal func decodeMemory(bytes: [..] const u8, baseDirectory: maybe string, op
 {
     if bytes.count > options.maxInputBytes
     {
-        fail limitError("glTF input exceeds the limit of % bytes", options.maxInputBytes)
+        fail limitError("glTF input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
     }
 
     var json = bytes
@@ -206,7 +206,7 @@ private func readGlbDocument(size, maxInputBytes: u64, read: func||(u64, [..] u8
     let layout = try readGlbLayout(size, read)
     if layout.json.size > maxInputBytes
     {
-        fail limitError("GLB JSON exceeds the limit of % bytes", maxInputBytes)
+        fail limitError("GLB JSON exceeds the limit of %", Format.byteSize(maxInputBytes))
     }
 
     var json: Array!{u8}

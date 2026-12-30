@@ -296,7 +296,12 @@ internal impl Renderer
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
         .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
-        try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
+        scope
+        {
+            let expand = .frameProfiler.beginJob("expand cluster draws")
+            defer .frameProfiler.endJob(expand)
+            try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
+        }
 
         .visibilityFrame = not pickOnly and .supportsVisibilityBuffer() and
                            VisibilityTiles.fitsPixels(width, height, .device.features().maxStorageBufferBytes)

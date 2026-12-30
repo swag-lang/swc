@@ -31,6 +31,26 @@ private struct ProcessCookMemory
 
 private var processMemory: ProcessCookMemory
 
+// Keep the runtime's reserve for foreground work. Below that reserve
+// small jobs can still make progress on a quarter of the remaining room.
+func hostCookBudget(sample: Swag.WorkPressure, used: u64)->u64
+{
+    if not sample.memoryValid
+    {
+        return Swag.U64.Max
+    }
+
+    func room(free, total: u64)->u64
+    {
+        let reserve = Math.max(total / 8, free / 4)
+        return free - Math.min(reserve, free - free / 4)
+    }
+
+    let physical = room(sample.availableBytes, sample.physicalBytes)
+    let commit = sample.commitBytes ? room(sample.availableCommitBytes, sample.commitBytes) : Swag.U64.Max
+    return Math.min(physical, commit) + used / 2
+}
+
 // Sample only at admission, at most a few times a second. Leave part of the
 // host's free memory to the renderer, the import and unrelated processes.
 //
@@ -42,8 +62,7 @@ private func updateCookHeadroom()
     let now = monotonicMilliseconds()
     if now >= processMemory.nextSample
     {
-        let sample = Swag.availablePhysicalMemory()
-        processMemory.available = sample.valid ? sample.bytes - sample.bytes / 4 + processMemory.used / 2 : Swag.U64.Max
+        processMemory.available = hostCookBudget(Swag.workPressure(), processMemory.used)
         processMemory.nextSample = now + 250
     }
 }

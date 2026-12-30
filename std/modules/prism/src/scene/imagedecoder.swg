@@ -15,11 +15,23 @@ interface IImageDecoder
     mtd decodeImage(source, parameters: [..] const u8, options: Pixel.DecodeOptions)->Pixel.Image fail
 }
 
+// Optional small image for a deferred source whose full cook cannot fit.
+//
+// Like [[Prism.IImageDecoder]], this implementation has no instance state.
+// The image stays local to the view and never replaces the full asset in a cache.
+interface IImagePreviewDecoder
+{
+    // Returns a temporary image no larger than `side` on either axis.
+    // Fails on malformed input or when the decoder limits would be exceeded.
+    mtd decodePreview(source, parameters: [..] const u8, side: s32, options: Pixel.DecodeOptions)->Pixel.Image fail
+}
+
 // How a deferred image is decoded when its bytes are not a standard image file.
 struct ImageDecoder
 {
     public
     {
+        previewBytes: u64     // Decoder workspace for [[Prism.IImagePreviewDecoder]], excluding source and output. Zero disables previews.
         width:  u32     // Width of the decoded image, in pixels.
         height: u32     // Height of the decoded image, in pixels.
     }
@@ -44,6 +56,30 @@ impl ImageDecoder
         result.selection = {type: #typeof(T), version: version}
         result.parameters.add(parameters)
         return result
+    }
+
+    // Decodes a temporary view of `source`, bounded by `side` on both axes.
+    // Fails when no preview decoder is selected or the returned size is invalid.
+    mtd const preview(source: [..] const u8, side: s32, options: Pixel.DecodeOptions = {})->Pixel.Image fail
+    {
+        if not .selection.type or side <= 0
+        {
+            fail Errors.BadParameterError{"a texture preview needs a decoder and a positive size"}
+        }
+
+        let decoder = Swag.makeInterface(null, .selection.type, IImagePreviewDecoder)
+        if not decoder
+        {
+            fail Errors.UnsupportedFormatError{"the image decoder has no reduced decode"}
+        }
+
+        var image = try decoder.decodePreview(source, .parameters.toSlice(), side, options)
+        if not image.isValid() or image.width > side or image.height > side
+        {
+            fail Errors.InvalidFormatError{"invalid texture preview size"}
+        }
+
+        return #move image
     }
 
     // Returns whether no decoder is selected.

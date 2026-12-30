@@ -18,6 +18,7 @@ struct ImageStreamingStats
         visibleSettled:    u32     // Those the last frame drew that are settled.
         visibleMissing:    u32     // Visible images with no drawable level.
         visibleCoarse:     u32     // Visible drawable images that need a finer mip for filtering before applying the memory budget.
+        waitingCook:       u32     // Visible images waiting for CPU memory to cook their full chain.
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
         evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
         resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
@@ -80,6 +81,7 @@ internal enum StreamedStage
     Levels       // Its levels are read, the tail first, then one finer level at a time.
     Whole        // Its whole file is read and decoded at once.
     Paused       // Its finer levels are not wanted: what is resident stays.
+    WaitingCook  // A temporary tail, if available, remains drawable until the next admission.
     Dormant      // The engine released its loads and resident levels.
     Complete     // Every level is resident.
     Failed       // It could not be read or decoded: what is resident stays.
@@ -113,6 +115,8 @@ internal struct StreamedLevels
     levels:  u32      // Levels held; zero for one image whose chain the device builds.
     normalZ: bool     // Each BC5 level is followed by the BC4 plane of its filtered Z.
     colorFirst: u32 = Swag.U32.Max     // First local level followed by a distinct color mip.
+    sourceFirst: u32                   // Original mip of a freshly cooked tail awaiting its pack.
+    retryBytes: u64                    // Memory to retry a deferred cook, zero for a final delivery.
 }
 
 // A packed range shares source level zero between both roles. Reduced mips have a color payload.
@@ -228,6 +232,8 @@ internal struct StreamedImage
     mip0Retried:  bool                             // Repairs happen at most once per activation.
     repairing:   bool                             // A failed range read is being repaired or its new pack mounted.
     repairPublication: Cook.Publication            // The repaired chain's write can outlive decoded upload data.
+    retryBytes: u64                         // Next workspace needed before reading the source again.
+    publishedTail: u32                             // First mip held while reopening the new pack.
     repairRequest:     Streaming.Request           // Lookup and verified index of that publication.
 
     // Residency within the memory budget (imageresidency.swg).
@@ -711,8 +717,9 @@ internal impl ImageStreaming
                 }
 
                 let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null)
-                reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
-                if cooked.partial and not context.isCancelled()
+                let waiting = context.output.count >= #sizeof(StreamedLevels) and readLevelsHeader(context.output.toSlice()).retryBytes != 0
+                reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory or waiting ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
+                if cooked.partial and not waiting and not context.isCancelled()
                 {
                     reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)
                 }
@@ -885,10 +892,7 @@ internal impl ImageStreaming
                 return image.tailFirst
             }
 
-            if .viewDemandOnly
-            {
-                return NoLevel
-            }
+            return NoLevel
         }
 
         let end = Math.min(image.tailFirst, image.resident)
@@ -951,8 +955,9 @@ internal impl ImageStreaming
             return
         }
 
-        // An interactive view needs the first usable texture on each surface before upgrades.
-        if .viewDemandOnly and image.resident == image.levels.levelCount
+        // A tail in flight cannot cover the material yet. Keep staging
+        // available for other tails until this one has been published.
+        if image.resident == image.levels.levelCount
         {
             return
         }
@@ -1150,12 +1155,12 @@ internal impl ImageStreaming
         for index in .active.items
         {
             let image = ref .images[index]
-            if image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
+            if .imageStatus(image).drawable
             {
                 result.drawable += 1
             }
 
-            if image.stage == .Complete
+            if image.stage == .Complete and not image.retryBytes
             {
                 result.complete += 1
             }
@@ -1185,6 +1190,10 @@ internal impl ImageStreaming
             if image.demand != UnseenDemand
             {
                 result.visible += 1
+                if image.retryBytes
+                {
+                    result.waitingCook += 1
+                }
                 let status = .imageStatus(image)
                 if not status.drawable
                 {
@@ -1744,11 +1753,15 @@ internal impl Renderer
 
         if image.stage == .Whole
         {
-            let publication = image.repairing ? streaming.loader.publication(image.whole) : Cook.Publication{}
+            let head = readLevelsHeader(parts[0].bytes)
+            image.retryBytes = head.retryBytes
+            let tail = head.sourceFirst
+            let publication = image.repairing or tail ? streaming.loader.publication(image.whole) : Cook.Publication{}
             streaming.stop(image)
+            image.publishedTail = tail
             image.repairPublication = publication
             image.repairing = publication.state() != .Unqueued
-            image.stage     = .Complete
+            image.stage     = image.retryBytes ? .WaitingCook : .Complete
             streaming.account(image)
             streaming.changes += 1
             return

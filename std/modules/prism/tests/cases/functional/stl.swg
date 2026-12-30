@@ -197,12 +197,12 @@ const FacetText = "facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 verte
     file.setCount(Swag.U32.Max)
     requireInvalid(file.bytes.toSlice(), "STL file is truncated: it declares 4294967295 facets and holds 2")
     file.setCount(0)
-    requireInvalid(file.bytes.toSlice(), "STL file declares no facets but holds 105 bytes after its header")
+    requireInvalid(file.bytes.toSlice(), "STL file declares no facets but holds 105 B after its header")
     file.bytes.resize(184)
     Swag.require(file.load().triangleCount() == 2)
 
     requireInvalid(BinaryStl.create().bytes.toSlice(), "STL document contains no facets with an area")
-    requireInvalid("\u0001abc", "STL file of 4 bytes is shorter than a binary STL header")
+    requireInvalid("\u0001abc", "STL file of 4 B is shorter than a binary STL header")
     requireInvalid("", "STL file is neither a binary STL of the declared size nor a text STL")
     requireInvalid("v 0 0 0\n", "STL file is neither a binary STL of the declared size nor a text STL")
 }

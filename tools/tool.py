@@ -2,6 +2,7 @@
 
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
+Use tool.py apps mcp swagscope to build and serve its native Release application on stdin/stdout.
 Validation commands: tests, unittests, coverage, batches, goldens, clauses, vault.
 Host commands: swc, setup, wsl, linux-tests, package-linux.
 These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
@@ -534,6 +535,15 @@ def main(arguments=None):
     tool = arguments.pop(0).lower()
     root = Path(__file__).resolve().parent.parent
     windows = sys.platform == 'win32'
+    if tool == 'apps' and arguments == ['mcp', 'swagscope']:
+        # Native run captures the child's output. MCP needs both pipes throughout the session.
+        build = [sys.executable, str(root / 'tools/tool.py'), 'apps', 'build', 'swagscope', '-bc', 'release']
+        result = subprocess.run(build, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr)
+        if result.returncode:
+            return result.returncode
+        folder = root / 'apps/.output/swagscope/executable/release/x86_64'
+        return subprocess.call([str(folder / ('swagscope.exe' if windows else 'swagscope')), '--mcp'],
+                               cwd=root, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
     if tool in HOST_TOOLS:
         return subprocess.call([sys.executable, str(root / 'tools' / HOST_TOOLS[tool]), *arguments])
     if tool == 'setup':

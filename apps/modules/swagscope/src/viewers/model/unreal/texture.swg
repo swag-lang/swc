@@ -113,15 +113,31 @@ private func readTextureSource(package: *const Package, bytes: [..] const u8)->T
     return #move result
 }
 
-func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8)->Pixel.Image fail
+func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8, previewSide = 0_s32)->Pixel.Image fail
 {
     let png  = bytes.count >= PngHeader.count and Slice.equals(bytes[until PngHeader.count], PngHeader)
     let jpeg = bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
     if png or jpeg
     {
         let options = Pixel.DecodeOptions{maxPixels: cast(u64, source.width) * source.height, decodeMetadata: false}
-        var image   = try Pixel.Image.decode(bytes, options)
-        if image.width != source.width or image.height != source.height
+        var image: Pixel.Image
+        if previewSide
+        {
+            var reader = try Pixel.ImageReader.decode("", bytes, options)
+            if reader.info.frames.isEmpty() or reader.info.frames[0].width != source.width or reader.info.frames[0].height != source.height
+            {
+                fail InvalidFormatError{"Unreal image size disagrees with its source metadata."}
+            }
+
+            var preview = try reader.readPreview(0, previewSide)
+            image = #move preview.image
+        }
+        else
+        {
+            image = try Pixel.Image.decode(bytes, options)
+        }
+
+        if not previewSide and (image.width != source.width or image.height != source.height)
         {
             fail InvalidFormatError{"Unreal image size disagrees with its source metadata."}
         }
@@ -145,7 +161,13 @@ func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8)->Pi
 
     if source.format == "TSF_BGRE8"
     {
-        return try decodeBgreTexture(source.width, source.height, bytes)
+        var hdr = try decodeBgreTexture(source.width, source.height, bytes)
+        if previewSide and Math.max(hdr.width, hdr.height) > previewSide
+        {
+            hdr.resize(hdr.width >= hdr.height ? previewSide : 0, hdr.width >= hdr.height ? 0 : previewSide, .Area)
+        }
+
+        return #move hdr
     }
 
     var format: Pixel.PixelFormat = .BGRA8
@@ -175,6 +197,10 @@ func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8)->Pi
 
     var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
     copyUnrealTextureRows(bytes, image.pixels.toSlice(), stride, source.height, delta)
+    if previewSide and Math.max(image.width, image.height) > previewSide
+    {
+        image.resize(image.width >= image.height ? previewSide : 0, image.width >= image.height ? 0 : previewSide, .Area)
+    }
     return #move image
 }
 

@@ -11,6 +11,7 @@ struct EagerMeshCook
     streams: GeometryStreams
     head: StreamedGeometry
     memory: Shared!{Cook.MemoryCharge}
+    baseOnly: bool
 }
 
 impl EagerMeshCook
@@ -44,6 +45,18 @@ impl EagerMeshCook
         }
 
         let geometry = .streams.view(.primitive.indices.toSlice())
+        if .baseOnly
+        {
+            // No file decode or pack writer in this path. Keep only the
+            // coarsest valid classic level and never cache it as a hierarchy.
+            var classic = MeshCook.cookLevels(.head, .streams, geometry.indices, .primitive.bounds().radius(), [])
+            var base: CookedMesh
+            base.infos.add(classic.infos.back())
+            base.levels.add(#move classic.levels[classic.levels.count - 1])
+            appendCookedMesh(ref context.output, base, false)
+            return true
+        }
+
         let dag = MeshPageCook.build(ref .primitive, .head, geometry, context, uploadReady: cook.rawPages)
         var checked: CookedMesh
         if not cookMeshHierarchy(ref checked, dag, .head, geometry, context, baseOnly: true) or context.isCancelled()
@@ -51,6 +64,9 @@ impl EagerMeshCook
             return false
         }
 
+        // Make the coarsest cut available without waiting for the cache
+        // writer. The remaining levels will be read back from the pack.
+        appendCookedMesh(ref context.output, checked, true)
         cook.enqueuePack(checked, dag, cache, context)
         return context.publication.state() != .Unqueued
     }
@@ -109,16 +125,30 @@ impl Renderer
         let key = EagerMeshCook.key(view, head, .cooking.rawMeshPages)
         var input: maybe *EagerMeshCook
         var limited = false
-        if .cooking.onDemand and not cache.hasLocalCook(MeshCook.cooker(), key)
+        if not cache.hasLocalCook(MeshCook.cooker(), key)
         {
+            if not .cooking.onDemand
+            {
+                return {}
+            }
+
             let counts = PrimitiveFile{vertexCount: primitive.positions.count, indexCount: primitive.indices.count}
             let workspace = MeshCook.workingBytes(ref counts, true)
             let owned = Cook.addWorkingBytes(eagerBytes, primitive.positions.count, #sizeof(Vector3))
-            let memory = cache.reserveCookMemory(Cook.addWorkingBytes(workspace, owned, 1))
+            var memory = cache.reserveCookMemory(Cook.addWorkingBytes(workspace, owned, 1))
             limited = not memory.hasValue()
-            if not limited
+            if limited
+            {
+                // The input is decoded. A classic reduction needs no source
+                // ranges, decompression workspace or hierarchy construction.
+                let vertices = Cook.addWorkingBytes(owned, counts.vertexCount, 320)
+                memory = cache.reserveCookMemory(Cook.addWorkingBytes(vertices, Math.max(counts.indexCount, counts.vertexCount), 48))
+            }
+
+            if memory.hasValue()
             {
                 let source = Memory.new!{EagerMeshCook}()
+                source.baseOnly = limited
                 source.primitive.positions = primitive.positions
                 source.primitive.indices = primitive.indices
                 source.head = head
@@ -130,8 +160,8 @@ impl Renderer
 
         let name = sceneMesh.name.isEmpty() ? Format.toString("Primitive %", index) : sceneMesh.name
         return {profileName: name, primitive: index, eager: input,
-                eagerIndices: cast(u32, primitive.indices.count), eagerBytes, eagerBudgetLimited: limited,
-                cook: {key: key, paged: true, rawPages: .cooking.rawMeshPages}, whole: true}
+                eagerIndices: cast(u32, primitive.indices.count), eagerBudgetLimited: limited,
+                cook: {key: key, paged: true, rawPages: .cooking.rawMeshPages}}
     }
 }
 
@@ -183,7 +213,7 @@ impl MeshStreaming
         if not cooking or not input
         {
             Memory.delete(input)
-            mesh.stage = .Resident
+            mesh.stage = .Failed
             if cooking
             {
                 mesh.limitedCook = true
@@ -191,11 +221,11 @@ impl MeshStreaming
                 if mesh.eagerBudgetLimited
                 {
                     .cache?.noteLimitedMeshCook()
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace. Keeping its uploaded geometry.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace.", generation: .cookGeneration)
                 }
                 else
                 {
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available. Keeping the mesh's uploaded geometry.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available.", generation: .cookGeneration)
                 }
             }
             return
@@ -223,25 +253,31 @@ impl MeshStreaming
                                             reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled :
                                                                              published ? .Finished : .Failed, generation: generation)
                                         }}
-        mesh.request = .loader.requestContent(desc, cook.key.digest)
+        if source.baseOnly
+        {
+            cache.noteLimitedMeshCook()
+            mesh.request = .loader.request(desc)
+        }
+        else
+        {
+            mesh.request = .loader.requestContent(desc, cook.key.digest)
+        }
         .owners.add(mesh.request.id(), index)
     }
 
     mtd finishEagerMesh(index: u32, request: Streaming.Request, ready: bool)
     {
         let mesh = ref .meshes[index]
-        let publication = .loader.publication(request)
-        .forget(request)
-        mesh.request = {}
-        mesh.stage = .Resident
-        if not ready or publication.state() == .Unqueued
+        if ready and .loader.data(request).count
         {
-            mesh.limitedCook = true
-            reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not publish. Keeping the mesh's uploaded geometry.", generation: .cookGeneration)
+            .ready.add(MeshDelivery{index, Whole, request})
             return
         }
 
-        .trackPublication(mesh, publication)
-        discard .followPublication(index)
+        .forget(request)
+        mesh.request = {}
+        mesh.stage = .Failed
+        mesh.limitedCook = true
+        reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not produce a base level.", generation: .cookGeneration)
     }
 }

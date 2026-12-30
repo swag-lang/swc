@@ -638,7 +638,7 @@ private impl CrateWriter
         let size = cast(u64, componentSize(layout.kind)) * layout.count
         if value.bytes.count != size
         {
-            fail invalidError("USD crate value of type % has % bytes instead of %", value.type, value.bytes.count, size)
+            fail invalidError("USD crate value of type % has % instead of %", value.type, Format.byteSize(value.bytes.count), Format.byteSize(size))
         }
 
         if value.type == .TimeCode

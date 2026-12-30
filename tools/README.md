@@ -152,6 +152,7 @@ an interactive Linux shell in that clone. Inside it, use the same commands and a
 python3 tools/tool.py apps build swagscope
 python3 tools/tool.py apps test swagscope --test-file commandpresentation.swg
 python3 tools/tool.py apps run swagscope
+python3 tools/tool.py apps mcp swagscope  # Builds native Release, serves MCP over stdin/stdout.
 python3 tools/tool.py std test gui --test-file appearancebutton.swg
 ```
 

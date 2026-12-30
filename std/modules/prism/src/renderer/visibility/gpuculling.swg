@@ -336,6 +336,7 @@ struct GpuCulling
     shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
     gate:               ClusterGates                     // Whether each draw cut before draws clusters rather than its classic level.
     demanding:          HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    nextMeasure:        u64                                 // Next draw to refine in the view's rolling demand sample.
 
     // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
     // for ([[MeasuredRoom]]): the draws each cluster bucket of a primitive holds in a shadow view,

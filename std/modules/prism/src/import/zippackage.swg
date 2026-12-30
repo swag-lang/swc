@@ -144,7 +144,7 @@ impl ZipPackage
         let entry = ref .reader.entries[found.value]
         if entry.uncompressedSize > deref budget
         {
-            fail zipLimitError("ZIP part \"%\" unpacks to % bytes and exceeds the % bytes left to read", name, entry.uncompressedSize, deref budget)
+            fail zipLimitError("ZIP part \"%\" unpacks to % and exceeds the % left to read", name, Format.byteSize(entry.uncompressedSize), Format.byteSize(deref budget))
         }
 
         var result:  #returntype

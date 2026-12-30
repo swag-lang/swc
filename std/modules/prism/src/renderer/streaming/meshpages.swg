@@ -1285,6 +1285,13 @@ private impl Renderer
             return
         }
 
+        // A planned root may still be reading or transferring. It cannot
+        // cover a detail page until its last sibling has been published.
+        if cluster.group != dag.root() and not dag.isGroupResident(dag.root())
+        {
+            return
+        }
+
         if not cluster.request.isValid()
         {
             // The coarse cut can draw before publication, while the pack still names its old

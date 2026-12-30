@@ -26,7 +26,7 @@ func loadTransfer(bytes: [..] const u8, directory: string, options: ImportOption
 {
     if bytes.count > MaxListBytes
     {
-        fail limitError("GoZ object list exceeds the limit of % bytes", MaxListBytes)
+        fail limitError("GoZ object list exceeds the limit of %", Format.byteSize(MaxListBytes))
     }
 
     var files = Obj.FileLocator{baseDirectory: String.from(directory)}

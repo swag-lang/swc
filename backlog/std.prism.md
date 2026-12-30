@@ -1526,6 +1526,27 @@ window samples the scene texture directly. Headless callers can request CPU read
      measure submitted triangles, overdraw and coarse fallback cost at fixed pixel count.
   4. Coalesce obsolete camera requests before expensive preparation, preserve the newest pose
      across the preview swap and bound work already queued. Measure GUI event gaps independently.
+- Fixed-camera checkpoint (still open). Use `py tools/tool.py apps mcp swagscope`, the same
+  map and window, HUD log and frame rate on, pipeline statistics enabled. Collect the view
+  status, memory, cookStats and frameStats every half second. Compare the same camera and
+  report missing assets with each measurement. The owner paused movement tests until this
+  view is complete. These are sampled submissions, not percentiles of all displayed frames.
+  - Before coarse-first delivery the G-buffer reached 526,141,297 input primitives.
+    SM_MoneyPlant_04 and _05 alone drew 60,707 × 3,035 and 76,044 × 1,721 triangles
+    while waiting for their hierarchies. Their first cuts have 188 and 107 triangles.
+    Eager streamed geometry now waits for its base. Root requests, caster invalidation and
+    shadow refresh share work across frames. The first 13.7 M sample still lacked most assets.
+  - With coarse-first delivery the median of 44 samples after 11.5 s was 291 ms.
+    After adding adaptive LOD and mip demand, CPU preview and retry, 39 samples after
+    11.5 s gave 291 ms median and 1,099 ms worst. At 44.6 s, 632 × 246 to 1263 × 491,
+    a 175 ms frame still drew 193.5 M input primitives. 365 of 729 visible meshes and
+    337 of 401 visible textures were missing. Cache progress and coverage differ across
+    runs. No sustained frame-time gain established.
+  - Next isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
+    of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
+    2,659 times. Measure root reduction, spatial visibility and group-level LOD for these
+    repeated draws. Slice the remaining full traced placement rebuild and compare complete
+    fixed views before resuming the route.
 - Done when: proposed gate on this PC, three cold and three warm runs, default lighting,
   same output and recorded internal resolution. Show the preview within 3 s and a controllable
   full view within 10 s. Over a 60 s route from handoff, target p95 displayed intervals
@@ -1538,6 +1559,16 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.211 — Admit large worlds against host and device memory together
 
 - Tags: #memory #robustness #streaming #gpu #3d #test
+- Fixed-camera checkpoint (still open). One repeat recorded 251 texture and 31 mesh
+  failures with exactly as many CPU memory limits, no damaged packs and no cache-full event.
+  A 4096-square texture was charged 512 MiB plus twice its input before the first mip.
+  Full cooks now compete against measured physical and commit headroom. A temporary texture
+  tail can stay resident pending a full cook. Recheck visible requests against headroom
+  before rereading. In the latest sample 37 texture cooks remained queued and 12 meshes
+  failed. Private memory still peaked at 9,977 MiB and available RAM fell to 1,196 MiB.
+  Measure time to first mip separately from time to full publication. Bound package reads
+  and provide a low-memory geometry path for encoded sources that cannot use the plain
+  accessor preview. Count a missing base separately from a visible temporary level.
 - Evidence: on the repeat in std.prism.210, sampling the process every 200 ms, private commit
   reached 9,956 MiB at 45.95 s with 4,926 MiB resident. Available system RAM fell to 1,456 MiB.
   At 49.39 s `prism.view.memory` reported 3,837 MiB local usage against a 5,156 MiB budget,

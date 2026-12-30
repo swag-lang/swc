@@ -1194,7 +1194,7 @@ private impl Builder
         try checkImportCancellation("3MF")
         if not image.isValid()
         {
-            fail limitError("3MF textures exceed the limit of % pixels or % bytes once combined", .options.maxImagePixels, .options.maxImageBytes)
+            fail limitError("3MF textures exceed the limit of % pixels or % once combined", .options.maxImagePixels, Format.byteSize(.options.maxImageBytes))
         }
 
         .scene.images.add(#move image)
@@ -1274,7 +1274,7 @@ impl ISceneImporter for Importer
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("3MF input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("3MF input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
         with var builder: Builder

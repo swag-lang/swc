@@ -35,6 +35,14 @@ struct TextureProgram
 
 struct TextureProgramDecoder {}
 
+impl Prism.IImagePreviewDecoder for TextureProgramDecoder
+{
+    mtd impl decodePreview(source, parameters: [..] const u8, side: s32, options: Pixel.DecodeOptions)->Pixel.Image fail
+    {
+        return try runProgram(source, parameters, options, side)
+    }
+}
+
 impl Prism.IImageDecoder for TextureProgramDecoder
 {
     mtd impl decodeImage(source, parameters: [..] const u8, options: Pixel.DecodeOptions)->Pixel.Image fail
@@ -148,9 +156,23 @@ impl TextureProgram
     {
         let primary = ref .sources[0]
         let info    = try File.info(primary.path)
+        var decoder = Prism.ImageDecoder.create!{TextureProgramDecoder}(Version, .width, .height, (try .parameters()).toSlice())
+        // One source is unpacked at a time. Allow the package payload, the
+        // codec input and its scratch, plus a full RGBA decode for fallback.
+        var largest = 0_u64
+        for source in .sources
+        {
+            largest = Math.max(largest, source.rawSize)
+        }
+
+        let pixels = cast(u64, .width) * .height
+        if largest <= Swag.U64.Max / 8 and pixels <= Swag.U64.Max / 32
+        {
+            decoder.previewBytes = largest * 3 + pixels * 8
+        }
+
         return {path: primary.path, offset: primary.offset, size: primary.size, modified: info.lastWriteTime,
-                name: String.from(name),
-                decoder: Prism.ImageDecoder.create!{TextureProgramDecoder}(Version, .width, .height, (try .parameters()).toSlice())}
+                name: String.from(name), decoder: #move decoder}
     }
 
     // Runs the program at once on the stored bytes of its first source.
@@ -228,6 +250,7 @@ private struct ProgramRun
     steps:       Archive
     others:      Archive     // Where the sources after the first are stored.
     primary:     [..] const u8 = []
+    previewSide: s32
     options:     Pixel.DecodeOptions
     primaryRead: bool
 }
@@ -285,7 +308,7 @@ private impl ProgramRun
 
         .primaryRead = true
         let bytes = try decodePayload(stored, cast #bit(PayloadStorage, storage), rawSize)
-        return {image: try decodeTextureSource(ref source, bytes.toSlice()), srgb: srgb, flipGreen: flipGreen}
+        return {image: try decodeTextureSource(ref source, bytes.toSlice(), .previewSide), srgb: srgb, flipGreen: flipGreen}
     }
 
     mtd prepare()->SourceTexture fail
@@ -437,10 +460,10 @@ private func readProgramText(reader: *Archive)->String fail
     return String.from(cast(string, try reader.read(size)))
 }
 
-private func runProgram(source, parameters: [..] const u8, options: Pixel.DecodeOptions)->Pixel.Image fail
+private func runProgram(source, parameters: [..] const u8, options: Pixel.DecodeOptions, previewSide = 0_s32)->Pixel.Image fail
 {
     var reader = Archive{bytes: parameters}
     let steps  = try reader.read(try reader.number!{u32}())
-    var run    = ProgramRun{steps: {bytes: steps}, others: reader, primary: source, options: options}
+    var run    = ProgramRun{steps: {bytes: steps}, others: reader, primary: source, options: options, previewSide: previewSide}
     return (try run.next()).image
 }

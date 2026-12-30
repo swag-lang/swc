@@ -6,7 +6,7 @@ using Core, Core.Math
 //
 // A [[Prism.DebugDraw.Hud]] owned by the view shows how the picture differs from its defaults,
 // the work that prepares the scene, measured frame times, a statistics panel at the top right with
-// the memory of the device against its budget and the render resolution against the final one, and
+// the memory of the device against its budget, and
 // warnings when an important budget is exceeded.
 struct ViewHud
 {
@@ -17,7 +17,7 @@ struct ViewHud
         log:        bool = true     // Messages and the preparation of the scene in the bottom-right panel.
         frameRate:  bool = true     // The frame rate and the CPU and GPU times at the bottom left; measures the frames.
         memory:     bool = true     // The device memory the process uses against its budget, and the streamed geometry and images against theirs, in the statistics panel at the top right.
-        resolution: bool = true     // The resolution the scene renders at against the one after upscaling, in the statistics panel at the top right.
+        resolution: bool = true     // Warn when frame time brings the render size below the quality target.
         warnings:   bool = true     // A large red band in the statistics panel while an important budget is exceeded, such as the device memory ([[Prism.View.warnings]]); it replaces the reading of that budget.
         #[Gui.Properties.Hidden]
         scale: f32 = 1     // Pixels of the frame per logical pixel of the text, for dense displays.
@@ -149,6 +149,8 @@ internal struct ViewHudState
     settings:      ViewHud
     nextRateAt:    u64     // Monotonic milliseconds before the frame rate is read again.
     rateShown:     bool
+    rateFrame:     u64
+    rateSubmitNs:  u64
     owner:         ViewBadges     // The badges of the owner, taken with their revision.
     ownerRevision: u64
     shown:         ViewBadges         // What the top-left panel shows.
@@ -206,11 +208,11 @@ internal impl ViewHudState
         }
     }
 
-    // Reads the memory and the resolution into the statistics panel at the top right, then the
+    // Reads the memory into the statistics panel at the top right, then the
     // frame rate at the bottom left.
     //
     // A budget whose warning the HUD shows has no reading of its own: the band replaces it.
-    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, resolution: ViewResolution, rendered: bool)
+    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, rendered: bool)
     {
         let now        = Time.monotonicMilliseconds()
         let visible    = .settings.visible
@@ -218,7 +220,6 @@ internal impl ViewHudState
         let showDevice = visible and .settings.memory and not (warned and .budgets.has(ViewWarnings.DeviceMemoryKey))
         let showMeshes = visible and .settings.memory and not (warned and .budgets.has(ViewWarnings.GeometryKey))
         let showImages = visible and .settings.memory and not (warned and .budgets.has(ViewWarnings.ImageKey))
-        let showSize   = visible and .settings.resolution
         let showRate   = visible and .settings.frameRate
         if not showDevice
         {
@@ -235,20 +236,16 @@ internal impl ViewHudState
             hud.remove(.TopRight, ImagesKey)
         }
 
-        if not showSize
-        {
-            hud.remove(.TopRight, ResolutionKey)
-        }
-
         if not showRate and .rateShown
         {
             hud.remove(.BottomLeft, FrameRateKey)
             .rateShown = false
+            .rateSubmitNs = 0
         }
 
         if not rendered or
            now < .nextRateAt or
-           not (showDevice or showMeshes or showImages or showSize or showRate)
+           not (showDevice or showMeshes or showImages or showRate)
         {
             return
         }
@@ -270,20 +267,29 @@ internal impl ViewHudState
             hud.set(.TopRight, ImagesKey, DebugDraw.HudMessage{category: "Textures", runs: lines.images, icon: .Textures}, forever)
         }
 
-        if showSize and resolution.outputWidth != 0
-        {
-            let runs = resolutionRuns(resolution)
-            hud.set(.TopRight, ResolutionKey, DebugDraw.HudMessage{category: "Resolution", runs: runs, icon: .Resolution}, forever)
-        }
-
         if showRate
         {
-            let runs = frameRateRuns(stats)
+            let runs = frameRateRuns(stats, .submissionPeriod(stats))
             hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown = true
         }
 
         .nextRateAt = now + RatePeriodMs
+    }
+
+    // Measure the frames between HUD readings, including stalls between
+    // submissions. The profiler's median can still describe a previous scene.
+    mtd submissionPeriod(stats: *const FrameStats)->f64
+    {
+        var period = stats.frameMs
+        if .rateSubmitNs and stats.submitNs > .rateSubmitNs and stats.frameIndex > .rateFrame
+        {
+            period = cast(f64, stats.submitNs - .rateSubmitNs) / cast(f64, stats.frameIndex - .rateFrame) / 1_000_000
+        }
+
+        .rateFrame = stats.frameIndex
+        .rateSubmitNs = stats.submitNs
+        return period
     }
 
     // Raises the warnings of the budgets `memory` exceeds at `now`, and shows those held at the
@@ -329,17 +335,15 @@ private const MemoryKey = "memory"
 private const GeometryKey = "geometry"
 private const ImagesKey   = "images"
 
-// Key of the line that reads the render resolution against the final one.
-private const ResolutionKey = "resolution"
 
 // Returns the device memory the process uses against its budget, then the streamed geometry and
 // images against their budgets, the value of a line each.
 internal func memoryRuns(memory: RendererMemory)->struct {device, geometry, images: [1] DebugDraw.HudRun}
 {
     let device = memory.device
-    let vram   = Format.toString("% / %", formatBytes(device.localUsage()), formatBytes(device.localBudget()))
-    let meshes = Format.toString("% / %", formatBytes(memory.meshResident), formatBytes(memory.meshBudget))
-    let images = Format.toString("% / %", formatBytes(memory.imageResident), formatBytes(memory.imageBudget))
+    let vram   = Format.toString("% / %", Format.byteSize(device.localUsage()), Format.byteSize(device.localBudget()))
+    let meshes = Format.toString("% / %", Format.byteSize(memory.meshResident), Format.byteSize(memory.meshBudget))
+    let images = Format.toString("% / %", Format.byteSize(memory.imageResident), Format.byteSize(memory.imageBudget))
     return {[{vram}], [{meshes}], [{images}]}
 }
 
@@ -357,9 +361,8 @@ internal func resolutionRuns(resolution: ViewResolution)->[1] DebugDraw.HudRun
 }
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-internal func frameRateRuns(stats: *const FrameStats)->[2] DebugDraw.HudRun
+internal func frameRateRuns(stats: *const FrameStats, period: f64)->[2] DebugDraw.HudRun
 {
-    let period = stats.recentFrame.samples ? stats.recentFrame.median : stats.frameMs
     let fps    = period > 0 ? Format.toString("%{f1}", 1000 / period) : String.from("--")
     let cpu    = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
     let gpu    = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")

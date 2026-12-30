@@ -293,7 +293,7 @@ impl Document
         prefix += ':'
         if prefix.count > MaxNamespaceBytes
         {
-            refs.note(Format.toString("Maya reference % beyond the namespace limit of % bytes", path, MaxNamespaceBytes))
+            refs.note(Format.toString("Maya reference % beyond the namespace limit of %", path, Format.byteSize(MaxNamespaceBytes)))
             return
         }
 
@@ -349,7 +349,7 @@ impl Document
 
         if (try stream.size()) > remaining
         {
-            fail limitError("Maya referenced files exceed the remaining input budget of % bytes", remaining)
+            fail limitError("Maya referenced files exceed the remaining input budget of %", Format.byteSize(remaining))
         }
 
         stream.close()

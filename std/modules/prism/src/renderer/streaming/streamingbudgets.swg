@@ -148,6 +148,7 @@ struct RendererMemory
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.
         imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
+        imageWaitingCook: u32            // Visible textures waiting for memory to finish cooking.
         imageSettled:   u32              // Of those, images settled under the current budget, including failures.
         streamingShare: u64              // Bytes available to streaming detail after fixed storage and the reserve, at the last device memory sample.
         manualOvercommit: u64            // Bytes by which manual detail allowances exceed that share, or zero when device memory is unknown.
@@ -213,6 +214,7 @@ impl Renderer
             result.imageMissing = sample.visibleMissing
             result.imageCoarse  = sample.visibleCoarse
             result.imageSettled = sample.visibleSettled
+            result.imageWaitingCook = sample.waitingCook
         }
 
         return result

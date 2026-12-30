@@ -2,6 +2,25 @@
 
 using Core, Core.Math
 
+#test
+{
+    var maps: VirtualShadowMaps
+    maps.streamWorld = 2000000
+    maps.pacePages(2000000, 64, 0, 16)
+    Swag.require(maps.fullQuota == 1)
+    maps.stats = {drawingSlots: 1, casterDraws: 500}
+    maps.statsSerial = 1
+    maps.pacePages(2000000, 64, 0.5, 16)
+    Swag.require(maps.fullQuota == 2)
+    maps.pacePages(2000000, 64, 0.5, 16)
+    Swag.require(maps.fullQuota == 2)
+    maps.statsSerial += 1
+    maps.pacePages(2000000, 64, 10, 16)
+    Swag.require(maps.fullQuota == 1)
+    maps.pacePages(2000000, 0, 0, 16)
+    Swag.require(maps.fullQuota == 0)
+}
+
 // Failing to allocate a replacement must leave the warm pool and its page records usable.
 #test
 {
@@ -654,6 +673,17 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     light[0].direction = {0, 0, -1}
     maps.update(ref world, camera, light, settings)
     Swag.require(maps.slots == 4)
+
+    maps.pacePages(world.lifetime, 4, 0, 16)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level == 0)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level == 0)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level != 0)
 
     settings.virtual.fullPagesPerFrame = 0
     maps.update(ref world, camera, light, settings)

@@ -116,7 +116,7 @@ func crateDecompress(source: [..] const u8, maxBytes: u64, padding: u64 = 0)->Ar
         let size = try decodedBlockBytes(block)
         if size > maxBytes - total
         {
-            fail invalidError("USD crate compressed block decodes to more than the % bytes it can hold", maxBytes)
+            fail invalidError("USD crate compressed block decodes to more than the % it can hold", Format.byteSize(maxBytes))
         }
 
         sizes.add(size)
@@ -164,7 +164,7 @@ func crateCompress(source: [..] const u8)->Array!{u8} fail
     let chunks = (source.count + MaxBlockBytes - 1) / MaxBlockBytes
     if chunks > 127
     {
-        fail limitError("USD crate cannot compress % bytes in one block", source.count)
+        fail limitError("USD crate cannot compress % in one block", Format.byteSize(source.count))
     }
 
     result.add(cast(u8, chunks))

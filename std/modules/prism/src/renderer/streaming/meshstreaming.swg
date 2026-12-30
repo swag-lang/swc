@@ -351,8 +351,8 @@ internal struct StreamedMesh
     scatterAnchorQuads:   u32                       // Terrain lattice width when coarse scatter needs samples.
     scatterAnchorHeights: Array!{f32}               // Heights of the resident base lattice.
     eager:            maybe *EagerMeshCook        // Admitted input, transferred to the cold cook request.
-    eagerIndices:     u32                         // Original index count for an already uploaded primitive.
-    eagerBytes:       u64                         // Conventional buffers held until a streamed level can replace them.
+    eagerIndices:     u32                         // Original index count of a decoded source.
+    eagerPlacements:  u64                         // Repetitions of that geometry until its first level arrives.
     eagerBudgetLimited: bool                     // The original geometry fit, but the cook workspace did not.
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
     cook:             MeshCook                    // How it is cooked into a pack of levels of detail.
@@ -1039,11 +1039,21 @@ internal impl MeshStreaming
                 return
             }
 
+            // A simultaneous cook can temporarily lower headroom. Retry
+            // through the existing demand queue when its charge is released.
+            let configured = cache ? cache.options.cookMemoryBudget : .decodeBudget
+            if bytes <= configured and Cook.holdsProcessCookMemory()
+            {
+                streamed.stage = .Whole
+                .waitForCook(streamed, true)
+                return
+            }
+
             .waitForCook(streamed, false)
             streamed.stage = .Failed
             cache?.noteLimitedMeshCook()
             reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
-            let error = Format.toString("Mesh loading needs % bytes of CPU memory, exceeding its budget of % bytes", bytes, limit)
+            let error = Format.toString("Need %, budget %", Format.byteSize(bytes), Format.byteSize(limit))
             reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString(), generation: .cookGeneration)
             return
         }
@@ -2104,13 +2114,27 @@ internal impl MeshStreaming
 
     // Urgency of the first data of a primitive.
     mtd const coarsePriority(streamed: *const StreamedMesh)->f32
-        => CoarsePriority + .need(streamed) + (streamed.handoffRefs ? StreamingUpload.HandoffReadBoost : 0)
+    {
+        let boost = streamed.handoffRefs ? StreamingUpload.HandoffReadBoost : 0
+        let need = .need(streamed)
+        if streamed.eagerIndices and streamed.resident >= streamed.levels.count and streamed.eagerPlacements > 1 and streamed.priority > 0
+        {
+            // Coverage saturates at one screen. A single base can still
+            // supply many more placements than a less frequent mesh.
+            return CoarsePriority + need + boost + Math.log2(cast(f32, streamed.eagerPlacements))
+        }
+
+        return CoarsePriority + need + boost
+    }
 
     mtd const levelPriority(streamed: *const StreamedMesh, level: u32)->f32
     {
-        let first = level + 1 == streamed.levels.count and streamed.handoffRefs
-        return meshLevelPriority!{StreamedMesh}(streamed, level, .levelError, .shadowError) +
-               (first ? StreamingUpload.HandoffReadBoost : 0)
+        if level + 1 == streamed.levels.count
+        {
+            return .coarsePriority(streamed)
+        }
+
+        return meshLevelPriority!{StreamedMesh}(streamed, level, .levelError, .shadowError)
     }
 
     mtd const wantedLevel(streamed: *const StreamedMesh)->u32 => wantedMeshLevel!{StreamedMesh}(streamed, .levelError, .shadowError)
@@ -2176,9 +2200,10 @@ internal impl MeshStreaming
 
         let resident = Math.min(streamed.resident, cast(u32, streamed.levels.count))
 
-        // The trace proxy may demand the original surface. Its finer cuts
-        // belong to the demand pass, never to the header publication.
-        let first = baseOnly and resident ? resident - 1 : Math.min(streamed.target, resident)
+        // A ready read is not a drawable level. Advance only after publication,
+        // even when a traced proxy needs the entire chain.
+        let advance = resident and (baseOnly or streamed.target < resident)
+        let first = advance ? resident - 1 : resident
         let retryLevel = streamed.uploadRetry ? .retryUploads[streamed.uploadRetry - 1].level : NoLevel
         if streamed.uploadRetry and (retryLevel < first or retryLevel >= resident)
         {
@@ -2955,6 +2980,21 @@ internal impl Renderer
         // only add the file-backed primitives described by this call.
         let first = primitiveFirst != 0 and .meshStreaming ? .meshStreaming.meshes.count : 0
         var scales: Array!{f32}
+        if not primitiveFirst and bound >= 0 and .meshStreaming and .meshStreaming.meshes.count
+        {
+            scales = meshScales(scene)
+            var mesh = 0_u64
+            for ref decoded in .meshStreaming.meshes where decoded.eagerIndices
+            {
+                while mesh + 1 < .meshFirst.count and decoded.primitive >= .meshFirst[mesh + 1]
+                {
+                    mesh += 1
+                }
+
+                decoded.proxyBound = bound / scales[mesh]
+            }
+        }
+
         var index = primitiveFirst
         for ref mesh, meshIndex in scene.meshes
         {
@@ -3027,7 +3067,7 @@ internal impl Renderer
     // ([[GpuClusterCut]]).
     //
     // `measures` holds what [[measureDraws]] found for each of the `items`.
-    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, measures: [..] const DrawMeasure, viewProjection: Matrix4x4, eye: Vector3, pixels, weight: f32, cut: maybe *const GpuCulling = null)
+    mtd measureMeshDemand(world: *const RenderWorld, items: [..] const DrawItem, measures: [..] const DrawMeasure, viewProjection: Matrix4x4, eye: Vector3, pixels, weight: f32, cut: maybe *GpuCulling = null)
     {
         let streaming = .meshStreaming
         if not streaming
@@ -3036,6 +3076,21 @@ internal impl Renderer
         }
 
         let planner = .instanceDemand.meshes ? streaming.planner : null
+        // Charge refinement to the current frame. The cursor is an offset, never
+        // a retained draw: a new camera always measures the current visible set.
+        let slice = StreamingFrameBudget.start(cut != null and .streamScheduler != null and not .fixedFrameSeconds, .settings.resolution.targetMs)
+        var first = 0_u64
+        if cut and .streamScheduler and not .fixedFrameSeconds
+        {
+            first = cut.nextMeasure < items.count ? cut.nextMeasure : 0
+            cut.nextMeasure = 0
+        }
+
+        var measured, full = false
+        // A missing root is the entire request when the coarsest level exceeds
+        // the error. Remember that decision only for this view. A collision
+        // merely repeats the measure, and a smaller placement still tests its frustum.
+        var roots: [256] u32
         for item, number in items where item.primitive < streaming.byPrimitive.count
         {
             let index = item.primitive < streaming.byPrimitive.count ? streaming.byPrimitive[item.primitive] : MeshStreaming.NotStreamed
@@ -3068,9 +3123,42 @@ internal impl Renderer
                 continue
             }
 
-            if not streaming.hasClusters or not .measureMeshClusters(world, deref item, viewProjection, index, view.scale, eye, pixels)
+            let dag = ref streamed.clusters
+            if not streaming.hasClusters or dag.isEmpty()
             {
                 streamed.scale = Math.max(streamed.scale, view.scale)
+                continue
+            }
+
+            let needsRoot = streaming.levelError == 0 or streamed.levels.back().error * view.scale > streaming.levelError
+            let bucket = index & (roots.count - 1)
+            if needsRoot and roots[bucket] == index + 1
+            {
+                continue
+            }
+
+            // Guarantee one cut even when the base pass alone used the slice.
+            // Seen and coverage already request the base. Deferral alone is
+            // no reason to request the full classic mesh as well.
+            if not full and measured and not slice.hasRoom()
+            {
+                cut!.nextMeasure = number
+                full = true
+            }
+
+            if full or number < first
+            {
+                continue
+            }
+
+            measured = true
+            if not .measureMeshClusters(world, deref item, viewProjection, index, view.scale, eye, pixels)
+            {
+                streamed.scale = Math.max(streamed.scale, view.scale)
+            }
+            else if needsRoot and not dag.isGroupResident(dag.root())
+            {
+                roots[bucket] = index + 1
             }
         }
     }
@@ -3290,23 +3378,9 @@ internal impl Renderer
         let count = cast(u32, streamed.levels.count)
         let error = streamed.levels[level].error
         let gpu   = ref .primitives[streamed.primitive]
-        if streamed.eagerBytes
-        {
-            gpu.visibility.release(.device)
-            var original = GeometryBuffers{vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices}
-            original.release(.device)
-            gpu.vertices = {}
-            gpu.extras = {}
-            gpu.indices = {}
-            gpu.occluder = {}
-            .eagerMeshBytes -= streamed.eagerBytes
-            streamed.eagerBytes = 0
-            streamed.whole = false
-        }
-
         if gpu.levelCount != count
         {
-            .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0 or streamed.eagerIndices != 0)
+            .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0)
             if gpu.levelCapacity < count
             {
                 gpu.levelFirst    = cast(u32, .meshLevels.count)

@@ -179,7 +179,17 @@ internal impl Renderer
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device, .profileCapture)
-        .streamedCasterChanges(world)
+        if .streamScheduler and not .fixedFrameSeconds
+        {
+            let rows = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow row") : 0
+            let allocation = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow allocation") : 0
+            maps.pacePages(world.lifetime, settings.fullPagesPerFrame, rows + allocation, .settings.resolution.targetMs)
+        }
+        else
+        {
+            maps.fullQuota = 0
+        }
+        .streamedCasterChanges(world, StreamingFrameBudget.start(maps.fullQuota != 0, .settings.resolution.targetMs))
         .movedShadowFilters(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
@@ -197,7 +207,7 @@ internal impl Renderer
 
     // A replacement mask or filter changes every shadow level of the
     // primitive, even when its geometry was resident from the start.
-    mtd streamedCasterChanges(world: *const RenderWorld)
+    mtd streamedCasterChanges(world: *const RenderWorld, slice: StreamingFrameBudget = {})
     {
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
@@ -209,45 +219,98 @@ internal impl Renderer
             .streamedGeometryChanges()
         }
 
-        if not changed.count and not virtual.retextured.count
+        if virtual.streamWorld != world.lifetime
+        {
+            virtual.streamWorld = world.lifetime
+            virtual.streamPartUs = 0
+            virtual.streamSlot = 0
+            virtual.streamPrimitive = 0
+            virtual.streamLevels.clear()
+            virtual.repeatLevels.clear()
+        }
+
+        // Coalesce arrivals by primitive. A second sweep covers placements
+        // already visited when another level arrived. Never queue transforms.
+        if changed.count or virtual.retextured.count
+        {
+            let levels = virtual.streamLevels.count ? ref virtual.repeatLevels : ref virtual.streamLevels
+            levels.resize(.primitives.count)
+            for primitive, index in .primitives
+            {
+                if virtual.retextured.contains(primitive.material)
+                {
+                    levels[index] = Swag.U32.Max
+                }
+                else if .meshStreaming and changed.contains(cast(u32, index))
+                {
+                    let mesh = .meshStreaming.byPrimitive[index]
+                    levels[index] |= mesh < virtual.geometry.count ? virtual.geometry[mesh].dirty : Swag.U32.Max
+                }
+            }
+
+            virtual.retextured.clear()
+            for ref entry in virtual.geometry
+            {
+                entry.dirty = 0
+            }
+        }
+
+        if not virtual.streamLevels.count
         {
             return
         }
 
-        defer virtual.retextured.clear()
-        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
+        let initial = virtual.streamSlot
+        while virtual.streamSlot < world.meshes.count
         {
-            let first = virtual.streamedParts.count
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
+            if virtual.streamSlot != initial and not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
             {
-                var levels = Swag.U32.Max
-                if not virtual.retextured.contains(.primitives[primitive].material)
-                {
-                    if not .meshStreaming or not changed.contains(primitive)
-                    {
-                        continue
-                    }
+                return
+            }
 
-                    let index = .meshStreaming.byPrimitive[primitive]
-                    if index < virtual.geometry.count
-                    {
-                        levels = virtual.geometry[index].dirty
-                    }
+            let slot = virtual.streamSlot
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh or mesh + 1 >= world.meshFirst.count
+            {
+                virtual.streamSlot += 1
+                virtual.streamPrimitive = 0
+                continue
+            }
+
+            let first = virtual.streamedParts.count
+            let start = Math.max(virtual.streamPrimitive, world.meshFirst[mesh])
+            for primitive in start until world.meshFirst[mesh + 1] where primitive < virtual.streamLevels.count
+            {
+                let levels = virtual.streamLevels[primitive]
+                if not levels
+                {
+                    continue
                 }
 
                 let box = world.primitiveBoxes[primitive]
                 virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBox(slot) : box, slot), world.transforms[slot], levels})
+                if not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
+                {
+                    virtual.streamed.add(cast(u32, slot))
+                    virtual.streamPrimitive = primitive + 1
+                    return
+                }
             }
 
             if virtual.streamedParts.count != first
             {
                 virtual.streamed.add(cast(u32, slot))
             }
+
+            virtual.streamPrimitive = 0
+            virtual.streamSlot += 1
         }
 
-        for ref entry in virtual.geometry
+        if virtual.streamSlot >= world.meshes.count
         {
-            entry.dirty = 0
+            virtual.streamSlot = 0
+            virtual.streamPrimitive = 0
+            virtual.streamLevels = #move virtual.repeatLevels
         }
     }
 

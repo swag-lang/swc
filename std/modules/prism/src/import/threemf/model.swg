@@ -1116,7 +1116,7 @@ private impl ModelReader
     {
         if name.count > MaxNameBytes
         {
-            fail limitError("3MF model \"%\" has a name that exceeds the limit of % bytes", .model.path, MaxNameBytes)
+            fail limitError("3MF model \"%\" has a name that exceeds the limit of %", .model.path, Format.byteSize(MaxNameBytes))
         }
 
         return name

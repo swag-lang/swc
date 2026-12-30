@@ -185,6 +185,19 @@ using Core, Core.Math
     }
 }
 
+// The fast preview must not hide a stall after a large world arrives.
+#test
+{
+    var state: ViewHudState
+    var stats = FrameStats{frameIndex: 100, submitNs: 1000000000, frameMs: 16}
+    Swag.require(state.submissionPeriod(ref stats) == 16)
+    stats.frameIndex += 2
+    stats.submitNs += 1000000000
+    Swag.require(state.submissionPeriod(ref stats) == 500)
+    stats.frameIndex = 0
+    Swag.require(state.submissionPeriod(ref stats) == 16)
+}
+
 // The view lists at the top left the render settings that differ from their defaults, and the
 // owner's badges in their place.
 #test

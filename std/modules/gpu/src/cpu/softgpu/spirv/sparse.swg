@@ -30,9 +30,8 @@ func residentOp(opcode: SpvOp)->SpvOp
 
 impl Decoder
 {
-    // Emits an `OpImageSparse*` instruction that reads texels.
-    mtd emitSparse(at, len: u32, opcode: SpvOp) fail
-        where ends .sharedSlots
+    // Emits an `OpImageSparse*` instruction and returns the coordinate slots shared by its quad, if any.
+    mtd emitSparse(at, len: u32, opcode: SpvOp)->SlotRange fail
         where ends any Module.code
         where ends any Module.sites
         where ends any Module.template
@@ -46,7 +45,7 @@ impl Decoder
         }
 
         // The texel follows the code in the result.
-        try .emitImage(at, len, residentOp(opcode))
+        let shared = try .emitImage(at, len, residentOp(opcode))
         let record = cast(u32, .mod.code.count) - ImgLen
         .mod.code[record + ImgDst]      += 1
         .mod.code[record + ImgDstWords] -= 1
@@ -54,6 +53,7 @@ impl Decoder
         let code = .alloc(1)
         .mod.template[code] = ResidentCode
         .emitCopy(.operand(at, 2), code, 1)
+        return shared
     }
 
     // Emits `OpImageSparseTexelsResident`.

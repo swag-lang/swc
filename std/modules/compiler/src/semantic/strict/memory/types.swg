@@ -1346,18 +1346,7 @@ impl MemoryTypes
                 break
             }
 
-            let layout = types.structOf(item)
-            var found  = NoValue
-            for i in layout.firstField until layout.firstField + layout.fieldCount
-            {
-                let field = ref types.fields[i]
-                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
-                {
-                    found = i
-                    break
-                }
-            }
-
+            let found = types.fieldHolding(item, rest)
             if found == NoValue
             {
                 break
@@ -1410,18 +1399,7 @@ impl MemoryTypes
                 return false
             }
 
-            let layout = types.structOf(item)
-            var found  = NoValue
-            for i in layout.firstField until layout.firstField + layout.fieldCount
-            {
-                let field = ref types.fields[i]
-                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
-                {
-                    found = i
-                    break
-                }
-            }
-
+            let found = types.fieldHolding(item, rest)
             if found == NoValue
             {
                 return false

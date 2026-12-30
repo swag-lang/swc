@@ -197,6 +197,21 @@ func visitReads(function: *IrFunction, inst: *IrInst, stmt: #code(operand: *u32)
     }
 }
 
+// Writes the code of `function` again in `code`, which is empty: `stmt` adds there what replaces each block. The instructions of
+// the function stay readable until the last one.
+#[Swag.Macro]
+func rewriteBlocks(function: *IrFunction, code: *Array!{IrInst}, stmt: #code(block: *IrBlock, index: u64))
+{
+    for ref it, i in function.blocks
+    {
+        let first = cast(u32, code.count)
+        #inject(stmt, block = it, index = i)
+        deref it = IrBlock{first, cast(u32, code.count) - first}
+    }
+
+    swap(ref function.code, code)
+}
+
 // Visits the blocks that `inst`, the last one of its block, goes to. `target` points to each one, and another block can be
 // written there. It is an instruction of the code, or one of the backend.
 #[Swag.Macro]

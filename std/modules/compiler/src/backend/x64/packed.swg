@@ -257,7 +257,21 @@ impl Emitter
             .loadPacked(false, Xmm0, inst.c)
         }
 
-        // Only the prefix that extends the registers.
+        .writeSha(form, hasTrail, trail)
+
+        if isRounds
+        {
+            .asm.movToFloat(true, Xmm0, regOperand(R10))
+        }
+
+        .asm.storeVector(Mem{base: .registerOf(inst.a, R11)}, scratch)
+    }
+
+    // Writes the instruction of `form` on the two scratch registers.
+    private mtd writeSha(form: PackedForm, hasTrail: bool, trail: u8)
+    {
+        // The prefix extends both registers.
+        let scratch = .abi.floatScratch
         if scratch & 8
         {
             .asm.byte(0x45)
@@ -271,13 +285,6 @@ impl Emitter
         {
             .asm.byte(trail)
         }
-
-        if isRounds
-        {
-            .asm.movToFloat(true, Xmm0, regOperand(R10))
-        }
-
-        .asm.storeVector(Mem{base: .registerOf(inst.a, R11)}, scratch)
     }
 
     // Reads what the processor is. The registers it writes are kept in the free vector ones.

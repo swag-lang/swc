@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -31,38 +32,44 @@ impl Module
     #[Swag.Inline]
     mtd const holdsVariables(slot, words: u32)->bool
     {
-        return slot < .variableEnds.count and cast(u64, slot) + words <= .variableEnds.storage()[slot]
+        return slot < .variableEnds.count and cast(u64, slot) + words <= .variableEnds[slot]
     }
 }
 
-impl Decoder
+// Tracks the invocation slots that are restored when an existing lane starts again.
+struct LaneLayout
 {
-    // Reserves the words of a variable of the invocation and returns the first one.
-    mtd allocVariable(words: u32)->u32
-        where ends .variableSlots
-        where ends any Module.template
+    variables: Array!{SlotRange}     // Words that belong to invocation variables.
+    shared:    Array!{SlotRange}     // Values that a lane reads from another lane.
+}
+
+impl LaneLayout
+{
+    // Records a variable of the invocation once its words have been reserved.
+    mtd addVariable(first, count: u32)
+        where ends .variables
     {
-        let slot = .alloc(words)
-        .variableSlots.add({slot, words})
-        return slot
+        .variables.add({first, count})
     }
 
-    // Records that the lanes of a group read `words` words from `slot` in the memory of each other.
-    mtd shareValue(slot, words: u32)
-        where ends .sharedSlots
+    // Records the words another lane reads from this invocation.
+    mtd addShared(range: SlotRange)
+        where ends .shared
     {
-        .sharedSlots.add({slot, words})
+        if range.count
+        {
+            .shared.add(range)
+        }
     }
 
     // Computes what [[Gpu.SoftGpu.Spirv.Machine.start]] resets, once every slot is known.
-    mtd resolveResets()
-        where ends any Module.resets
-        where ends any Module.variableEnds
+    mtd const resolveResets(count: u32, variableEnds: *Array!{u32}, resets: *Array!{SlotRange})
+        where ends variableEnds
+        where ends resets
     {
-        let count = cast(u32, .mod.template.count)
         var marks: Array!{bool}
         marks.resize(count)
-        for range in .variableSlots
+        for range in .variables
         {
             for i in range.count
             {
@@ -70,7 +77,7 @@ impl Decoder
             }
         }
 
-        .mod.variableEnds.resize(count)
+        variableEnds.resize(count)
         var start = 0_u32
         while start < count
         {
@@ -82,13 +89,13 @@ impl Decoder
 
             for slot in start until end
             {
-                .mod.variableEnds[slot] = end
+                variableEnds[slot] = end
             }
 
             start = end + 1
         }
 
-        for range in .sharedSlots
+        for range in .shared
         {
             for i in range.count
             {
@@ -96,7 +103,6 @@ impl Decoder
             }
         }
 
-        let resets = ref .mod.resets
         for slot in count where marks[slot]
         {
             if resets.count != 0
@@ -117,7 +123,6 @@ impl Decoder
 impl Machine
 {
     // Gives a lane the memory of a new invocation.
-    #[Swag.Safety(.All, false)]
     mtd resetMemory(mod: *const Module, lane: *Lane)
         where ends lane.mem
     {
@@ -126,15 +131,17 @@ impl Machine
         if lane.mem.count != count
         {
             lane.mem.resize(count)
-            Memory.copy(lane.mem.storage(), mod.template.storage(), count * 4)
+            Slice.copy(lane.mem.toSlice(), mod.template.toSlice())
             return
         }
 
-        let mem  = lane.mem.storage()
-        let from = mod.template.storage()
+        let memory   = lane.mem.toSlice()
+        let template = mod.template.toSlice()
         for range in mod.resets
         {
-            Memory.copy(mem + range.first, from + range.first, cast(u64, range.count) * 4)
+            let first = cast(u64, range.first)
+            let end   = first + range.count
+            Slice.copy(memory[first until end], template[first until end])
         }
     }
 }

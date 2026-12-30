@@ -215,9 +215,8 @@ private impl QuotientTester
         .code.clear()
         .code.reserve(function.code.count + .tests.count * 2)
         var next = 0_u64
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for i in block.first until block.first + block.count
             {
                 let inst = function.code[i]
@@ -245,10 +244,6 @@ private impl QuotientTester
                 changed.b  = test.isBelow ? limit : number
                 .code.add(changed)
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 }

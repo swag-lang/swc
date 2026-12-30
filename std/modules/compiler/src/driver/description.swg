@@ -45,6 +45,11 @@ impl Description
 
         appendField(ref text, "Test native", stateOf(options.testsAsFile))
         appendField(ref text, "Test JIT", stateOf(options.testsInMemory and not options.isDelivery))
+        if options.command == .Audit and options.readsTests()
+        {
+            appendField(ref text, "Include tests", stateOf(options.includesTests))
+        }
+
         appendField(ref text, "Emit output", stateOf(options.hasOutput))
         appendField(ref text, "Last stage", stageText(options.stage))
         appendField(ref text, "Core count", Format.toString("%", options.workers))
@@ -132,7 +137,7 @@ impl Description
         }
         else if options.moduleFile.isEmpty()
         {
-            for name in ["src", "tests"] where Directory.exists(Path.combine(module, name)) and (name == "src" or options.command == .Test)
+            for name in ["src", "tests"] where Directory.exists(Path.combine(module, name)) and (name == "src" or options.readsTests())
             {
                 appendDirectory(ref chosen, options, Path.combine(module, name), .writer)
             }

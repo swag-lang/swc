@@ -210,12 +210,7 @@ impl JitProgram
         var result: #returntype
         result.memory = try ExecutableMemory.reserve(layout.size)
         let pages = unwrap result.memory.pages
-        Memory.copy(pages, image.code.storage(), image.code.count)
-        Memory.copy(pages + layout.pool, image.pool.storage(), image.pool.count * 8)
-        for address, i in hosts
-        {
-            deref cast(*u64, pages + layout.pool + (X64.FirstHost + i) * 8) = cast(u64, address)
-        }
+        writeCode(pages, image, hosts)
 
         let data  = pages + layout.data + #sizeof(X64.Context)
         var first = 0_u64
@@ -290,12 +285,7 @@ impl JitProgram
         }
 
         let pages = .memory.pages + .second
-        Memory.copy(pages, image.code.storage(), image.code.count)
-        Memory.copy(pages + layout.pool, image.pool.storage(), image.pool.count * 8)
-        for address, i in hosts
-        {
-            deref cast(*u64, pages + layout.pool + (X64.FirstHost + i) * 8) = cast(u64, address)
-        }
+        writeCode(pages, image, hosts)
 
         let start = cast([*] u8, .context) + #sizeof(X64.Context)
         Memory.copy(start + .dataSize, data.buffer + .dataSize, data.count - .dataSize)
@@ -403,4 +393,16 @@ impl JitChanges
                                                      a.target == b.target and
                                                      a.isFunction == b.isFunction and
                                                      a.parts == b.parts
+}
+
+// Writes the code of an image and its pool, with the address of each of its host functions.
+private func writeCode(pages: [*] u8, image: *const JitImage, hosts: [..] const maybe *const void)
+{
+    let pool = pages + image.layout.pool
+    Memory.copy(pages, image.code.storage(), image.code.count)
+    Memory.copy(pool, image.pool.storage(), image.pool.count * 8)
+    for address, i in hosts
+    {
+        deref cast(*u64, pool + (X64.FirstHost + i) * 8) = cast(u64, address)
+    }
 }

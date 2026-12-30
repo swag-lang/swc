@@ -382,34 +382,14 @@ private impl JumpThreader
             return constant.isKnown ? constant : .testedBefore(function, graph, before, value, .testOf(function, NoValue, value))
         }
 
-        // The last blocks of the path, before the join, are the only ones that lead to it.
-        const MaxSteps = 4
-        var block = before
-        for _ in MaxSteps
+        let inst = lastWrite(function, graph, before, value)
+        if inst == null
         {
-            let it = function.blocks[block]
-            var at = it.first + it.count
-            while at != it.first
-            {
-                at -= 1
-                let inst = ref function.code[at]
-                if writesValue(inst) and inst.dst == value
-                {
-                    let isMove = inst.op == .Copy and not .definitions!.isVariable[inst.a]
-                    return isMove ? .constantOf(function, inst.a) : inst.op == .Const ? Folded{true, inst.imm} : {}
-                }
-            }
-
-            let predecessors = graph.predecessorsOf(block)
-            if predecessors.count != 1
-            {
-                break
-            }
-
-            block = predecessors[0]
+            return {}
         }
 
-        return {}
+        let isMove = inst.op == .Copy and not .definitions!.isVariable[inst.a]
+        return isMove ? .constantOf(function, inst.a) : inst.op == .Const ? Folded{true, inst.imm} : {}
     }
 
     // Tells whether all the definitions of `value` give it the same result, for as long as what they read does not change.
@@ -625,32 +605,8 @@ private impl JumpThreader
     // Returns the value, written once, that the variable `value` was last a copy of at the end of `before`, or `NoValue`.
     mtd sourceOf(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->u32
     {
-        const MaxSteps = 4
-        var block = before
-        for _ in MaxSteps
-        {
-            let it = function.blocks[block]
-            var at = it.first + it.count
-            while at != it.first
-            {
-                at -= 1
-                let inst = ref function.code[at]
-                if writesValue(inst) and inst.dst == value
-                {
-                    return inst.op == .Copy and not .definitions!.isVariable[inst.a] ? inst.a : NoValue
-                }
-            }
-
-            let predecessors = graph.predecessorsOf(block)
-            if predecessors.count != 1
-            {
-                break
-            }
-
-            block = predecessors[0]
-        }
-
-        return NoValue
+        let inst = lastWrite(function, graph, before, value)
+        return inst != null and inst.op == .Copy and not .definitions!.isVariable[inst.a] ? inst.a : NoValue
     }
 
     // Tells whether `value` always holds the same number from the test that found it to the end of the path.
@@ -714,4 +670,35 @@ private impl JumpThreader
         .blocks.add(IrBlock{first, size})
         .budget -= Swag.min(size, .budget)
     }
+}
+
+// Returns the last instruction that writes `value` in `before`, or in the few blocks that alone lead to it, or null.
+private func lastWrite(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->maybe *const IrInst
+{
+    const MaxSteps = 4
+    var block = before
+    for _ in MaxSteps
+    {
+        let it = function.blocks[block]
+        var at = it.first + it.count
+        while at != it.first
+        {
+            at -= 1
+            let inst = ref function.code[at]
+            if writesValue(inst) and inst.dst == value
+            {
+                return inst
+            }
+        }
+
+        let predecessors = graph.predecessorsOf(block)
+        if predecessors.count != 1
+        {
+            break
+        }
+
+        block = predecessors[0]
+    }
+
+    return null
 }

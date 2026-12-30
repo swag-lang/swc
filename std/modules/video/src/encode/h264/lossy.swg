@@ -1564,7 +1564,9 @@ func lossySatd!{Width: u64}(a: [*] const u8, aStride: u64, b: [*] const u8, bStr
             }
             else
             {
-                delta[row] = cast #bit(Simd.S16x8, Simd.widenLow(loadLossyPair(lineA, lineA))) - cast #bit(Simd.S16x8, Simd.widenLow(loadLossyPair(lineB, lineB)))
+                let va = loadLossyPair(Swag.makeSlice(lineA, 8), 0, 0)
+                let vb = loadLossyPair(Swag.makeSlice(lineB, 8), 0, 0)
+                delta[row] = cast #bit(Simd.S16x8, Simd.widenLow(va)) - cast #bit(Simd.S16x8, Simd.widenLow(vb))
             }
         }
 
@@ -1579,35 +1581,6 @@ func lossySatd!{Width: u64}(a: [*] const u8, aStride: u64, b: [*] const u8, bStr
     }
 
     return cast(u32, Simd.sum(Simd.mulAddPairs(sum, Simd.splat(1_s16))))
-}
-
-// Two eight-sample rows in one vector.
-#[Swag.Inline]
-func loadLossyPair(first, second: [*] const u8)->Simd.U8x16
-{
-    let low  = Simd.splat(cast([*] const u64, first)[0])
-    let high = Simd.splat(cast([*] const u64, second)[0])
-    return cast #bit(Simd.U8x16, Simd.interleaveLow(low, high))
-}
-
-// Exact SAD of an 8-wide block of a multiple of four rows below `bound`, or at least the bound.
-func lossySad8Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64, bound: u32)->u32
-{
-    var sum = 0_u32
-    for band in rows / 4
-    {
-        let lineA = a + band * 4 * aStride
-        let lineB = b + band * 4 * bStride
-        let upper = Swag.vecSumAbsDiff(loadLossyPair(lineA, lineA + aStride), loadLossyPair(lineB, lineB + bStride))
-        let lower = Swag.vecSumAbsDiff(loadLossyPair(lineA + 2 * aStride, lineA + 3 * aStride), loadLossyPair(lineB + 2 * bStride, lineB + 3 * bStride))
-        sum += cast(u32, Swag.vecReduceAdd(upper + lower))
-        if sum >= bound
-        {
-            return bound
-        }
-    }
-
-    return sum
 }
 
 #[Swag.Inline]
@@ -2056,9 +2029,12 @@ impl LossyBlock
             return lossySad16Below(.source, .stride, other, otherStride, .height, bound)
         }
 
-        if .width == 8 and .height & 3 == 0
+        if .width == 8 and .height and .height & 3 == 0
         {
-            return lossySad8Below(.source, .stride, other, otherStride, .height, bound)
+            let last = .height - 1
+            let a = Swag.makeSlice(.source, last * .stride + 8)
+            let b = Swag.makeSlice(other, last * otherStride + 8)
+            return lossySad8Below(a, .stride, b, otherStride, .height, bound)
         }
 
         return lossySadSmallBelow(.source, .stride, other, otherStride, .width, .height, bound)

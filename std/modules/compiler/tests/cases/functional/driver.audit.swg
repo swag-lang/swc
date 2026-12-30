@@ -89,3 +89,21 @@ using Core
 
                      """)
 }
+
+// Only global attributes of the file contribute to its strict status.
+#test
+{
+    var work: DriverWorkspace
+    work.add("qualified.swg", "#global #[Swag.NeverLocks, Swag.StrictSafety]\nfunc approved() {}\n")
+    work.add("bare.swg", "#global #[StrictSafety]\nfunc approvedBare() {}\n")
+    work.add("declaration.swg", "attr StrictSafety()\n#[StrictSafety] func example() {}\n")
+    work.add("other.swg", "#global #[Review.StrictSafety]\nnamespace Review { attr StrictSafety() }\n")
+    work.require("audit -f qualified.swg -f bare.swg -f declaration.swg -f other.swg",
+                 """
+                     syntax ok: 4 files
+                     audit ok: 4 files, 2 strict, 0 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+                     command ok: audit 4 files
+                     exit 0
+
+                     """)
+}

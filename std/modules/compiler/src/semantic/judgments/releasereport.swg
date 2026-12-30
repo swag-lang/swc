@@ -499,14 +499,7 @@ func reportReleases(program: *Program, findings: *const ReleaseFindings)
     for ref finding in findings.items
     {
         // Several instances of a generic function come from one source.
-        let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
-        if program.foundValues.contains(key)
-        {
-            continue
-        }
-
-        program.foundValues.add(key)
-        let place = stopPlace(program, finding.position)
+        let place = placeOfNew(program, finding.position, finding.id)
         if place.token == NoToken
         {
             continue

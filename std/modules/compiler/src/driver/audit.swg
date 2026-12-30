@@ -35,7 +35,7 @@ impl SafetyAudit
             }
 
             .files += 1
-            var isStrict = false
+            let isStrict = hasFileStrictSafety(ref set.files[i], unit)
             var allocators: Array!{NodeId}
             for ref node, number in unit.tree.nodes
             {
@@ -62,7 +62,6 @@ impl SafetyAudit
 
                 case .Attribute:
                     let name = nameOfAttribute(ref set.files[i], unit, cast(u32, number))
-                    isStrict = isStrict or name == "StrictSafety"
                     if name == "Trusted"
                     {
                         .trusted += 1
@@ -182,6 +181,47 @@ impl SafetyAudit
             .readFields(file, unit, child, mark)
         }
     }
+}
+
+// Returns whether the file asks for strict safety in its global attributes.
+private func hasFileStrictSafety(file: *const SourceFile, unit: *const SyntaxUnit)->bool
+{
+    let tree = ref unit.tree
+    for directive in tree.listOf(tree.root, cast(u32, Slot.File.Globals))
+    {
+        if tree.kindOf(directive) != .CompilerGlobal or
+           tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode)) != cast(u32, cast(u8, GlobalMode.Attributes))
+        {
+            continue
+        }
+
+        let list = tree.slot(directive, cast(u32, Slot.CompilerGlobal.What))
+        for attribute in tree.listOf(list, cast(u32, Slot.AttributeList.Children))
+        {
+            let call = callOfAttribute(tree, attribute)
+            let name = call != 0 ? tree.slot(call, cast(u32, Slot.CallExpr.Callee)) : tree.slot(attribute, 0)
+            if nameAt(file, unit, name) != "StrictSafety"
+            {
+                continue
+            }
+
+            if tree.kindOf(name) == .Identifier
+            {
+                return true
+            }
+
+            if tree.kindOf(name) == .MemberAccessExpr
+            {
+                let owner = tree.slot(name, cast(u32, Slot.MemberAccessExpr.Left))
+                if tree.kindOf(owner) == .Identifier and nameAt(file, unit, owner) == "Swag"
+                {
+                    return true
+                }
+            }
+        }
+    }
+
+    return false
 }
 
 // Returns whether a type is written as a pointer.

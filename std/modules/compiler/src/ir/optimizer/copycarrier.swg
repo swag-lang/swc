@@ -209,9 +209,8 @@ private impl CopyCarrier
     mtd expand(function: *IrFunction)
     {
         .code.clear()
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for i in block.first until block.first + block.count
             {
                 let inst = ref function.code[i]
@@ -220,11 +219,7 @@ private impl CopyCarrier
                     .code.add(deref inst)
                 }
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 
     mtd expandCopy(function: *const IrFunction, inst: *const IrInst)->bool

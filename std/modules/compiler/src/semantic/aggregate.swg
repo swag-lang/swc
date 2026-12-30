@@ -468,17 +468,15 @@ private func listTakenBy(program: *Program, type: TypeId)->TypeId
 {
     var result = Native.Invalid
     var symbol = program.find(program.types.structOf(type).symbol, program.names.intern("opSet"))
-    while symbol != 0
+    for
     {
-        let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
+        let index = nextFunction(program, ref symbol)
+        if index == NoValue
         {
-            continue
+            break
         }
 
-        resolveSignature(program, item.index)
-        let info  = deref program.function(item.index)
+        let info  = deref program.function(index)
         let param = info.paramCount == 2 ? program.params[info.firstParam + 1].type : Native.Invalid
         let kind  = program.types.kindOf(param)
         if param == Native.Invalid or info.generic != 0 or kind != .Array and kind != .Slice

@@ -77,9 +77,7 @@ private func buildShape(module: *IrModule, shape: Shape, left, right, shift: IrO
         b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, second)))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 3, loop, done)
     b.ret(total)
 }
 
@@ -240,9 +238,7 @@ private func check(module: *IrModule, name: string)
             b.copy(total, b.op(.Add, .I32, total, b.op(.ExtendU, .I32, test)))
         }
 
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-        b.begin(done)
+        b.nextTurn(index, 3, loop, done)
         b.ret(b.op(.ExtendU, .I64, total))
         check(ref module, Format.toString("widening %", isWidening).toString())
 
@@ -299,9 +295,7 @@ private func buildPair(module: *IrModule, op: IrOp, type: IrType, isCrossed: boo
     let second = b.op(.Select, type, isCrossed ? x : y, isCrossed ? y : x, test)
     b.store(type, into, first)
     b.store(type, b.op(.Add, .I64, into, b.integer(.I64, Count * 8)), second)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 3, loop, done)
     b.ret(index)
 }
 

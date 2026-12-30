@@ -104,6 +104,15 @@ impl IrWriter
         .emit({op: .Branch, dst: condition, a: yes, b: no})
     }
 
+    // Ends a turn of the loop that starts at `loop`: adds one to `index`, goes back when it is below `count`, and
+    // begins `done`.
+    mtd nextTurn(index, count, loop, done: u32)
+    {
+        .copy(index, .op(.Add, .I64, index, .integer(.I64, 1)))
+        .branch(.op(.LtU, .I64, index, count), loop, done)
+        .begin(done)
+    }
+
     mtd ret(value: u32)
     {
         .emit({op: .Return, type: .function().returnType, dst: NoValue, a: value})

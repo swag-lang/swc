@@ -20,9 +20,7 @@ private func buildProducts(module: *IrModule, type: IrType, factor: s64)
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, type == .I32 ? 4 : 8))
     let value  = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
     b.store(type, b.op(.Add, .I64, 1, offset), b.op(.Mul, type, value, b.integer(type, factor)))
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(index)
 }
 

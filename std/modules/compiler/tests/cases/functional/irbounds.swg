@@ -3,6 +3,29 @@
 
 using Core
 
+// Ends the function with a check: it returns `value` when `test` holds, and stops as an index out of bounds does otherwise.
+func endChecked(b: *IrWriter, test: IrValue, pass, stop: u32, value: IrValue)
+{
+    b.branch(test, pass, stop)
+    b.begin(pass)
+    b.ret(value)
+    b.begin(stop)
+    b.trap(.Bounds)
+}
+
+// Removes the checks of the only function of a module that are proven to pass, and what they went to.
+func proveModule(prover: *GuardProver, module: *IrModule, places: [..] const KeptPlace = [], caller = #callerlocation)
+{
+    requireValid(module, caller)
+    var graph: FlowGraph
+    var cfg:   CfgSimplifier
+    let code = ref module.functions[0]
+    graph.build(code)
+    discard prover.run(code, ref graph, module.data.toSlice(), places)
+    discard cfg.run(code)
+    requireValid(module, caller)
+}
+
 // Writes `for i = start; i < limit; i += step { total = total * 3 + (a < b) }` for several tests on numbers computed from
 // the counter. Some of these numbers wrap, and a variable changes between two of them.
 func buildBounds(b: *IrBuilder, seed: u64)
@@ -158,11 +181,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let address = b.op(.Add, .I64, table, offset)
         let entry   = b.op(.Load, .I8, address, imm: kind == .CrossesEnd ? 4 : 1)
         let value   = b.op(kind == .Signed ? .ExtendS : .ExtendU, .I64, entry)
-        b.branch(b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop)
-        b.begin(pass)
-        b.ret(value)
-        b.begin(stop)
-        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        endChecked(ref b, b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop, value)
         Swag.require(verifyModule(ref module).isValid())
         markConstants(ref module)
         optimizeModule(ref module, .Full)
@@ -234,19 +253,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             }
 
             let entry = kind == .Before ? before : b.op(.Load, type, address, imm: kind == .End or kind == .Wrap ? width : 0)
-            b.branch(b.op(.LtU, type, entry, b.integer(type, 4)), pass, stop)
-            b.begin(pass)
-            b.ret(entry)
-            b.begin(stop)
-            b.trap(.Bounds)
-            requireValid(ref module)
-            var graph: FlowGraph
-            var cfg:   CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 4 * width + 1}, {64, 9}])
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            endChecked(ref b, b.op(.LtU, type, entry, b.integer(type, 4)), pass, stop, entry)
+            proveModule(ref prover, ref module, [KeptPlace{16, 4 * width + 1}, {64, 9}])
             let fits = kind == .Fits or kind == .Separate or kind == .Row
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, type).toString())
         }
@@ -336,19 +344,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             }
 
             let entry = kind == .Earlier ? before : b.op(.Load, type, address)
-            b.branch(b.op(.LtU, type, entry, b.integer(type, 9)), pass, stop)
-            b.begin(pass)
-            b.ret(entry)
-            b.begin(stop)
-            b.trap(.Bounds)
-            requireValid(ref module)
-            var graph: FlowGraph
-            var cfg:   CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, 8 * width + 1}])
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            endChecked(ref b, b.op(.LtU, type, entry, b.integer(type, 9)), pass, stop, entry)
+            proveModule(ref prover, ref module, [KeptPlace{16, 8 * width + 1}])
             let expected = kind == .Fits ? 0_u32 : 1
             Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% %", cast(u8, kind), cast(u8, type)).toString())
         }
@@ -430,19 +427,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let entry  = b.op(.Load, .I32, address, imm: offset)
             let limit  = b.integer(.I32, kind == .Zero ? 0 : lower ? -4 : 4)
             let fits   = lower ? b.op(.LtS, .I32, limit, entry) : b.op(.LtS, .I32, entry, limit)
-            b.branch(fits, pass, stop)
-            b.begin(pass)
-            b.ret(entry)
-            b.begin(stop)
-            b.trap(.Bounds)
-            requireValid(ref module)
-            var graph: FlowGraph
-            var cfg:   CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph)
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            endChecked(ref b, fits, pass, stop, entry)
+            proveModule(ref prover, ref module)
             let proven = kind == .Fits or kind == .Separate
             Swag.require(countOf(ref module, 0, .Trap) == (proven ? 0 : 1), Format.toString("% %", cast(u8, kind), lower).toString())
         }
@@ -494,19 +480,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
 
         b.begin(next)
         let entry = b.op(.Load, .I32, target)
-        b.branch(b.op(.LtS, .I32, b.integer(.I32, -7), entry), pass, stop)
-        b.begin(pass)
-        b.ret(entry)
-        b.begin(stop)
-        b.trap(.Bounds)
-        Swag.require(verifyModule(ref module).isValid())
-        var graph: FlowGraph
-        var cfg:   CfgSimplifier
-        let code = ref module.functions[0]
-        graph.build(code)
-        discard prover.run(code, ref graph)
-        discard cfg.run(code)
-        Swag.require(verifyModule(ref module).isValid())
+        endChecked(ref b, b.op(.LtS, .I32, b.integer(.I32, -7), entry), pass, stop, entry)
+        proveModule(ref prover, ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1))
     }
 }
@@ -534,19 +509,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
                 let value  = b.op(.Select, type, edge, other, imm: b.op(.Eq, type, 0, zero))
                 let scaled = b.op(.Shl, type, value, b.integer(type, 1))
                 let fits   = negative ? b.op(.LtS, type, scaled, zero) : b.op(.LtS, type, zero, scaled)
-                b.branch(fits, pass, stop)
-                b.begin(pass)
-                b.ret(scaled)
-                b.begin(stop)
-                b.trap(.Bounds)
-                Swag.require(verifyModule(ref module).isValid())
-                var graph: FlowGraph
-                var cfg:   CfgSimplifier
-                let code = ref module.functions[0]
-                graph.build(code)
-                discard prover.run(code, ref graph)
-                discard cfg.run(code)
-                Swag.require(verifyModule(ref module).isValid())
+                endChecked(ref b, fits, pass, stop, scaled)
+                proveModule(ref prover, ref module)
                 Swag.require(countOf(ref module, 0, .Trap) == (wraps ? 1 : 0), Format.toString("% % %", cast(u8, type), negative, wraps).toString())
             }
         }
@@ -577,11 +541,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let clamped = kind == .Minimum ? hi : b.op(.Select, .I64, lower, hi, imm: b.op(.LtS, .I64, 0, lower))
         let index   = b.op(.Neg, .I64, clamped)
         let fits    = kind == .Minimum ? b.op(.LeS, .I64, upper, index) : b.op(.LtU, .I64, index, b.integer(.I64, 16))
-        b.branch(fits, pass, stop)
-        b.begin(pass)
-        b.ret(index)
-        b.begin(stop)
-        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        endChecked(ref b, fits, pass, stop, index)
         Swag.require(verifyModule(ref module).isValid())
         optimizeModule(ref module, .Full)
         Swag.require(verifyModule(ref module).isValid())
@@ -614,11 +574,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         let value  = b.op(.Mul, .I32, d, other)
         let limit  = b.integer(.I32, kind == .Short ? 65025 : 65026)
         let fits   = kind == .Wraps ? b.op(.LeS, .I32, b.integer(.I32, 0), value) : b.op(.LtU, .I32, value, limit)
-        b.branch(fits, pass, stop)
-        b.begin(pass)
-        b.ret(value)
-        b.begin(stop)
-        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        endChecked(ref b, fits, pass, stop, value)
         Swag.require(verifyModule(ref module).isValid())
         optimizeModule(ref module, .Full)
         Swag.require(verifyModule(ref module).isValid())
@@ -686,19 +642,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
                 let quotient = b.op(.DivS, type, dividend, divisor)
                 let limit    = b.integer(type, lower ? -bound - 1 : bound + 1)
                 let test     = lower ? b.op(.LtS, type, limit, quotient) : b.op(.LtS, type, quotient, limit)
-                b.branch(test, pass, stop)
-                b.begin(pass)
-                b.ret(quotient)
-                b.begin(stop)
-                b.trap(.Bounds)
-                Swag.require(verifyModule(ref module).isValid())
-                var graph: FlowGraph
-                var cfg:   CfgSimplifier
-                let code = ref module.functions[0]
-                graph.build(code)
-                discard prover.run(code, ref graph)
-                discard cfg.run(code)
-                Swag.require(verifyModule(ref module).isValid())
+                endChecked(ref b, test, pass, stop, quotient)
+                proveModule(ref prover, ref module)
                 let expected = kind <= .Narrow ? 0_u32 : 1
                 Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% % %", cast(u8, kind), bits, lower).toString())
             }
@@ -804,19 +749,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let quotient = b.op(.DivS, .I32, value, 1)
             let result   = b.op(.Mul, .I32, kind == .WrongFactor ? 2 : 1, quotient)
             let limit    = b.integer(.I32, lower ? -12 : 12)
-            b.branch(lower ? b.op(.LtS, .I32, limit, result) : b.op(.LtS, .I32, result, limit), pass, stop)
-            b.begin(pass)
-            b.ret(result)
-            b.begin(stop)
-            b.trap(.Bounds)
-            Swag.require(verifyModule(ref module).isValid())
-            var graph: FlowGraph
-            var cfg:   CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph)
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            endChecked(ref b, lower ? b.op(.LtS, .I32, limit, result) : b.op(.LtS, .I32, result, limit), pass, stop, result)
+            proveModule(ref prover, ref module)
             let fits = kind == .Fits or (lower ? kind == .Larger : kind == .Smaller)
             Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", cast(u8, kind), lower).toString())
         }
@@ -1071,15 +1005,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
             b.begin(done)
             b.ret(sum)
-            Swag.require(verifyModule(ref module).isValid())
-            var graph:  FlowGraph
             var prover: GuardProver
-            var cfg:    CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph)
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            proveModule(ref prover, ref module)
             let fits = kind == .Fits or
                        kind == .Stride or
                        kind == .LastInGroup or
@@ -1149,19 +1076,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
         }
 
         let entry = b.op(.Load, .I32, address, imm: kind == .Unaligned ? 1 : 0)
-        b.branch(b.op(.LtS, .I32, entry, b.integer(.I32, 32)), pass, stop)
-        b.begin(pass)
-        b.ret(entry)
-        b.begin(stop)
-        b.trap(.Bounds)
-        requireValid(ref module)
-        var graph: FlowGraph
-        var cfg:   CfgSimplifier
-        let code = ref module.functions[0]
-        graph.build(code)
-        discard prover.run(code, ref graph, module.data.toSlice(), [KeptPlace{16, Size}])
-        discard cfg.run(code)
-        Swag.require(verifyModule(ref module).isValid())
+        endChecked(ref b, b.op(.LtS, .I32, entry, b.integer(.I32, 32)), pass, stop, entry)
+        proveModule(ref prover, ref module, [KeptPlace{16, Size}])
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Complete ? 0_u32 : 1), Format.toString("%", cast(u8, kind)).toString())
     }
 }
@@ -1245,15 +1161,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.trap(.Overflow)
             b.begin(done)
             b.ret(sum)
-            Swag.require(verifyModule(ref module).isValid())
-            var graph:  FlowGraph
             var prover: GuardProver
-            var cfg:    CfgSimplifier
-            let code = ref module.functions[0]
-            graph.build(code)
-            discard prover.run(code, ref graph)
-            discard cfg.run(code)
-            Swag.require(verifyModule(ref module).isValid())
+            proveModule(ref prover, ref module)
             Swag.require(countOf(ref module, 0, .Trap) == (shape == .Fits ? 0 : 1), Format.toString("% %", shape, signed).toString())
         }
     }

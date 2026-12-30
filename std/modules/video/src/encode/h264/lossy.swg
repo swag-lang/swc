@@ -663,17 +663,18 @@ func lossyQuantizeTrimmed(coefficients: [*] const s32, acOnly: bool, qp, context
         return 0
     }
 
-    let first = acOnly ? 1_u32 : 0_u32
-    let qmod  = cast(u64, qp % 6)
-    let step  = 1.0_f32 / cast(f32, 1_u32 << (15 + qp / 6))
-    var bits  = EncoderBits.residualBitCount(levels, first, context)
+    let first      = acOnly ? 1_u32 : 0_u32
+    let qmod       = cast(u64, qp % 6)
+    let step       = 1.0_f32 / cast(f32, 1_u32 << (15 + qp / 6))
+    let scanLevels = levels[0 until 16]
+    var bits       = EncoderBits.residualBitCount(scanLevels, first, context)
 
     // The last levels go first: without them the zeros before them are not coded either.
-    var left = EncoderBits.levelMask(levels, first)
+    var left = EncoderBits.levelMask(scanLevels, first)
     while left
     {
         let scan  = 31 - cast(u32, Swag.leadingZeros(left))
-        let level = levels[scan]
+        let level = scanLevels[scan]
         left ^= 1_u32 << scan
 
         let raster    = cast(u64, Zigzag4[scan])
@@ -689,22 +690,22 @@ func lossyQuantizeTrimmed(coefficients: [*] const s32, acOnly: bool, qp, context
             continue
         }
 
-        levels[scan] = cast(s16, level > 0 ? level - 1 : level + 1)
-        let lowered = EncoderBits.residualBitCount(levels, first, context)
+        scanLevels[scan] = cast(s16, level > 0 ? level - 1 : level + 1)
+        let lowered = EncoderBits.residualBitCount(scanLevels, first, context)
         if loss >= LossyBitWeight * (cast(f32, bits) - cast(f32, lowered))
         {
-            levels[scan] = level
+            scanLevels[scan] = level
             continue
         }
 
         bits = lowered
-        if not levels[scan]
+        if not scanLevels[scan]
         {
             count -= 1
         }
 
         let scale = cast(s32, Dequant4Scale[qmod * 3 + class]) << (qp / 6)
-        scaled[(raster & 3) * 4 + (raster >> 2)] = cast(s16, Math.clamp(cast(s32, levels[scan]) * scale, -32768, 32767))
+        scaled[(raster & 3) * 4 + (raster >> 2)] = cast(s16, Math.clamp(cast(s32, scanLevels[scan]) * scale, -32768, 32767))
     }
 
     return count
@@ -1160,7 +1161,7 @@ impl LossyCoder
                 continue
             }
 
-            fits         = bits.residual4(residual.luma.buffer + block * 16, .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
+            fits         = bits.residual4(residual.luma[block * 16 until (block + 1) * 16], .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
             .nonZero[at] = residual.lumaCount[block]
         }
 
@@ -1171,7 +1172,7 @@ impl LossyCoder
     // Reports whether CAVLC could express every level.
     mtd writeLuma16(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)->bool
     {
-        var fits = bits.residual4(residual.lumaDc.buffer, .lumaContext(mbX, mbY, 0, 0, firstRow))
+        var fits = bits.residual4(residual.lumaDc, .lumaContext(mbX, mbY, 0, 0, firstRow))
         for index in 16_u32
         {
             let bx    = cast(u32, LossyBlockColumn[index])
@@ -1184,7 +1185,7 @@ impl LossyCoder
                 continue
             }
 
-            fits         = bits.residual15(residual.luma.buffer + block * 16 + 1, .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
+            fits         = bits.residual15(residual.luma[block * 16 + 1 until (block + 1) * 16], .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
             .nonZero[at] = residual.lumaCount[block]
         }
 
@@ -1202,7 +1203,7 @@ impl LossyCoder
         var fits = true
         for plane in 2_u64
         {
-            fits = bits.chromaDc(residual.chromaDc.buffer + plane * 4) and fits
+            fits = bits.chromaDc(residual.chromaDc[plane * 4 until (plane + 1) * 4]) and fits
         }
 
         if residual.cbpChroma < 2
@@ -1215,7 +1216,7 @@ impl LossyCoder
             for block in 4_u32
             {
                 let at = cast(u64, plane * 4 + block)
-                fits = bits.residual15(residual.chromaAc.buffer + at * 16 + 1, .chromaContext(mbX, mbY, plane, block & 1, block >> 1, firstRow)) and fits
+                fits = bits.residual15(residual.chromaAc[at * 16 + 1 until (at + 1) * 16], .chromaContext(mbX, mbY, plane, block & 1, block >> 1, firstRow)) and fits
                 .chromaNonZero[.mbIndex(mbX, mbY) * 8 + at] = residual.chromaCount[at]
             }
         }

@@ -94,8 +94,8 @@ func motionPicture(width, height, tileWidth, tileHeight, step: s32)->Nv12Frame
         let context = cast(u32, random.nextU64() % 17)
         var bits: H264.EncoderBits
         let start   = bits.mark()
-        let written = first ? bits.residual15(levels.buffer + 1, context) : bits.residual4(levels.buffer, context)
+        let written = first ? bits.residual15(levels[1 until], context) : bits.residual4(levels, context)
         Swag.require(written)
-        Swag.require(H264.EncoderBits.residualBitCount(levels.buffer, first, context) == bits.bitCountSince(start))
+        Swag.require(H264.EncoderBits.residualBitCount(levels, first, context) == bits.bitCountSince(start))
     }
 }

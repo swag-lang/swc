@@ -32,7 +32,7 @@ func resolveAll(program: *Program)
             resolveSignature(program, cast(u32, j))
             checkErased(program, cast(u32, j))
             let info = deref ref program.functions[j]
-            if info.generic == 0 and info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+            if info.generic == 0 and info.attributes.flags & Expanded != .Zero
             {
                 // It has no code of its own, which would check them.
                 checkDefaults(program, info)

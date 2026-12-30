@@ -74,7 +74,6 @@ private impl WritesProposal
     // Tells whether a function can receive the clause.
     mtd const isCandidate(index: u32)->bool
     {
-        const Expanded = AttributeFlags.Macro | .Mixin
         let info = ref .program.functions[index]
         return .isOurs(index) and
                (info.kind == .Normal or info.kind == .Drop) and

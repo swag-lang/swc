@@ -591,7 +591,7 @@ func closureFrom(body: *Body, value: Operand, type: TypeId)->Operand
         return Operand.data(type, known.value - 1)
     }
 
-    let offset = program.addData(8 + ClosureCaptureSize, 8)
+    let offset = program.addData(ClosureSize, 8)
     program.relocate(offset, value.first, true)
     program.closureData.add(value.first, cast(u32, offset + 1))
     return Operand.data(type, offset)
@@ -604,7 +604,7 @@ func nullClosure(program: *Program)->u64
 {
     if program.noClosure == 0
     {
-        program.noClosure = program.addData(8 + ClosureCaptureSize, 8) + 1
+        program.noClosure = program.addData(ClosureSize, 8) + 1
     }
 
     return program.noClosure - 1

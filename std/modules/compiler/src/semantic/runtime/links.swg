@@ -138,7 +138,7 @@ private func keepsBody(program: *const Program, index: u32)->bool
     let info = ref program.functions[index]
     return info.isInferred or
            hasForward(program, index) or
-           info.attributes.flags & (AttributeFlags.Inline | .Macro | .Mixin | .ConstExpr | .Compiler | .CalleeReturn) != .Zero or
+           info.attributes.flags & (Expanded | .Inline | .ConstExpr | .Compiler | .CalleeReturn) != .Zero or
            info.target < program.evaluated.count and
            program.evaluated[info.target]
 }

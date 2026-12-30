@@ -166,11 +166,12 @@ impl Program
     }
 }
 
+private const MemberHeaderSize = 60_u64     // Before each file of an archive
+
 // Lists the files of an archive, which `ar` or `lib` wrote, or the file itself when it is a single object.
 func membersOf(archive: *const NativeArchive)->Array!{NativeArchive} fail
 {
-    const Mark       = "!<arch>\n"
-    const HeaderSize = 60_u64
+    const Mark = "!<arch>\n"
 
     let bytes = archive.bytes
     var result: #returntype
@@ -182,7 +183,7 @@ func membersOf(archive: *const NativeArchive)->Array!{NativeArchive} fail
 
     var long: [..] const u8 = []
     var at = cast(u64, Mark.count)
-    while at + HeaderSize <= bytes.count
+    while at + MemberHeaderSize <= bytes.count
     {
         let name = cast(string, bytes[at until at + 16])
         var size = 0_u64
@@ -191,7 +192,7 @@ func membersOf(archive: *const NativeArchive)->Array!{NativeArchive} fail
             size = size * 10 + (digit - '0')
         }
 
-        at += HeaderSize
+        at += MemberHeaderSize
         if at + size > bytes.count
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the archive '%' ends inside a file", archive.name).toString())}
@@ -256,8 +257,6 @@ struct ArchiveName
 // Linux only has the first list of names. `file` is the name of each member.
 func writeArchive(file: string, members: [..] const Array!{u8}, names: *Array!{ArchiveName}, format: NativeFormat)->Array!{u8}
 {
-    const HeaderSize = 60_u64
-
     let isWindows = format == .Pe
     func fill(size: u64)->u64 => size + (size & 1)
 
@@ -286,11 +285,11 @@ func writeArchive(file: string, members: [..] const Array!{u8}, names: *Array!{A
     }
 
     var places: Array!{u32}
-    var place = 8 + HeaderSize + fill(firstSize) + (isWindows ? HeaderSize + fill(secondSize) : 0) + (isLong ? HeaderSize + fill(long.count) : 0)
+    var place = 8 + MemberHeaderSize + fill(firstSize) + (isWindows ? MemberHeaderSize + fill(secondSize) : 0) + (isLong ? MemberHeaderSize + fill(long.count) : 0)
     for ref member in members
     {
         places.add(cast(u32, place))
-        place += HeaderSize + fill(member.count)
+        place += MemberHeaderSize + fill(member.count)
     }
 
     // The first list has the names in the order of the members, with the numbers of other machines.

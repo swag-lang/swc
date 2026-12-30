@@ -31,8 +31,6 @@ struct GivenClosure
     captures: u64      // Place in it of what it captured
 }
 
-private const CaptureStart = #sizeof(u64)
-
 impl CallbackReader
 {
     // Adds to `result` the closures of the function `target` of the module, whose addresses `addresses` read. `calls` are its calls through
@@ -116,7 +114,7 @@ impl CallbackReader
         let target = program.functions[body].target
         let shown  = addresses.placeOf(value)
         let isHere = shown.root == .Slot and addresses.functionIn(program, shown, at) == target
-        return {.Body, at, target, false, isHere ? shown.index : NoValue, shown.offset + #wrap CaptureStart}
+        return {.Body, at, target, false, isHere ? shown.index : NoValue, shown.offset + #wrap ClosureCaptureStart}
     }
 }
 

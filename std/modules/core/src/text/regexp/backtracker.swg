@@ -57,13 +57,13 @@ impl Backtracker
     // fall back on passes a small one and treats a refusal as "ask the other engine"; the
     // default is large enough that only a genuinely pathological pattern reaches it.
     mtd run(program: *const Program,
-            hay: [..] const u8,
-            start: u64,
-            limit: u64,
-            anchored: bool,
+            hay:          [..] const u8,
+            start:        u64,
+            limit:        u64,
+            anchored:     bool,
             wholeSubject: bool,
-            budget = BacktrackBudget,
-            stackEntries = Swag.U64.Max,
+            budget        = BacktrackBudget,
+            stackEntries  = Swag.U64.Max,
             interruptible = false)->bool
         where ends .slots
         where ends .choices
@@ -396,7 +396,7 @@ impl Backtracker
                 return NoSlot
             }
 
-            let subjectRune = Utf8.decodeRune(hay[subjectOffset until .limit])
+            let subjectRune   = Utf8.decodeRune(hay[subjectOffset until .limit])
             let referenceRune = Utf8.decodeRune(referenced[referenceOffset to])
             if Unicode.toUpper(subjectRune.c) != Unicode.toUpper(referenceRune.c)
             {

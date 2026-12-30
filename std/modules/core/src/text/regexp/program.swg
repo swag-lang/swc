@@ -94,7 +94,7 @@ impl Program
     // capture slots, since nothing reads captures from it.
     func compile(ast: *const Ast,
                  reverse: bool,
-                 rootNode = NoNode,
+                 rootNode       = NoNode,
                  expansionSteps = Swag.U64.Max)->Program fail
     {
         var result: #returntype

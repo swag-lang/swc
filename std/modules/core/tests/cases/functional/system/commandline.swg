@@ -238,6 +238,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     {
         rest = expect StrConv.parseValue(ref value, f32, "-0.5")
     }
+
     Swag.require(rest.count == 0)
     Swag.require(value == -0.5)
 }

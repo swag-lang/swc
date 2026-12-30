@@ -13,25 +13,25 @@ impl Reader
             fail InvalidFormatError{"too many nested Kraken streams"}
         }
 
-        let tag = try .peek()
+        let tag  = try .peek()
         let kind = (tag >> 4) & 7
         var size, encoded: u64
         if not kind
         {
-            size = tag & 128 ? (try .big(2)) & 4095 : try .big(3)
+            size    = tag & 128 ? (try .big(2)) & 4095 : try .big(3)
             encoded = size
         }
         else if tag & 128
         {
             let bits = try .big(3)
             encoded = bits & 1023
-            size = encoded + ((bits >> 10) & 1023) + 1
+            size    = encoded + ((bits >> 10) & 1023) + 1
         }
         else
         {
             let bits = try .big(5)
             encoded = bits & 0x3FFFF
-            size = ((bits >> 18) & 0x3FFFF) + 1
+            size    = ((bits >> 18) & 0x3FFFF) + 1
         }
 
         if size > limit or (kind and encoded >= size)
@@ -44,14 +44,10 @@ impl Reader
         result.resize(size)
         switch kind
         {
-        case 0:
-            try copyExact(result.toSlice(), data)
-        case 2, 4:
-            try decodeHuffman(result.toSlice(), data, kind == 4)
-        case 3:
-            try decodeRuns(result.toSlice(), data, depth)
-        default:
-            fail UnsupportedFormatError{"unsupported Kraken entropy coding"}
+        case 0:    try copyExact(result.toSlice(), data)
+        case 2, 4: try decodeHuffman(result.toSlice(), data, kind == 4)
+        case 3:    try decodeRuns(result.toSlice(), data, depth)
+        default:   fail UnsupportedFormatError{"unsupported Kraken entropy coding"}
         }
 
         return #move result
@@ -82,8 +78,8 @@ private func decodeRuns(output: [..] u8, data: [..] const u8, depth: u32) fail
         return
     }
 
-    let end = data.count
-    var reader = Reader{bytes: data}
+    let end     = data.count
+    var reader  = Reader{bytes: data}
     var storage = try reader.entropy(262144, depth + 1)
     while reader.at < end
     {
@@ -97,7 +93,7 @@ private func decodeRuns(output: [..] u8, data: [..] const u8, depth: u32) fail
 private func expandRuns(output: [..] u8, source: [..] const u8) fail
 {
     var first, at: u64
-    var last = source.count
+    var last  = source.count
     var value = 0_u8
     while first < last
     {
@@ -106,7 +102,7 @@ private func expandRuns(output: [..] u8, source: [..] const u8) fail
         var copy, repeat: u64
         if not code or code >= 48
         {
-            copy = 15 - (code & 15)
+            copy   = 15 - (code & 15)
             repeat = code >> 4
         }
         else
@@ -127,7 +123,7 @@ private func expandRuns(output: [..] u8, source: [..] const u8) fail
             let word = code * 256 + source[last]
             if code >= 16
             {
-                copy = word & 63
+                copy   = word & 63
                 repeat = (word - 4096) >> 6
             }
             else if code >= 9
@@ -146,7 +142,7 @@ private func expandRuns(output: [..] u8, source: [..] const u8) fail
         }
 
         try copyExact(output[at until at + copy], source[first until first + copy])
-        at += copy
+        at    += copy
         first += copy
         for i in repeat
         {

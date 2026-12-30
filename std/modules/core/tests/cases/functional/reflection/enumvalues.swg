@@ -31,30 +31,37 @@ enum WideFlags: u64
     {
         Swag.require(Reflection.hasDeclaredValue(#typeof(ByteValue), ref present))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(not Reflection.hasDeclaredValue(#typeof(ByteValue), ref missing))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(not Reflection.hasDeclaredValue(null, ref present))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(not Reflection.hasDeclaredValue(#typeof(ByteValue), null))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(ByteValue), ref present) == "ByteValue.Present")
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(ByteValue), null).isEmpty())
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(s32, ref present).isEmpty())
     }
+
     Swag.require(Reflection.enumValue(#typeof(ByteValue), "Absent") == null)
     Swag.require(Reflection.enumValue(s32, "Present") == null)
     Swag.require(Reflection.enumValue(null, "Present") == null)
@@ -67,6 +74,7 @@ enum WideFlags: u64
     {
         Swag.require(Reflection.hasDeclaredValue(#typeof(WordValue), ref present))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(WordValue), ref present, fullyQualified: false) == "Present")
@@ -84,22 +92,27 @@ enum WideFlags: u64
     {
         Swag.require(Reflection.hasDeclaredValue(#typeof(WideFlags), ref both))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(not Reflection.hasDeclaredValue(#typeof(WideFlags), ref partlyKnown))
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(WideFlags), ref none) == "WideFlags.None")
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(WideFlags), ref both) == "WideFlags.Read | WideFlags.Write")
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(WideFlags), ref partlyKnown, fullyQualified: false) == "Read")
     }
+
     #[Swag.Trusted("Each address is null or that of a local of the enum that the description states, or nothing is read through it")]
     {
         Swag.require(Reflection.enumName(#typeof(WideFlags), ref unknown).isEmpty())

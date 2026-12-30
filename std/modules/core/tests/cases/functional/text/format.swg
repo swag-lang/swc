@@ -296,7 +296,7 @@ struct ShortestFloatCase
     Swag.require(isSameInList(0.1))
 
     // A function has no text.
-    let half: func||(u32)->u32 = func(value: u32)->u32 => value / 2
+    let half:      func||(u32)->u32 = func(value: u32)->u32 => value / 2
     var functions: Array!{func||(u32)->u32}
     functions.add(half)
     Swag.require(isExactString(Format.toString("%", functions), "[?]"))
@@ -315,4 +315,13 @@ struct ShortestFloatCase
 
     Format.replaceString(ref text, "-%", 12)
     Swag.require(text.toString() == "-12" and text.storage()[3] == 0)
+}
+
+// Rounding neither adds a digit nor writes 1024 of a unit.
+#test
+{
+    Swag.require(Format.byteSize(10_235) == "10.0 KB")
+    Swag.require(Format.byteSize(102_399) == "100 KB")
+    Swag.require(Format.byteSize(1023 * 1024) == "1023 KB")
+    Swag.require(Format.byteSize(1024 * 1024 - 1) == "1.00 MB")
 }

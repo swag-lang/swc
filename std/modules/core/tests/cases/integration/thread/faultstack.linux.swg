@@ -33,7 +33,8 @@ private func sigaltstack(stack: maybe *const SignalStack, previous: maybe *Signa
             {
                 Swag.require(sigaltstack(null, cast(*SignalStack, unwrap self.userParam)) == 0)
             }
-        }, ref stacks[i])
+        },
+                           ref stacks[i])
         expect thread.start()
         thread.wait()
     }

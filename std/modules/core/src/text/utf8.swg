@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety, Swag.NeverLocks]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.
@@ -939,7 +940,7 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->struct { index: u64, succ
 // Each byte of an invalid sequence counts as one rune, as decoding replaces it with `RuneError`.
 func countRunes(buffer: [..] const u8)->u64
 {
-    var cpt = 0_u64
+    var cpt  = 0_u64
     var rest = buffer
     while rest.count
     {

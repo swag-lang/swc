@@ -690,3 +690,28 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
 
     Swag.require(text.toString() == "abcdefghij")
 }
+
+// A position past the written bytes, or in a bucket that is only kept for reuse, is not in the buffer.
+#test
+{
+    var buffer: ConcatBuffer
+    buffer.setBucketSize(8)
+    buffer.addBytes("abcd")
+    let start = buffer.position()
+    buffer.addBytes("efgh")
+    let end = buffer.position()
+    buffer.addBytes("next")
+    let spare = buffer.position()
+
+    buffer.truncate(start)
+    for position in [end, spare]
+    {
+        let seek = Swag.catchPanic(func|ref buffer, position|() { buffer.setPosition(position) })
+        Swag.require(seek.raised and seek.message() == "the position is not in this buffer")
+        let truncated = Swag.catchPanic(func|ref buffer, position|() { buffer.truncate(position) })
+        Swag.require(truncated.raised and truncated.message() == "the position is not in this buffer")
+    }
+
+    buffer.addBytes("!")
+    Swag.require(buffer.toString() == "abcd!")
+}

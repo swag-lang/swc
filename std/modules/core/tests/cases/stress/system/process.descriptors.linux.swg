@@ -9,6 +9,7 @@ func openDescriptorCount()->u32
     {
         directory = Linux.opendir("/proc/self/fd".buffer)
     }
+
     Swag.require(directory != null)
     defer
     {

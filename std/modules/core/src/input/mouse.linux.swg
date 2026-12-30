@@ -48,7 +48,8 @@ public func setMousePosition(x, y: s32)
     {
         return
     }
-    let root    = context.screen.root
+
+    let root = context.screen.root
     var request: Linux.xcb_void_cookie_t
     #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]
     {

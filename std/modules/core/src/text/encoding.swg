@@ -429,15 +429,15 @@ private func encodeWideUtf8!{Unit, Swapped: bool}(target: [..] Unit, source: [..
                 let supplementary = scalar - 0x10000
                 let high = cast(u16, 0xD800 + (supplementary >> 10))
                 target[written] = Swapped ? Math.byteSwap(high) : high
-                written += 1
-                scalar  = 0xDC00 + (supplementary & 0x3FF)
+                written         += 1
+                scalar          = 0xDC00 + (supplementary & 0x3FF)
             }
         }
 
         let value = cast(Unit, scalar)
         target[written] = Swapped ? Math.byteSwap(value) : value
-        written += 1
-        input   = input[decoded.eat to]
+        written         += 1
+        input           = input[decoded.eat to]
     }
 
     return written
@@ -593,7 +593,7 @@ private func decodeWindows1252(target: [..] u8, bytes: [..] const u8)->u64
             if Latin1.isAscii(byte)
             {
                 target[written] = byte
-                written += 1
+                written         += 1
             }
             else
             {

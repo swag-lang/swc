@@ -13,7 +13,7 @@
     let original = expect File.version(fileName)
     let again    = expect File.version(fileName)
     Swag.require(original.size() == 3 and original.sameVersion(again))
-    let info = expect File.info(fileName)
+    let info     = expect File.info(fileName)
     let modified = original.lastWriteTime()
     Swag.require(modified.isValid() and Time.Timestamp.fromDateTime(modified) == Time.Timestamp.fromDateTime(info.lastWriteTime))
     Swag.require(not original.token().isEmpty() and original.token() == again.token())

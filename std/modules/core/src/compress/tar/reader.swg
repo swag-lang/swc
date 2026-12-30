@@ -483,6 +483,7 @@ private func readMode(bytes: [..] const u8, entry: *Entry)
     {
         return
     }
+
     if mode <= Swag.U16.Max
     {
         entry.mode    = cast(u16, mode)

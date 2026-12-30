@@ -77,7 +77,7 @@ impl String
     // not be dereferenced. An empty String may still own storage; check 'isNullOrEmpty' before
     // reading bytes.
     #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends"),
-      Inline]
+        Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
     // Selects the allocator of the storage, for a string that has no storage yet.
@@ -522,30 +522,28 @@ impl String
         }
 
         var match = Utf8.indexOfMatch(.toSlice(), what, 0, comparisonType)
-        while match.found
+        if not match.found
         {
-            var idx         = match.index
-            let matchLength = match.length
-            .reserve(.length + byLength + 1)
-            let bytes = .slots()
-            moveBytes(bytes, idx + byLength, idx + matchLength, .length - (idx + matchLength) + 1)
-            if byLength
-            {
-                Slice.copy(bytes[idx until idx + byLength], unwrap by)
-            }
-
-            .length -= matchLength
-            .length += byLength
-            idx     += byLength
-            if idx == .length
-            {
-                break
-            }
-
-            match = Utf8.indexOfMatch(.toSlice(), what, idx, comparisonType)
+            return
         }
 
-        .slots()[.length] = 0
+        // Every match can change the length: copy each unchanged span once, into a new storage.
+        let source = .toString()
+        var replaced: String
+        replaced.setAllocator(.allocator)
+        replaced.grow(.length + byLength + 1)
+
+        var read = 0_u64
+        while match.found
+        {
+            replaced.append(source[read until match.index])
+            replaced.append(by)
+            read  = match.index + match.length
+            match = Utf8.indexOfMatch(source, what, read, comparisonType)
+        }
+
+        replaced.append(source[read until])
+        Core.swap(me, ref replaced)
     }
 
     // Moves `num` bytes of `bytes` from the index `source` to the index `target`.
@@ -584,7 +582,8 @@ impl String
     // The first bytes stay as they are, and a growth follows [[Core.String.grow]]: reserve before to choose the capacity.
     // A byte that was written through [[Core.String.storage]] below the capacity stays as it was written.
     #[Swag.NeedsTrust("nothing wrote the new bytes"),
-      Swag.Inline]
+        Swag.Inline]
+
     mtd resizeUninitialized(newLength: u64)
         where ends .buffer
     {
@@ -773,7 +772,7 @@ impl String
         var result: #returntype
         for v, index in values
         {
-            if separator.count and index
+            if index
             {
                 result += separator
             }

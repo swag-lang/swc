@@ -20,8 +20,8 @@ func firstNonAsciiRune(text: string)->rune
 
 func scalarUtf8FromUtf16(dest: [..] u8, src: [..] const u16)->u64
 {
-    var count      = 0_u64
-    var at = 0_u64
+    var count = 0_u64
+    var at    = 0_u64
     while at < src.count
     {
         let {c, eat} = Utf16.decodeRune(src[at to])

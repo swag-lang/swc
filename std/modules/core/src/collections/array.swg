@@ -21,9 +21,9 @@ struct Array!{T}
     {
         allocator: maybe IAllocator     // The allocator used for memory operations.
         #[Swag.Owns]
-        buffer:   maybe [*] T     // Pointer to the contiguous memory block holding the elements.
-        count:    u64             // The number of valid elements currently in the array.
-        capacity: u64             // The total number of elements that can be stored in the allocated buffer.
+        buffer:   maybe [*] T           // Pointer to the contiguous memory block holding the elements.
+        count:    u64                   // The number of valid elements currently in the array.
+        capacity: u64                   // The total number of elements that can be stored in the allocated buffer.
     }
 }
 
@@ -125,7 +125,7 @@ impl Array
         where result from .buffer
         where never writes
     {
-        Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
+        Debug.safetyBoundCheck(index < .count, "index out of range")
         return ref .toSlice()[index]
     }
 
@@ -146,7 +146,7 @@ impl Array
         where .buffer keeps value
         where drops T
     {
-        Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
+        Debug.safetyBoundCheck(index < .count, "index out of range")
         .toSlice()[index] = value
     }
 
@@ -274,7 +274,8 @@ impl Array
         me.allocator = allocator
     }
 
-    // Makes an array that takes over a block of `allocator` with room for `capacity` elements, whose `count` first ones are elements.
+    // Makes an array that takes over a block of `allocator` with room for `capacity` elements, and
+    // whose `count` first places hold an element.
     #[Swag.Trusted("The caller gives the whole block and what it holds, and keeps nothing of it")]
     internal func fromStorage(allocator: IAllocator, buffer: [*] T, count, capacity: u64)->Array!{T}
         where result from allocator
@@ -428,7 +429,7 @@ impl Array
     // The pointer is mutable whatever the receiver, exactly like reading the field was: a
     // container that hands out its storage hands out the storage itself.
     #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends"),
-      Inline]
+        Inline]
     mtd const storage()->[*] T
         where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
 
@@ -458,17 +459,13 @@ impl Array
         if not newCapacity
         {
             .free()
-            .buffer = null
-            .count, .capacity = 0
             return
         }
 
-        if newCapacity <= .capacity
+        if newCapacity > .capacity
         {
-            return
+            .realloc(newCapacity)
         }
-
-        .realloc(newCapacity)
     }
 
     // Grows the array to at least `newCount` elements, default-initializing the new ones.
@@ -478,13 +475,10 @@ impl Array
         where ends .buffer
         where drops T
     {
-        if newCount <= .count
+        if newCount > .count
         {
-            return
+            .resize(newCount)
         }
-
-        .grow(newCount)
-        .resize(newCount)
     }
 
     // Sets the number of elements to `newCount`.
@@ -515,12 +509,14 @@ impl Array
 
     // Sets the number of elements to `newCount`, without giving a value to the new ones.
     //
-    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until the caller writes the
-    // elements: a boolean, a rune or an enumeration has bytes that are none of its values, and needs [[Core.Array.resize]]. The first elements
-    // stay as they are, and a growth follows [[Core.Array.grow]]: reserve before to choose the capacity. A place that was
-    // written through [[Core.Array.storage]] below the capacity keeps what was written there.
+    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until
+    // the caller writes the elements: a boolean, a rune or an enumeration has bytes that are none of
+    // its values, and needs [[Core.Array.resize]]. The first elements stay as they are, and a growth
+    // follows [[Core.Array.grow]]: reserve before to choose the capacity. A place that was written
+    // through [[Core.Array.storage]] below the capacity keeps what was written there.
     #[Swag.NeedsTrust("nothing wrote the new elements"),
-      Swag.Inline]
+        Swag.Inline]
+
     mtd resizeUninitialized(newCount: u64)
         when Slice.isRecordValue(T)
         where ends .buffer
@@ -683,8 +679,8 @@ impl Array
 
     // Appends `num` uninitialized elements and returns them.
     //
-    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until the caller writes the elements.
-    // A later change of the array can move them. Use [[Core.Array.emplaceInitSlice]] for other types.
+    // `T` is a number, or a struct or an array of numbers, so that any bytes are a valid value until
+    // the caller writes the elements. A later change of the array can move them. Use [[Core.Array.emplaceInitSlice]] for other types.
     #[Swag.NeedsTrust("nothing wrote the new elements")]
     mtd emplaceSlice(num: u64)->[..] T
         when Slice.isRecordValue(T)
@@ -935,6 +931,7 @@ impl Array
     #[Swag.Inline]
     mtd addBigEndian!{V}(value: V)
         when T == u8
+        where ends .buffer
     {
         Math.writeBigEndian!{V}(.emplaceAddress(#sizeof(V)), value)
     }

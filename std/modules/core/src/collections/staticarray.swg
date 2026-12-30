@@ -629,7 +629,6 @@ impl StaticArray
         if index >= .count
         {
             .resetVacatedSlots(numValues)
-
             return
         }
 

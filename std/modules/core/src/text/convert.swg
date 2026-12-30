@@ -199,7 +199,7 @@ internal func convertMagnitude(buf: *ConcatBuffer, value: u64, negative: bool, f
 
     // 255 is the maximum supported width. Leave index 0 available as a leading-sign slot.
     var tmp: [256] u8
-    var cpt = 255_u32
+    var cpt       = 255_u32
     var magnitude = value
 
     if fmt.base == 10

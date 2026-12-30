@@ -10,9 +10,9 @@ struct ConcatBufferBucket
         data: maybe [*] u8     // Pointer to the raw memory of the bucket.
         #[Swag.Owns]
         next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
-        count:       u64     // Number of bytes used in this bucket.
-        size:        u64     // Total allocated size of this bucket in bytes.
-        countBefore: u64     // Total number of bytes in all preceding buckets.
+        count:       u64       // Number of bytes used in this bucket.
+        size:        u64       // Total allocated size of this bucket in bytes.
+        countBefore: u64       // Total number of bytes in all preceding buckets.
     }
 }
 
@@ -94,9 +94,9 @@ struct ConcatBuffer
     private
     {
         #[Swag.Owns]
-        firstBucket: maybe *ConcatBufferBucket     // The first bucket in the chain.
+        firstBucket: maybe *ConcatBufferBucket             // The first bucket in the chain.
         #[Swag.View]
-        curBucket: maybe *ConcatBufferBucket     // The bucket of the cursor, unless it is at the end: it is then in the last bucket.
+        curBucket: maybe *ConcatBufferBucket               // The bucket of the cursor, unless it is at the end: it is then in the last bucket.
         #[Swag.View]
         lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
         cursor:              u64                           // The number of bytes of its bucket before the cursor.
@@ -671,13 +671,15 @@ impl ConcatBuffer
     // Moves the cursor to `position`, and panics when no bucket of this buffer has it. With `isEnd`, its bucket becomes the last one.
     private mtd seek(position: ConcatBufferPosition, isEnd: bool)
     {
+        // The buckets past the last one are only kept for reuse, and hold no position.
+        let spare  = .lastBucket ? .lastBucket.next : null
         var bucket = .firstBucket
-        while bucket and bucket != position.bucket
+        while bucket != spare and bucket != position.bucket
         {
-            bucket = bucket.next
+            bucket = bucket!.next
         }
 
-        if not bucket or position.offset > bucket.size
+        if not bucket or bucket == spare or position.offset > bucket.count
         {
             Swag.panic("the position is not in this buffer", #curlocation)
         }

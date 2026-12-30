@@ -53,7 +53,7 @@ func expectNear(actual, expected: f32)
 // The absent far boundary of an infinite projection accepts distant points and boxes.
 #test
 {
-    let view = Math.Matrix4x4.createLookAt({0, 0, 5}, {0, 0, 0}, Math.Vector3.UnitY)
+    let view       = Math.Matrix4x4.createLookAt({0, 0, 5}, {0, 0, 0}, Math.Vector3.UnitY)
     var projection = Math.Matrix4x4.createPerspective(Math.ConstF32.PiBy2, 1, 1, 10)
     projection.m[2, 2] = -1
     projection.m[3, 2] = -2

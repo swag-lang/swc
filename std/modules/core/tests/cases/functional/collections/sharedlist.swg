@@ -39,7 +39,7 @@ struct SharedListWord
     defer allocator.releaseAll()
 
     let baseline = allocator.stats().countAlloc
-    var list: SharedList!{u64}
+    var list:    SharedList!{u64}
     var backing: Swag.IAllocator
     #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
     {
@@ -59,6 +59,7 @@ struct SharedListWord
         {
             own.allocator = ref allocator
         }
+
         for index in 100_u64
         {
             own.add(index)

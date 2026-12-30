@@ -67,7 +67,7 @@ public func decompressInto(output: [..] u8, buffer: [..] const u8) fail
         }
         else
         {
-            let tag = try source.big(3)
+            let tag  = try source.big(3)
             let mode = (tag >> 19) & 15
             let data = try source.take(tag & 0x7FFFF)
             if data.count == size and mode == 0

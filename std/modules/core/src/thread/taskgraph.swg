@@ -82,7 +82,8 @@ struct TaskJob
 
 // One job of a graph. Its address does not change while the graph lives.
 #[Swag.NoDoc,
-  Swag.NoCopy]
+    Swag.NoCopy]
+
 struct TaskGraphNode
 {
     work:         Swag.Work     // Runs the job on the pool or on its executor.
@@ -90,19 +91,19 @@ struct TaskGraphNode
     parent:       maybe *TaskGraphNode     // The job that spawned this one.
     body:         maybe func||(TaskJob) fail
     executor:     maybe *Swag.Executor
-    pending:      AtomicValue!{u32}     // Predecessors not completed, plus one while held.
-    unfinished:   AtomicValue!{u32}     // This job and the jobs it spawned, until each completes.
-    lock:         Swag.Mutex            // Guards `successors` against `completed`.
+    pending:      AtomicValue!{u32}          // Predecessors not completed, plus one while held.
+    unfinished:   AtomicValue!{u32}          // This job and the jobs it spawned, until each completes.
+    lock:         Swag.Mutex                 // Guards `successors` against `completed`.
     successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
     firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
     nextSpawned:  maybe *TaskGraphNode
-    readyTick:    u64             // When a timed job became runnable, before queue submission.
+    readyTick:    u64     // When a timed job became runnable, before queue submission.
     nextReady:    maybe *TaskGraphNode
     priority:     Swag.TaskPriority
     completed:    bool
-    held:         bool                       // Whether the hold is still counted in `pending`.
-    onCaller:     bool                       // Runs in wait, on the thread that starts the graph.
-    keepOnCancel: bool                       // A cleanup job also runs after the graph has failed or been cancelled.
+    held:         bool     // Whether the hold is still counted in `pending`.
+    onCaller:     bool     // Runs in wait, on the thread that starts the graph.
+    keepOnCancel: bool     // A cleanup job also runs after the graph has failed or been cancelled.
     inCheck:      bool     // Scratch for the cycle check.
     degree:       u32
 }
@@ -275,6 +276,7 @@ impl TaskGraph
         }
 
         first.lock.lock()
+
         // A repeated link to the last successor shares its pending dependency.
         if not first.completed and (first.successors.isEmpty() or first.successors.back() != second)
         {
@@ -480,7 +482,7 @@ impl TaskGraph
     {
         .wait()
         .clearNodes()
-        .build += #wrap 1
+        .build     += #wrap 1
         .used      = 0
         .roots     = 0
         .started   = false

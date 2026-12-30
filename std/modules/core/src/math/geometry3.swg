@@ -102,6 +102,7 @@ private func frustumPlane(worldToClip: Matrix4x4, axis: u32, side: f32)->Plane3
     }
 
     let normal = Vector3{coefficients[0], coefficients[1], coefficients[2]}
+
     // With infinite perspective, W - Z is a positive constant over all finite points.
     if axis == 2 and side == -1 and normal.isZero() and coefficients[3] > 0
     {

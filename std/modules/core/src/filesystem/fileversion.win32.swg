@@ -8,7 +8,7 @@ using Win32
 func openMetadataHandleNative(fileName: string)->FileHandle fail
     where result from nothing
 {
-    let name   = try Path.nativePath(fileName)
+    let name = try Path.nativePath(fileName)
     var handle: HANDLE
     #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {

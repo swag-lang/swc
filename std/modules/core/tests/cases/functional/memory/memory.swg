@@ -35,6 +35,7 @@ impl MemoryArrayDropProbe
     {
         Memory.copy(dst.buffer, src.buffer, #sizeof(src))
     }
+
     Swag.require(Slice.equals(dst, src))
     #[Swag.Trusted("The arrays have four bytes, and no size is above four")]
     {
@@ -45,6 +46,7 @@ impl MemoryArrayDropProbe
     {
         Memory.set(dst.buffer, 0xAB, #sizeof(dst))
     }
+
     let filled: [4] u8 = [0xAB, 0xAB, 0xAB, 0xAB]
     Swag.require(Slice.equals(dst, filled))
 
@@ -52,6 +54,7 @@ impl MemoryArrayDropProbe
     {
         Memory.clear(dst.buffer, #sizeof(dst))
     }
+
     let zeroed: [4] u8 = [0, 0, 0, 0]
     Swag.require(Slice.equals(dst, zeroed))
     Swag.require(Memory.bytesEqual(ref dst, ref zeroed))
@@ -154,10 +157,12 @@ impl MemoryArrayDropProbe
     {
         bytes[0] = 0x5A
     }
+
     #[Swag.Trusted("The temporary block has four bytes")]
     {
         Swag.require(bytes[0] == 0x5A)
     }
+
     Memory.releaseTemporaryAllocations()
 }
 
@@ -170,22 +175,27 @@ impl MemoryArrayDropProbe
     {
         Memory.copy(target, source, 0)
     }
+
     #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
     {
         Memory.copyOverlapping(target, target, 0)
     }
+
     #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
     {
         Memory.set(target, 0xFF, 0)
     }
+
     #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
     {
         Memory.clear(target, 0)
     }
+
     #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
     {
         Swag.require(Memory.compare(target, source, 0) == 0)
     }
+
     Swag.require(target == [5, 6, 7, 8])
 }
 
@@ -196,6 +206,7 @@ impl MemoryArrayDropProbe
     {
         Memory.copyOverlapping(bytes.buffer + 1, bytes.buffer, 5)
     }
+
     Swag.require(bytes == [1, 1, 2, 3, 4, 5])
 
     bytes = [1, 2, 3, 4, 5, 6]
@@ -203,6 +214,7 @@ impl MemoryArrayDropProbe
     {
         Memory.copyOverlapping(bytes.buffer, bytes.buffer + 1, 5)
     }
+
     Swag.require(bytes == [2, 3, 4, 5, 6, 6])
 }
 
@@ -228,10 +240,12 @@ impl MemoryArrayDropProbe
                 {
                     Memory.set(target, 0xEE, #sizeof(target))
                 }
+
                 #[Swag.Trusted("Each address is the start of a local array, and the size is at most its size")]
                 {
                     Memory.set(expected, 0xEE, #sizeof(expected))
                 }
+
                 for i in size
                 {
                     expected[targetOffset + i] = source[sourceOffset + i]
@@ -241,6 +255,7 @@ impl MemoryArrayDropProbe
                 {
                     Memory.copy(ref target[targetOffset], ref source[sourceOffset], cast(u64, size))
                 }
+
                 Swag.require(target == expected)
             }
         }
@@ -272,6 +287,7 @@ impl MemoryArrayDropProbe
             {
                 Memory.copyOverlapping(ref bytes[targetStart], ref bytes[SourceStart], cast(u64, size))
             }
+
             Swag.require(bytes == expected)
         }
     }
@@ -329,6 +345,7 @@ impl MemoryArrayDropProbe
     {
         Swag.require(Memory.compare(left.buffer, right.buffer, 1) < 0)
     }
+
     #[Swag.Trusted("Each array has three bytes, and no size is above three")]
     {
         Swag.require(Memory.compare(right.buffer, left.buffer, 1) > 0)
@@ -340,18 +357,22 @@ impl MemoryArrayDropProbe
     {
         Swag.require(Memory.compare(lower.buffer, upper.buffer, 0) == 0)
     }
+
     #[Swag.Trusted("Each array has three bytes, and no size is above three")]
     {
         Swag.require(Memory.compare(lower.buffer, upper.buffer, 1) == 0)
     }
+
     #[Swag.Trusted("Each array has three bytes, and no size is above three")]
     {
         Swag.require(Memory.compare(lower.buffer, upper.buffer, 2) == 0)
     }
+
     #[Swag.Trusted("Each array has three bytes, and no size is above three")]
     {
         Swag.require(Memory.compare(lower.buffer, upper.buffer, 3) < 0)
     }
+
     #[Swag.Trusted("Each array has three bytes, and no size is above three")]
     {
         Swag.require(Memory.compare(upper.buffer, lower.buffer, 3) > 0)
@@ -384,6 +405,7 @@ impl MemoryArrayDropProbe
             {
                 rightBytes[index] = 0x80
             }
+
             #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
             {
                 Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) < 0)
@@ -393,10 +415,12 @@ impl MemoryArrayDropProbe
             {
                 rightBytes[index] = 0x7F
             }
+
             #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
             {
-                leftBytes[index]  = 0x80
+                leftBytes[index] = 0x80
             }
+
             #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
             {
                 Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) > 0)

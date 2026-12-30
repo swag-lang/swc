@@ -14,13 +14,14 @@ func octal(result: [..] u8, value: u64)
 }
 
 // Appends one header and its payload, padded to whole blocks.
-func append(archive:       *Array!{u8},
-            name, content: string,
-            type:          u8 = '0',
-            link:          string = "",
-            mode:          u64 = 420,
-            magic:         string = "ustar",
-            prefix:        string = "")
+func append(archive: *Array!{u8},
+            name,
+            content: string,
+            type:   u8     = '0',
+            link:   string = "",
+            mode:   u64    = 420,
+            magic:  string = "ustar",
+            prefix: string = "")
 {
     var header: [512] u8
     Slice.copy(header[0 until name.count], name)
@@ -153,6 +154,7 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault)
         {
             Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
         }
+
         Swag.require((status.st_mode & 0x40) != 0)
     }
 }

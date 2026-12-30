@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Swag
 
 #assert(Hash.xxHash64("") == 0xEF46_DB37_51D8_E999_u64)

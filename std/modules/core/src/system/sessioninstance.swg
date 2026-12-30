@@ -7,7 +7,8 @@
 // Keep the value alive until the application finishes. The operating system releases the
 // presence after a crash. Acquiring does not activate or communicate with the existing owner.
 #[Swag.Opaque,
-  Swag.NoCopy]
+    Swag.NoCopy]
+
 struct SessionInstance
 {
     internal handle: File.FileHandle

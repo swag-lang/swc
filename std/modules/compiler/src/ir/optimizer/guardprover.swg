@@ -4694,13 +4694,37 @@ private impl GuardProver
     // quotient is nonzero. Even the largest initial word eventually runs out.
     mtd dividedTurns(header, latch, back, at: u32)->u64
     {
-        let edges = .graph!.predecessorsOf(latch)
-        if edges.count != 1
+        // A rotated loop may test the quotient at the latch itself.
+        // At that point the current turn has not yet passed the test.
+        let block = .function!.blocks[latch]
+        let jump  = .code[block.first + block.count - 1]
+        var next  = NoValue
+        if jump.op == .Branch and jump.a != jump.b and (jump.a == header or jump.b == header)
         {
-            return Swag.U64.Max
+            let test = .definitionOf(jump.dst)
+            if test and (test.op == .LtU or test.op == .LeU)
+            {
+                let bound  = .constantOf(jump.a == header ? test.a : test.b)
+                let strict = jump.a == header ? test.op == .LtU : test.op == .LeU
+                if bound.isKnown and (bound.bits != 0 or strict)
+                {
+                    next = .beforeCopy(jump.a == header ? test.b : test.a)
+                }
+            }
         }
 
-        let next = .nonzeroInput(edges[0], latch)
+        let testedAtLatch = next != NoValue
+        if not testedAtLatch
+        {
+            let edges = .graph!.predecessorsOf(latch)
+            if edges.count != 1
+            {
+                return Swag.U64.Max
+            }
+
+            next = .nonzeroInput(edges[0], latch)
+        }
+
         let step = .definitionOf(next)
         if not step or step.op != .DivU and step.op != .ShrU
         {
@@ -4727,8 +4751,8 @@ private impl GuardProver
             count += 1
         }
 
-        // At the latch, this turn has already produced a nonzero quotient.
-        return at == latch and count != 0 ? count - 1 : count
+        // Only a test before the latch already excludes a zero quotient there.
+        return not testedAtLatch and at == latch and count != 0 ? count - 1 : count
     }
 
     // A counter with a positive stride can test the last element of a group.

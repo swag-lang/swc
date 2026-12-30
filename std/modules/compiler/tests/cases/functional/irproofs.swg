@@ -991,3 +991,54 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         }
     }
 }
+
+// A 64-bit quotient can stay nonzero for at most 63 back edges.
+// The final turn still increments the byte counter before it exits.
+#test
+{
+    for initial in [190_u64, 191, 192]
+    {
+        for reverse in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "shiftCount", .I64, [.I64, .I64, .I64, .I64])
+            let head  = b.addBlock()
+            let latch = b.addBlock()
+            let stop  = b.addBlock()
+            let done  = b.addBlock()
+            let count = b.integer(.I8, initial)
+            let one   = b.integer(.I64, 1)
+
+            // A lower bound of zero allows the loop to continue forever.
+            let limit = b.integer(.I64, initial == 190 ? 0 : 1)
+            b.jump(head)
+            b.begin(head)
+            let next = b.op(.Add, .I8, count, b.integer(.I8, 1))
+            b.branch(b.op(.LtU, .I8, next, count), stop, latch)
+            b.begin(stop)
+            b.trap(.Overflow)
+            b.begin(latch)
+            b.copy(count, next)
+            b.copy(0, b.op(.ShrU, .I64, 0, one))
+            if reverse
+            {
+                b.branch(b.op(.LtU, .I64, 0, limit), done, head)
+            }
+            else
+            {
+                b.branch(b.op(.LeU, .I64, limit, 0), head, done)
+            }
+
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, count))
+            Swag.require(verifyModule(ref source).isValid())
+            var module   = source
+            let function = ref module.functions[0]
+            var optimizer: Optimizer
+            optimizer.graph.build(function)
+            discard optimizer.guards.run(function, ref optimizer.graph)
+            Swag.require(countOf(ref module, 0, .Branch) == (initial == 191 ? 1 : 2), printFunction(ref module, 0).toString())
+            requireSame(871, ref source, ref module)
+        }
+    }
+}

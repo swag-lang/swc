@@ -933,13 +933,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the Vulkan feature, adapter and extension queries are strict. Borrowed features
   and extension names are tied to the device fields that hold them. The native Prism
   profile probe also verifies extension names copied across device closure.
-- Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
-  contracts of the `open` family. Checking the close body reports the device identity
-  view after deletion. Stating ownership of the headless result removes 40 escaping-view
-  reports on each target in the close-contract probe. The Linux probe still ends a concrete
-  device view across `IDevice.createHeap`, whose signature ends the receiver.
-  Reconstructing the feature name and identity views only on request did not change the
-  close diagnostic. Check the whole-receiver deletion rule for views in the disposed type.
+- Evidence: the strict checker accepts a view inside its own holder when that exact
+  parameter object ends as a whole. Separate holders and ambiguous choices still need
+  usable views. The fixtures cover a typed deletion, an independent reader and a holder
+  refreshed and returned after its earlier views expire. The Vulkan probe now accepts
+  ending the device's own `.caps.identity` view when closing the device.
+- Waiting in GPU: the Vulkan `open` family still needs checked ownership and retained-view
+  contracts. The close-contract probe states ownership for headless results and passes
+  the Windows slot check. Linux still ends a concrete device view across `IDevice.createHeap`,
+  whose signature ends the receiver.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.

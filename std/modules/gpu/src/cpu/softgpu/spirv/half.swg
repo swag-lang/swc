@@ -144,7 +144,7 @@ impl Decoder
 // The product is exact in 64 bits. The sum rounds there only when the product lies below the last bit
 // of a sum that needs 11 of the 53 bits, too far from a tie of 16 bits to move the result.
 #[Swag.Safety(.All, false)]
-func execHalfFma(mem, args: [*] u32)
+func execHalfFma(mem: [..] u32, args: [*] u32)
 {
     for i in args[4]
     {

@@ -3219,7 +3219,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    execTyped(groupPtr(me.groupMem[ln]), code + pc)
+                    execTyped(lanes[index[ln]].mem.toSlice(), code + pc)
                     ln += 1
                 }
 

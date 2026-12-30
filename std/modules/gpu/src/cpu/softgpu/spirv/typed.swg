@@ -488,8 +488,9 @@ func repack(mem: [*] u32, d, a, srcBits, srcLanes, dstBits, dstLanes: u32)
 
 // Executes an `Ins.Typed` instruction.
 #[Swag.Safety(.All, false)]
-func execTyped(mem: [*] u32, rec: [*] u32)
+func execTyped(storage: [..] u32, rec: [*] u32)
 {
+    let mem  = storage.buffer
     let args = rec + TypedArgs
     switch cast(TypedFamily, rec[2])
     {
@@ -497,7 +498,7 @@ func execTyped(mem: [*] u32, rec: [*] u32)
         execNarrow(mem, args)
 
     case TypedFamily.Convert:
-        execConvert(mem, cast(ScalarKind, args[0]), cast(ScalarKind, args[1]), args[2], args[3], args[4])
+        execConvert(storage, cast(ScalarKind, args[0]), cast(ScalarKind, args[1]), args[2], args[3], args[4])
 
     case TypedFamily.Repack:
         repack(mem, args[0], args[1], args[2], args[3], args[4], args[5])
@@ -522,7 +523,7 @@ func execTyped(mem: [*] u32, rec: [*] u32)
         Memory.clear(mem + args[0], args[1] * 4)
 
     case TypedFamily.HalfFma:
-        execHalfFma(mem, args)
+        execHalfFma(storage, args)
 
     case TypedFamily.Double:
         execDouble(mem, args)
@@ -607,8 +608,8 @@ impl Machine
     mtd checkConvert(mod: *const Module, lane: *Lane, source, target: ScalarKind, d, a, lanes: u32)
         where ends .faults
     {
-        let unset = lane.unset.storage()
-        let mem   = lane.mem.storage()
+        let unset = lane.unset.toSlice()
+        let mem   = lane.mem.toSlice()
         if isIntegerKind(source) and isIntegerKind(target)
         {
             // The bits of an extended sign depend on the bit that they repeat.
@@ -624,8 +625,8 @@ impl Machine
         for i in lanes
         {
             let step = scalarWords(source)
-            let mask = anyUnset(unset, a + i * step, step)
-            fillUnset(unset + d + i * scalarWords(target), scalarWords(target), spread(mask))
+            let mask = anyUnset(unset.buffer, a + i * step, step)
+            fillUnset(unset.buffer + d + i * scalarWords(target), scalarWords(target), spread(mask))
             if mask != 0 or not isIntegerKind(target)
             {
                 continue

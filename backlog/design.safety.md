@@ -80,10 +80,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   need an additional proof about the stored views before their targets can stay apart.
   The refusal persists through `toSlice()` and with constant indices. Two separate fixed arrays
   pass the same call. The dynamic case reaches the shared-region comparison before visiting
-  any of the second argument's fields. The search in `readWay` merges unnamed
-  targets of the same type at the first recursive step. Distinguish a view into
-  the buffer itself from one reached through an element field. Exercise both
-  cases before using that distinction in the disjointness check.
+  any of the second argument's fields. With real Core on Linux and Windows,
+  both calls keep distinct buffer regions and distinct targets for the first
+  `Page.other` field. Following this field again reaches one synthetic target
+  shared by type in `readWay` and `joinFar`. Explicit null writes and views of
+  distinct local pages still give this refusal. The graph reads these targets
+  before all origins are settled, so a provisionally empty target is insufficient
+  proof. Track direct buffer results separately from results reached by a stored
+  view, or establish which stored views are absent after the origins settle.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -905,7 +909,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 60 of 405 | 76 of 334 |
+  | `core` | 59 of 405 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |

@@ -16,11 +16,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: `Reader.open` accepts entered user passwords for Standard revisions 2–6, including
   AES-256. Independently encrypted fixtures verify missing, rejected and accepted credentials,
   metadata and later-page text. The fixtures use an ASCII password. The legacy path uses
-  PDFDocEncoding and the AES-256 path uses the supplied UTF-8 bytes. A repair scan also needs
-  object numbers and generations for decrypting strings and streams from a damaged cross-reference
-  table. [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h).
+  PDFDocEncoding and the AES-256 path uses the supplied UTF-8 bytes. A generated file with an
+  empty password also opens without its cross-reference table, by the object numbers of the repair scan. [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h).
 - Next: add independently authored non-ASCII credentials and check the normalization required
-  for revision 6. Exercise an encrypted file whose cross-reference table needs repair.
+  for revision 6. Repair an encrypted file with object streams and an entered password.
 - Done when: supported credentials open on the same fixtures as the reference reader, and a
   repaired encrypted file keeps the object identity required to recover its readable content.
 - Related: std.gui.pdf.050

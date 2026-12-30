@@ -117,8 +117,9 @@ internal impl Properties
             return
         }
 
+        // A value that owns something cannot be copied byte by byte.
         let sz = .fieldSize(item)
-        if sz == 0
+        if sz == 0 or not Reflection.isPod(item.type)
         {
             return
         }

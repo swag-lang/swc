@@ -344,7 +344,7 @@ private func lentType(body: *Body, type: TypeId, name: NameId)->TypeId
 }
 
 // Returns the call that an operator makes on `subject`, without its other arguments.
-func openSpecial(subject: Operand, node: NodeId, given: Operand = Operand.nothing())->CallSite
+private func openSpecial(subject: Operand, node: NodeId, given: Operand = Operand.nothing())->CallSite
 {
     var site = CallSite{node: node, calleeNode: node, hasReceiver: true, given: given}
     site.arguments.add(CallArgument{value: subject, isEvaluated: true})

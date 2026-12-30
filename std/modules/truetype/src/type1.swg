@@ -702,7 +702,7 @@ private func readType1Bounds(font: *Type1Font, clear: [..] const u8, from: u64)
     if position >= clear.count or
        clear[position] != close or
        values[0] > values[2] or
-       values[1] > values[3]
+       values[1] >= values[3]
     {
         return
     }
@@ -725,8 +725,7 @@ private func parseType1Header(font: *Type1Font, clear: [..] const u8)
     let matrix = afterKey(clear, "/FontMatrix")
     font.setMatrixScale(readPostScriptNumber(clear, findBytes(clear, matrix, "[") + 1).value)
 
-    font.xMax = cast(s16, font.unitsPerEm)
-    font.yMax = cast(s16, font.unitsPerEm)
+    font.setDefaultBounds()
     readType1Bounds(font, clear, afterKey(clear, "/FontBBox"))
 
     let name = skipPostScriptSpaces(clear, afterKey(clear, "/FontName"))
@@ -735,7 +734,14 @@ private func parseType1Header(font: *Type1Font, clear: [..] const u8)
         font.fontName = String.from(readPostScriptToken(clear, name + 1).text)
     }
 
-    font.italic = readPostScriptNumber(clear, afterKey(clear, "/ItalicAngle")).value != 0
+    let fixedPitch = readPostScriptToken(clear, afterKey(clear, "/isFixedPitch"))
+    font.isFixedPitch = fixedPitch.text == "true"
+    font.setItalicAngle(readPostScriptNumber(clear, afterKey(clear, "/ItalicAngle")).value)
+
+    let place = afterKey(clear, "/UnderlinePosition")
+    let width = afterKey(clear, "/UnderlineThickness")
+    font.setUnderline(place < clear.count ? readPostScriptNumber(clear, place).value : font.defaultUnderlinePlace(),
+                      width < clear.count ? readPostScriptNumber(clear, width).value : font.defaultUnderlineWidth())
 
     let weight = skipPostScriptSpaces(clear, afterKey(clear, "/Weight"))
     if weight < clear.count and (clear[weight] == '(' or clear[weight] == '/')

@@ -846,3 +846,31 @@ func checkPackedOffsetBoundaries!{width: u8}()
     defer inverted.destroy()
     Swag.require(inverted.height == Swag.S16.Min)
 }
+
+// A bare CFF program states its weight, its pitch, its slant and its underline in its Top DICT.
+#test
+{
+    const Program: [48] u8 = [
+        0x01, 0x00, 0x04, 0x04,                   // Header
+        0x00, 0x01, 0x01, 0x01, 0x02, 0x41,       // Name INDEX
+        0x00, 0x01, 0x01, 0x01, 0x18,             // Top DICT INDEX
+        0x1C, 0x01, 0x80, 0x04,                   // Weight, the standard string "Bold"
+        0x8C, 0x0C, 0x01,                         // isFixedPitch 1
+        0x7F, 0x0C, 0x02,                         // ItalicAngle -12
+        0x1C, 0xFF, 0x9C, 0x0C, 0x03,             // UnderlinePosition -100
+        0x1E, 0x50, 0xA4, 0xFF, 0x0C, 0x04,       // UnderlineThickness 50.4
+        0xB5, 0x11,                               // CharStrings offset 42
+        0x00, 0x00, 0x00, 0x00,                   // String and GlobalSubrs INDEX
+        0x00, 0x01, 0x01, 0x01, 0x02, 0x0E]       // One-glyph CharStrings INDEX
+
+    let face = expect Face.load(Program)
+    defer face.destroy()
+    Swag.require(face.isBold() and face.isItalic() and face.isFixedPitch)
+    Swag.require(face.italicAngle == -12 * 65536)
+
+    // PostScript places the center of the line. A face gives its top, as the `post` table does.
+    Swag.require(face.underlineThickness == 50 and face.underlinePosition == -75)
+
+    // The program states no box, so a line is as high as the em square.
+    Swag.require(face.ascender == 1000 and face.descender == 0 and face.height == 1000)
+}

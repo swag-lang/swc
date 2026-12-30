@@ -4,6 +4,7 @@ using Swag, Core
 
 // Top DICT and Private DICT operators this module reads. The two-byte forms carry
 // their escape in the high byte so one number identifies every operator.
+const CFF_OP_WEIGHT          = 4_u16
 const CFF_OP_FONT_BBOX       = 5_u16
 const CFF_OP_CHARSET         = 15_u16
 const CFF_OP_ENCODING        = 16_u16
@@ -15,8 +16,10 @@ const CFF_OP_NOMINAL_WIDTH   = 21_u16
 const CFF2_OP_VSINDEX        = 22_u16
 const CFF2_OP_BLEND          = 23_u16
 const CFF2_OP_VAR_STORE      = 24_u16
+const CFF_OP_FIXED_PITCH     = 0x0C01_u16
 const CFF_OP_ITALIC_ANGLE    = 0x0C02_u16
-const CFF_OP_WEIGHT          = 0x0C04_u16
+const CFF_OP_UNDERLINE_PLACE = 0x0C03_u16
+const CFF_OP_UNDERLINE_WIDTH = 0x0C04_u16
 const CFF_OP_CHARSTRING_TYPE = 0x0C06_u16
 const CFF_OP_FONT_MATRIX     = 0x0C07_u16
 const CFF_OP_ROS             = 0x0C1E_u16
@@ -1284,9 +1287,17 @@ func parseCffFont(table: FontTable)->CffFont fail
     result.fontName = String.from(cast(maybe string, names.item(block, 0)))
     result.xMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 0, 0))
     result.yMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 1, 0))
-    result.xMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 2, cast(f64, result.unitsPerEm)))
-    result.yMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 3, cast(f64, result.unitsPerEm)))
-    result.italic   = top.value(CFF_OP_ITALIC_ANGLE, 0, 0) != 0
+    result.xMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 2, 0))
+    result.yMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 3, 0))
+    if result.yMin >= result.yMax
+    {
+        result.setDefaultBounds()
+    }
+
+    result.isFixedPitch = top.value(CFF_OP_FIXED_PITCH, 0, 0) != 0
+    result.setItalicAngle(top.value(CFF_OP_ITALIC_ANGLE, 0, 0))
+    result.setUnderline(top.value(CFF_OP_UNDERLINE_PLACE, 0, result.defaultUnderlinePlace()),
+                        top.value(CFF_OP_UNDERLINE_WIDTH, 0, result.defaultUnderlineWidth()))
     result.bold     = isBoldWeightName(try result.stringOf(try top.unsigned(CFF_OP_WEIGHT)))
 
     var privateDict: CffDict

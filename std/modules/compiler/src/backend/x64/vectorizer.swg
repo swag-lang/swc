@@ -3368,12 +3368,13 @@ private impl Vectorizer
 
         for overlap in .overlaps
         {
-            let load  = .accesses[overlap.load]
+            var load = .accesses[overlap.load]
+            load.disp = overlap.start
             let bytes = cast(u64, rest * .groups[load.group].step)
             let next  = cast(u32, .blocks.count + 1) | IsNew
             .beginBlock(.depth - 1)
             let shifted = .distanceTo(.accesses[overlap.store], load, bytes - 1)
-            discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes)), ref isTrue)
+            discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes + overlap.extra)), ref isTrue)
             .branch(end + 1, next)
         }
 

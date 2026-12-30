@@ -1292,7 +1292,7 @@ impl Decoder
         var source = anchor.reference(1)
         let at     = .current.chromaOrigin() + cast(u64, mbY * 8) * .current.strideChroma + cast(u64, mbX * 8)
         fetch!{8, 8}(.current.chromaB.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
-        source.samples = anchor.chromaR.storage()
+        source.samples = anchor.chromaR.toSlice()
         fetch!{8, 8}(.current.chromaR.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
     }
 
@@ -1314,7 +1314,7 @@ impl Decoder
                 }
             }
 
-            let into = .current.sampleAt(plane, mbX * size, mbY * size)
+            let into = .current.samplesAt(plane, mbX * size, mbY * size)
             if plane
             {
                 compensateWarp!{8}(into, .current.strideChroma, ref source, mbX * size, mbY * size, origin, warp, finer, header.rounding)

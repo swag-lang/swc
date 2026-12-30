@@ -34,17 +34,39 @@ func parsePost(face: *Face, allowMissing: bool) fail
     }
 }
 
-// Parse x-height / cap-height from OS/2 (version >= 2). Missing or older tables
-// leave them at 0, which disables vertical hinting for that face.
+// Reads the line metrics that OS/2 asks to use, and the x-height and cap-height of version 2.
+//
+// Its line metrics also serve a face whose `hhea` states none: the typographic ones, else those of Windows.
+// Missing or older tables leave the heights at 0, which disables vertical hinting for that face.
 func parseOS2(face: *Face) fail
 {
+    const UseTypoMetrics = 0x80_u16
     let table = try findTableBytes(face, TAG_OS2)
-    if not table or table.count < 90 or peekU16(table, 0) < 2
+    if not table or table.count < 78
     {
         return
     }
 
-    face.setVerticalZones(peekS16(table, 86), peekS16(table, 88))
+    let version = peekU16(table, 0)
+    let isBare  = face.ascender == 0 and face.descender == 0
+    let isAsked = version >= 4 and (peekU16(table, 62) & UseTypoMetrics) != 0
+    if isBare or isAsked
+    {
+        var ascender  = peekS16(table, 68)
+        var descender = peekS16(table, 70)
+        if isBare and ascender == 0 and descender == 0
+        {
+            ascender  = cast(s16, Math.min(cast(s32, peekU16(table, 74)), Swag.S16.Max))
+            descender = -cast(s16, Math.min(cast(s32, peekU16(table, 76)), Swag.S16.Max))
+        }
+
+        face.setHorizontalMetrics(ascender, descender, peekS16(table, 72), face.maxAdvanceWidth)
+    }
+
+    if version >= 2 and table.count >= 90
+    {
+        face.setVerticalZones(peekS16(table, 86), peekS16(table, 88))
+    }
 }
 
 func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
@@ -127,38 +149,46 @@ func buildCharstringMetrics(face: *Face)->Array!{u16} fail
 
 // Builds a Unicode map for a font program that ships none of its own.
 //
-// The font's built-in encoding says which glyph each code selects, and StandardEncoding
-// says which character that code stands for; together they answer a character lookup
-// without inventing a mapping the font never declared.
+// The name of a glyph says which character it draws. A glyph whose name says nothing keeps the
+// character StandardEncoding gives to the code that selects it in the built-in encoding.
 func buildSyntheticCMap(face: *Face)->HashTable!{u32, u32}
     where locks FontPart
 {
-    var cmap: #returntype
-    for code in 256_u32
-    {
-        let gid = face.findGlyphByCode(code)
-        if not gid
-        {
-            continue
-        }
+    func nameOf(face: *const Face, gid: u32)->string =>
+        (face.outlineSource == .Cff ? face.cffFont().nameOf(gid) : face.type1Font().nameOf(gid)) orelse ""
 
-        let value = standardEncodingRune(cast(u8, code))
+    var cmap: #returntype
+    let count = face.outlineSource == .Cff ? face.cffFont().nameCount() : face.type1Font().nameCount()
+    for gid in count
+    {
+        let value = glyphNameRune(nameOf(face, gid))
         if value
         {
             cmap.add(cast(u32, value), gid, updateValue: false)
         }
     }
 
-    // A subset that names its glyphs by code point still resolves, which is the convention
-    // a document writer falls back to when no standard name fits.
-    let count = face.outlineSource == .Cff ? face.cffFont().nameCount() : face.type1Font().nameCount()
-    for gid in count
+    for code in 256_u32
     {
-        let name  = face.outlineSource == .Cff ? face.cffFont().nameOf(gid) : face.type1Font().nameOf(gid)
-        let value = glyphNameRune(name orelse "")
-        if value
+        let gid   = face.findGlyphByCode(code)
+        let value = standardEncodingRune(cast(u8, code))
+        if gid and value and not glyphNameRune(nameOf(face, gid))
         {
             cmap.add(cast(u32, value), gid, updateValue: false)
+        }
+    }
+
+    // One name can draw several characters, of which the glyph list keeps a single one.
+    const Twins: [10] struct { listed, twin: u32 } = [
+        {0x0020, 0x00A0}, {0x002D, 0x00AD}, {0x00B5, 0x03BC}, {0x00AF, 0x02C9},
+        {0x03A9, 0x2126}, {0x2206, 0x0394}, {0x2044, 0x2215}, {0x00B7, 0x2219},
+        {0x0162, 0x021A}, {0x0163, 0x021B}]
+    for pair in Twins
+    {
+        let gid = cmap.getOrDefault(pair.listed, 0)
+        if gid
+        {
+            cmap.add(pair.twin, gid, updateValue: false)
         }
     }
 
@@ -211,8 +241,10 @@ func parseProgramFace(face: *Face, fallbackFamilyName: string) fail
     let familyName = program.fontName.length ? program.fontName :
                      String.from(fallbackFamilyName.count ? fallbackFamilyName : DEFAULT_FAMILY_NAME)
     face.setNames(familyName, DEFAULT_STYLE_NAME)
-    face.setUnderline(cast(s16, -(cast(s32, program.unitsPerEm) / 10)), cast(s16, program.unitsPerEm / 20))
-    face.setStyle(styleOf(program.bold, program.italic))
+    face.setUnderline(program.underlinePosition, program.underlineThickness)
+    face.setItalicAngle(program.italicAngle)
+    face.setFixedPitch(program.isFixedPitch)
+    face.setStyle(styleOf(program.bold, program.italicAngle != 0))
 
     var source = face.fontSource
     face.programTables = try source.cachedProgramTables(face)
@@ -297,8 +329,7 @@ func parseFace(face: *Face, faceIndex: u32, fallbackFamilyName: string = "") fai
 
     let ascender  = readS16(hhea, 4)
     let descender = readS16(hhea, 6)
-    face.lineGap = readS16(hhea, 8)
-    face.setHorizontalMetrics(ascender, descender, face.lineGap, readS16(hhea, 10))
+    face.setHorizontalMetrics(ascender, descender, readS16(hhea, 8), readS16(hhea, 10))
     face.numLongMetrics = readU16(hhea, 34)
 
     let maxp = getTableSlice(face, TAG_MAXP, .MissingTable)

@@ -247,7 +247,7 @@ impl FontResource
         let value = .runeOf(code)
         if value
         {
-            let name = runeGlyphName(value)
+            let name = TrueType.runeGlyphName(value)
             if name.count
             {
                 let mapped = font.glyphIndexByName(name)
@@ -1005,7 +1005,7 @@ private func readEncoding(parser: *PdfParser, font: *FontResource, encodingRaw: 
         // The name is what addresses a PostScript program; the character it stands for is
         // only what the text extracts as, and may well be unknown.
         let name      = parser.nodes[id].text.toString()
-        let glyph     = glyphNameRune(name)
+        let glyph     = TrueType.glyphNameRune(name)
         var glyphName = #move String.from(name)
         font.glyphNames[code] = #move glyphName
         if glyph

@@ -42,7 +42,7 @@ func readLightmapLayoutSettings(package: *const Package, object: ObjectExport)->
             settings.savedDensity = try value.float32()
 
         case "SourceModels":
-            settings.lods = try package.beginStructArray(ref value, 64)
+            settings.lods = try package.beginStructArray(ref value)
             if settings.lods
             {
                 try readLodLightmapSettings(package, ref value, ref settings)

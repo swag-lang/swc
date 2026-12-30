@@ -158,6 +158,17 @@ impl ZLib
         return result
     }
 
+    // Returns the content of a damaged zlib stream up to the point where it can no longer be read.
+    //
+    // `limit` bounds the returned bytes. A stream whose header is damaged has no readable content.
+    // The result does not tell whether the stream is damaged: call [[Core.Compress.ZLib.decompress]] first.
+    mtd decompressPrefix(buffer: [..] const u8, limit: u64)->Array!{u8}
+        where .decoder.stream.stream keeps buffer
+    {
+        discard catch readZLibHeader(buffer) { return {} }
+        return .decoder.decompressPrefix(buffer[ZLibHeader.count to], limit)
+    }
+
     // Writes the decompressed zlib stream into a caller's fixed-size `output` slice.
     //
     // Returns the number of bytes written. The input and output storage must be disjoint.

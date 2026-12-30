@@ -370,12 +370,7 @@ impl Track
 
             if .fragments.count and index
             {
-                let silences = result.packets.count
                 try .fillGap(ref result, index, cast(u32, sampleFrames))
-                if result.packets.count != silences
-                {
-                    result.places.add({cast(u32, index), 0})
-                }
             }
 
             if not .isGrouped()

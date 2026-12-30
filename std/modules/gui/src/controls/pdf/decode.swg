@@ -2870,6 +2870,64 @@ private func omitOrRaise(parser: *PdfParser, page: *Page, kind: PageOmissionKind
     page.addOmission(kind, name, outcome, bounds)
 }
 
+// Returns the content of a page, whose streams follow each other as one.
+//
+// A stream that cannot be decoded is an omission of a partial page. It can change any state carried
+// into the next one, so the content stops with what can still be read of it.
+private func readPageContent(parser: *PdfParser, page: *Page, contents: u32, owned: *Array!{u8})->[..] const u8 fail
+    where ends parser.nodes
+    where ends owned
+{
+    var streams: Array!{u32}
+    if parser.nodes[contents].kind != .Array
+    {
+        streams.add(contents)
+    }
+    else if parser.tryDecodePageFlateStreams(contents, owned)
+    {
+        return owned.toSlice()
+    }
+    else
+    {
+        streams = parser.nodes[contents].values
+    }
+
+    for id in streams
+    {
+        var decoded: Array!{u8}
+        var stream:  [..] const u8 = []
+        var outcome: Swag.Error
+        catch { stream = try parser.decodeStreamView(id, ref decoded) } into outcome
+        if not outcome.isEmpty()
+        {
+            try omitOrRaise(parser, page, .Content, "", ref outcome)
+
+            // The last token can be cut, and would then have another meaning.
+            let start = parser.decodeStreamPrefix(id)
+            var count = start.count
+            while count and not isDelimiter(start[count - 1])
+            {
+                count -= 1
+            }
+
+            owned.add(start.toSlice()[until count])
+            break
+        }
+
+        if streams.count == 1
+        {
+            // The view is inside the document, or inside the buffer that now belongs to the caller.
+            deref owned = #move decoded
+            return stream
+        }
+
+        owned.add(stream)
+        owned.add('\n')
+    }
+
+    return owned.toSlice()
+}
+
 private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, address: XObjectAddress, depth: u32, decode: PageDecode) fail
 {
     if address.kind == .Unsupported or
@@ -4927,37 +4985,7 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
         var contentOutcome: Swag.Error
         catch
         {
-            var contentBytes: [..] const u8
-            if parser.nodes[contents].kind == .Array
-            {
-                if not parser.tryDecodePageFlateStreams(contents, ref owned)
-                {
-                    for value in parser.nodes[contents].values
-                    {
-                        var decoded:       Array!{u8}
-                        var stream:        [..] const u8 = []
-                        var streamOutcome: Swag.Error
-                        catch { stream = try parser.decodeStreamView(value, ref decoded) } into streamOutcome
-                        if not streamOutcome.isEmpty()
-                        {
-                            try omitOrRaise(parser, ref result, .Content, "", ref streamOutcome)
-
-                            // A missing stream can change any state carried into the next
-                            // one. Interpret the readable prefix, then stop at this gap.
-                            break
-                        }
-
-                        owned.add(stream)
-                        owned.add('\n')
-                    }
-                }
-
-                contentBytes = owned.toSlice()
-            }
-            else
-            {
-                contentBytes = try parser.decodeStreamView(contents, ref owned)
-            }
+            let contentBytes = try readPageContent(parser, ref result, contents, ref owned)
 
             // Marks painted before the failing operator stay on the page.
             try checkDecodeCancellation()
@@ -4979,7 +5007,8 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     return result
 }
 
-private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId, inheritedResources, inheritedMediaBox, inheritedCropBox: u32, inheritedRotate: s64, depth: u32) fail
+// Adds the pages below one node of the page tree. A node is entered once, so a damaged tree cannot loop.
+private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, entered: *HashTable!{u32, bool}, nodeId, inheritedResources, inheritedMediaBox, inheritedCropBox: u32, inheritedRotate: s64, depth: u32) fail
 {
     try checkDecodeCancellation()
     if depth >= 64
@@ -4995,19 +5024,24 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
 
     let rotateId   = parser.dict(id, "Rotate")
     let nextRotate = rotateId != InvalidNode ? parser.integer(rotateId) : inheritedRotate
-    if parser.name(parser.dict(id, "Type")) == "Page"
+    let kids       = parser.dict(id, "Kids")
+
+    // A leaf that lost its type is a page by what it holds.
+    let isPage = parser.name(parser.dict(id, "Type")) == "Page" or
+                 (kids == InvalidNode and parser.dict(id, "Contents") != InvalidNode)
+    if isPage
     {
         // The size and content readers resolve a leaf's own fields when they need them.
         pages.add(PageSource{objectId: id, resourcesId: inheritedResources, mediaBoxId: inheritedMediaBox, cropBoxId: inheritedCropBox, rotate: nextRotate})
         return
     }
 
-    let kids = parser.dict(id, "Kids")
-    if kids == InvalidNode or parser.nodes[kids].kind != .Array
+    if kids == InvalidNode or parser.nodes[kids].kind != .Array or entered.contains(id)
     {
         return
     }
 
+    entered[id] = true
     let resources     = parser.dict(id, "Resources")
     let mediaBox      = parser.dict(id, "MediaBox")
     let cropBox       = parser.dict(id, "CropBox")
@@ -5017,7 +5051,7 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
 
     for child in parser.nodes[kids].values
     {
-        try collectPages(parser, pages, child, nextResources, nextMediaBox, nextCropBox, nextRotate, depth + 1)
+        try collectPages(parser, pages, entered, child, nextResources, nextMediaBox, nextCropBox, nextRotate, depth + 1)
     }
 }
 
@@ -5062,7 +5096,7 @@ internal func decodeMetadataText(raw: [..] const u8)->String
 private func resolvedCatalog(parser: *PdfParser, rootRaw: u32)->u32
 {
     let catalog = parser.resolve(rootRaw)
-    if catalog == InvalidNode or parser.name(parser.dict(catalog, "Type")) != "Catalog"
+    if parser.name(parser.dict(catalog, "Type")) != "Catalog" and parser.dict(catalog, "Pages") == InvalidNode
     {
         return InvalidNode
     }
@@ -5082,6 +5116,63 @@ private func resolvedInfo(parser: *PdfParser, infoRaw: u32)->u32
     return info
 }
 
+// Finds the pages of a document, from its page tree or, when that tree is lost, among the objects of the file.
+private func findPages(parser: *PdfParser, pages: *Array!{PageSource}, catalog: u32) fail
+{
+    var entered: HashTable!{u32, bool}
+    try collectPages(parser, pages, ref entered, parser.dict(catalog, "Pages"), InvalidNode, InvalidNode, InvalidNode, 0, 0)
+    if pages.count
+    {
+        return
+    }
+
+    parser.ensureScanned(cancellable: true)
+    try checkDecodeCancellation()
+    entered.clear()
+    try collectPages(parser, pages, ref entered, parser.dict(catalog, "Pages"), InvalidNode, InvalidNode, InvalidNode, 0, 0)
+    if pages.count
+    {
+        return
+    }
+
+    var found: Array!{struct { number: u32, offset: u64 }}
+    for number, offset in parser.objectOffsets
+    {
+        found.add({number, offset})
+    }
+
+    Slice.sort(found.toSlice(), func(left, right) => left.offset == right.offset ? left.number <=> right.number : left.offset <=> right.offset)
+    for object in found
+    {
+        let id = parser.objectNode(object.number, 0)
+        if parser.name(parser.dict(id, "Type")) == "Page"
+        {
+            try collectPages(parser, pages, ref entered, id, InvalidNode, InvalidNode, InvalidNode, 0, 0)
+        }
+    }
+}
+
+// Looks for the dictionary of the security handler in a file whose trailers are all lost.
+private func findSecurityHandler(parser: *PdfParser)
+{
+    if parser.trailerRoot != InvalidNode or parser.trailerEncrypt != InvalidNode
+    {
+        return
+    }
+
+    for _, nodeId in parser.objects
+    {
+        if parser.nodes[nodeId].kind == .Dictionary and
+           parser.name(parser.dictRaw(nodeId, "Filter")) == "Standard" and
+           parser.dictRaw(nodeId, "R") != InvalidNode
+        {
+            parser.isEncrypted    = true
+            parser.trailerEncrypt = nodeId
+            return
+        }
+    }
+}
+
 internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Array!{PageSource}, password: [..] const u8 = [], authenticated: maybe *const ReaderAuthentication = null) fail
     where ends pages
     where ends parser
@@ -5097,13 +5188,17 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
     if not hasIndex
     {
         try parser.scanObjects(cancellable: true)
+        findSecurityHandler(parser)
     }
 
     try parser.initializeEncryption(password, authenticated)
+    if parser.hasScanned
+    {
+        parser.expandObjectStreams()
+    }
 
     // The trailer names the catalog and the metadata; searching for them is the fallback for a
-    // file whose trailer is missing or damaged, and it is also where a security handler with
-    // no readable trailer is noticed.
+    // file whose trailer is missing or damaged.
     var catalog = resolvedCatalog(parser, parser.trailerRoot)
     var info    = resolvedInfo(parser, parser.trailerInfo)
 
@@ -5141,15 +5236,6 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
                 continue
             }
 
-            if parser.name(parser.dict(id, "Filter")) == "Standard" and parser.dict(id, "R") != InvalidNode
-            {
-                parser.isEncrypted = true
-                if parser.trailerEncrypt == InvalidNode
-                {
-                    parser.trailerEncrypt = nodeId
-                }
-            }
-
             if catalog == InvalidNode and parser.name(parser.dict(id, "Type")) == "Catalog"
             {
                 catalog = id
@@ -5163,11 +5249,6 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
                 info = id
             }
         }
-    }
-
-    if catalog == InvalidNode
-    {
-        fail InvalidFormatError{"PDF catalog is missing"}
     }
 
     parser.catalogId = catalog
@@ -5184,15 +5265,14 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
         metadata.modificationDate = #move metadataString(parser, info, "ModDate")
     }
 
-    let pageTree = parser.dict(catalog, "Pages")
-    if pageTree == InvalidNode
-    {
-        fail InvalidFormatError{"PDF page tree is missing"}
-    }
-
-    try collectPages(parser, pages, pageTree, InvalidNode, InvalidNode, InvalidNode, 0, 0)
+    try findPages(parser, pages, catalog)
     if not pages.count
     {
+        if catalog == InvalidNode
+        {
+            fail InvalidFormatError{"PDF catalog is missing"}
+        }
+
         fail InvalidFormatError{"PDF document has no pages"}
     }
 }

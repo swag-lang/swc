@@ -1302,3 +1302,72 @@ private func isVectorized(module: *const IrModule)->bool
         }
     }
 }
+
+// The next turn reads the byte just written. Only bits outside the mask of
+// each read can change if all the reads are to run at once.
+#test
+{
+    enum Flags
+    {
+        Apart
+        Overlap
+        MoreBits
+        Replace
+        AnotherStore
+    }
+
+    for mode in Flags
+    {
+        var module: IrModule
+        let bit = mode == .Overlap ? 1_s64 : 2_s64
+        buildLoop(ref module, 1, func|mode, bit|(b, offset)
+        {
+            let at       = b.op(.Add, .I64, 0, offset)
+            let previous = b.op(.Load, .I8, at)
+            let low      = b.op(.And, .I8, previous, b.integer(.I8, 1))
+            var used     = low
+            if mode == .MoreBits
+            {
+                used = b.op(.Or, .I8, low, b.op(.And, .I8, previous, b.integer(.I8, 2)))
+            }
+
+            let test = b.op(.LtU, .I8, b.integer(.I8, 0), used)
+            let flag = b.op(.Select, .I8, b.integer(.I8, bit), b.integer(.I8, 0), test)
+            let old  = b.op(.Load, .I8, at, imm: mode == .Replace ? 2 : 1)
+            b.store(.I8, at, b.op(.Or, .I8, old, flag), 1)
+            if mode == .AnotherStore
+            {
+                b.store(.I8, at, b.integer(.I8, 1), 2)
+            }
+        })
+
+        Swag.require(isVectorized(ref module) == (mode == .Apart), Format.toString("%", mode).toString())
+        let program = expect JitProgram.compile(ref module)
+        for count in [1_u64, 15, 16, 17, 31, 32, 33, 63, 64, 65, 257]
+        {
+            var bytes: [260] u8
+            for i in bytes.count
+            {
+                bytes[i] = cast(u8, i * 31 + 1)
+            }
+
+            var expected = bytes
+            for i in count
+            {
+                let mask = mode == .MoreBits ? 3_u8 : 1_u8
+                let base = expected[i + (mode == .Replace ? 2 : 1)]
+                expected[i + 1] = base | (expected[i] & mask ? cast(u8, bit) : 0)
+                if mode == .AnotherStore
+                {
+                    expected[i + 2] = 1
+                }
+            }
+
+            cast(Loop, program.address(0))(ref bytes, ref bytes, ref bytes, count)
+            for i in bytes.count
+            {
+                Swag.require(bytes[i] == expected[i])
+            }
+        }
+    }
+}

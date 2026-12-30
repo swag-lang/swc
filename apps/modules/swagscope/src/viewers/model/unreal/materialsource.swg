@@ -460,7 +460,7 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
     }
 
     var array = Archive{bytes: links}
-    let count = try package.beginStructArray(ref array, 256)
+    let count = try package.beginStructArray(ref array)
     for _ in count
     {
         try checkCancellation()
@@ -626,7 +626,7 @@ func landscapeCallInput(call: *const LandscapeCall, id: [..] const u8)->[..] con
     }
 
     var reader = Archive{bytes: inputs}
-    let count = try call.package.beginStructArray(ref reader, 64)
+    let count = try call.package.beginStructArray(ref reader)
     for _ in count
     {
         var property: Property
@@ -800,7 +800,7 @@ func landscapeFunctionOutputId(package: *const Package, object: ObjectExport, in
     }
 
     var reader = Archive{bytes: outputs}
-    let count = try package.beginStructArray(ref reader, 64)
+    let count = try package.beginStructArray(ref reader)
     if index >= count
     {
         return []
@@ -904,7 +904,7 @@ private enum ParameterKind
 
 private func readParameterArray(package: *const Package, reader: *Archive, list: *Array!{Parameter}, kind: ParameterKind) fail
 {
-    let count = try package.beginStructArray(reader, 4096)
+    let count = try package.beginStructArray(reader)
     for _ in count
     {
         var parameter: Parameter
@@ -1891,7 +1891,7 @@ func readMaterialCollectionDefault(mounts: *ProjectMounts, package: *const Packa
             {
                 continue
             }
-            for _ in (try collection.beginStructArray(ref reader, 1024))
+            for _ in (try collection.beginStructArray(ref reader))
             {
                 var property: Property
                 var match = false
@@ -2064,7 +2064,7 @@ func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [
                                 names: [..] const string = []) fail
 {
     var reader = Archive{bytes: bytes}
-    let count  = try package.beginStructArray(ref reader, 64)
+    let count  = try package.beginStructArray(ref reader)
     for i in count
     {
         var property: Property

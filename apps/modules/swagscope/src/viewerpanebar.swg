@@ -34,6 +34,7 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 func configurePanePath(path: *BreadcrumbCtrl, home: *IconButton)
 {
     path.maxVisibleItems     = 3
+    path.ancestorReserve     = Explorer.PathGap
     path.overflowCommand     = ViewerCommands.ChooseFolder
     path.sigFillOverflowMenu += func(_, menu)
     {
@@ -187,7 +188,6 @@ impl PaneBar
         {
             .focusPolicy = .Click
             configurePanePath(.breadcrumb, bar.form.home)
-            .breadcrumb.ancestorReserve     = 36
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
                 menu.addItem(ViewerCommands.Locate)
@@ -423,12 +423,9 @@ impl PaneBar
             x += back
         }
 
-        // Keep 36 px beside the file, including HeaderGap. Ancestors need another
-        // 36 px, which the leaf can reclaim once the last parent folds.
         let room = Math.max(right - x, 0)
-        let gap  = Math.clamp(room - Explorer.CrumbMinimum, 0, 36 - Explorer.HeaderGap)
         .address.show(room > 0)
-        .address.setPosition({x, top, room - gap, Explorer.ControlSize})
+        .address.setPosition({x, top, room, Explorer.ControlSize})
     }
 }
 

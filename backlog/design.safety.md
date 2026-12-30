@@ -298,6 +298,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
   (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
   ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
+  Naming `ends g_Box.items` leaves the later-store case refused. Preserve the order of the store and
+  the recorded end when refining the global region.
 - Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
   (`memory.given_new.swg`).
 - Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source
@@ -888,20 +890,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 53 | |
+  | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 398 | 74 of 328 |
+  | `core` | 60 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
-  | `audio` | 8 of 140 | 24 of 97 |
+  | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 109 of 316 | 143 of 202 |
+  | `gpu` | 71 of 161 | 28 of 169 |
+  | `video` | 107 of 316 | 143 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 515 of 547 | 350 of 396 |
+  | `compiler` | 513 of 549 | 350 of 396 |
 
+- Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
+  formatter options need typed reflection for the fields now read and written by address.
+  The wrap pass still needs precise effects on the formatting model.
+- Waiting in GPU: the Vulkan device retains a pipeline store. Its close path needs a
+  release contract for `IPipelineStore` and the ownership of the store on the device.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.
@@ -938,8 +945,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
   return the terminator index, checked by the native numeric text tests. Decimal integer output
-  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
-  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  and floating-point output use strict fixed buffers. The raw adapters copy through the
+  terminator for callers that still supply an address, including the numeric panic path.
   `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
   own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
@@ -1404,9 +1411,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
-- Waiting in Core: start, wait, waitFor, join, run and reset of `TaskGraph` report 17 missing
-  end effects. Trace the effects of stored jobs that can run during these calls and distinguish
-  them from reset, which expires the graph's node handles.
+- Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
+  `ends any TaskGraphNode`. The finding survives a no-op `Work` body that captures the
+  node. Distinguish submitting the node's work from an effect that ends the node or an
+  object shown by the user's job. Reset already describes expiration of its node storage.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

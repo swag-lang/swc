@@ -738,7 +738,7 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
 // Draws one text item, preferring the embedded program and falling back to a matching face.
 private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: *const Page, item: *const Item, base: Transform2, devicePerPoint: f32, fallbackFontFile: string, run: *TextRunScratch, measureBounds: maybe *TextPaintBounds = null, recorded: maybe *TextPaintBounds = null) fail
 {
-    let fontSize  = cast(u32, Math.max(1, Math.round(item.fontSize)))
+    let fontSize  = cast(u32, Math.clamp(Math.round(item.fontSize), 1, Swag.U16.Max))
     let axes      = base.axisScale()
     let placement = TextPlacement{base, Math.max(axes.x, axes.y) * painter.contentScale(), run, measureBounds, recorded}
 

@@ -23,6 +23,7 @@ enum IconButtonFlags
     Flat              // Omits all background and checked-state fills.
     Overlay           // Paints translucent interaction feedback over the content.
     Underline         // Draws a faint rule under the words and the arrow, as a choice set inside a sentence.
+    Checkable         // Shows the checked state its owner sets, such as that of a command; activation leaves it as it is.
 }
 
 // Selects arrow placement and direction around icon button content.
@@ -1091,10 +1092,10 @@ impl IconButton
         .resize(Math.ceil(content.x), .position.height)
     }
 
-    // Changes the checked state of a radio or toggle button without emitting a signal or command.
+    // Changes the checked state of a radio, toggle or checkable button without emitting a signal or command.
     mtd setChecked(checked: bool)
     {
-        Swag.assert(.flags.has(.Radio) or .flags.has(.Toggle))
+        Swag.assert(.flags.has(.Radio) or .flags.has(.Toggle) or .flags.has(.Checkable))
         if .isChecked == checked
         {
             return
@@ -1111,8 +1112,9 @@ impl IconButton
         newFlags.add(add)
         newFlags.remove(remove)
         Swag.assert(not (newFlags.has(.Radio) and newFlags.has(.Toggle)), "radio and toggle modes are mutually exclusive")
+        Swag.assert(not newFlags.has(.Checkable) or not newFlags.has(.Radio) and not newFlags.has(.Toggle), "a checkable button never changes its own state")
         .flags = newFlags
-        if not .flags.has(.Radio) and not .flags.has(.Toggle)
+        if not .flags.has(.Radio) and not .flags.has(.Toggle) and not .flags.has(.Checkable)
         {
             .isChecked = false
         }

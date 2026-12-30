@@ -490,3 +490,13 @@ using Core, Core.Math, Pixel, Pdf
     let emptyBytes = expect empty.encode()
     Swag.require(Utf8.indexOf(cast(string, emptyBytes.toSlice()), "/Font") == Swag.U64.Max)
 }
+
+// A page draws text of a size that no font can have.
+#test
+{
+    const Content = "BT /F1 4294967296 Tf 20 40 Td (huge) Tj /F1 0 Tf (none) Tj /F1 12 Tf (text) Tj ET"
+    let bytes    = singlePagePdf("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", cast([..] const u8, Content), [])
+    var document = expect Document.decode(bytes.toSlice())
+    let image    = expect document.editPage(0).render({scale: 1})
+    Swag.require(image.width == 200 and image.height == 100)
+}

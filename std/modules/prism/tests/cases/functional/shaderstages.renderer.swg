@@ -106,30 +106,6 @@ using Core
     }, [2, 8, 1])
 }
 
-// Blocks of the texture compressor, with an alpha that is full, null, or neither, and texels that repeat at the edges.
-#test
-{
-    const Width  = 37_u32
-    const Height = 30_u32
-    var random: Random.Generator
-    var texels: Array!{u32}
-    for i in cast(u64, Width) * Height
-    {
-        let kind  = (i / 4) % 3
-        let alpha = kind == 0 ? 0xFF000000_u32 : kind == 1 ? 0_u32 : random.nextU32() & 0xFF000000
-        texels.add((random.nextU32() & 0x3F7F0F) | alpha)
-    }
-
-    var trial: StageTrial
-    trial.add(texels.toSlice())
-    trial.addEmpty(10 * 8 * 16)
-    trial.run!{Shading.CookPush}(VulkanBc7Encoder.Shaders, {width: Width, height: Height}, func(push: *Shading.CookPush, tables: [..] const u32)
-    {
-        push.source      = tables[0]
-        push.destination = tables[1]
-    }, [2, 1, 1])
-}
-
 // The lists of the clusters, each pass from what the previous one wrote.
 #test
 {

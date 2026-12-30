@@ -735,6 +735,42 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// Only a private centered operand can shrink with the low product. Keeping a
+// use of the full product also keeps the original arithmetic at full width.
+#test
+{
+    enum Shared
+    {
+        None
+        Offset
+        Product
+    }
+
+    for shared in Shared
+    {
+        var source: IrModule
+        var b       = IrWriter.start(ref source, "centered", .I64, [.I64, .I64, .I64, .I64])
+        let pixel   = b.op(.ExtendU, .I64, b.op(.Truncate, .I8, 0))
+        let center  = b.op(.Add, .I64, pixel, b.integer(.I64, -128))
+        let weight  = b.op(.ExtendS, .I64, b.op(.Truncate, .I32, 1))
+        let wide    = b.op(.Mul, .I64, center, weight)
+        let low     = b.op(.ExtendU, .I64, b.op(.Truncate, .I32, wide))
+        let other   = shared == .Offset ? center : shared == .Product ? wide : 2
+        b.ret(b.op(.Xor, .I64, low, other))
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        var products: ProductNarrower
+        Swag.require(products.run(function, ref graph) == (shared != .Product))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(function.values[center] == (shared == .None ? IrType.I32 : IrType.I64))
+        requireSame(274, ref source, ref module)
+    }
+}
+
 // For x <= 10 and y <= 3 the highest common bit can be supplied by
 // either side. Eleven is attainable even though neither side reaches it.
 #test

@@ -382,11 +382,13 @@ public impl Face
         .bbox       = {xMin, yMin, xMax, yMax}
     }
 
+    // Stores the metrics, with a line height limited to the values that its field holds.
     internal mtd setHorizontalMetrics(ascender, descender, lineGap, maxAdvanceWidth: s16)
     {
+        let height = cast(s32, ascender) - cast(s32, descender) + cast(s32, lineGap)
         .ascender        = ascender
         .descender       = descender
-        .height          = cast(s16, (ascender - descender + lineGap))
+        .height          = cast(s16, Math.clamp(height, Swag.S16.Min, Swag.S16.Max))
         .maxAdvanceWidth = maxAdvanceWidth
     }
 

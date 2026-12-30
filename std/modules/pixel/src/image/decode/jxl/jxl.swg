@@ -125,7 +125,13 @@ impl BitInput
     internal mtd tier(tiers: [..] const Tier)->u32 fail
     {
         let selection = tiers[try .read(2)]
-        return selection.offset + try .read(selection.width)
+        let value     = try .read(selection.width)
+        if value > Swag.U32.Max - selection.offset
+        {
+            fail InvalidFormatError{"JPEG XL field does not fit in 32 bits"}
+        }
+
+        return selection.offset + value
     }
 }
 

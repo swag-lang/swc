@@ -18,6 +18,9 @@ private const HeaderSize      = 32_u64
 private const FrameHeaderSize = 12_u64
 private const MaxFrameSize    = 256 * 1024 * 1024_u64
 
+// Largest magnitude of a timestamp. The sums and differences of two of them stay in range.
+private const MaxTimestamp = 1_s64 << 61
+
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct Decoder
 {
@@ -48,6 +51,11 @@ impl Decoder
             if size > MaxFrameSize
             {
                 fail UnsupportedFormatError{"IVF frame exceeds the size limit"}
+            }
+
+            if time < -MaxTimestamp or time > MaxTimestamp
+            {
+                fail InvalidFormatError{"IVF timestamp is out of range"}
             }
 
             // An encoder that drops a picture can write an empty frame.

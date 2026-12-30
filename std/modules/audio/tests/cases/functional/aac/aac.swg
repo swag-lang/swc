@@ -545,3 +545,21 @@ private func aacTestSound51()->SoundFile fail
     let fewer = expect SoundFile.openPacketStream(source.path, .AacLc, 48_000, 7, source.sampleFrameCount(), source.packets.toSlice(), [0x11_u8, 0xD8])
     requireError(try audioDecodeSoundPcm16(ref fewer), Errors.UnsupportedFormatError)
 }
+
+// Samples of any size keep their sign, by lanes and one at a time. A damaged packet decodes to such samples.
+#test
+{
+    using Core.Math
+    const Samples:  [16] f32 = [0, 0.4, 0.5, 1.5, -0.4, -0.5, -1.5, 32766.4, 32766.5, 32767.6, -32767.5, -32768.6, 3e9, -3e9, Swag.F32.Inf, -Swag.F32.Inf]
+    const Expected: [16] s16 = [0, 0, 1, 2, 0, -1, -2, 32766, 32767, 32767, -32768, -32768, 32767, -32768, 32767, -32768]
+    for index in Samples.count
+    {
+        Swag.require(Aac.roundPcm16(Samples[index]) == Expected[index])
+        let pair = Aac.packPcm16Pair(Simd.splat(Samples[index]), Simd.splat(-Samples[index]))
+        Swag.require(pair[0] == Expected[index] and pair[6] == Expected[index])
+        Swag.require(pair[1] == Aac.roundPcm16(-Samples[index]))
+    }
+
+    let undefined = Simd.splat(Swag.F32.NaN)
+    Swag.require(Aac.roundPcm16(Swag.F32.NaN) == Swag.S16.Min and Aac.packPcm16Pair(undefined, undefined)[0] == Swag.S16.Min)
+}

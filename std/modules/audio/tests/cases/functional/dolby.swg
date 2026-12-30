@@ -1193,3 +1193,31 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         Swag.require(energy > 0.8 and energy < 1.2)
     }
 }
+
+// A coupling range that ends before it begins is refused.
+#test
+{
+    var frame: Array!{u8}
+    var bits = 0_u64
+    ac3TestAppendBits(ref frame, ref bits, 0x0B77, 16)     // Sync word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 24)          // CRC, 48 kHz and a 128-byte frame.
+    ac3TestAppendBits(ref frame, ref bits, 8, 5)           // AC-3 bit-stream id.
+    ac3TestAppendBits(ref frame, ref bits, 0, 3)           // Bit-stream mode.
+    ac3TestAppendBits(ref frame, ref bits, 2, 3)           // Stereo.
+    ac3TestAppendBits(ref frame, ref bits, 0, 16)          // The other fields of the header, all absent.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)           // Block switching, dither, and no dynamic range word.
+    ac3TestAppendBits(ref frame, ref bits, 0b11, 2)        // A coupling strategy that couples.
+    ac3TestAppendBits(ref frame, ref bits, 0b110, 3)       // Both channels, without phase flags.
+    ac3TestAppendBits(ref frame, ref bits, 15, 4)          // First coupled subband.
+    ac3TestAppendBits(ref frame, ref bits, 3, 4)           // Last coupled subband.
+    while frame.count < 128
+    {
+        frame.add(0)
+    }
+
+    let path = audioTempPath("dolby-coupling-range", "ac3")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, frame.toSlice())
+    let sound = expect SoundFile.load(path)
+    requireError(try sound.decodePcm16(func(_: [..] const s16)->bool => true), InvalidFormatError, "AC-3 coupling range is invalid")
+}

@@ -46,13 +46,7 @@ func memoryReadAt(bytes: [..] const u8)->ReadAt
 {
     return func|bytes|(offset: u64, buffer: [..] u8)->bool fail
     {
-        if offset > bytes.count or buffer.count > bytes.count - offset
-        {
-            return false
-        }
-
-        Memory.copy(buffer.buffer, bytes.buffer + offset, buffer.count)
-        return true
+        return readMemoryRange(bytes, offset, buffer)
     }
 }
 

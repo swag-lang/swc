@@ -952,7 +952,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 494 | 98 of 487 |
-  | `gpu` | 63 of 176 | 26 of 174 |
+  | `gpu` | 62 of 176 | 26 of 175 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 491 of 578 | 359 of 424 |
@@ -1136,12 +1136,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   template copies in strict mode. The 268 native fixtures keep their order and results in both
   Release configurations, and 408 Linux and 407 Windows cases check. Code, templates, masks,
   move records and debug source agree byte for byte on six shaders. Paired timings do not
-  resolve a stable decode throughput change. The parse entry and shared rejection text still
-  sit in legacy sources.
-- Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
+  resolve a stable decode throughput change. The parse entry still sits in a legacy source.
+- Evidence: formatted SPIR-V rejections now retain their message through the error runtime,
+  so a later parse cannot replace it. A strict regression holds two errors across a third parse.
+  All three diagnostic texts and their error type match the baseline. The 269 native SoftGpu
+  fixtures pass in Release and Release Safe.
+- Evidence: all 54 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
-  hierarchy callback. The native SoftGpu suite retains all 268 tests in both configurations.
+  hierarchy callback. The native SoftGpu suite retains all 269 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
   helper in native Linux Release and Release Safe and check on the Windows target.

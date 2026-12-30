@@ -420,6 +420,10 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
     var expected, actual: Array!{u8}
 
     func compare(payload: [..] const u8, expected, actual: *Array!{u8})
+        where ends expected.buffer
+        where expected.buffer apart from actual, payload
+        where ends actual.buffer
+        where actual.buffer apart from expected, payload
     {
         expected.clear()
         actual.clear()

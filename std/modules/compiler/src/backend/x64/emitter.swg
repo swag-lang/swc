@@ -448,7 +448,7 @@ private impl Emitter
             return 16
         }
 
-        return .reach[.body.blocks[block.loopEnd].end] - .reach[block.first] <= SmallGuess ? 32 : Assembler.MaxAlign
+        return block.hasFewTerms or .reach[.body.blocks[block.loopEnd].end] - .reach[block.first] <= SmallGuess ? 32 : Assembler.MaxAlign
     }
 
     mtd emitBlock(index: u32)

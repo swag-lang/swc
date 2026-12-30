@@ -202,6 +202,7 @@ struct Block
     isAligned:    bool     // That loop calls nothing, and its place counts
     isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 or 64 bytes instead of 16
     hasFewTurns:  bool     // At most one jump back, so no padding on entry
+    hasFewTerms:  bool     // A short scalar product needs at most 32-byte alignment
     loopEnd:      u32      // Block that ends that loop
 }
 

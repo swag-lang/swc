@@ -5,15 +5,11 @@ using Core
 // Returns the text of a stage that a test brings: the function `entry` of `source`, for the bits of its generic arguments.
 //
 // The source is in the namespace `Shading`, after the common file, the one that covers the screen and `files`. Call it through `#run`.
-func testStage(entry, source: string, arguments: [..] const u64 = [], files: [..] const string = [])->string
+func testStage(entry, source: string, arguments: [..] const u64 = [], files: [..] const ShaderFiles = [])->string
 {
     let file = String.join("#global internal\n#global namespace Shading\n", source)
-    var texts: Array!{string}
-    texts.add(SwagCommon)
-    texts.add(SwagFullScreen)
-    texts.add(files)
-    texts.add(swagFile("test.swg", file.toSlice()))
-    return kept(swagStage(entry, texts.toSlice(), arguments))
+    let last = swagFile("test.swg", file.toSlice())
+    return kept(swagStage(entry, [SwagCommon, SwagFullScreen, joined(files), last], arguments))
 }
 
 // The push constants of a test stage that traces the scene of a renderer: `RowPush` and `NormalPush` in their texts.
@@ -27,7 +23,7 @@ struct TestTracePush
 // Returns the text of a stage `entry` that goes on with the last one of `files`, so that a test reaches what this file keeps for itself.
 //
 // Call it through `#run`.
-func stageOver(entry: string, files: [..] const string, source: string)->string
+func stageOver(entry: string, files: [..] const ShaderFiles, source: string)->string
 {
     var result = swagStage(entry, files)
     result += source

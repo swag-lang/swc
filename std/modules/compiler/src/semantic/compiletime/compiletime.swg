@@ -2256,10 +2256,10 @@ impl ResultReader
             return true
 
         case .String:
-            return .readView(Native.U8, source, target, true)
+            return .readView(Native.U8, source, target, isConst: true)
 
         case .Slice:
-            return .readView(record.element, source, target, false)
+            return .readView(record.element, source, target, isConst: record.flags & .Const != .Zero)
 
         case .Any:
             return .readDynamic(source, target)
@@ -2556,7 +2556,9 @@ impl ResultReader
         }
 
         // Copies a string or a slice with its elements.
-        mtd readView(element: TypeId, source, target: u64, isText: bool)->bool
+        //
+        // Nothing writes the elements of a view that `isConst`: the equal ones of several evaluations are once in the program.
+        mtd readView(element: TypeId, source, target: u64, isConst: bool)->bool
         {
             let address = wordAt(source)
             let count   = wordAt(source + 8)
@@ -2594,13 +2596,13 @@ impl ResultReader
 
                 .room -= count * size
                 .touch(offset, count * size)
-                if isText
+                if isConst and size == 1 and not TypeTable.isAggregate(.program.types.kindOf(element))
                 {
                     place = .program.addText(Swag.makeString(cast([*] const u8, address), count))
                 }
                 else
                 {
-                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: true)
+                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: not isConst)
                     for i in count
                     {
                         if not .read(element, address + i * size, place + i * size)

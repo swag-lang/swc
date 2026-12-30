@@ -595,15 +595,15 @@ struct VertexAttribute
 // - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
-// - `files` are the texts that come right after `text`, borrowed too. Stages that share their files then refer
-//   to the same texts, which the program holds once.
+// - `files` are the texts that come right after `text`, borrowed too. The program holds them compressed, and
+//   once each: stages that share their files refer to the same ones.
 struct StageSource
 {
     public
     {
         text:  string = ""     // Text of the stage, or its start, empty for none.
-        files: [..] const string = []           // Rest of the text.
-        code:  maybe *const Swag.ShaderCode     // Function of the program, which `text` does not replace.
+        files: [..] const PackedShaderFile = []     // Rest of the text.
+        code:  maybe *const Swag.ShaderCode         // Function of the program, which `text` does not replace.
     }
 }
 
@@ -636,7 +636,7 @@ impl StageSource
         var length = .text.count
         for file in .files
         {
-            length += file.count
+            length += file.size
         }
 
         var result: #returntype
@@ -644,7 +644,7 @@ impl StageSource
         result += .text
         for file in .files
         {
-            result += file
+            file.appendTo(ref result)
         }
 
         return result

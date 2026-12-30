@@ -49,22 +49,21 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the default no longer depends on the literal's exact representability, its cost and
   migration are recorded, and contextual/suffixed/defaulted literals have executable rules.
 
-### language.design.029 — Make payload buffer nullability match the runtime contract
+### language.design.029 — Make empty text and slice buffers match their pointer types
 
 - Tags: #design #safety #language #compiler
-- Evidence: `.buffer` carries the `maybe` of its value, whether that is a text, an `any` or an interface
-  ([sequence.swg](../std/modules/compiler/src/semantic/sequence.swg), `bufferOf`).
-  `Swag.makeAny` of a `maybe` pointer gives a `maybe const any`, so its buffer is `maybe` too. An interface
-  whose `obj` was never set is the case left: its type does not say it, and its buffer is null.
-  `encoder.swg` and `decoder.swg` test the raw `itf.obj` field because `.buffer` cannot ask. A raw
-  inventory finds about 4,000 `.buffer` occurrences in the Swag workspaces. That is an upper bound, because receiver
-  types are not yet classified.
-- Elsewhere: Rust represents an optional borrowed reference with `Option<&T>`
-  ([Rust Option](https://doc.rust-lang.org/std/option/)).
-- Next: decide whether a non-null interface promises an object, or whether its payload pointer is always
-  `maybe`. Classify the inventory by receiver type before estimating the migration.
-- Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
-  contract is documented, and the resulting migration plus compiler and module tests agree.
+- Evidence: a counted empty view can legitimately have no storage.
+  `Swag.makeString(null, 0).buffer` and an empty slice made from a null pointer
+  both read back as null, although these non-null view types promise a non-null
+  `.buffer`. A classified workspace inventory found 790 string and 1,196 slice
+  buffer access sites. Most are distinct from the interface payload contract.
+- Next: distinguish a counted view with no storage from one backed by an
+  allocation. Compare always-nullable text and slice pointers with giving every
+  empty view a non-null sentinel, including the behavior of direct foreign
+  calls, interface export and compile-time materialization.
+- Done when: both construction and reading a buffer obey the same contract in
+  the interpreter and native code, with callers migrated and tests of empty and
+  borrowed views.
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 

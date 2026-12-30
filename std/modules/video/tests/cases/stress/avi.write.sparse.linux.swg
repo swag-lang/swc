@@ -30,7 +30,7 @@ func appendSparseJunk(writer: *Writer, path: string, end: u64)
 
     let rate    = expect FrameRate.create(25, 1)
     var writer  = expect Writer.create(path, 32, 24, rate)
-    let encoder = cast(*Avi.Encoder, (unwrap writer.encoder).buffer)
+    let encoder = cast(*Avi.Encoder, unwrap writer.encoder?.buffer)
     const Shades = [24_u8, 64, 104, 144, 184, 224]
     for shade, rank in Shades
     {

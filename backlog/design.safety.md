@@ -885,6 +885,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gave two identical compiler binaries. With that compiler the 475-source normal corpus and
   its eight test bodies pass in both Release configurations. All 13 standard modules pass
   semantic analysis for Linux and Windows.
+- Evidence: the Windows session reports all 475 normal corpus sources passed natively at
+  `c9b41778d7` in Release, Release Safe and devmode, including the ABI-specific foreign-call
+  diagnostics. The open fixtures are outside that corpus.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
   expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.
@@ -944,7 +947,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 58 of 407 | 78 of 349 |
-  | `net` | 3 of 29 | 4 of 20 |
+  | `net` | 3 of 30 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
@@ -1596,10 +1599,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety #net
 - Evidence: three production sources and four test files still lack the file attribute.
-- Evidence, `src/http/client.linux.swg`: libcurl receives `receiveBody` and `receiveHeader`, which add to the response that they reach through the
-  `user` address, so that they `end` something. A function with a clause cannot be given by its address, also in a trusted block. `Http.BodyHandler` and
-  `Http.BodyReader` say no clause. `acquire` and `release` of the session need `ends session`, which rises to `Client.request`. `swap` of
-  `TransferHandle` or `NativeLibrary` under a lock is refused, since its `drops T` counts the end of the type, although a swap ends no value.
+- Evidence: Linux HTTP upload, body receipt and header dispatch check bounded byte slices.
+  Two trusted calls pass the request's erased callback contexts. The 12 loopback and update
+  cases pass natively in both Release configurations and check for Windows. The generated
+  Net page is identical.
+- Waiting in `src/http/client.linux.swg`: libcurl receives wrappers that recover the transfer
+  and invoke functions that can end its body or header storage. The signatures of the C
+  callbacks cannot carry those effects. Session acquisition and release need `ends session`.
+  Swapping a transfer handle or native library under a lock still counts as dropping it.
 - Evidence: package selection and the obsolete-file list use strict checks. Their returned
   views borrow the release assets and the previous manifest respectively. The two installation
   fixtures use a loopback server and a test directory, and pass in both native Release

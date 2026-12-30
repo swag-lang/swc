@@ -193,7 +193,7 @@ private enum TextOption: s32
 
 // Owns one transfer handle, with its options and the connections it opened.
 #[Swag.NoCopy]
-private struct TransferHandle
+internal struct TransferHandle
 {
     private
     {
@@ -411,32 +411,6 @@ impl NativeSession
     }
 }
 
-private enum TransferFailure
-{
-    None
-    Overflow            // The headers or the body exceed their limit.
-    MalformedHeader     // A response header line is invalid.
-    Cancelled           // The body handler asked to stop.
-    BodyRead            // The body reader broke its declared length.
-    Aborted             // The caller cancelled the request.
-}
-
-// The state of one transfer, which libcurl hands back to each callback.
-private struct Transfer
-{
-    #[Swag.View]
-    options:              *const RequestOptions
-    response:             Response
-    headerParser:         ResponseHeaderParser
-    bodyBytes:            u64
-    requestBodyRemaining: u64
-    failure:              TransferFailure
-    #[Swag.View]
-    request:       *const TransferHandle
-    method:        Method
-    followsBySelf: bool     // The caller follows redirects, and has no use for their bodies.
-}
-
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and a place for 'length' bytes"),
     Swag.CallingConvention(.C)]
 
@@ -444,26 +418,6 @@ private func sendBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
     return sendChunk(cast(*Transfer, unwrap user), Swag.makeSlice(bytes, length))
-}
-
-private func sendChunk(transfer: *Transfer, bytes: [..] u8)->u64
-{
-    let requested = Math.min(bytes.count, transfer.requestBodyRemaining)
-    if requested == 0
-    {
-        return 0
-    }
-
-    let reader = unwrap transfer.options.bodyReader
-    let read   = reader(transfer.options.requestContext, bytes[until requested])
-    if read == 0 or read > requested
-    {
-        transfer.failure = .BodyRead
-        return Curl.CURL_READFUNC_ABORT
-    }
-
-    transfer.requestBodyRemaining -= read
-    return read
 }
 
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
@@ -475,41 +429,6 @@ private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
     return receiveChunk(cast(*Transfer, unwrap user), Swag.makeSlice(bytes, length))
 }
 
-private func receiveChunk(transfer: *Transfer, bytes: [..] const u8)->u64
-{
-    let options = transfer.options
-    let length  = bytes.count
-    if length > options.maxBodyBytes - transfer.bodyBytes
-    {
-        transfer.failure = .Overflow
-        return 0
-    }
-
-    if transfer.followsBySelf
-    {
-        if isFollowedRedirect(transfer.request.status(),
-                              ref transfer.response,
-                              transfer.method,
-                              options.bodyReader != null)
-        {
-            return length
-        }
-    }
-
-    transfer.bodyBytes += length
-    if not options.bodyHandler
-    {
-        transfer.response.body.add(bytes)
-    }
-    else if not options.bodyHandler(options.bodyContext, bytes)
-    {
-        transfer.failure = .Cancelled
-        return 0
-    }
-
-    return length
-}
-
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
     Swag.CallingConvention(.C)]
 
@@ -517,23 +436,6 @@ private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u
 {
     let length = size * count
     return receiveLine(cast(*Transfer, unwrap user), Swag.makeSlice(bytes, length))
-}
-
-private func receiveLine(transfer: *Transfer, bytes: [..] const u8)->u64
-{
-    switch transfer.headerParser.addLine(ref transfer.response, cast(string, bytes))
-    {
-    case .Accepted:
-        return bytes.count
-
-    case .Malformed:
-        transfer.failure = .MalformedHeader
-        return 0
-
-    case .Overflow:
-        transfer.failure = .Overflow
-        return 0
-    }
 }
 
 // libcurl calls this regularly during a transfer; a nonzero result stops it.

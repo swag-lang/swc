@@ -132,6 +132,72 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     Swag.require(not g_MemoryCalls and memory.budgetDenials == 1)
 }
 
+// A small resource goes to the fullest block with room, so that the emptier block can drain and be
+// released. A resource of a quarter of a block owns its memory.
+#test
+{
+    const Large = VulkanBlockSize / 4 - 4096
+    var dispatch: DeviceTable
+    dispatch.usePressureMock()
+    var memory = pressureMemory(ref dispatch)
+    g_MemoryCalls = 0
+    g_PrimaryLimit = Swag.U64.Max
+    var held: Array!{VulkanAllocation}
+    for _ in 8
+    {
+        held.add(expect memory.allocate({size: Large, alignment: 256, memoryTypeBits: 1}, .Device, true))
+    }
+
+    Swag.require(g_MemoryCalls == 2 and memory.allocatedBytes == 2 * VulkanBlockSize)
+    memory.free(held[0])
+    memory.free(held[1])
+    memory.free(held[4])
+    let small = expect memory.allocate({size: 65536, alignment: 256, memoryTypeBits: 1}, .Device, true)
+    Swag.require(small.block == held[4].block and small.block != held[0].block)
+
+    let image = expect memory.allocate({size: 65536, alignment: 256, memoryTypeBits: 1}, .Device, false)
+    Swag.require(image.block != held[0].block and image.block != held[4].block)
+    memory.free(image)
+
+    memory.free(held[2])
+    memory.free(held[3])
+    Swag.require(memory.allocatedBytes == VulkanBlockSize)
+
+    let dedicated = expect memory.allocate({size: VulkanBlockSize / 4, alignment: 256, memoryTypeBits: 1}, .Device, true)
+    Swag.require(dedicated.block == 0 and memory.allocatedBytes == VulkanBlockSize + VulkanBlockSize / 4)
+    memory.free(dedicated)
+    memory.free(small)
+    for index in 5_u64 until 8
+    {
+        memory.free(held[index])
+    }
+
+    Swag.require(not memory.usedBytes and not memory.allocatedBytes)
+}
+
+// A block whose free range is large enough but badly aligned does not hide the next one.
+#test
+{
+    const Large = VulkanBlockSize / 4 - 4096
+    const Align = 1024_u64 * 1024
+    var dispatch: DeviceTable
+    dispatch.usePressureMock()
+    var memory = pressureMemory(ref dispatch)
+    g_MemoryCalls = 0
+    g_PrimaryLimit = Swag.U64.Max
+    var held: Array!{VulkanAllocation}
+    for _ in 5
+    {
+        held.add(expect memory.allocate({size: Large, alignment: 256, memoryTypeBits: 1}, .Device, true))
+    }
+
+    memory.free(held[1])
+    let aligned = expect memory.allocate({size: Large, alignment: Align, memoryTypeBits: 1}, .Device, true)
+    Swag.require(aligned.block == held[4].block and aligned.offset % Align == 0 and g_MemoryCalls == 2)
+    let filling = expect memory.allocate({size: Large, alignment: 256, memoryTypeBits: 1}, .Device, true)
+    Swag.require(filling.block == held[0].block and filling.offset == held[1].offset)
+}
+
 // A non-pressure error is still returned to the caller after one driver call.
 #test
 {
@@ -215,13 +281,13 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     var dispatch: DeviceTable
     dispatch.usePressureMock()
     var memory = pressureMemory(ref dispatch)
-    const Chunk = 16 * 1024_u64
-    memory.budget = 16 * 4 * Chunk
+    const Chunk = 8 * 1024_u64
+    memory.budget = 16 * 8 * Chunk
     g_MemoryCalls = 0
     g_PrimaryLimit = Swag.U64.Max
     let small = VkMemoryRequirements{size: Chunk, alignment: 256, memoryTypeBits: 1}
     var initial: Array!{VulkanAllocation}
-    for _ in 4
+    for _ in 8
     {
         initial.add(expect memory.allocate(small, .Device, true))
     }
@@ -246,6 +312,11 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     memory.free(aligned)
     memory.free(spilled)
     memory.free(initial[0])
+    for index in 4_u64 until 8
+    {
+        memory.free(initial[index])
+    }
+
     Swag.require(memory.allocatedBytes == 0 and memory.usedBytes == 0)
 }
 

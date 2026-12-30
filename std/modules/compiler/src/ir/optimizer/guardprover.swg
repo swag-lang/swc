@@ -444,6 +444,11 @@ impl GuardProver
         .loop = loop
         defer .loop = NoValue
         .beginProof(MaxLoopSteps)
+        if isStop(function, last.a) and .canCount(last.dst, loop)
+        {
+            return true
+        }
+
         if .decide(last.dst, not isStop(function, last.a), {block}, MaxDepth)
         {
             return true
@@ -1806,6 +1811,56 @@ private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
 // Loops.
 private impl GuardProver
 {
+    // A comparison adds at most one per turn. Leave enough room in the
+    // initial sum for every back edge and the last turn, which can fail.
+    mtd canCount(condition, loop: u32)->bool
+    {
+        let test = .definitionOf(condition)
+        if not test or test.op != .LtU
+        {
+            return false
+        }
+
+        let sum = .definitionOf(test.a)
+        if not sum or sum.op != .Add or sum.a != test.b or sum.type != .I64
+        {
+            return false
+        }
+
+        let part = .definitionOf(sum.b)
+        if not part or part.op != .ExtendU or not .isTruth(part.a)
+        {
+            return false
+        }
+
+        let graph  = unwrap .graph
+        let header = graph.loops[loop].header
+        let name   = .names[sum.a]
+        let paths  = graph.predecessorsOf(header)
+        if name.block != header or name.input == NoValue or paths.count != 2
+        {
+            return false
+        }
+
+        let back = graph.isInLoop(paths[0], loop) ? 0_u32 : 1_u32
+        if not graph.isInLoop(paths[back], loop) or
+           graph.isInLoop(paths[1 - back], loop) or
+           .beforeCopy(.inputs[name.input + back]) != test.a
+        {
+            return false
+        }
+
+        let seed = .inputs[name.input + (1 - back)]
+        if not .isBefore(seed)
+        {
+            return false
+        }
+
+        var divisor = NoValue
+        let count   = .backEdges(header, paths[back], back, ref divisor)
+        return count != Swag.U64.Max and .addNeed(Need{Question{seed, NoValue, false, false, false, {Swag.U64.Max - count - 1, 0}}})
+    }
+
     // Answers a question with what is known only.
     #[Swag.Macro]
     mtd withoutNeeds(answer: #code->bool)->bool

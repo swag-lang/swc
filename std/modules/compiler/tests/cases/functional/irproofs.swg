@@ -382,6 +382,19 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\n    for _ in n { t = a[t] }\n    return t }", isPlain: false)
 }
 
+// Reserve space for one match per turn. A large starting value can still
+// succeed when only some of the elements match.
+#test
+{
+    const Count = "func run(a: [..] u8, n: s64, seed: u64)->u64\n{ var t = seed\n for i in n { t += a[i] == 1 ? 1 : 0 }\n return t }"
+    requirePlainLoop(Count)
+    const Call = "%\n#main { var a: [4] u8 = [0, 1, 0, 1]\n Swag.print(run(a, %)) }"
+    expectOutput(Format.toString(Call, Count, "4, 17"), "19")
+    expectOutput(Format.toString(Call, Count, "4, Swag.U64.Max - 2"), "18446744073709551615")
+    expectTrap(Format.toString(Call, Count, "4, Swag.U64.Max - 1"), .Overflow, 3, 17)
+    expectTrap(Format.toString(Call, Count, "5, 0"), .Bounds, 3, 22)
+}
+
 // When it does not hold, the first turns run, and the program stops where it did.
 #test
 {

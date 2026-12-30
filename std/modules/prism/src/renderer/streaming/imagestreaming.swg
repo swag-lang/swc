@@ -200,6 +200,7 @@ internal struct StreamedImage
     ktx2:         bool
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
+    opacityUse:   bool     // A dedicated mask determines which surfaces are visible behind this one.
     colorUse:     bool
     dataUse:      bool
     greenUse:     bool
@@ -1044,14 +1045,17 @@ internal impl ImageStreaming
     {
         let side   = Math.max(image.levels.levelWidth(first), image.levels.levelHeight(first))
         let result = .need(image) - Math.log2(cast(f32, side))
-        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .handoffBoost(image) + result : result
+        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .baseBoost(image) + result : result
     }
 
     // Urgency of the header of an image, or of its whole file: with its tail.
-    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .handoffBoost(image) + .need(image)
+    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .baseBoost(image) + .need(image)
 
-    mtd const handoffBoost(image: *const StreamedImage)->f32
-        => image.handoffRefs and not image.residentBytes ? StreamingUpload.HandoffReadBoost : 0
+    // Coverage is needed to reveal the scene behind translucent and cutout surfaces.
+    // Once the first mask is resident, detail competes at its normal projected size.
+    mtd const baseBoost(image: *const StreamedImage)->f32
+        => not image.residentBytes and (image.handoffRefs or (image.opacityUse and image.demand != UnseenDemand)) ?
+           StreamingUpload.HandoffReadBoost : 0
 
     // Changes the priority of an image: zero stops its finer levels, a positive one resumes them.
     mtd setPriority(index: u32, priority: f32, stamps: maybe *Cook.SourceStampRequests = null)

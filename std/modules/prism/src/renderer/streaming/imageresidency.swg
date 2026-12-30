@@ -188,7 +188,7 @@ internal impl ImageStreaming
                         room = Cook.availableCookMemory(.cache.options.cookMemoryBudget)
                     }
 
-                    if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .need(image) > .need(ref .images[retryIndex]))
+                    if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .headPriority(image) > .headPriority(ref .images[retryIndex]))
                     {
                         retryIndex = index
                     }
@@ -475,7 +475,8 @@ internal impl ImageStreaming
         let image  = ref .images[index]
         let detail = base ? 0 : .levelPriority(image, level, 1)
         let rank   = StreamingUpload.rank(image.demand != UnseenDemand or (base and image.handoffRefs), base, image.coverage, image.priority, detail)
-        .keys.add((cast(u64, ~orderedBits(rank)) << 32) | index)
+        let priority = base ? rank + .baseBoost(image) : rank
+        .keys.add((cast(u64, ~orderedBits(priority)) << 32) | index)
     }
 
     // Brings the requests of a streamed image in line with its plan: cancels the levels finer
@@ -539,7 +540,7 @@ internal impl ImageStreaming
             return .headPriority(image)
         }
 
-        return TailPriority + StreamingUpload.rank(true, true, image.coverage, image.priority, 0)
+        return TailPriority + .baseBoost(image) + StreamingUpload.rank(true, true, image.coverage, image.priority, 0)
     }
 
     // Selects ready image uploads by priority and groups the selected levels of each image
@@ -818,6 +819,11 @@ internal impl ImageStreaming
             if image >= .images.count or .images[image].stage == .Idle
             {
                 continue
+            }
+
+            if slot == cast(u32, TextureSlot.Opacity) and material.alphaMode != .Opaque
+            {
+                .images[image].opacityUse = true
             }
 
             let sampler  = samplerDesc(scene.samplerOf(reference))

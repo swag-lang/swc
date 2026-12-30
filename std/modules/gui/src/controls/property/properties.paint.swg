@@ -127,8 +127,8 @@ internal impl Properties
             // The words are tracked out, so their run is wider than the face alone measures it.
             let label    = item.label
             let font     = unwrap label.font().regular
-            let tracking = metrics.sectionLabel_LetterSpacing * cast(f32, label.text().count)
-            let width    = Painter.measureString(label.text(), font).width + tracking + label.textPadding.x
+            let caption  = Painter.shapeRun(label.text(), font, letterSpacing: metrics.sectionLabel_LetterSpacing)
+            let width    = caption.metrics.width + label.textPadding.x
             let left     = label.position.x + width + metrics.dialog_BtnPadding
             let y        = Math.round(label.position.vertCenter())
             let right    = wndItem.paddedClientRect().right()

@@ -935,9 +935,8 @@ impl MemoryChecker
 
             let layout = types.structOf(item)
             var next   = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let field = ref types.fields[i]
                 if place != AnyOffset and place >= field.offset and place < field.offset + types.sizeOf(field.type)
                 {
                     next  = types.plainOf(field.type)

@@ -215,9 +215,8 @@ private impl ClauseCheck
             }
 
             var next = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let field = ref types.fields[i]
                 if field.offset > rest or
                    rest + step.size > field.offset + types.sizeOf(field.type) or
                    field.name == 0

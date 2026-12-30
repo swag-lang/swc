@@ -126,7 +126,7 @@ impl ViewCandidates
             return
         }
 
-        for ref field in types.fields.toSlice()[layout.firstField until layout.firstField + layout.fieldCount] where field.isUsing
+        for ref field in types.fieldsOf(layout) where field.isUsing
         {
             .addHeld(types, place, field.type, depth + 1)
         }

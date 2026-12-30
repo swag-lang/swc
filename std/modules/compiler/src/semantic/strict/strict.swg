@@ -153,7 +153,7 @@ private func isWritten(kind: FunctionKind)->bool
 // Tells whether each parameter of a function has a type: one with an error there has no code to read.
 private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
 {
-    for i in info.paramCount where program.params[info.firstParam + i].type == Native.Invalid
+    for ref param in program.paramsOf(info) where param.type == Native.Invalid
     {
         return false
     }

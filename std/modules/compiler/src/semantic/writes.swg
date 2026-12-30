@@ -38,9 +38,8 @@ private func addField(program: *const Program, holder: TypeId, name: NameId, pla
     }
 
     let layout = deref program.types.structOf(holder)
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
         if field.name == name
         {
             place.names.add(name)
@@ -49,9 +48,8 @@ private func addField(program: *const Program, holder: TypeId, name: NameId, pla
         }
     }
 
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
         let inner = field.isUsing ? holderOf(program, field.type) : Native.Invalid
         if inner == Native.Invalid
         {

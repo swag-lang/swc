@@ -178,9 +178,9 @@ private func hasOneWordEach(program: *const Program, info: *const FunctionInfo)-
         return false
     }
 
-    for i in info.paramCount
+    for ref param in program.paramsOf(info)
     {
-        let kind = types.storageKind(program.params[info.firstParam + i].type)
+        let kind = types.storageKind(param.type)
         if TypeTable.isPair(kind) or TypeTable.isAggregate(kind)
         {
             return false
@@ -705,10 +705,9 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
         }
 
         let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount where types.fields[i].name == name
+        for ref field in types.fieldsOf(layout) where field.name == name
         {
-            let field = ref types.fields[i]
-            let step  = ref result.steps[result.count]
+            let step = ref result.steps[result.count]
             step.first = (isStarted ? step.first : 0_u64) + field.offset
             step.size  = types.sizeOf(field.type)
             isStarted  = true

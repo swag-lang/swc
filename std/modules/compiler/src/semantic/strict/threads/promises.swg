@@ -1103,9 +1103,9 @@ private func findGivers(program: *const Program, type: TypeId, offset: u64, resu
         }
 
         let layout = types.structOf(plain)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            findGivers(program, types.fields[i].type, offset + types.fields[i].offset, result, depth + 1, types.fields[i].uses)
+            findGivers(program, field.type, offset + field.offset, result, depth + 1, field.uses)
         }
 
     case .Array:

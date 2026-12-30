@@ -369,9 +369,9 @@ func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
         return true
     }
 
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        if holdsShared(program, program.types.fields[layout.firstField + i].type, depth + 1)
+        if holdsShared(program, field.type, depth + 1)
         {
             return true
         }

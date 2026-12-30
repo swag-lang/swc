@@ -1062,7 +1062,6 @@ struct AppStrings
     help_ModelExposureUp:              string = "Increase the exposure of the rendered model."
     help_ModelExposureDown:            string = "Decrease the exposure of the rendered model."
     help_ModelGrid:                    string = "Show or hide the ground grid beneath the model."
-    help_ModelWireframe:               string = "Show or hide the edges of the model geometry."
     help_ModelBounds:                  string = "Show or hide the bounding boxes of the model."
     help_ModelNormals:                 string = "Show or hide the geometry normals of the model."
     help_ModelResetOptions:            string = "Restore the model view settings to their defaults."

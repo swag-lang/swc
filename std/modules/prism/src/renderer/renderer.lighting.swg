@@ -697,6 +697,31 @@ internal impl Renderer
     }
 }
 
+// One caster of a shadow view, as [[Renderer.addShadowDraws]] finds it.
+struct ShadowCaster
+{
+    item:     DrawItem
+    pipeline: u32
+    level:    u32     // Entry of `Renderer.meshLevels`, or `NoLevel`.
+    offset:   f32     // Distance it moves away from the light, a value of [[casterOffsetStep]].
+    filters:  bool
+    moving:   bool
+}
+
+// The bits of an offset below those that [[casterOffsetStep]] keeps: two of its mantissa.
+private const CasterOffsetShift = 21_u32
+
+// Returns the distance a caster moves away from the light for an error of `offset`: the next of
+// four steps an octave, at most a quarter farther.
+//
+// The error follows the scale of the instance. Without the steps, the instances of one level
+// scaled at random would each need a draw of their own.
+func casterOffsetStep(offset: f32)->f32
+{
+    let below = (1_u32 << CasterOffsetShift) - 1
+    return offset > 0 ? cast #bit (f32, (LightGrid.bits(offset) + below) & ~below) : 0
+}
+
 private impl Renderer
 {
     // Adds the depth and filter casters culled against `view`, shadow view `index`, to the draw
@@ -716,6 +741,8 @@ private impl Renderer
         }
 
         view.filtered = false
+        .shadowCasters.clear()
+        defer .listShadowCasters(view)
         for item in view.items where item.primitive < .primitives.count
         {
             let gpu      = ref .primitives[item.primitive]
@@ -787,29 +814,57 @@ private impl Renderer
     }
 
     // Adds a caster of `item` drawing level `level`, moved by `offset` away from the light, to
-    // the draw lists of the frame and to the keys of shadow view `view`: its filter keys for a
-    // light-filtering caster, its dynamic keys for the caster of a moving instance of a page.
+    // those of shadow view `view`: a light-filtering caster with `filters`, the caster of a moving
+    // instance of a page with `moving`. [[listShadowCasters]] gives them their draws.
     mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool, moving = false)
     {
-        let index = cast(u64, .drawItems.count)
-        .drawItems.add(item)
-        .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level, 0, offset})
-        .shadowTriangles += (level == NoLevel ? .primitives[item.primitive].indexCount : .meshLevels[level].indexCount) / 3
-        let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
-                  ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
-                  index
-        if filters
+        .shadowCasters.add({item, pipeline, level, casterOffsetStep(offset), filters, moving})
+        view.filtered = view.filtered or filters
+    }
+
+    // Lists the casters added for shadow view `view` in the draws of the frame and in the keys of
+    // the view: its filter keys for a light-filtering caster, its dynamic keys for the caster of a
+    // moving instance of a page.
+    //
+    // The keys order the draws of a primitive by their index, so the casters are listed by level
+    // and offset: those that differ only by their instance follow each other, and record as one
+    // draw ([[recordDraws]]).
+    mtd listShadowCasters(view: *ShadowView)
+        where ends .drawItems
+        where ends .drawPipelines
+    {
+        .shadowCasterKeys.clear()
+        .shadowCasterKeys.reserve(.shadowCasters.count)
+        for ref caster, index in .shadowCasters
         {
-            view.filterKeys.add(key)
-            view.filtered = true
+            let level = cast(u64, caster.level & ((1_u32 << 21) - 1))
+            let step  = cast(u64, LightGrid.bits(caster.offset) >> CasterOffsetShift)
+            .shadowCasterKeys.add((level << 43) | (step << 32) | index)
         }
-        else if moving
+
+        sortDrawKeys(ref .shadowCasterKeys, ref .shadowCasterScratch)
+        for order in .shadowCasterKeys
         {
-            view.dynamicKeys.add(key)
-        }
-        else
-        {
-            view.keys.add(key)
+            let caster = .shadowCasters[order & Renderer.DrawIndexMask]
+            let index  = cast(u64, .drawItems.count)
+            .drawItems.add(caster.item)
+            .drawPipelines.add(DrawPipelines{caster.pipeline, PipelineCache.Missing, PipelineCache.Missing, caster.level, 0, caster.offset})
+            .shadowTriangles += (caster.level == NoLevel ? .primitives[caster.item.primitive].indexCount : .meshLevels[caster.level].indexCount) / 3
+            let key = ((cast(u64, caster.pipeline) & PipelineMask) << PipelineShift) |
+                      ((cast(u64, caster.item.primitive) & PrimitiveMask) << PrimitiveShift) |
+                      index
+            if caster.filters
+            {
+                view.filterKeys.add(key)
+            }
+            else if caster.moving
+            {
+                view.dynamicKeys.add(key)
+            }
+            else
+            {
+                view.keys.add(key)
+            }
         }
     }
 

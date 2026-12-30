@@ -74,7 +74,7 @@ private func describePictures(source: *ByteSource)->TrackInfo fail
     try source.seek(0)
     let count = Math.min(source.size(), PictureHeadBytes)
     let bytes = (try source.peek(count))[until count]
-    var at    = Mpeg2.nextStartCode(bytes, 0)
+    var at    = nextStartCode(bytes, 0)
     while at < bytes.count
     {
         switch bytes[at + 3]
@@ -83,7 +83,7 @@ private func describePictures(source: *ByteSource)->TrackInfo fail
 
             // MPEG-2 follows its sequence header with an extension.
             const CodeExtension = 0xB5_u8
-            let next = Mpeg2.nextStartCode(bytes, at + 4)
+            let next = nextStartCode(bytes, at + 4)
             result.codecId = String.from(Mpeg2.codecName(next < bytes.count and bytes[next + 3] != CodeExtension))
             result.setObstacle(.None)
             return result
@@ -97,7 +97,7 @@ private func describePictures(source: *ByteSource)->TrackInfo fail
             return result
         }
 
-        at = Mpeg2.nextStartCode(bytes, at + 4)
+        at = nextStartCode(bytes, at + 4)
     }
 
     return result

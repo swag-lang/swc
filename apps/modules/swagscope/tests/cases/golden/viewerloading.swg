@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// The full card fits a narrow cell at fractional scale, including the wrapped progress detail.
+// The full card fits a narrow cell at fractional scale, with a progress detail cut to its one line.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -32,8 +32,9 @@ using Core, Gui, Pixel
     Swag.require(loading.label.text() == "Ouverture de 02-Inspection.pdf")
     Swag.require(Utf8.contains(loading.detail.text(), "47"))
     Swag.require(title.width >= Painter.measureStringSnapped(loading.label.text(), font, deviceScale: loading.deviceScale()))
-    Swag.require(detail.height >= loading.detail.itf.measureContent({detail.width, 0}).y)
-    Swag.require(detail.height > loading.detail.font().regular!.height)
+    Swag.require(detail.height >= loading.detail.itf.measureContent({}).y)
+    Swag.require(detail.height < loading.detail.font().regular!.height * 2)
+    Swag.require(detail.width < loading.detail.itf.measureContent({}).x)
     Swag.require(title.bottom() < detail.y and detail.bottom() < card.bottom())
     let ground = loading.card.themeColors().surface
     Swag.require(loading.label.themeColors().label_DisabledText.contrastRatio(ground) >= 4.5)

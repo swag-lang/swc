@@ -113,7 +113,7 @@ impl StreamIndex
         const HeadBytes = 64 * 1024_u64
         let head  = try source.peek(Math.min(source.size(), HeadBytes))
         let bytes = head[until Math.min(head.count, HeadBytes)]
-        let at    = Mpeg2.nextStartCode(bytes, 0)
+        let at    = nextStartCode(bytes, 0)
         return at < bytes.count and bytes[at + 3] == CodePack
     }
 

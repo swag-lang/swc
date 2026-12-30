@@ -23,7 +23,6 @@ func commandHelp(id: string)->string
     case "scope.model.exposureUp":                  return appStrings().help_ModelExposureUp
     case "scope.model.exposureDown":                return appStrings().help_ModelExposureDown
     case "scope.model.grid":                        return appStrings().help_ModelGrid
-    case "scope.model.wireframe":                   return appStrings().help_ModelWireframe
     case "scope.model.bounds":                      return appStrings().help_ModelBounds
     case "scope.model.normals":                     return appStrings().help_ModelNormals
     case "scope.model.resetOptions":                return appStrings().help_ModelResetOptions

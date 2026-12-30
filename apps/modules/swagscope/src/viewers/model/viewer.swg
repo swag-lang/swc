@@ -47,8 +47,6 @@ struct ViewerSettings
     gridVisible:           bool
     boundsVisible:         bool
     normalsVisible:        bool
-    wireframeVisible:      bool
-    wireframeOnly:         bool     // Whether the wireframe, when it shows, hides the surfaces.
     renderDebugView:       Prism.ProbeDebugView
 }
 
@@ -193,17 +191,16 @@ enum ViewSwitch: u8
     Grid
     Bounds
     Normals
-    Wireframe
 }
 
-// Drawings over the model, in the order the options and the lens list them: the grid and the
-// wireframe on the first page of the options, the bounds and the normals on the Inspect page.
-const DisplaySwitches:    [?] ViewSwitch = [.Grid, .Wireframe, .Bounds, .Normals]
+// Drawings over the model, in the order the options and the lens list them: the grid on
+// the first page of the options, the bounds and the normals on the Inspect page.
+const DisplaySwitches:    [?] ViewSwitch = [.Grid, .Bounds, .Normals]
 const InspectionSwitches: [?] ViewSwitch = [.Bounds, .Normals]
 
 /*
 A page of the options sheet. The first page keeps to what a reader of a model changes: the
-light, what the model shows, the grid and the wireframe, the playback and the quality. The
+light, what the model shows, the grid, the playback and the quality. The
 renderer's own diagnostics are not offered there: they are commands of the lens and of
 automation, `scope.model.setDiagnostic`, until Prism describes them itself.
 */
@@ -228,7 +225,6 @@ impl ViewerSettings
         case .Grid:      return .gridVisible
         case .Bounds:    return .boundsVisible
         case .Normals:   return .normalsVisible
-        case .Wireframe: return .wireframeVisible
         }
     }
 
@@ -241,15 +237,8 @@ impl ViewerSettings
         case .Grid:      .gridVisible = on
         case .Bounds:    .boundsVisible = on
         case .Normals:   .normalsVisible = on
-        case .Wireframe:
-            // The switch draws the wireframe over the surfaces; the render mode shows it alone.
-            .wireframeVisible = on
-            .wireframeOnly    = false
         }
     }
-
-    // Reports whether the wireframe replaces the surfaces.
-    mtd const showsWireframeAlone()->bool => .wireframeVisible and .wireframeOnly
 }
 
 // How a switch is named in the options and in the lens, and what flips it.
@@ -273,7 +262,6 @@ func switchWording(option: ViewSwitch)->SwitchWording
     case .Grid:      return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .GroundGrid, .G, ModelCommands.Grid}
     case .Bounds:    return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:   return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
-    case .Wireframe: return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
     }
 }
 
@@ -326,8 +314,6 @@ enum ShowMode: u8
 {
     Lit
     Neutral
-    Wireframe         // Over the surfaces under the neutral lighting.
-    WireframeOnly     // Without the surfaces: the edges they hide show too.
     AmbientOcclusion
 }
 
@@ -345,7 +331,6 @@ enum ViewArrangement
     Single
     Split        // The camera and the top view.
     Quad         // The camera, then the top, front and right views.
-    Study        // The camera and an isometric view, then both in wireframe from the camera and from above.
 }
 
 struct ViewArrangementChoice
@@ -357,8 +342,7 @@ struct ViewArrangementChoice
 const ViewArrangements: [?] ViewArrangementChoice = [
     {"single", .Single},
     {"split",  .Split},
-    {"quad",   .Quad},
-    {"study",  .Study}]
+    {"quad",   .Quad}]
 
 private const SplitPanes: [?] Prism.ViewPane = [
     {region: {0, 0, 0.5, 1}, projection: .Camera},
@@ -370,19 +354,12 @@ private const QuadPanes: [?] Prism.ViewPane = [
     {region: {0, 0.5, 0.5, 0.5}, projection: .Front},
     {region: {0.5, 0.5, 0.5, 0.5}, projection: .Right}]
 
-private const StudyPanes: [?] Prism.ViewPane = [
-    {region: {0, 0, 0.5, 0.5}, projection: .Camera},
-    {region: {0.5, 0, 0.5, 0.5}, projection: .Isometric},
-    {region: {0, 0.5, 0.5, 0.5}, projection: .Camera, wireframe: true},
-    {region: {0.5, 0.5, 0.5, 0.5}, projection: .Top, wireframe: true}]
-
 func arrangementPanes(arrangement: ViewArrangement)->[..] const Prism.ViewPane
 {
     switch arrangement
     {
     case .Split: return SplitPanes
     case .Quad:  return QuadPanes
-    case .Study: return StudyPanes
     default:     return []
     }
 }
@@ -395,7 +372,6 @@ func arrangementLabel(arrangement: ViewArrangement)->string
     case .Single: return strings.cmd_SingleView
     case .Split:  return strings.cmd_SplitViews
     case .Quad:   return strings.cmd_QuadViews
-    case .Study:  return strings.cmd_StudyViews
     }
 }
 
@@ -406,8 +382,6 @@ const RenderModes: [?] RenderModeChoice = [
     {"high",           .High,      .Lit},
     {"ultra",          .UltraHigh, .Lit},
     {"neutral",        .Low,       .Neutral},
-    {"wireframe",      .Low,       .Wireframe},
-    {"wireframe-only", .Low,       .WireframeOnly},
     {"ao",             .Low,       .AmbientOcclusion}]
 
 private func lightingLabel(mode: LightingMode)->string
@@ -508,8 +482,6 @@ func renderModeChoiceLabel(choice: RenderModeChoice)->string
     {
     case .Lit:              return qualityLabel(choice.quality)
     case .Neutral:          return strings.ui_NeutralLighting
-    case .Wireframe:        return strings.ui_Wireframe
-    case .WireframeOnly:    return strings.ui_WireframeOnly
     case .AmbientOcclusion: return strings.ui_AmbientOcclusion
     }
 }
@@ -571,8 +543,7 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns what Prism shows of the model when `displayView` is the buffer shown: the occlusion
-// alone, the surfaces alone for the neutral lighting and for the wireframe over them, the
-// overlays alone for the wireframe without them, or the lit model.
+// alone, the surfaces alone for the neutral lighting, or the lit model.
 func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderMode
 {
     if displayView == .AmbientOcclusion
@@ -580,12 +551,7 @@ func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceD
         return .AmbientOcclusion
     }
 
-    if displayView == .None and settings.showsWireframeAlone()
-    {
-        return .Overlays
-    }
-
-    return displayView == .None and (settings.neutralLighting or settings.wireframeVisible) ? .Neutral : .Lit
+    return displayView == .None and settings.neutralLighting ? .Neutral : .Lit
 }
 
 // Returns how the render thread lights and exposes the frames.
@@ -608,8 +574,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     default: break
     }
 
-    // The edges of a wireframe alone are too thin to read over a sky.
-    let sky = settings.environmentBackground and not result.hideSurfaces
+    let sky = settings.environmentBackground
     result.background = sky ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
@@ -646,9 +611,7 @@ private struct LoadedModel
 {
     scene:                      Prism.Scene
     summary:                    Prism.SceneSummary
-    views:                      DebugViews
     debug:                      maybe *Prism.DebugDraw.Overlay
-    wires:                      maybe *Prism.DebugDraw.Overlay
     triangleCount:              u64
     sunlight:                   f32
     importedAt:                 u64
@@ -663,12 +626,20 @@ private struct LoadedModel
     unrealColorGrade:           Unreal.ColorGrade
 }
 
+// What a worker needs to write the inspection drawings asked for.
+private struct InspectionRequest
+{
+    fileName: String
+    views:    DebugViews     // Attached to the overlay of the viewer, and holds no batch.
+    radius:   f32
+    settings: ViewerSettings
+}
+
 private impl LoadedModel
 {
     mtd opDrop()
     {
         Memory.delete(.debug)
-        Memory.delete(.wires)
     }
 }
 
@@ -739,11 +710,13 @@ struct ModelView
     prismBefore:                Prism.RenderOptions                // Renderer settings when the options page opened.
     debug:                      maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:                       maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:                      DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
-    wires:                      maybe *Prism.DebugDraw.Overlay     // The wireframe alone, borrowed by the view as `debug` is.
-    wiresShown:                 bool                               // Whether the whole frame draws the wireframe.
+    views:                      DebugViews                         // Bounds and normals over the scene.
     arrangement:                ViewArrangement                    // How the frame is split between cameras.
     load:                       Viewer.BackgroundLoad!{LoadedModel}
+    importing:                  Unreal.ImportProgress              // Written by the worker while `load` runs.
+    inspectionLoad:             Viewer.BackgroundLoad!{DebugViews}
+    inspection:                 InspectionRequest                  // Read by the worker while `inspectionLoad` runs.
+    inspectionFailed:           bool                               // The drawings could not be written; do not try again.
     skyLoad:                    Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:             bool
     skyPath:                    String
@@ -909,7 +882,9 @@ impl ModelView
         }
 
         result.restoreSky()
-        result.load.start(host.fileName(), ref loadModel, result)
+        result.load.fileName = host.fileName()
+        let importing        = ref result.importing
+        result.load.start(func|view = result, importing|()->LoadedModel fail => try loadModel(view.load.fileName, importing), result)
         result.app().registerFrameEvent(result)
         return result
     }
@@ -922,7 +897,7 @@ impl ModelView
     {
         if .load.isPending()
         {
-            return {phase: .ReadingModel}
+            return {phase: .ReadingModel, detail: .importDetail()}
         }
 
         if not .preparing or not .view
@@ -931,6 +906,26 @@ impl ModelView
         }
 
         return .rendererLoadingProgress(.view.takeActivity(), .view.cookStats())
+    }
+
+    // Says what the importer is doing, or nothing for a format that does not report it.
+    private mtd const importDetail()->String
+    {
+        let total = .importing.total.load()
+        if not total
+        {
+            return ""
+        }
+
+        let wording = texts()
+        let stage   = cast #bit (Unreal.ImportStage, .importing.stage.load())
+        switch #complete stage
+        {
+        case .Opening:   return ""
+        case .Actors:    return Format.toString(wording.ui_ReadingActors, .importing.actors.load(), total)
+        case .Meshes:    return Format.toString(wording.ui_ReadingMeshes, .importing.meshes.load(), .importing.actors.load(), total)
+        case .Finishing: return String.from(wording.ui_PreparingModel)
+        }
     }
 
     mtd rendererLoadingProgress(activity: Prism.ViewActivity, cooks: Prism.ViewCookStats)->Viewer.LoadingProgress
@@ -997,6 +992,7 @@ impl ModelView
     {
         let importDone = .load.retire()
         let skyDone    = .skyLoad.retire()
+        let drawnDone  = .inspectionLoad.retire()
         if let view = .view where not .framesShown
         {
             let rendererView: *Prism.View = view
@@ -1013,7 +1009,7 @@ impl ModelView
             }
         }
 
-        return importDone and skyDone and (not .closing.isPending() or .closing.isDone())
+        return importDone and skyDone and drawnDone and (not .closing.isPending() or .closing.isDone())
     }
 
     // The host can replace a failed viewer once its workers have released it.
@@ -1023,6 +1019,41 @@ impl ModelView
         {
             .services.failed(me, ref .failure)
         }
+    }
+
+    // Shows the inspection drawings the settings ask for. One asked for the first time is written on
+    // a worker from the file, as the scene belongs to the renderer by then.
+    private mtd showInspection()
+    {
+        if not .debug
+        {
+            return
+        }
+
+        .views.show(.settings)
+        if .inspectionFailed or .inspectionLoad.started or not .views.isMissing(.settings)
+        {
+            return
+        }
+
+        .inspection.fileName = String.from(.load.fileName)
+        .inspection.radius   = .sceneRadius
+        .inspection.settings = .settings
+        .inspection.views.attach(.debug)
+        let request = ref .inspection
+        .inspectionLoad.start(func|request|()->DebugViews fail => try loadInspection(request), me)
+    }
+
+    private mtd finishInspection()
+    {
+        var built: DebugViews
+        .inspectionFailed = .inspectionLoad.finishDiagnostic(ref built).kind != .None
+        .views.adopt(ref built)
+
+        // Another drawing may have been asked for meanwhile.
+        .showInspection()
+        .stale = true
+        .invalidate()
     }
 
     // Hands the imported scene to the render thread and frames it.
@@ -1066,12 +1097,10 @@ impl ModelView
         .initialCamera = .camera
         .orbitPivot    = .camera.target
         .sceneRadius   = .camera.sceneRadius
-        .views         = #move model.views
         .debug         = model.debug
         model.debug    = null
-        .wires         = model.wires
-        model.wires    = null
-        .views.show(.settings)
+        .views.attach(unwrap .debug)
+        .showInspection()
         .prepareAnimation()
 
         let view = unwrap .view
@@ -1103,7 +1132,7 @@ impl ModelView
     // Returns the line the host shows about this file.
     mtd identity()->String
     {
-        var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+        var result = Format.toString(texts().ui_Identity, shortCount(.triangleCount), shortCount(.meshCount), shortCount(.nodeCount))
         let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
@@ -1114,7 +1143,7 @@ impl ModelView
         for part in parts where part.count
         {
             result += ", "
-            result += Format.toString(part.text, part.count)
+            result += Format.toString(part.text, shortCount(part.count))
         }
 
         return result
@@ -1187,8 +1216,7 @@ impl ModelView
         }
 
         let ground     = .themeColors().view_Bk
-        let plain      = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
-        let background = .showMode() == .WireframeOnly ? DebugViews.WireframeGround : plain
+        let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         if density != .hudDensity
         {
             var hud = .prism.hud
@@ -1198,12 +1226,7 @@ impl ModelView
         }
 
         .grid!.set(.gridSettings())
-        .views.show(.settings)
-        if .settings.isOn(.Wireframe) != .wiresShown
-        {
-            .applyOverlays()
-        }
-
+        .showInspection()
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
@@ -1768,7 +1791,7 @@ impl ModelView
         catch .resetSky(remember)
         .automationLighting = ""
         .settings = {}
-        .views.show(.settings)
+        .showInspection()
         .gridChanged(remember)
     }
 
@@ -1802,14 +1825,13 @@ impl ModelView
     }
 
     // Fills the first page: the light and what the model shows behind links that say their
-    // state, the two drawings a reader turns on most often, the playback when the scene has
+    // state, the grid, the playback when the scene has
     // clips, the quality, and the way back to the defaults.
     mtd describeOptions(page: *OptionSheet.Page)
     {
         .addPageLink(page, .Light)
         .addPageLink(page, .Inspect)
         .addSwitchRow(page, .Grid)
-        .addSwitchRow(page, .Wireframe)
         if not .summary.cameras.items.isEmpty()
         {
             .addPageLink(page, .Camera)
@@ -1950,8 +1972,8 @@ impl ModelView
         }
     }
 
-    // Returns what the model shows: the lit model, the surfaces alone for the neutral lighting or
-    // the wireframe, the wireframe alone, or the occlusion alone. Another buffer of the renderer shows as the lit model.
+    // Returns what the model shows: the lit model, the surfaces alone for the neutral
+    // lighting, or the occlusion alone. Another buffer of the renderer shows as the lit model.
     mtd showMode()->ShowMode
     {
         let view = .renderView()
@@ -1963,11 +1985,6 @@ impl ModelView
         if view != .None
         {
             return .Lit
-        }
-
-        if .settings.wireframeVisible
-        {
-            return .settings.wireframeOnly ? .WireframeOnly : .Wireframe
         }
 
         return .settings.neutralLighting ? .Neutral : .Lit
@@ -2015,9 +2032,7 @@ impl ModelView
         .settings.renderDebugView  = .None
         .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
         .settings.neutralLighting  = choice.mode == .Neutral
-        .settings.wireframeVisible = choice.mode == .Wireframe or choice.mode == .WireframeOnly
-        .settings.wireframeOnly    = choice.mode == .WireframeOnly
-        .views.show(.settings)
+        .showInspection()
         .gridChanged()
     }
 
@@ -2048,14 +2063,12 @@ impl ModelView
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        let shown = .renderView() == view and .showsNeutralLighting() == neutral and not .settings.showsWireframeAlone()
+        let shown = .renderView() == view and .showsNeutralLighting() == neutral
         if not .canShowRenderView(view) or shown
         {
             return
         }
 
-        // Every one of these views shows the surfaces, which come back under the wireframe.
-        .settings.wireframeOnly   = false
         .settings.displayView     = view
         .settings.neutralLighting = neutral
         .gridChanged()
@@ -2211,26 +2224,18 @@ impl ModelView
     // Hands the view what the whole frame draws over the scene.
     mtd applyOverlays()
     {
-        .wiresShown = .settings.isOn(.Wireframe)
         var overlays: Array!{Prism.IRenderOverlay}
         overlays.add(unwrap .debug)
         overlays.add(unwrap .grid)
-        if .wiresShown
-        {
-            overlays.add(unwrap .wires)
-        }
-
         let view = unwrap .view
         view.setOverlays(overlays.toSlice())
     }
 
-    // Splits the frame between the cameras of the arrangement. The wireframe overlay stays
-    // listed in every arrangement, so that the view keeps it between them.
+    // Splits the frame between the cameras of the arrangement.
     mtd applyArrangement()
     {
-        let wires: [1] Prism.IRenderOverlay = [unwrap .wires]
         let view = unwrap .view
-        view.setPanes(arrangementPanes(.arrangement), wires)
+        view.setPanes(arrangementPanes(.arrangement))
     }
 
     mtd setArrangement(arrangement: ViewArrangement)
@@ -2241,7 +2246,7 @@ impl ModelView
         }
 
         .arrangement = arrangement
-        if .view and .wires
+        if .view
         {
             .applyArrangement()
         }
@@ -2253,7 +2258,7 @@ impl ModelView
     mtd setSwitch(option: ViewSwitch, on: bool)
     {
         .settings.setOn(option, on)
-        .views.show(.settings)
+        .showInspection()
         .gridChanged()
     }
 
@@ -2491,14 +2496,10 @@ impl IWnd for ModelView
         }
 
         .closing.wait()
+        .inspectionLoad.task.cancel()
+        .inspectionLoad.task.wait()
 
         // The view released the debug drawings on its thread when it closed.
-        if let wires = .wires
-        {
-            Memory.delete(wires)
-            .wires = null
-        }
-
         if let debug = .debug
         {
             Memory.delete(debug)
@@ -2523,6 +2524,12 @@ impl IWnd for ModelView
         if .skyLoad.claim(evt)
         {
             .finishSkyLoad()
+            return
+        }
+
+        if .inspectionLoad.claim(evt)
+        {
+            .finishInspection()
             return
         }
 
@@ -3005,8 +3012,34 @@ impl ModelView
 // Keep the horizon in the upper third of the 45-degree view when the model has no camera.
 func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(8)}
 
-// Imports a scene and prepares its inspection drawings and view summary on the worker.
-private func loadModel(fileName: string)->LoadedModel fail
+// Writes the inspection drawings of `request` from its file.
+private func loadInspection(request: *InspectionRequest)->DebugViews fail
+{
+    let model = try importModel(request.fileName)
+    var result: DebugViews
+    result.attach(request.views.overlay)
+    if not Swag.isCancelled()
+    {
+        result.build(ref model.scene, request.radius, request.settings)
+    }
+
+    return #move result
+}
+
+// Imports a scene and prepares its view summary on the worker.
+private func loadModel(fileName: string, importing: *Unreal.ImportProgress)->LoadedModel fail
+{
+    var result = try importModel(fileName, importing)
+    result.importedAt    = Time.monotonicTicks()
+    result.summary       = Prism.SceneSummary.of(ref result.scene)
+    result.triangleCount = result.scene.triangleCount()
+    result.unrealReport.placedTriangles = result.triangleCount
+    result.sunlight      = directionalIlluminance(ref result.scene)
+    result.debug         = Memory.new!{Prism.DebugDraw.Overlay}()
+    return #move result
+}
+
+private func importModel(fileName: string, importing: maybe *Unreal.ImportProgress = null)->LoadedModel fail
 {
     // Keep the vertex inspection overlays immediately available on small models.
     const InlineSceneBytes = 32 * 1024 * 1024_u64
@@ -3015,7 +3048,7 @@ private func loadModel(fileName: string)->LoadedModel fail
     var result: LoadedModel
     if Unreal.EditorPackages.matches(fileName)
     {
-        var unreal = try Unreal.load(fileName)
+        var unreal = try Unreal.load(fileName, importing)
         result.scene                      = #move unreal.scene
         result.missingUnrealMeshes        = unreal.missing
         result.substituteUnrealMeshes     = unreal.substituteMeshes
@@ -3034,21 +3067,6 @@ private func loadModel(fileName: string)->LoadedModel fail
     else
     {
         result.scene = try Prism.Scene.load(fileName, options)
-    }
-
-    result.importedAt    = Time.monotonicTicks()
-    result.summary       = Prism.SceneSummary.of(ref result.scene)
-    result.triangleCount = result.scene.triangleCount()
-    result.unrealReport.placedTriangles = result.triangleCount
-    result.sunlight      = directionalIlluminance(ref result.scene)
-    let debug = Memory.new!{Prism.DebugDraw.Overlay}()
-    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
-    result.debug = debug
-    result.wires = wires
-    result.views.attach(debug, wires)
-    if not Swag.isCancelled()
-    {
-        result.views.build(ref result.scene, result.summary.authored.sceneRadius, {})
     }
 
     return #move result
@@ -3192,7 +3210,7 @@ impl Commands.IAdoptSettings for ModelView
             adopted.environmentRotation = Math.clamp(adopted.environmentRotation, -180, 180)
             adopted.solarMinute         = Math.clamp(adopted.solarMinute, SolarTimeStart, SolarTimeEnd)
             .settings = adopted
-            .views.show(.settings)
+            .showInspection()
             .gridChanged()
             return
         }

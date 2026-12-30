@@ -194,7 +194,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     view.resetCamera()
     view.setFocus()
     host.keyPress(.W)
-    Swag.require(not view.settings.wireframeVisible)
+    Swag.require(not view.settings.boundsVisible)
     let beforeKeyboardLook = view.camera
     host.setModifierKeys(.Shift, true)
     host.setKeyState(.Right, true)

@@ -8,13 +8,16 @@ struct Texts
 {
     ui_Name:                       string = "3D model"
     ui_Identity:                   string = "% triangles, % meshes, % nodes"      // Size of the scene: triangle, mesh and node counts.
+    ui_ReadingActors:              string = "Placing the actors of the map: % of %"                    // Opening a map: actors placed, actors in the map.
+    ui_ReadingMeshes:              string = "Reading the meshes: % read, % actors of % placed"         // Opening a map: meshes read, actors placed, actors in the map.
+    ui_PreparingModel:             string = "Preparing the scene"                                      // The file is read; its summary is being prepared.
     ui_PointCount:                 string = "% points"                            // Points drawn beside the triangles: their count.
     ui_LineCount:                  string = "% lines"                             // Line segments drawn beside the triangles: their count.
     ui_SkippedPrimitives:          string = "% curves and surfaces not shown"     // What the file holds that the view cannot draw: their count.
     ui_MissingUnrealMeshes:        string = "% unresolved Unreal mesh references"
     ui_SubstituteUnrealMeshes:     string = "% Unreal mesh references with substitute geometry"
     ui_MissingUnrealMaterials:    string = "% unresolved Unreal material or texture references"
-    ui_ApproximateUnrealMaterials: string = "% approximated Unreal materials"
+    ui_ApproximateUnrealMaterials: string = "% approximated materials"
     ui_Grid:                       string = "Grid"
     cmd_ShowGrid:                  string = "Show Grid"
     cmd_HideGrid:                  string = "Hide Grid"
@@ -119,19 +122,14 @@ struct Texts
     cmd_SingleView:                string = "Views: Single"
     cmd_SplitViews:                string = "Views: Camera and Top"
     cmd_QuadViews:                 string = "Views: Camera, Top, Front, Right"
-    cmd_StudyViews:                string = "Views: Camera, Isometric, Wireframe"
     cmd_EarlierSolarTime:          string = "Set Earlier Solar Time"
     cmd_LaterSolarTime:            string = "Set Later Solar Time"
     ui_Bounds:                     string = "Bounds"
     ui_Normals:                    string = "Normals"
-    ui_Wireframe:                  string = "Wireframe"
-    ui_WireframeOnly:              string = "Wireframe Only"     // Render mode that hides the surfaces under the wireframe.
     cmd_ShowBounds:                string = "Show Bounds"
     cmd_HideBounds:                string = "Hide Bounds"
     cmd_ShowNormals:               string = "Show Normals"
     cmd_HideNormals:               string = "Hide Normals"
-    cmd_ShowWireframe:             string = "Show Wireframe"
-    cmd_HideWireframe:             string = "Hide Wireframe"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"
@@ -151,4 +149,42 @@ func registerTexts(app: *Application)
 #run
 {
     expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
+}
+
+// Returns `count` in full below ten thousand, then with three digits and the unit K, M, G or T.
+//
+// The digits are cut, not rounded: 999 999 reads 999 K, never 1000 K.
+func shortCount(count: u64)->String
+{
+    if count < 10_000
+    {
+        return Format.toString("%", count)
+    }
+
+    var unit  = 1_u64
+    var index = 0_u64
+    let units = ["", "K", "M", "G", "T"]
+    while count / unit >= 1000 and index + 1 < units.count
+    {
+        unit  *= 1000
+        index += 1
+    }
+
+    // One or two digits of the fraction complete the three digits.
+    let whole = count / unit
+    let rest  = count % unit
+    if whole >= 100
+    {
+        return Format.toString("% %", whole, units[index])
+    }
+
+    if whole >= 10
+    {
+        return Format.toString("%.% %", whole, rest / (unit / 10), units[index])
+    }
+
+    let hundredths = rest / (unit / 100)
+    var result     = Format.toString("%.%", whole, hundredths / 10)
+    result += Format.toString("% %", hundredths % 10, units[index])
+    return result
 }

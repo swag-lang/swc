@@ -22,7 +22,6 @@ func switchRestoreKey(option: ViewSwitch)->string
     case .Grid:      return "grid"
     case .Bounds:    return "bounds"
     case .Normals:   return "normals"
-    case .Wireframe: return "wireframe"
     }
 }
 
@@ -52,7 +51,6 @@ private func hudSwitchLabel(option: ViewSwitch)->string
     case .Grid:      return HudTexts.ui_Grid
     case .Bounds:    return HudTexts.ui_Bounds
     case .Normals:   return "Normal vectors"
-    case .Wireframe: return HudTexts.ui_Wireframe
     }
 }
 
@@ -83,10 +81,9 @@ impl ModelView
             .addBadge(RestoreDiagnostic, "Diagnostic", diagnostic.name)
         }
 
-        for option in [ViewSwitch.Wireframe, .Normals, .Bounds, .Grid] where .settings.isOn(option)
+        for option in [ViewSwitch.Normals, .Bounds, .Grid] where .settings.isOn(option)
         {
-            let alone = option == .Wireframe and .showMode() == .WireframeOnly
-            .addBadge(switchRestoreKey(option), alone ? HudTexts.ui_WireframeOnly : hudSwitchLabel(option))
+            .addBadge(switchRestoreKey(option), hudSwitchLabel(option))
         }
 
         let mode = .lightingMode()

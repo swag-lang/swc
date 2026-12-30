@@ -68,28 +68,21 @@ struct DebugCounts
     boxes:        u64     // Boxes of the bounds, the scene's included.
     normals:      u64     // Lines of the normals.
     normalStride: u64     // One vertex normal drawn out of this many.
-    wires:        u64     // Shapes of the wireframe.
-    shapes:       u64     // Shapes registered for the wireframe, one a primitive of a placed mesh.
     dropped:      u64     // Records the budgets refused.
 }
 
 /*
-The inspection drawings of the 3D model viewer: the bounds, the normals and the wireframe of the
-scene.
+The inspection drawings of the 3D model viewer: the bounds and the normals of the scene.
 
-The first three do not move with the camera, so they are written once when the scene shows, each
-into a retained batch of the overlay, and only shown or hidden after that. The wireframe draws
-one shape a primitive of a placed mesh, registered with the overlay once.
+They do not move with the camera, so each is written once, the first time it is asked for, into a
+retained batch of the overlay, and only shown or hidden after that. A scene never waits for them.
 */
 struct DebugViews
 {
     late overlay: *Prism.DebugDraw.Overlay     // Borrowed; it outlives the views or stops drawing first.
-    late wires:   *Prism.DebugDraw.Overlay     // Borrowed, holds the wireframe alone so that one pane of a split view can draw it.
 
     bounds:    Prism.DebugDraw.Batch
     normals:   Prism.DebugDraw.Batch
-    wireframe: Prism.DebugDraw.Batch
-    shapes:    Array!{Prism.DebugDraw.Shape}     // Registered for the scene shown.
     counts:    DebugCounts
 }
 
@@ -105,26 +98,30 @@ impl DebugViews
     const BoundsColor:    Vector4 = {1, 0.72, 0.2, 0.9}         // A placed mesh.
     const SceneColor:     Vector4 = {0.95, 0.95, 0.95, 0.9}     // The whole scene.
     const NormalColor:    Vector4 = {0.35, 0.7, 1, 0.9}
-    const WireframeColor: Vector4 = {0.85, 0.85, 0.85, 0.7}
 
-    // Display color under a wireframe with no surface: dark in every theme, as its edges are light.
-    const WireframeGround: Vector4 = {0.09, 0.1, 0.11, 1}
-
-    // Draws through `overlay`, and the wireframe through `wires`.
-    mtd attach(overlay, wires: *Prism.DebugDraw.Overlay)
+    // Draws through `overlay`.
+    mtd attach(overlay: *Prism.DebugDraw.Overlay)
         where .overlay keeps overlay
-        where .wires keeps wires
     {
         .overlay = overlay
-        .wires   = wires
     }
 
-    // Writes the batches of `scene`, whose radius is `radius`, in place of those of the scene
-    // shown before, and shows those `settings` asks for.
-    mtd build(scene: *const Prism.Scene, radius: f32, settings: ViewerSettings)
-        where ends .shapes
+    // Returns whether `settings` asks for a drawing that no batch holds yet.
+    mtd const isMissing(settings: ViewerSettings)->bool
     {
-        .release()
+        return (settings.isOn(.Bounds) and not .bounds.id) or
+               (settings.isOn(.Normals) and not .normals.id)
+    }
+
+    // Writes the batches of `scene`, whose radius is `radius`, that `settings` asks for and that
+    // do not exist yet.
+    mtd build(scene: *const Prism.Scene, radius: f32, settings: ViewerSettings)
+    {
+        if not .isMissing(settings)
+        {
+            return
+        }
+
         // Diagnostic overlays should not expand millions of foliage transforms
         // before the first frame. The actual scene still owns every placement.
         const MaxPlacements = 65536_u64
@@ -135,47 +132,68 @@ impl DebugViews
             .counts.dropped += 1
         }
         var frame: Prism.DebugDraw.Frame
-        .writeBounds(ref frame, scene, placed)
-        .bounds = .overlay.addBatch(ref frame, settings.isOn(.Bounds))
-        .writeNormals(ref frame, scene, placed, radius)
-        .normals = .overlay.addBatch(ref frame, settings.isOn(.Normals))
-        .writeWireframe(ref frame, scene, placed)
-        .wireframe = .wires.addBatch(ref frame, true)
+        if settings.isOn(.Bounds) and not .bounds.id
+        {
+            .writeBounds(ref frame, scene, placed)
+            .bounds = .overlay.addBatch(ref frame)
+        }
+
+        if settings.isOn(.Normals) and not .normals.id
+        {
+            .writeNormals(ref frame, scene, placed, radius)
+            .normals = .overlay.addBatch(ref frame)
+        }
     }
 
-    // Removes the batches and the shapes of the scene shown.
+    // Takes the batches that `built` wrote into the same overlay.
+    mtd adopt(built: *DebugViews)
+    {
+        if built.bounds.id
+        {
+            .bounds       = built.bounds
+            .counts.boxes = built.counts.boxes
+        }
+
+        if built.normals.id
+        {
+            .normals             = built.normals
+            .counts.normals      = built.counts.normals
+            .counts.normalStride = built.counts.normalStride
+        }
+
+        .counts.dropped += built.counts.dropped
+    }
+
+    // Removes the batches of the scene shown.
     mtd release()
     {
-        if not .bounds.id
+        if .bounds.id
         {
-            return
+            .overlay.removeBatch(.bounds)
         }
 
-        .overlay.removeBatch(.bounds)
-        .overlay.removeBatch(.normals)
-        .wires.removeBatch(.wireframe)
-        for shape in .shapes
+        if .normals.id
         {
-            .wires.releaseShape(shape)
+            .overlay.removeBatch(.normals)
         }
 
-        .bounds    = {}
-        .normals   = {}
-        .wireframe = {}
-        .shapes.clear()
-        .counts = {}
+        .bounds  = {}
+        .normals = {}
+        .counts  = {}
     }
 
     // Shows or hides each drawing as `settings` asks, from the next frame on.
     mtd show(settings: ViewerSettings)
     {
-        if not .bounds.id
+        if .bounds.id
         {
-            return
+            .overlay.showBatch(.bounds, settings.isOn(.Bounds))
         }
 
-        .overlay.showBatch(.bounds, settings.isOn(.Bounds))
-        .overlay.showBatch(.normals, settings.isOn(.Normals))
+        if .normals.id
+        {
+            .overlay.showBatch(.normals, settings.isOn(.Normals))
+        }
     }
 }
 
@@ -267,50 +285,6 @@ private impl DebugViews
         }
 
         .counts.normals = frame.recordCount()
-        .counts.dropped += frame.droppedCount()
-    }
-
-    // Writes the available geometry of each placement as wire shapes. A deferred primitive has
-    // no vertices for this overlay, so leave it out while registering the mesh.
-    mtd writeWireframe(frame: *Prism.DebugDraw.Frame, scene: *const Prism.Scene, placed: Array!{Placement})
-    {
-        const NotRegistered = Swag.U64.Max
-        var firstShape, endShape: Array!{u64}
-        firstShape.resize(scene.meshes.count)
-        endShape.resize(scene.meshes.count)
-        for ref first in firstShape
-        {
-            deref first = NotRegistered
-        }
-
-        frame.reset({})
-        var writer = frame.writer()
-        for placement in placed
-        {
-            if Swag.isCancelled()
-            {
-                return
-            }
-
-            if firstShape[placement.mesh] == NotRegistered
-            {
-                firstShape[placement.mesh] = .shapes.count
-                for primitive in scene.meshes[placement.mesh].primitives where primitive.positions.count and primitive.indices.count >= 3
-                {
-                    .shapes.add(.wires.registerShape(primitive.positions.toSlice(), primitive.indices.toSlice()))
-                }
-
-                endShape[placement.mesh] = .shapes.count
-            }
-
-            for i in firstShape[placement.mesh] until endShape[placement.mesh]
-            {
-                writer.shape(.shapes[i], placement.transform, WireframeColor, .Wire)
-            }
-        }
-
-        .counts.wires   = frame.recordCount() / 2
-        .counts.shapes  = .shapes.count
         .counts.dropped += frame.droppedCount()
     }
 }

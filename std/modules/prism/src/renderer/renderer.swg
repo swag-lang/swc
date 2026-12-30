@@ -285,6 +285,8 @@ struct Renderer
     opaqueRuns:     Array!{u32}     // Starts of compatible opaque runs and their final end, when planned.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
+    shadowCasters:                          Array!{ShadowCaster}     // The casters of the shadow view being listed, before [[listShadowCasters]] orders them.
+    shadowCasterKeys, shadowCasterScratch:  Array!{u64}
     drawOccluders:   Array!{DrawOccluder}
 }
 

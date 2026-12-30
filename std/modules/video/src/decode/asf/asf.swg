@@ -33,7 +33,7 @@ private impl Decoder
         let pictures = ref .index.pictures
         .stream = try source.openLayout(ref pictures.objects.layout, .ReadWrite | .Delete)
         var setup = stream.config
-        if Mpeg2.nextStartCode(setup.toSlice(), 0) == setup.count and Video.upperFourCc(stream.compression) == AdvancedCode
+        if nextStartCode(setup.toSlice(), 0) == setup.count and Video.upperFourCc(stream.compression) == AdvancedCode
         {
             // Some writers only keep the headers in the first picture.
             let first = pictures.samples[0]

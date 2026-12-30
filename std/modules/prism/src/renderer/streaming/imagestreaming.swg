@@ -711,7 +711,7 @@ internal impl ImageStreaming
                 }
 
                 let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null)
-                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
+                reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not context.isCancelled()
                 {
                     reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)

@@ -835,12 +835,16 @@ impl Cache
     internal mtd reserveCookMemory(bytes: u64)->Shared!{MemoryCharge}
     {
         let shared = not .options.devicePrerequisite
-        let limit  = .cookMemoryLimit()
+        let room   = .cookMemoryLimit()
+
+        // The process keeps the smallest budget of its active cooks: give it the configured one,
+        // not the room of this moment, which would outlive it as long as the cook.
+        let limit = .options.cookMemoryBudget
         scope
         {
             Sync.scopedLock(ref .mutex)
             if not bytes or
-               bytes > limit - Math.min(limit, .counters.cookMemoryReserved) or
+               bytes > room - Math.min(room, .counters.cookMemoryReserved) or
                (shared and not claimProcessCookMemory(bytes, limit))
             {
                 return {}

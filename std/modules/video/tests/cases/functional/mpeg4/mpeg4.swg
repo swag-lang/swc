@@ -120,11 +120,11 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
 
         for at in prefix + 1
         {
-            Swag.require(Mpeg4.nextStartCode(bytes, at) == prefix)
+            Swag.require(nextStartCode(bytes, at) == prefix)
         }
 
-        Swag.require(Mpeg4.nextStartCode(bytes, prefix + 1) == Length)
-        Swag.require(Mpeg4.nextStartCode(bytes[until prefix + 3], 0) == prefix + 3)
+        Swag.require(nextStartCode(bytes, prefix + 1) == Length)
+        Swag.require(nextStartCode(bytes[until prefix + 3], 0) == prefix + 3)
     }
 }
 
@@ -476,7 +476,7 @@ func mpeg4ReferencePass(values: [..] s32, stride: u64, shift: u32, rounding, bia
     const VolStartCode: [4] u8 = [0, 0, 1, 0x20]
     let volStart = Slice.findSubslice(bytes.toSlice(), VolStartCode)
     Swag.require(volStart != Swag.U64.Max)
-    let volEnd = Mpeg4.nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
+    let volEnd = nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
     Swag.require(volEnd > volStart + VolStartCode.count)
 
     var valid: Mpeg4.Decoder
@@ -500,7 +500,7 @@ func mpeg4ReferencePass(values: [..] s32, stride: u64, shift: u32, rounding, bia
     const VolStartCode: [4] u8 = [0, 0, 1, 0x20]
     let volStart = Slice.findSubslice(bytes.toSlice(), VolStartCode)
     Swag.require(volStart != Swag.U64.Max)
-    let volEnd = Mpeg4.nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
+    let volEnd = nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
     Swag.require(volEnd > volStart + VolStartCode.count)
 
     var valid: Mpeg4.Decoder

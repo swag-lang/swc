@@ -130,9 +130,9 @@ enum ClassicPolicyEdit
     Swag.require(streaming.clusterDemand[0].cluster == 1 and streaming.clusterDemand[1].cluster == 2)
 
     let dag = ref mesh.clusters
-    Swag.require(not dag.hasResidentChild(1) and not dag.isGroupResident(1))
+    Swag.require(not dag.isGroupResident(1))
     dag.clusters[1].resident = true
-    Swag.require(dag.hasResidentChild(1) and not dag.isGroupResident(1))
+    Swag.require(not dag.isGroupResident(1))
     mesh.clustersFailed = true
     Swag.require(not renderer.demandClusterRoot(item, 0, 4))
 }

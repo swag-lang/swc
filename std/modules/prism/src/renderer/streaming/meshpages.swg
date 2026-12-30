@@ -292,17 +292,6 @@ impl MeshClusterDag
         return true
     }
 
-    // Reports whether any child of group `group` is resident.
-    mtd const hasResidentChild(group: u32)->bool
-    {
-        for cluster in .childrenOf(group) where cluster.resident
-        {
-            return true
-        }
-
-        return false
-    }
-
     // Returns the screen pixels the error of what `group` produced covers at the point of its
     // children nearest to the eye, or zero when its children are out of view.
     mtd const projectedError(group: MeshClusterGroup, view: MeshClusterView)->f32
@@ -812,16 +801,10 @@ private impl Renderer
             return false
         }
 
-        // The cut visits every group for each instance. Before the root is resident it can only
-        // lead to the root, which every instance of the primitive asks for alike.
-        if draw
-        {
-            if not dag.hasResidentChild(dag.root())
-            {
-                return false
-            }
-        }
-        else if not dag.isGroupResident(dag.root())
+        // The cut visits every group for each instance. Before the root is resident the demand can
+        // only lead to the root, which every instance of the primitive asks for alike. A draw still
+        // takes the cut: finer clusters can be resident without the root.
+        if not draw and not dag.isGroupResident(dag.root())
         {
             return .demandClusterRoot(item, meshIndex, scale)
         }

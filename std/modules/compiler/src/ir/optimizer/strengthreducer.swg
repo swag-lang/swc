@@ -66,16 +66,18 @@ impl StrengthReducer
     }
 }
 
-// Tells whether a loop multiplies integers.
-func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
+// Tells whether a loop multiplies integers, optionally including shifts for the stride reducer.
+func hasProduct(function: *IrFunction, graph: *const FlowGraph, includeShifts = false)->bool
 {
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue
     {
-        for at in block.first until block.first + block.count where function.code[at].op == .Mul and
-                                                                    function.code[at].type >= .I32 and
-                                                                    isInteger(function.code[at].type)
+        for at in block.first until block.first + block.count
         {
-            return true
+            let inst = ref function.code[at]
+            if inst.op == .Mul and inst.type >= .I32 and isInteger(inst.type) or includeShifts and inst.op == .Shl and inst.type == .I64
+            {
+                return true
+            }
         }
     }
 

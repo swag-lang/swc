@@ -80,3 +80,75 @@ func writeColumns(module: *IrModule, growth: s64, compare: IrOp)->u32
         }
     }
 }
+
+// An invariant base and a shared address of four fields can advance
+// together. A record base selected inside the loop cannot.
+func writeRecords(module: *IrModule, fields: u32, moving, useIndex: bool)
+{
+    var b     = IrWriter.start(module, "records", .I64, [.I64, .I64, .I64, .I64])
+    let table = b.op(.SlotAddress, .I64, b.slot(256))
+    for i in 32_u32
+    {
+        b.store(.I64, table, b.op(.Add, .I64, i & 3, b.integer(.I64, cast(s64, i))), i * 8)
+    }
+
+    let one  = b.integer(.I64, 1)
+    let five = b.integer(.I64, 5)
+    let end  = b.integer(.I64, 7)
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    b.copy(i, one)
+    b.copy(sum, 0)
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    var base = table
+    if moving
+    {
+        base = b.op(.Add, .I64, table, b.op(.Shl, .I64, b.op(.And, .I64, i, one), five))
+    }
+
+    if useIndex
+    {
+        b.copy(sum, b.op(.Add, .I64, sum, i))
+    }
+
+    let record = b.op(.Add, .I64, base, b.op(.Shl, .I64, i, five))
+    for field in fields
+    {
+        let value = b.op(.Load, .I64, record, NoValue, field * 8)
+        b.copy(sum, b.op(.Xor, .I64, sum, value))
+    }
+
+    let next = b.op(.Add, .I64, i, one)
+    b.copy(i, next)
+    b.branch(b.op(.LtU, .I64, next, end), loop, done)
+    b.begin(done)
+    b.ret(sum)
+}
+
+#test
+{
+    for useIndex in [false, true]
+    {
+        for fields in [3_u32, 4]
+        {
+            for moving in [false, true]
+            {
+                var source: IrModule
+                writeRecords(ref source, fields, moving, useIndex)
+                var module = source
+                let f      = ref module.functions[0]
+                var graph:   FlowGraph
+                var indices: IndexSimplifier
+                var strides: StrideReducer
+                graph.build(f)
+                graph.findLoops()
+                Swag.require(strides.run(f, ref graph, ref indices) == (fields == 4 and not moving))
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(checkModule(ref module, ref source))
+            }
+        }
+    }
+}

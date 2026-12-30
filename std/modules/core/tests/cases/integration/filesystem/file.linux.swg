@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -21,7 +22,10 @@
         Swag.require(text.count > Prefix.count)
         Swag.require(Slice.equals(text.toSlice()[until Prefix.count], Prefix))
         Swag.require(text.endsWith("\n"))
-        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+        }
     }
 
     for limit in [0_u64, Prefix.count]
@@ -61,7 +65,11 @@
     {
         var stream = expect File.open(path, .CreateNew, .ReadWrite, .Zero)
         expect stream.writeAll([11_u8, 22, 33])
-        let flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
+        var flags: s32
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
+        }
         Swag.require(flags >= 0 and (flags & Linux.FD_CLOEXEC) != 0)
         var collision: Swag.Error
         discard catch File.open(path, .CreateNew, .Write, .Zero) into collision
@@ -96,7 +104,11 @@
     scope
     {
         var stream = expect File.open(path, .Truncate, .Write, .Inheritable)
-        let flags  = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
+        var flags: s32
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
+        }
         Swag.require(flags >= 0 and (flags & Linux.FD_CLOEXEC) == 0)
         let size = expect stream.size()
         Swag.require(size == 0)
@@ -172,20 +184,35 @@
 #[Swag.TestTag("integration.filesystem")]
 #test
 {
-    if Linux.geteuid() == 0
+    var owner: u32
+    #[Swag.Trusted("The call takes nothing")]
+    {
+        owner = Linux.geteuid()
+    }
+
+    if owner == 0
     {
         return
     }
 
     var root = Path.combine(Env.getSpecialDirectory(.Temp), "swag-file-permissions-XXXXXX")
-    Swag.require(Linux.mkdtemp(root.storage()) == root.buffer)
+    #[Swag.Trusted("The template is a String, which ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        Swag.require(Linux.mkdtemp(root.storage()) == root.buffer)
+    }
     let folder = Path.combine(root, "restricted")
     let file   = Path.combine(root, "saved.txt")
     let child  = Path.combine(folder, "child.txt")
     defer
     {
-        discard Linux.chmod(folder.storage(), 0x1C0)
-        discard Linux.chmod(file.storage(), 0x180)
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            discard Linux.chmod(folder.storage(), 0x1C0)
+        }
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            discard Linux.chmod(file.storage(), 0x180)
+        }
         expect Directory.delete(root, recurse: true)
     }
 
@@ -194,7 +221,10 @@
     discard expect File.writeAllText(child.toString(), "child")
 
     var held = expect File.openRead(file.toString())
-    Swag.require(Linux.chmod(file.storage(), 0) == 0)
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.chmod(file.storage(), 0) == 0)
+    }
     var bytes: [5]u8
     Swag.require(expect held.readExact(bytes) and cast(string, bytes) == "saved")
     held.close()
@@ -203,21 +233,32 @@
     let readError = assume cast(*const Swag.SystemError, deniedRead.value())
     Swag.require(readError.errorID == cast(u64, Linux.EACCES) and File.exists(file.toString()))
 
-    Swag.require(Linux.chmod(file.storage(), 0x100) == 0)     // Owner read only.
+    // Owner read only.
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.chmod(file.storage(), 0x100) == 0)
+    }
     var deniedWrite: Swag.Error
     discard catch File.open(file.toString(), .Create, .Write, .Zero) into deniedWrite
     let writeError = assume cast(*const Swag.SystemError, deniedWrite.value())
     Swag.require(writeError.errorID == cast(u64, Linux.EACCES))
     Swag.require(expect File.readAllText(file.toString()) == "saved")
 
-    Swag.require(Linux.chmod(folder.storage(), 0x140) == 0)     // Owner read/search only.
+    // Owner read/search only.
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.chmod(folder.storage(), 0x140) == 0)
+    }
     var deniedCreate: Swag.Error
     discard catch File.open(Path.combine(folder, "new.txt").toString(), .CreateNew, .Write, .Zero) into deniedCreate
     let createError = assume cast(*const Swag.SystemError, deniedCreate.value())
     Swag.require(createError.errorID == cast(u64, Linux.EACCES))
     Swag.require(not File.exists(Path.combine(folder, "new.txt").toString()))
 
-    Swag.require(Linux.chmod(folder.storage(), 0) == 0)
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.chmod(folder.storage(), 0) == 0)
+    }
     var deniedTraverse: Swag.Error
     discard catch File.openRead(child.toString()) into deniedTraverse
     let traverseError = assume cast(*const Swag.SystemError, deniedTraverse.value())

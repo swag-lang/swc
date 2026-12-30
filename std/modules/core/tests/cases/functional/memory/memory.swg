@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -10,7 +11,7 @@ func pushAllocatorAcceptsNull()->bool
     }
 }
 
-var g_MemoryArrayDropCount: u32
+tls var g_MemoryArrayDropCount: u32
 
 struct MemoryArrayDropProbe
 {
@@ -30,15 +31,27 @@ impl MemoryArrayDropProbe
     var src: [4] u8 = [1, 2, 3, 4]
     var dst: [4] u8
 
-    Memory.copy(dst.buffer, src.buffer, #sizeof(src))
+    #[Swag.Trusted("The arrays have four bytes, and no size is above four")]
+    {
+        Memory.copy(dst.buffer, src.buffer, #sizeof(src))
+    }
     Swag.require(Slice.equals(dst, src))
-    Swag.require(Memory.compare(dst.buffer, src.buffer, #sizeof(src)) == 0)
+    #[Swag.Trusted("The arrays have four bytes, and no size is above four")]
+    {
+        Swag.require(Memory.compare(dst.buffer, src.buffer, #sizeof(src)) == 0)
+    }
 
-    Memory.set(dst.buffer, 0xAB, #sizeof(dst))
+    #[Swag.Trusted("The arrays have four bytes, and no size is above four")]
+    {
+        Memory.set(dst.buffer, 0xAB, #sizeof(dst))
+    }
     let filled: [4] u8 = [0xAB, 0xAB, 0xAB, 0xAB]
     Swag.require(Slice.equals(dst, filled))
 
-    Memory.clear(dst.buffer, #sizeof(dst))
+    #[Swag.Trusted("The arrays have four bytes, and no size is above four")]
+    {
+        Memory.clear(dst.buffer, #sizeof(dst))
+    }
     let zeroed: [4] u8 = [0, 0, 0, 0]
     Swag.require(Slice.equals(dst, zeroed))
     Swag.require(Memory.bytesEqual(ref dst, ref zeroed))
@@ -96,7 +109,10 @@ impl MemoryArrayDropProbe
     let values = Memory.new!{MemoryArrayDropProbe}(3)
     for index in 3
     {
-        values[index].value = cast(s32, index)
+        #[Swag.Trusted("new gave room for three values, and they are written here")]
+        {
+            values[index].value = cast(s32, index)
+        }
     }
 
     Memory.delete(values, 3)
@@ -116,9 +132,12 @@ impl MemoryArrayDropProbe
     let originalAllocator      = Swag.getContext().allocator
     var usedTemporaryAllocator = false
 
-    Memory.withTemporaryAllocator()
+    #[Swag.Trusted("The temporary allocator belongs to the thread and outlives the block")]
     {
-        usedTemporaryAllocator = Swag.getContext().allocator != originalAllocator
+        Memory.withTemporaryAllocator()
+        {
+            usedTemporaryAllocator = Swag.getContext().allocator != originalAllocator
+        }
     }
 
     Swag.require(usedTemporaryAllocator)
@@ -131,8 +150,14 @@ impl MemoryArrayDropProbe
     Swag.require(zeroSize.raised)
 
     let bytes = cast([*] u8, Memory.tempAlloc(4))
-    bytes[0] = 0x5A
-    Swag.require(bytes[0] == 0x5A)
+    #[Swag.Trusted("The temporary block has four bytes")]
+    {
+        bytes[0] = 0x5A
+    }
+    #[Swag.Trusted("The temporary block has four bytes")]
+    {
+        Swag.require(bytes[0] == 0x5A)
+    }
     Memory.releaseTemporaryAllocations()
 }
 
@@ -141,22 +166,43 @@ impl MemoryArrayDropProbe
 {
     var source: [4] u8 = [1, 2, 3, 4]
     var target: [4] u8 = [5, 6, 7, 8]
-    Memory.copy(target, source, 0)
-    Memory.copyOverlapping(target, target, 0)
-    Memory.set(target, 0xFF, 0)
-    Memory.clear(target, 0)
-    Swag.require(Memory.compare(target, source, 0) == 0)
+    #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
+    {
+        Memory.copy(target, source, 0)
+    }
+    #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
+    {
+        Memory.copyOverlapping(target, target, 0)
+    }
+    #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
+    {
+        Memory.set(target, 0xFF, 0)
+    }
+    #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
+    {
+        Memory.clear(target, 0)
+    }
+    #[Swag.Trusted("Each size is zero, and the addresses are those of local arrays")]
+    {
+        Swag.require(Memory.compare(target, source, 0) == 0)
+    }
     Swag.require(target == [5, 6, 7, 8])
 }
 
 #test
 {
     var bytes: [6] u8 = [1, 2, 3, 4, 5, 6]
-    Memory.copyOverlapping(bytes.buffer + 1, bytes.buffer, 5)
+    #[Swag.Trusted("The array has six bytes, and five are copied between positions one apart")]
+    {
+        Memory.copyOverlapping(bytes.buffer + 1, bytes.buffer, 5)
+    }
     Swag.require(bytes == [1, 1, 2, 3, 4, 5])
 
     bytes = [1, 2, 3, 4, 5, 6]
-    Memory.copyOverlapping(bytes.buffer, bytes.buffer + 1, 5)
+    #[Swag.Trusted("The array has six bytes, and five are copied between positions one apart")]
+    {
+        Memory.copyOverlapping(bytes.buffer, bytes.buffer + 1, 5)
+    }
     Swag.require(bytes == [2, 3, 4, 5, 6, 6])
 }
 
@@ -178,14 +224,23 @@ impl MemoryArrayDropProbe
             {
                 var target:   [96] u8
                 var expected: [96] u8
-                Memory.set(target, 0xEE, #sizeof(target))
-                Memory.set(expected, 0xEE, #sizeof(expected))
+                #[Swag.Trusted("Each address is the start of a local array, and the size is at most its size")]
+                {
+                    Memory.set(target, 0xEE, #sizeof(target))
+                }
+                #[Swag.Trusted("Each address is the start of a local array, and the size is at most its size")]
+                {
+                    Memory.set(expected, 0xEE, #sizeof(expected))
+                }
                 for i in size
                 {
                     expected[targetOffset + i] = source[sourceOffset + i]
                 }
 
-                Memory.copy(ref target[targetOffset], ref source[sourceOffset], cast(u64, size))
+                #[Swag.Trusted("Each offset is below sixteen and each size at most eighty, so the range stays inside the arrays")]
+                {
+                    Memory.copy(ref target[targetOffset], ref source[sourceOffset], cast(u64, size))
+                }
                 Swag.require(target == expected)
             }
         }
@@ -213,7 +268,10 @@ impl MemoryArrayDropProbe
                 expected[targetStart + i] = bytes[SourceStart + i]
             }
 
-            Memory.copyOverlapping(ref bytes[targetStart], ref bytes[SourceStart], cast(u64, size))
+            #[Swag.Trusted("Each offset is below sixteen and each size at most eighty, so the range stays inside the arrays")]
+            {
+                Memory.copyOverlapping(ref bytes[targetStart], ref bytes[SourceStart], cast(u64, size))
+            }
             Swag.require(bytes == expected)
         }
     }
@@ -244,11 +302,17 @@ impl MemoryArrayDropProbe
 
                 if value == 0
                 {
-                    Memory.clear(ref bytes[offset], cast(u64, size))
+                    #[Swag.Trusted("Each offset is below sixteen and each size at most eighty, so the range stays inside the arrays")]
+                    {
+                        Memory.clear(ref bytes[offset], cast(u64, size))
+                    }
                 }
                 else
                 {
-                    Memory.set(ref bytes[offset], value, cast(u64, size))
+                    #[Swag.Trusted("Each offset is below sixteen and each size at most eighty, so the range stays inside the arrays")]
+                    {
+                        Memory.set(ref bytes[offset], value, cast(u64, size))
+                    }
                 }
 
                 Swag.require(bytes == expected)
@@ -261,16 +325,37 @@ impl MemoryArrayDropProbe
 {
     let left:  [3] u8 = [0x7F, 0xFF, 0x00]
     let right: [3] u8 = [0x80, 0x00, 0x00]
-    Swag.require(Memory.compare(left.buffer, right.buffer, 1) < 0)
-    Swag.require(Memory.compare(right.buffer, left.buffer, 1) > 0)
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(left.buffer, right.buffer, 1) < 0)
+    }
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(right.buffer, left.buffer, 1) > 0)
+    }
 
     let lower: [3] u8 = [0x12, 0x34, 0x56]
     let upper: [3] u8 = [0x12, 0x34, 0x57]
-    Swag.require(Memory.compare(lower.buffer, upper.buffer, 0) == 0)
-    Swag.require(Memory.compare(lower.buffer, upper.buffer, 1) == 0)
-    Swag.require(Memory.compare(lower.buffer, upper.buffer, 2) == 0)
-    Swag.require(Memory.compare(lower.buffer, upper.buffer, 3) < 0)
-    Swag.require(Memory.compare(upper.buffer, lower.buffer, 3) > 0)
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(lower.buffer, upper.buffer, 0) == 0)
+    }
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(lower.buffer, upper.buffer, 1) == 0)
+    }
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(lower.buffer, upper.buffer, 2) == 0)
+    }
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(lower.buffer, upper.buffer, 3) < 0)
+    }
+    #[Swag.Trusted("Each array has three bytes, and no size is above three")]
+    {
+        Swag.require(Memory.compare(upper.buffer, lower.buffer, 3) > 0)
+    }
 }
 
 // Every runtime compare length and first differing byte uses unsigned lexicographic order.
@@ -288,18 +373,39 @@ impl MemoryArrayDropProbe
     {
         let leftBytes  = left.buffer + 1
         let rightBytes = right.buffer + 1
-        Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) == 0)
+        #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+        {
+            Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) == 0)
+        }
 
         for index in size
         {
-            rightBytes[index] = 0x80
-            Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) < 0)
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                rightBytes[index] = 0x80
+            }
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) < 0)
+            }
 
-            rightBytes[index] = 0x7F
-            leftBytes[index]  = 0x80
-            Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) > 0)
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                rightBytes[index] = 0x7F
+            }
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                leftBytes[index]  = 0x80
+            }
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) > 0)
+            }
 
-            leftBytes[index] = 0x7F
+            #[Swag.Trusted("The pointers are one byte into arrays of 84 bytes, and no size or index is above 80")]
+            {
+                leftBytes[index] = 0x7F
+            }
         }
     }
 }
@@ -319,14 +425,20 @@ impl Swag.IAllocator for ExclusiveAllocator
     let previous = Swag.getContext().allocator
     var runtime:   Swag.Allocator
     var exclusive: ExclusiveAllocator
-    Memory.withAllocator(runtime)
+    #[Swag.Trusted("The allocator is a local of this test, and nothing that it gives leaves the block")]
     {
-        Swag.require(Memory.workerAllocator() != null)
+        Memory.withAllocator(runtime)
+        {
+            Swag.require(Memory.workerAllocator() != null)
+        }
     }
 
-    Memory.withAllocator(exclusive)
+    #[Swag.Trusted("The allocator is a local of this test, and nothing that it gives leaves the block")]
     {
-        Swag.require(Memory.workerAllocator() == null)
+        Memory.withAllocator(exclusive)
+        {
+            Swag.require(Memory.workerAllocator() == null)
+        }
     }
 
     Memory.withAllocator(null)
@@ -347,9 +459,12 @@ func failWith(allocator: maybe Swag.IAllocator) fail
 
 func failWithTemporary() fail
 {
-    Memory.withTemporaryAllocator()
+    #[Swag.Trusted("The temporary allocator belongs to the thread and outlives the block")]
     {
-        fail Errors.InvalidFormatError{"inside"}
+        Memory.withTemporaryAllocator()
+        {
+            fail Errors.InvalidFormatError{"inside"}
+        }
     }
 }
 

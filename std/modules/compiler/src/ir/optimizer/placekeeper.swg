@@ -368,13 +368,10 @@ private impl PlaceKeeper
                 }
             }
 
-            let last = .code.backPtr()
-            visitTargets(last)
+            closeBlock(ref .code, ref .blocks, first)
             {
                 deref target = .targetOf(graph, cast(u32, i), deref target)
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
         function.exchangeBlocks(ref .code, ref .blocks)

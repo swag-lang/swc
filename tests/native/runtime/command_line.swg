@@ -31,9 +31,13 @@ func requireWindowsArguments(commandLine: string, expected: [..] const string)
     let bytes = cast([*] u8, ref buffer)
     Swag.memset(bytes, Guard, #sizeof(buffer))
 
-    let storage = Swag.testWindowsArgumentStorage(commandLine)
-    Swag.require(storage < #sizeof(buffer) - 8)
-    let found = Swag.testSplitWindowsCommandLine(commandLine, cast(*void, bytes + 8))
+    let storage    = Swag.testWindowsArgumentStorage(commandLine)
+    let tableBytes = storage.argumentCount * #sizeof(string)
+    let totalBytes = tableBytes + storage.textBytes
+    Swag.require(totalBytes < #sizeof(buffer) - 8)
+    let table = Swag.makeSlice(cast([*] string, bytes + 8), storage.argumentCount)
+    let text  = Swag.makeSlice(bytes + 8 + tableBytes, storage.textBytes)
+    let found = Swag.testSplitWindowsCommandLine(commandLine, table, text)
     Swag.require(found.count == expected.count)
     for argument, index in found
     {
@@ -41,7 +45,7 @@ func requireWindowsArguments(commandLine: string, expected: [..] const string)
         Swag.require(argument.buffer[argument.count] == 0)
     }
 
-    Swag.require(bytes[7] == Guard and bytes[8 + storage] == Guard)
+    Swag.require(bytes[7] == Guard and bytes[8 + totalBytes] == Guard)
 }
 
 #test
@@ -73,4 +77,27 @@ func requireWindowsArguments(commandLine: string, expected: [..] const string)
 
     // One character per argument is what fills the table.
     requireWindowsArguments("\"\"a b c d e f g h", ["", "a", "b", "c", "d", "e", "f", "g", "h"])
+}
+
+// A short destination is rejected before either of the output regions is written.
+#test
+{
+    const CommandLine = "p a b"
+    let storage = Swag.testWindowsArgumentStorage(CommandLine)
+    var arguments: [4] string = "unchanged"
+    var text:      [16] u8    = 0xA5
+
+    let shortTable = arguments[until storage.argumentCount - 1]
+    let shortText  = text[until storage.textBytes - 1]
+    Swag.require(not Swag.testSplitWindowsCommandLine(CommandLine, shortTable, text).count)
+    Swag.require(not Swag.testSplitWindowsCommandLine(CommandLine, arguments, shortText).count)
+    for argument in arguments
+    {
+        Swag.require(argument == "unchanged")
+    }
+
+    for byte in text
+    {
+        Swag.require(byte == 0xA5)
+    }
 }

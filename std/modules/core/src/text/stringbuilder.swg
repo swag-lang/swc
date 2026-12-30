@@ -56,6 +56,7 @@ impl StringBuilder
     }
 
     // Appends `fmt` formatted with `values`, following the rules of [[Core.Format.toString]].
+    #[Format.CheckedArguments]
     mtd appendFormat(fmt: string, values: ...)
         where ends .buffer
         where .buffer apart from fmt, values

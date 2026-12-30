@@ -155,19 +155,18 @@ acting on an entry that proposes a boundary change.
   removed.
 - Related: language.design.055.
 
-### std.core.037 — Format.toString ignores arguments its format does not use
+### std.core.037 — Report unused arguments for dynamic formats
 
 - Tags: #bug #design #robustness #api
-- Evidence: `Format.append` asserts when a placeholder has no value but silently ignores unused
-  values. `Format.checkFormat` is not called and counts every non-escaped percent sign as a separate
-  value, which would reject supported indexed or repeated placeholders such as
-  `%{#0} and %{#0} again`. The formatter already supports zero-padded fields: `"%{04}"` with `7`
-  writes `"0007"` in its functional test.
-- Next: define argument-use rules for sequential, indexed, reordered, and repeated placeholders,
-  then validate literal formats at compile time and dynamic formats with an assertion without
-  rejecting supported indexed reuse.
-- Done when: mismatched placeholder and value use is reported, indexed and repeated references
-  remain valid, and tests cover both format paths.
+- Evidence: direct calls to `Format.toString`, `Format.replaceString` and `Format.append`
+  check argument use at compile time when both the format and the supplied argument count
+  are known. With a format loaded at runtime or a forwarded argument pack, formatting
+  still ignores unused values.
+- Next: define the runtime failure contract for unused values and use the shared
+  placeholder parser in [format.swg](../std/modules/core/src/text/format.swg) to check
+  argument use on that path. Translations can reorder and reuse argument indices.
+- Done when: dynamic formats report unused arguments with targeted runtime tests for
+  sequential, indexed and repeated placeholders.
 
 ### std.core.038 — TagBin stores an enum by its rank, which ties stored data to declaration order
 

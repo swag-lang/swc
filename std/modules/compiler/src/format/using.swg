@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -78,7 +79,7 @@ private func collectRun(model: *Model, firstLine: u64, sorter: *SegmentSorter)->
             }
 
             isStatementPlain = isStatementPlain and (piece.kind == .Identifier or piece.kind == .SymDot or piece.kind == .SymComma)
-            discard model.addText(model.view(piece.text))
+            model.appendSpan(piece.text)
         }
 
         isPlain = isPlain and isStatementPlain

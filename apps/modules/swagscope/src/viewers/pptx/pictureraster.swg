@@ -86,8 +86,6 @@ private func framePath(shape: *const SlideShape, w, h: f64)->String
                                r,
                                r,
                                r,
-                               r,
-                               r,
                                r)
     }
 

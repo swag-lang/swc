@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Day 7: Some Assembly Required ---
 This year, Santa brought little Bobby Tables a set of wires and bitwise logic gates! Unfortunately, little Bobby is a little under the recommended age range, and he needs help assembling the circuit.
@@ -54,34 +55,34 @@ internal enum Day7Gate
 internal struct Day7Wire
 {
     gate:  Day7Gate
-    left:  string
-    right: string = ""     // Empty for the one-operand gates.
+    left:  String
+    right: String     // Empty for the one-operand gates.
 }
 
 // The circuit described by the booklet, with the signals computed so far.
 internal struct Day7Circuit
 {
-    lines:   Array!{String}     // The booklet, which owns every wire name.
-    wires:   HashTable!{string, Day7Wire}
-    signals: HashTable!{string, u16}
+    wires:   HashTable!{String, Day7Wire}
+    signals: HashTable!{String, u16}
 }
 
 impl Day7Circuit
 {
     // Reads the booklet and connects every wire to its source.
     mtd load()
+        where ends .wires
     {
         let dataPath = Path.combine(Path.directoryName(#file), "7.txt")
-        .lines = expect File.readAllLines(dataPath)
+        let lines    = expect File.readAllLines(dataPath)
 
         var copy   = expect Parser.RegExp.create(#raw "(\w+) -> (\w+)")
         var binary = expect Parser.RegExp.create(#raw "(\w+) (\w+) (\w+) -> (\w+)")
         var negate = expect Parser.RegExp.create(#raw "NOT (\w+) -> (\w+)")
-        for line in .lines
+        for line in lines
         {
             if copy.match(deref line)
             {
-                .wires.add(copy[2], Day7Wire{gate: .Copy, left: copy[1]})
+                .wires.add(copy[2], Day7Wire{gate: .Copy, left: String.from(copy[1])})
             }
             else if binary.match(deref line)
             {
@@ -94,17 +95,18 @@ impl Day7Circuit
                 default:       gate = .RShift
                 }
 
-                .wires.add(binary[4], Day7Wire{gate: gate, left: binary[1], right: binary[3]})
+                .wires.add(binary[4], Day7Wire{gate: gate, left: String.from(binary[1]), right: String.from(binary[3])})
             }
             else if negate.match(deref line)
             {
-                .wires.add(negate[2], Day7Wire{gate: .Not, left: negate[1]})
+                .wires.add(negate[2], Day7Wire{gate: .Not, left: String.from(negate[1])})
             }
         }
     }
 
     // Returns the signal of `operand`, a wire name or a decimal value, computing each wire once.
     mtd signal(operand: string)->u16
+        where ends .signals
     {
         if Latin1.isDigit(operand[0])
         {

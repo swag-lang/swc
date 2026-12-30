@@ -135,9 +135,7 @@ impl ChainWriter
         let two   = b.op(.Add, .I64, one, 2)
         let three = b.op(.Add, .I64, two, b.op(.Shl, .I64, turn, b.integer(.I64, 2)))
         b.copy(result, three)
-        b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, turn, 0), head, done)
-        b.begin(done)
+        b.nextTurn(turn, 0, head, done)
         b.ret(result)
 
         let source = module
@@ -241,9 +239,7 @@ impl ChainWriter
                 }
 
                 b.copy(sum, type == .I32 ? b.op(.Add, type, product, term) : b.op(.Add, type, term, product))
-                b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-                b.branch(b.op(.LtU, .I64, i, last), head, done)
-                b.begin(done)
+                b.nextTurn(i, last, head, done)
                 b.ret(type == .I32 ? b.op(.ExtendU, .I64, sum) : sum)
                 let plain  = module
                 let fits   = type == .I64 or factor != 0xFFFF_FFFF

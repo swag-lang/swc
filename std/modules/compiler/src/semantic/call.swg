@@ -637,6 +637,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
     }
 
+    if not isWrong and not checkFormatCall(body, ref info, site, order.toSlice(), values.toSlice(), rest.count)
+    {
+        return Operand.error()
+    }
+
     let result = returnTypeOf(body, index, site.node)
     if isWrong or result == Native.Invalid
     {

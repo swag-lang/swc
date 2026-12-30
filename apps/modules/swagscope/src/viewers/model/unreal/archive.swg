@@ -41,17 +41,25 @@ impl Archive
         return value
     }
 
+    // Reads the number of the elements that follow, each at least `size` bytes. The bytes left
+    // bound it: any other limit would refuse files the editor opens.
+    mtd elements(size: u64 = 1)->u32 fail
+    {
+        let value = try .number!{u32}()
+        if value > (.bytes.count - .offset) / size
+        {
+            fail InvalidFormatError{"An Unreal package count exceeds its data."}
+        }
+
+        return value
+    }
+
     mtd text(terminated = true)->String fail
     {
         let length = try .number!{s32}()
         if length == 0
         {
             return {}
-        }
-
-        if length < -65536 or length > 65536
-        {
-            fail InvalidFormatError{"Invalid Unreal string length."}
         }
 
         if length > 0
@@ -66,7 +74,7 @@ impl Archive
         }
 
         var units: Array!{u16}
-        for _ in cast(u64, -length)
+        for _ in cast(u64, -cast(s64, length))
         {
             units.add(try .number!{u16}())
         }

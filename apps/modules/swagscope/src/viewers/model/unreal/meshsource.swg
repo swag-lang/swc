@@ -3,8 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumMeshSourceBytes = 64 * 1024 * 1024_u64
-
 private struct MeshSourceRecord
 {
     RelativeFilename: String
@@ -58,13 +56,13 @@ func readMeshSource(package: *const Package, object: ObjectExport)->ImportedMesh
 
     let path  = Path.combine(Path.directoryName(package.path) orelse ".", name)
     let info  = try File.info(path)
-    if not info.size or info.size > MaximumMeshSourceBytes or
+    if not info.size or
        info.attributes & (.Directory | .Device | .ReparsePoint)
     {
         fail UnsupportedFormatError{"The Unreal static mesh source is not a supported local file."}
     }
 
-    let data  = try File.readAllBytes(path, MaximumMeshSourceBytes)
+    let data  = try File.readAllBytes(path)
     let check = Hash.Md5.toString(Hash.Md5.compute(data.toSlice()))
     if Latin1.compare(record.FileMD5.toString(), check.toString(), ignoreCase: true) != 0
     {
@@ -74,10 +72,6 @@ func readMeshSource(package: *const Package, object: ObjectExport)->ImportedMesh
     var fbx:      Prism.Fbx.Importer
     let importer: Prism.ISceneImporter = ref fbx
     var scene = try importer.load(data.toSlice(), null, {
-        maxInputBytes:  MaximumMeshSourceBytes,
-        maxVertices:    MaximumMeshElements,
-        maxIndices:     MaximumMeshElements * 3,
-        maxNodes:       4096,
         maxInstances:   0,
         maxImagePixels: 1_048_576,
         maxImageBytes:  4_194_304})

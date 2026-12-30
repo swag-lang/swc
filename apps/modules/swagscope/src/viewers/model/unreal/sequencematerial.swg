@@ -73,7 +73,7 @@ func readSequenceCollection(package: *const Package, section: ObjectExport, coll
 private func readCollectionCurves(package: *const Package, reader: *Archive, collection: string, range: SequenceRange,
                                   seconds: f64, components: u32, result: *Array!{SequenceCollectionParameter}) fail
 {
-    let count = try package.beginStructArray(reader, 4096)
+    let count = try package.beginStructArray(reader)
     for _ in count
     {
         try checkCancellation()

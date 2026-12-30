@@ -72,6 +72,7 @@ struct ImageFile
         name:            String     // Source image name, when supplied by the importer.
         maxPixels:       u64        // Additional pixel limit at decode, zero for the decoder's defaults.
         maxDecodedBytes: u64        // Additional decoded byte limit, zero for the decoder's defaults.
+        decoder:         ImageDecoder     // Decoder of bytes that are not a standard image file; empty otherwise.
     }
 }
 

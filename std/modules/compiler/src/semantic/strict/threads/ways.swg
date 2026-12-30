@@ -387,7 +387,7 @@ private impl WayChecker
         {
             let type   = program.params[info.firstParam + i].type
             let record = program.types.get(program.types.plainOf(type))
-            if record.kind != .Pointer and record.kind != .BlockPointer and record.kind != .Slice or record.flags & .Const != .Zero or function.effects.isShareable(program, record.element)
+            if not TypeTable.isPointer(record.kind) and record.kind != .Slice or record.flags & .Const != .Zero or function.effects.isShareable(program, record.element)
             {
                 continue
             }
@@ -652,7 +652,7 @@ private func hasWay(program: *const Program, signatures: *const StrictSignatures
             // The address of something that never ends, or of what the value owns.
             let use     = signatures.structs.useOf(i)
             let item    = types.get(types.plainOf(field.type))
-            let isShown = item.kind == .Pointer or item.kind == .BlockPointer or item.kind == .Slice
+            let isShown = TypeTable.isPointer(item.kind) or item.kind == .Slice
             if isShown and use == .None
             {
                 continue

@@ -1768,10 +1768,10 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
         return deduce(program, deduction, tree.slot(pattern, 0), types.withoutFlags(type, isConst ? .Const : .Maybe), isLoose)
 
     case .ValuePointerType:
-        return kind != .Pointer and kind != .BlockPointer or deduce(program, deduction, tree.slot(pattern, 0), record.element)
+        return not TypeTable.isPointer(kind) or deduce(program, deduction, tree.slot(pattern, 0), record.element)
 
     case .BlockPointerType:
-        return kind != .Pointer and kind != .BlockPointer and kind != .Array or deduce(program, deduction, tree.slot(pattern, 0), record.element)
+        return not TypeTable.isPointer(kind) and kind != .Array or deduce(program, deduction, tree.slot(pattern, 0), record.element)
 
     case .SliceType:
         return kind == .String

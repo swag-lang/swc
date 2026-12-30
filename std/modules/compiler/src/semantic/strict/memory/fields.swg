@@ -34,11 +34,12 @@ func checkFields(program: *const Program, facts: *const StructFacts, findings: *
             // A field of the type that a generic struct receives has what this type says. An address without a type shows nothing.
             let item = elementOf(types, field.type)
             let kind = types.kindOf(item)
-            if kind != .Pointer and kind != .BlockPointer or
+            if not TypeTable.isPointer(kind) or
                types.plainOf(types.get(item).element) == Native.Void or
                hasMark(program, field) or
                staysAlways(types, item, facts.allocator) or
-               isInstance and not writesPointer(program, symbol.unit, field.token)
+               isInstance and
+               not writesPointer(program, symbol.unit, field.token)
             {
                 continue
             }
@@ -142,7 +143,7 @@ impl StructFacts
         {
             let field = elementOf(types, types.fields[i].type)
             let kind  = types.kindOf(field)
-            let goal  = kind == .Pointer or kind == .BlockPointer ? .uses[i] == .Owned ? types.plainOf(types.get(field).element) : Native.Invalid : field
+            let goal  = TypeTable.isPointer(kind) ? .uses[i] == .Owned ? types.plainOf(types.get(field).element) : Native.Invalid : field
             if goal == Native.Invalid
             {
                 continue

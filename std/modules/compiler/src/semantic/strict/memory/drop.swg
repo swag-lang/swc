@@ -125,7 +125,9 @@ impl MemoryChecker
             }
 
             let kind = types.kindOf(types.plainOf(field.type))
-            if isOwner and .types.useOf(i) == .View and (kind != .Pointer and kind != .BlockPointer or hasMark(.program, field))
+            if isOwner and
+               .types.useOf(i) == .View and
+               (not TypeTable.isPointer(kind) or hasMark(.program, field))
             {
                 return true
             }

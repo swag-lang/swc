@@ -279,7 +279,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
 func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let record = deref body.typeOf(value.type)
-    if record.kind != .Pointer and record.kind != .BlockPointer
+    if not TypeTable.isPointer(record.kind)
     {
         return value
     }

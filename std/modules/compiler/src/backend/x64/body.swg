@@ -997,12 +997,57 @@ private impl Body
     // for every narrower target. Reuse the low bits on success.
     mtd checkFloatCast(at, index: u32)
     {
+        let jump = .insts[at + 4]
+        if jump.op != .Branch or jump.b <= index
+        {
+            return
+        }
+
+        let next   = .blocks[jump.b]
+        let narrow = ref .insts[next.first]
+        if next.predecessors > 2 or
+           narrow.op != .FloatToIntS and
+           narrow.op != .FloatToIntU or
+           narrow.type != .I8 and
+           narrow.type != .I16 and
+           narrow.type != .I32 or
+           not .matchesFloatCast(at, .first, jump.b, narrow)
+        {
+            return
+        }
+
+        // A peeled iteration and the loop latch may guard the same cast.
+        // Check both paths before giving their low bits a common destination.
+        let result = .insts[at + 1].dst
+        if next.predecessors == 2
+        {
+            let other = .blocks[next.from]
+            if next.from <= index or
+               other.end - other.first < 5 or
+               not .matchesFloatCast(other.end - 5, other.first, jump.b, narrow)
+            {
+                return
+            }
+
+            .lowerFloatCast(other.end - 5, narrow, result)
+        }
+
+        .lowerFloatCast(at, narrow, result)
+        .values[result].defs = next.predecessors
+        .values[result].uses = next.predecessors + 1
+        narrow.op            = .Copy
+        narrow.a             = result
+    }
+
+    mtd matchesFloatCast(at, first, target: u32, narrow: *const Inst)->bool
+    {
         let low  = ref .insts[at]
         let high = ref .insts[at + 1]
         let both = ref .insts[at + 2]
         let test = ref .insts[at + 3]
         let jump = ref .insts[at + 4]
-        if low.type != .F64 or
+        if low.op != .LtF or
+           low.type != .F64 or
            high.op != .LtF or
            high.a != low.b or
            both.op != .And or
@@ -1012,34 +1057,23 @@ private impl Body
            test.a != both.dst or
            jump.op != .Branch or
            jump.c != test.dst or
-           jump.b <= index
+           jump.b != target
         {
-            return
-        }
-
-        let next   = .blocks[jump.b]
-        let narrow = ref .insts[next.first]
-        if next.predecessors != 1 or
-           narrow.op != .FloatToIntS and
-           narrow.op != .FloatToIntU or
-           narrow.type != .I8 and
-           narrow.type != .I16 and
-           narrow.type != .I32
-        {
-            return
+            return false
         }
 
         // The front end widens an f32 to make both limits exact.
         if narrow.a != low.b
         {
-            let wide = .onlyDef(low.b)
-            if not wide or
-               wide.op != .FloatToFloat or
-               wide.a != narrow.a or
-               .values[low.b].lastDef != at or
-               at == .first
+            if at == first
             {
-                return
+                return false
+            }
+
+            let wide = .insts[at - 1]
+            if wide.op != .FloatToFloat or wide.a != narrow.a or wide.dst != low.b
+            {
+                return false
             }
         }
 
@@ -1054,7 +1088,7 @@ private impl Body
            zero.op != .Const or
            zero.imm != 0
         {
-            return
+            return false
         }
 
         let signed = narrow.op == .FloatToIntS
@@ -1063,18 +1097,35 @@ private impl Body
         let lower  = signed ? -power - 1 : -1_f64
         if least.imm != cast #bit (u64, lower) or most.imm != cast #bit (u64, power)
         {
-            return
+            return false
         }
 
         for value in [low.dst, high.dst, both.dst]
         {
             if .values[value].defs != 1 or .values[value].uses != 1
             {
-                return
+                return false
             }
         }
 
-        let full = bits == 32 ? IrType.I64 : .I32
+        return true
+    }
+
+    mtd lowerFloatCast(at: u32, narrow: *const Inst, result: u32)
+    {
+        let low    = ref .insts[at]
+        let high   = ref .insts[at + 1]
+        let both   = ref .insts[at + 2]
+        let test   = ref .insts[at + 3]
+        let signed = narrow.op == .FloatToIntS
+        let full   = narrow.type == .I32 ? IrType.I64 : .I32
+        if high.dst != result
+        {
+            .values[high.dst].defs = 0
+            .values[high.dst].uses = 0
+            .values[narrow.a].uses += 1
+            high.dst = result
+        }
 
         // The two comparisons become the conversion and its low bits.
         // Extend those bits back and branch if the value changed.
@@ -1085,7 +1136,6 @@ private impl Body
         .values[low.dst].type  = full
         .values[low.dst].uses  = 2
         .values[high.dst].type = narrow.type
-        .values[high.dst].uses = 2
         .values[both.dst].type = full
         low.op                 = .FloatToIntS
         low.type               = full
@@ -1102,8 +1152,6 @@ private impl Body
         test.op                = .Ne
         test.type              = full
         test.b                 = low.dst
-        narrow.op              = .Copy
-        narrow.a               = high.dst
     }
 
     mtd optimizeBlock(index: u32)

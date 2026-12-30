@@ -394,9 +394,8 @@ impl IWnd for EditBox
                 break
             }
 
-            let x = .moveCaretLeftStartWord(.selBeg)
-            let y = .moveCaretRightEndWord(.selEnd)
-            .setSelection(x, y)
+            let word = .wordRangeAt(.selEnd)
+            .setSelection(word.start, word.end)
 
         case .Pressed:
             if evt.button != .Left
@@ -513,7 +512,7 @@ impl IWnd for EditBox
             .isHot = false
             .setFocus()
             .moveCaretToDropPoint(evt.surfacePos)
-            .insertString(evt.data.text.toString())
+            .insertLine(evt.data.text.toString())
         }
 
         evt.effect = effect
@@ -616,7 +615,7 @@ private impl EditBox
             }
             else if shift and not ctrl
             {
-                .insertString(Clipboard.getString().toString())
+                .insertLine(Clipboard.getString().toString())
                 return true
             }
 
@@ -637,7 +636,7 @@ private impl EditBox
         case .V:
             if ctrl
             {
-                .insertString(Clipboard.getString().toString())
+                .insertLine(Clipboard.getString().toString())
                 return true
             }
 
@@ -667,7 +666,11 @@ private impl EditBox
             return true
 
         case .Left:
-            if ctrl
+            if not shift and .selBeg != .selEnd
+            {
+                .selEnd = .selectionStartIndex()
+            }
+            else if ctrl
             {
                 .selEnd = .moveCaretLeftStartWord(.selEnd)
             }
@@ -688,7 +691,11 @@ private impl EditBox
             return true
 
         case .Right:
-            if ctrl
+            if not shift and .selBeg != .selEnd
+            {
+                .selEnd = .selectionEndIndex()
+            }
+            else if ctrl
             {
                 .selEnd = .moveCaretRightEndWord(.selEnd)
             }
@@ -733,6 +740,11 @@ private impl EditBox
             return true
 
         case .Back:
+            if .flags.has(.ReadOnly)
+            {
+                return true
+            }
+
             if .selBeg == .selEnd
             {
                 if not .selBeg
@@ -747,6 +759,11 @@ private impl EditBox
             return true
 
         case .Delete:
+            if .flags.has(.ReadOnly)
+            {
+                return true
+            }
+
             if .selBeg == .selEnd
             {
                 .selEnd = .moveCaretRight(.selBeg)
@@ -776,6 +793,35 @@ private impl EditBox
         let safeStr = str orelse ""
         Utf8.visitRunes(safeStr) #code(r)
         {
+            .insertRune(r)
+        }
+    }
+
+    // Inserts a text that comes from elsewhere as one line, unless the box is read-only.
+    //
+    // The line breaks that end it are dropped, and each run of other control characters becomes a space.
+    mtd insertLine(text: string)
+    {
+        if .flags.has(.ReadOnly)
+        {
+            return
+        }
+
+        var pendingSpace = false
+        Utf8.visitRunes(text) #code(r)
+        {
+            if r < ' '
+            {
+                pendingSpace = true
+                continue
+            }
+
+            if pendingSpace
+            {
+                .insertRune(' ')
+                pendingSpace = false
+            }
+
             .insertRune(r)
         }
     }
@@ -1147,83 +1193,68 @@ private impl EditBox
             return 0
         }
 
-        var x = xmouse
-        x += .scrollPosX
+        let font   = nnFont(.font().regular)
+        let shaped = Painter.shapeRun(.textStorage.toString(), font)
 
-        let fontR = .font().regular
-        let font  = nnFont(fontR)
-
-        // Naïve incremental search. Could be improved for performance.
+        // Hit-test against the same snapped advances the glyphs are drawn with, so a click lands on
+        // the glyph the caret will be painted next to.
+        var x = xmouse + .scrollPosX
         if .flags.has(.RightAligned)
         {
-            if .textStorage.length == 1
-            {
-                return 0
-            }
-
-            var clientRect = .editRect()
-            clientRect.x -= .rightTextMargin()
-
-            // Hit-test against the same snapped advances the glyphs are drawn with.
-            let shaped    = Painter.shapeRun(.textStorage.toString(), font)
-            let base      = clientRect.right() - Painter.measureStringSnapped(ref shaped, deviceScale: .deviceScale())
-            var lastWidth = 0_f32
-            var diff      = 0_f32
-            for idx in 1 until .textStorage.length
-            {
-                let met = Painter.measureStringSnapped(ref shaped, idx, .deviceScale())
-                diff = (met - lastWidth) * 0.5
-                if x <= base + met
-                {
-                    if x < base + lastWidth + diff
-                    {
-                        return idx - 1
-                    }
-
-                    return idx
-                }
-
-                lastWidth = met
-            }
-
-            if x < base + lastWidth + diff
-            {
-                return .textStorage.length - 1
-            }
+            let width = Painter.measureStringSnapped(ref shaped, deviceScale: .deviceScale())
+            x -= .editRect().right() - .rightTextMargin() - width
         }
         else
         {
             x -= .leftTextMargin()
-
-            // Hit-test against the same snapped advances the glyphs are drawn with,
-            // so a click lands on the glyph the caret will be painted next to.
-            let shaped    = Painter.shapeRun(.textStorage.toString(), font)
-            var lastWidth = 0_f32
-            var diff      = 0_f32
-            for idx in 1 until .textStorage.length
-            {
-                let met = Painter.measureStringSnapped(ref shaped, idx, .deviceScale())
-                diff = (met - lastWidth) * 0.5
-                if x <= met
-                {
-                    if x < lastWidth + diff
-                    {
-                        return idx - 1
-                    }
-
-                    return idx
-                }
-
-                lastWidth = met
-            }
-
-            if x < lastWidth + diff
-            {
-                return .textStorage.length - 1
-            }
         }
 
-        return .textStorage.length
+        // The caret goes to the nearer edge of the character under the pointer.
+        var edge = 0_f32
+        var idx  = 0_u64
+        while idx < .textStorage.length
+        {
+            let next     = .moveCaretRight(idx)
+            let nextEdge = Painter.measureStringSnapped(ref shaped, next, .deviceScale())
+            if x < (edge + nextEdge) * 0.5
+            {
+                return idx
+            }
+
+            edge = nextEdge
+            idx  = next
+        }
+
+        return idx
+    }
+
+    // Returns the word that touches byte `at`, or the blanks around it when no word does.
+    mtd wordRangeAt(at: u64)->struct { start, end: u64 }
+    {
+        let bytes  = .textStorage.toSlice()
+        let before = .moveCaretLeft(at)
+        let blank  = (at >= bytes.count or Latin1.isSpace(bytes[at])) and
+                     (before == at or Latin1.isSpace(bytes[before]))
+
+        var start = at
+        while start
+        {
+            let previous = .moveCaretLeft(start)
+            if Latin1.isSpace(bytes[previous]) != blank
+            {
+                break
+            }
+
+            start = previous
+        }
+
+        var end = at
+        while end < bytes.count and Latin1.isSpace(bytes[end]) == blank
+        {
+            end = .moveCaretRight(end)
+        }
+
+        return {start, end}
     }
 
     // Updates cached caret and selection pixel positions.
@@ -1298,7 +1329,7 @@ private impl EditBox
         while s != .textStorage.length
         {
             s = .moveCaretRight(s)
-            if Latin1.isSpace(.textStorage.storage()[s]) == test
+            if s != .textStorage.length and Latin1.isSpace(.textStorage.storage()[s]) == test
             {
                 return s
             }

@@ -649,3 +649,104 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
     host.sendRune(.A, 'a')
     Swag.require(destination.text() == "a" and skipped.text() == "")
 }
+
+// A read-only box answers the editing keys without changing its text or its caret.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 60)
+    let edit = EditBox.create(ref host.root, "lock", {20, 20, 200, 26}, null, EditBoxFlags.ReadOnly)
+    edit.setFocus()
+    edit.setSelection(2, 2)
+    discard Clipboard.copyText("key")
+
+    host.keyPress(.V, .Control)
+    host.keyPress(.Insert, .Shift)
+    host.keyPress(.Back)
+    host.keyPress(.Delete)
+    Swag.require(edit.text() == "lock")
+    Swag.require(edit.selBeg == 2 and edit.selEnd == 2)
+}
+
+// A pasted text stays on one line.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 60)
+    let edit = EditBox.create(ref host.root, "[]", {20, 20, 200, 26})
+    edit.setFocus()
+    edit.setSelection(1, 1)
+    discard Clipboard.copyText("one\r\n\ttwo\n")
+    host.keyPress(.V, .Control)
+    Swag.require(edit.text() == "[one two]")
+}
+
+// An arrow without Shift leaves the selection by the edge it points to.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 60)
+    let edit = EditBox.create(ref host.root, "abcdef", {20, 20, 200, 26})
+    edit.setFocus()
+    edit.setSelection(2, 4)
+    host.keyPress(.Left)
+    Swag.require(edit.selBeg == 2 and edit.selEnd == 2)
+    edit.setSelection(4, 2)
+    host.keyPress(.Right)
+    Swag.require(edit.selBeg == 4 and edit.selEnd == 4)
+}
+
+// Returns where the caret is painted when it stands before byte `at`.
+func caretX(edit: *EditBox, at: u64)->f32
+{
+    edit.setSelection(at, at)
+    return edit.caretRect().x - edit.scrollPosX
+}
+
+// A click puts the caret at the nearer edge of a character, never inside it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(300, 60)
+    for flags in [EditBoxFlags.None, EditBoxFlags.RightAligned]
+    {
+        const Content = "aéW日i"
+        let edit = EditBox.create(ref host.root, Content, {0, 0, 260, 26}, null, flags)
+        edit.setFocus()
+
+        var begin = 0_u64
+        while begin < Content.count
+        {
+            let end   = begin + Utf8.decodeRune(Content[begin to]).eat
+            // A right-aligned caret is painted two pixels before the edge of its character.
+            let shift = flags.has(.RightAligned) ? 2.0 : 0.0
+            let left  = caretX(edit, begin) + shift
+            let right = caretX(edit, end) + shift
+            host.click({left + (right - left) * 0.2, 13})
+            Swag.require(edit.selEnd == begin)
+            host.click({left + (right - left) * 0.8, 13})
+            Swag.require(edit.selEnd == end)
+            begin = end
+        }
+
+        edit.destroy()
+    }
+}
+
+// A double click selects the word it touches, by either of its ends, or the blanks between two words.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(300, 60)
+    let edit = EditBox.create(ref host.root, "one voilà  six", {0, 0, 260, 26})
+    edit.setFocus()
+
+    const At:    [..] const u64 = [0, 3, 4, 7, 10, 11, 12, 15]
+    const Start: [..] const u64 = [0, 0, 4, 4, 4, 10, 12, 12]
+    const End:   [..] const u64 = [3, 3, 10, 10, 10, 12, 15, 15]
+    for at, i in At
+    {
+        host.doubleClick({caretX(edit, at) + 0.5, 13})
+        Swag.require(edit.selBeg == Start[i] and edit.selEnd == End[i])
+    }
+}

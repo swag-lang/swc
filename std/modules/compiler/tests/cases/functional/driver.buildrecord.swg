@@ -92,14 +92,14 @@ func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #
     for _ in 2
     {
         let actual = work.run("build -f a.swg -od out")
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "warning["), actual.toString())
+        requirePart(actual, "warning[")
     }
 
     work.add("b.swg", "#print(\"seen\\n\")\n#main {}\n")
     for _ in 2
     {
         let actual = work.run("build -f b.swg -od out")
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "seen\n"), actual.toString())
+        requirePart(actual, "seen\n")
     }
 
     work.add("c.swg", "#main {}\n")

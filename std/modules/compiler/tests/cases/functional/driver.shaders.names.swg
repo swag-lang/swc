@@ -41,7 +41,8 @@ using Core
                  }
                  """)
     let actual = work.run("run -w w -m app")
-    Swag.require(Utf8.contains(actual, "run ok: jit\n") and Utf8.contains(actual, "exit 0\n"), actual.toString())
+    requirePart(actual, "run ok: jit\n")
+    requirePart(actual, "exit 0\n")
 
     work.add("w/modules/gpu/src/marker.swg",
              """
@@ -50,7 +51,7 @@ using Core
                  """)
     let refused = work.run("sema -w w -m app")
     let message = "error[sema_err_ambiguous_symbol]: ambiguous enum name 'ImageFormat'"
-    Swag.require(Utf8.contains(refused, message), refused.toString())
+    requirePart(refused, message)
 }
 
 // An attribute and a namespace declared with the same name conflict in one scope.

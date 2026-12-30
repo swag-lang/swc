@@ -64,17 +64,17 @@ private func judge(form, call: string, by: Judge)
     let isMade = by == .User or by == .Mixed
     let module = isMade ? "use" : "mm"
     let wrong  = check(Format.toString(form, Wrong), call, module)
-    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended"), wrong.toString())
-    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unproven_condition]"), wrong.toString())
+    requirePart(wrong, "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended")
+    requirePart(wrong, "error[strict_err_unproven_condition]")
     Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unguarded_storage]") == (by != .Start), wrong.toString())
     Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_missing_clause]") == (by == .Owner or by == .User), wrong.toString())
     let right = check(Format.toString(form, Right), call, module)
-    Swag.require(not Utf8.contains(right.toSlice(), "error["), right.toString())
+    requireNoPart(right, "error[")
     if isMade
     {
         // The module that only writes the pattern has no body to judge.
         let alone = check(Format.toString(form, Wrong), call, "mm")
-        Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())
+        requireNoPart(alone, "error[")
     }
 }
 

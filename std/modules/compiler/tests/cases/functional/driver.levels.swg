@@ -79,13 +79,13 @@ private func check(body: string)->String
 private func requireRight(body: string, loc = #callerlocation)
 {
     let actual = check(body)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace ok: w [alpha], 3 modules\n"), actual.toString(), loc)
+    requirePart(actual, "workspace ok: w [alpha], 3 modules\n", loc)
 }
 
 private func requireError(body, expected: string, loc = #callerlocation)
 {
     let actual = check(body)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString(), loc)
+    requirePart(actual, expected, loc)
 }
 
 // The locks of an imported module are above those of the module that imports it, whatever their names.

@@ -22,9 +22,9 @@ private func runtimeDirectory()->String
     let runtime = runtimeDirectory()
     Swag.require(Directory.exists(runtime), runtime.toString())
     let checked = work.run(Format.toString("sema -d % -bc devmode", runtime))
-    Swag.require(Utf8.contains(cast([..] const u8, checked), "sema ok: "), checked.toString())
+    requirePart(checked, "sema ok: ")
     let fast = work.run(Format.toString("sema -d % -bc release", runtime))
-    Swag.require(Utf8.contains(cast([..] const u8, fast), "sema ok: "), fast.toString())
+    requirePart(fast, "sema ok: ")
 }
 
 // The names of the runtime are for its own directory alone.
@@ -35,8 +35,8 @@ private func runtimeDirectory()->String
     work.add("std/modules/x/src/a.swg", source)
     work.add("other/place/a.swg", source)
     let refused = work.run("sema -d other/place")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "__tool"), refused.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "exit 5"), refused.toString())
+    requirePart(refused, "__tool")
+    requirePart(refused, "exit 5")
 }
 
 #test

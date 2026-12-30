@@ -231,7 +231,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     for line in [5, 31, 57, 83]
     {
         let place = Format.toString("a.swgs:%:", line)
-        Swag.require(Utf8.contains(cast([..] const u8, expected), place.toString()), expected.toString())
+        requirePart(expected, place.toString())
     }
 
     for _ in 5

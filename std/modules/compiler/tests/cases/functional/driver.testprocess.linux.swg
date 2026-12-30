@@ -19,11 +19,6 @@ private func runTests(work: *DriverWorkspace, command: string)->String
     return work.run(command)
 }
 
-private func requireText(actual, part: string, loc = #callerlocation)
-{
-    Swag.require(Utf8.contains(cast([..] const u8, actual), part), Format.toString("'%' is not in: %", part, actual), loc)
-}
-
 // Returns the lines that a tool reads, each one after a line break.
 private func eventsOf(text: string)->String
 {
@@ -93,17 +88,17 @@ private func eventsOf(text: string)->String
     for configuration in ["devmode", "release"]
     {
         let actual = runTests(ref work, Format.toString("test -w w -e jit -bc %", configuration))
-        requireText(actual, "third 1 0 true\n")
-        requireText(actual, "assertion does not hold: stops")
-        requireText(actual, "check does not hold: first")
-        requireText(actual, "check does not hold: second")
-        requireText(actual, "fifth 2\n")
-        requireText(actual, "sixth 0\n")
-        requireText(actual, "drop\n")
-        requireText(actual, "jit error: 3 passed, 3 did not pass\n")
+        requirePart(actual, "third 1 0 true\n")
+        requirePart(actual, "assertion does not hold: stops")
+        requirePart(actual, "check does not hold: first")
+        requirePart(actual, "check does not hold: second")
+        requirePart(actual, "fifth 2\n")
+        requirePart(actual, "sixth 0\n")
+        requirePart(actual, "drop\n")
+        requirePart(actual, "jit error: 3 passed, 3 did not pass\n")
 
         // The first program prints without the driver. What starts the program again is not shown.
-        Swag.require(not Utf8.contains(cast([..] const u8, actual), "init\n"), actual)
+        requireNoPart(actual, "init\n")
         let events = eventsOf(actual)
         Swag.require(events == """
 
@@ -144,8 +139,8 @@ private func eventsOf(text: string)->String
 
         """)
     let actual = work.run("test -w w -e native -bc release --run-timeout 1")
-    requireText(actual, "error[cmd_err_native_artifact_failed]")
-    requireText(actual, "test error: 1 passed, 2 did not pass")
+    requirePart(actual, "error[cmd_err_native_artifact_failed]")
+    requirePart(actual, "test error: 1 passed, 2 did not pass")
 }
 
 // Nothing starts a process before a test stops.
@@ -157,13 +152,13 @@ private func eventsOf(text: string)->String
     work.add("c.swg", "#test {}\n#test { Swag.require(false, \"no\") }\n")
     work.options.testCompiler = Path.combine(work.directory, "none")
     let first = work.run("test -f a.swg -e jit")
-    requireText(first, "jit error: 1 passed, 1 did not pass")
-    Swag.require(not Utf8.contains(cast([..] const u8, first), "cannot start"), first)
+    requirePart(first, "jit error: 1 passed, 1 did not pass")
+    requireNoPart(first, "cannot start")
     let second = work.run("test -f b.swg -e jit")
-    requireText(second, "error[cmd_err_program_not_loaded]: cannot start a process for the tests that follow the one that was stopped")
+    requirePart(second, "error[cmd_err_program_not_loaded]: cannot start a process for the tests that follow the one that was stopped")
     let third = work.run("test -f c.swg -e jit")
-    requireText(third, "jit error: 1 passed, 1 did not pass")
-    Swag.require(not Utf8.contains(cast([..] const u8, third), "cannot start"), third)
+    requirePart(third, "jit error: 1 passed, 1 did not pass")
+    requireNoPart(third, "cannot start")
 }
 
 // A test that ends its process does not pass, and the next ones run.
@@ -184,9 +179,9 @@ private func eventsOf(text: string)->String
 
         """)
     let actual = runTests(ref work, "test -f a.swg -e jit")
-    requireText(actual, "second\n")
-    requireText(actual, "the process of the test ended with code 0")
-    requireText(actual, "fourth\n")
-    requireText(actual, "assertion does not hold: last")
-    requireText(actual, "jit error: 2 passed, 3 did not pass")
+    requirePart(actual, "second\n")
+    requirePart(actual, "the process of the test ended with code 0")
+    requirePart(actual, "fourth\n")
+    requirePart(actual, "assertion does not hold: last")
+    requirePart(actual, "jit error: 2 passed, 3 did not pass")
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace SoftGpu
 
@@ -84,6 +85,18 @@ impl IAttachment for MemoryAttachment
     mtd impl storeStencil(x, y, sample: u32, value: u8) { .stencil[.slot(x, y, sample)] = value }
 }
 
+// A quad's saved data. Its interpolation view belongs to the active draw.
+private struct QuadSnapshot
+{
+    lanes:         [4] FragmentLane
+    x, y:          u32
+    primitiveId:   u32
+    layer:         u32
+    viewportIndex: u32
+    sampleId:      u32
+    varyingCount:  u32
+}
+
 // A fragment runner that shades every lane with one constant color, or with a varying.
 struct SolidRunner
 {
@@ -97,7 +110,28 @@ struct SolidRunner
     writeDepth:  bool
     sampleMask:  u32 = 0xFFFFFFFF
     keep:        bool     // Records every quad.
-    recorded:    Array!{FragmentQuad}
+    private recorded: Array!{QuadSnapshot}
+}
+
+impl SolidRunner
+{
+    // Returns the number of saved quads.
+    mtd const recordedCount()->u64 => .recorded.count
+
+    // Returns a saved quad by value.
+    mtd const recordedQuad(index: u64)->FragmentQuad
+        where result from nothing
+    {
+        let quad = ref .recorded[index]
+        return {
+            lanes: quad.lanes,
+            x: quad.x, y: quad.y,
+            primitiveId: quad.primitiveId,
+            layer: quad.layer,
+            viewportIndex: quad.viewportIndex,
+            sampleId: quad.sampleId,
+            varyingCount: quad.varyingCount}
+    }
 }
 
 impl IFragmentRunner for SolidRunner
@@ -107,7 +141,15 @@ impl IFragmentRunner for SolidRunner
         .quads += 1
         if .keep
         {
-            .recorded.add(deref quad)
+            let saved: QuadSnapshot = {
+                lanes: quad.lanes,
+                x: quad.x, y: quad.y,
+                primitiveId: quad.primitiveId,
+                layer: quad.layer,
+                viewportIndex: quad.viewportIndex,
+                sampleId: quad.sampleId,
+                varyingCount: quad.varyingCount}
+            .recorded.add(saved)
         }
 
         for lane in 4
@@ -193,6 +235,7 @@ func colorOnly(color: *MemoryAttachment)->Attachments
 
 // Returns attachments over `color` and `depth`.
 func colorAndDepth(color, depth: *MemoryAttachment)->Attachments
+    where result from color or depth
 {
     var result = colorOnly(color)
     result.depth = cast(IAttachment, depth)

@@ -133,7 +133,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(360, 240)
 
-    var source: String = "<html><head><style>body { margin: 0; background: #ffffff; color: #102030; font-size: 14px; height: 240px }"
+    var source: String = "<html><head><style>body { margin: 0; background: #ffffff; color: #102030; font-size: 14px; height: 200px }"
     source += "p { margin: 6px }"
     source += ".fig { float: left; width: 110px; height: 70px; margin: 6px; background: #4a7fb5 }"
     source += ".end { clear: left; background: #dbe6f1 }"

@@ -260,6 +260,7 @@ internal struct Reader
     pendingAnchors:           String     // Anchors found between paragraphs, which the next paragraph carries.
     lastBlock:                WrittenParagraph
     drawingGap:               f64             // Pixels between the block before the open paragraph and its text.
+    drawingMargin:            f64             // What the bottom margin of that block takes of them.
     inMarkProperties:         bool            // Inside the character properties of a paragraph mark.
     activeComments:           Array!{s32}     // The comments whose range is open.
     headerId:                 String
@@ -3124,7 +3125,8 @@ private impl Reader
         var result: String
         let last   = ref .lastBlock
         let format = ref .paragraphFormat
-        .drawingGap = .sectionHtml.isEmpty() ? 0.0 : cast(f64, Math.max(format.before, 0)) / 15
+        .drawingMargin = 0
+        .drawingGap    = .sectionHtml.isEmpty() ? 0.0 : cast(f64, Math.max(format.before, 0)) / 15
         if not touches
         {
             return result
@@ -3147,14 +3149,16 @@ private impl Reader
             }
         }
 
-        .drawingGap = cast(f64, Math.max(after, before)) / 15
+        .drawingGap    = cast(f64, Math.max(after, before)) / 15
+        .drawingMargin = cast(f64, after) / 15
         if format.sharesBox(ref last.format)
         {
             // One box surrounds both paragraphs, and the space between them is inside it.
             let numbers: Globalization.NumberFormatInfo
             blank(ref .sectionHtml, last.afterAt, last.afterCount, "margin-bottom:0;")
             blank(ref .sectionHtml, last.bottomAt, last.bottomCount, "")
-            result += Format.toString("margin-top:0;padding-top:%pt;", numbers.format(cast(f64, Math.max(after, before)) / 20, 2))
+            .drawingMargin = 0
+            result         += Format.toString("margin-top:0;padding-top:%pt;", numbers.format(cast(f64, Math.max(after, before)) / 20, 2))
             let between = ref format.borders[cast(u32, ParagraphSide.Between)]
             result += between.set and between.style != "none" ? Format.toString("border-top:%pt % %;", numbers.format(cast(f64, between.size) / 8, 2), between.style, between.color) :
                       String.from("border-top:none;")
@@ -3191,7 +3195,7 @@ private impl Reader
         }
 
         let blockCss = firstTab == Swag.U64.Max ? css.toString() : tabbedCss.toString()
-        .writePendingDrawings(.drawingGap)
+        .writePendingDrawings(.drawingGap, .drawingMargin)
         let opened = .sectionHtml.count
         .sectionHtml += "<"
         .sectionHtml += tag
@@ -3573,6 +3577,7 @@ private impl Reader
                 {
                     return
                 }
+
                 let cy = catch StrConv.toU64(token.attribute("cy") orelse "")
                 {
                     return

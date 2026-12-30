@@ -2242,7 +2242,7 @@ impl SlideShape
 
         var text: String
         Package.appendHtmlEscaped(ref text, label)
-        return css.isEmpty() ? Format.toString("% ", text) : Format.toString("<span style=\"%\">% </span>", css, text)
+        return css.isEmpty() ? Format.toString("% ", text) : Format.toString("<span style=\"%\">%&nbsp;</span>", css, text)
     }
 
     // Resolves the face of the text: the one the shape or its master names, else the theme's body face.

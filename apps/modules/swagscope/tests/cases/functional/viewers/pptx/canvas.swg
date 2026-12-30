@@ -256,7 +256,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         Swag.require(Utf8.contains(shape.plainText, "▪ Find less noisy data"))
         Swag.require(Utf8.contains(shape.plainText, "▪ Sometimes we can de-noise"))
         Swag.require(not Utf8.contains(shape.html, "§"))
-        Swag.require(Utf8.contains(shape.html, "color:#0C7B9C;\">▪ </span>"))
+        Swag.require(Utf8.contains(shape.html, "color:#0C7B9C;\">▪&nbsp;</span>"))
     }
 
     var pictures = 0_u32

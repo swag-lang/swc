@@ -35,6 +35,7 @@ struct LoopJammer
         limit:    u64
         turns:    u64
         firstEnd: u32              // First instruction of `inner` that writes a variable that all turns share
+        triangle: u32              // Shift that computes a triangular number, or NoValue
         store:    u32              // The only store of `inner`, or `NoValue`
         isIn:     Array!{bool}     // The value is written in the blocks
         isOwn:    Array!{bool}     // Each turn has a value of its own
@@ -112,6 +113,7 @@ impl LoopJammer
                 continue
             }
 
+            .triangle = .findTriangle(function, graph, indices)
             .rebuild(function)
             return true
         }
@@ -123,6 +125,60 @@ impl LoopJammer
 // Analysis.
 private impl LoopJammer
 {
+    // T(x) = x*(x+1)/2. Successive turns can add x to the previous
+    // triangular number when x grows by one and the product cannot wrap.
+    mtd findTriangle(function: *IrFunction, graph: *FlowGraph, indices: *IndexSimplifier)->u32
+    {
+        if .check != NoValue or .width != NoValue or .step != 1
+        {
+            return NoValue
+        }
+
+        let defs = unwrap indices.definitions
+        let body = function.blocks[.inner]
+        for at in body.first + 1 until Math.min(.firstEnd, body.first + body.count - 1)
+        {
+            let shift   = function.code[at]
+            let product = function.code[at - 1]
+            if (shift.op != .ShrS and shift.op != .ShrU) or
+               shift.type != .I64 or
+               product.op != .Mul or
+               product.dst != shift.a or
+               not .isOwn[shift.dst] or
+               defs.isVariable[shift.dst] or
+               defs.numberOf(function, shift.b, 0) != 1
+            {
+                continue
+            }
+
+            let low  = defs.instructionOf(function, product.a)
+            let high = defs.instructionOf(function, product.b)
+            if low == null or
+               low.op != .Add or
+               defs.block[product.a] != .inner or
+               high == null or
+               high.op != .Add or
+               high.a != product.a or
+               defs.numberOf(function, high.b, 0) != 1
+            {
+                continue
+            }
+
+            // The other addend is shared by the copies. Bound x in the
+            // original loop, which visits every copy as a separate turn.
+            if (low.a == .counter and not .isOwn[low.b]) or (low.b == .counter and not .isOwn[low.a])
+            {
+                let x = .reachOf(function, graph, indices, product.a, at - 1, .inner, 0)
+                if x.isKnown and x.base == NoValue and x.low >= 0 and x.high < 1_s64 << 31
+                {
+                    return at
+                }
+            }
+        }
+
+        return NoValue
+    }
+
     // Finds the blocks of the loop around `loop`, an innermost one.
     mtd findBlocks(function: *IrFunction, graph: *FlowGraph, loop: u32)->bool
     {
@@ -1474,6 +1530,16 @@ private impl LoopJammer
                     {
                         continue
                     }
+                }
+
+                // T(x) = T(x-1) + x. Leave the product to its other uses.
+                if at == .triangle and copy != 0
+                {
+                    let x      = .nameOf(function, function.code[at - 1].a, copy)
+                    let prev   = .nameOf(function, inst.dst, copy - 1)
+                    let result = .nameOf(function, inst.dst, copy)
+                    .code.add(IrInst{op: .Add, type: .I64, dst: result, a: prev, b: x, position: inst.position})
+                    continue
                 }
 
                 .copy(function, at, copy)

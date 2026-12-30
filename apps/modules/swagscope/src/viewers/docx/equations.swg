@@ -598,13 +598,10 @@ private func joined(first, second: string)->String
 // Sets rows one over the other in a box that reaches `below` ems under the baseline.
 private func atom(rows: string, below: f32, css: string = "")->String
 {
-    var result = Format.toString("<span style=\"display:inline-flex;flex-direction:column;text-align:center;white-space:nowrap;line-height:1.2;margin-bottom:%{f2}em;%\">%</span>", -below, css, rows)
-    if below > LetterBelow
-    {
-        // The line leaves room only for boxes that state a baseline of their own, so an empty one holds that room.
-        result += Format.toString("<span style=\"display:inline-block;line-height:0;padding-bottom:%{f2}em\"><span style=\"display:inline-block\"></span></span>", below)
-    }
-
+    // The baseline of an inline block is the one of its last line: an empty one under the rows puts it on their bottom edge.
+    var result = Format.toString("<span style=\"display:inline-block;white-space:nowrap;line-height:1.2;vertical-align:%{f2}em\">", -below)
+    result += Format.toString("<span style=\"display:flex;flex-direction:column;text-align:center;%\">%</span>", css, rows)
+    result += "<span style=\"display:block;font-size:0;line-height:0\"><span style=\"display:inline-block\"></span></span></span>"
     return result
 }
 

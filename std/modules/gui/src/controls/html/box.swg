@@ -29,6 +29,7 @@ enum HtmlInlineKind: u8
     Atomic
     OpenInline
     CloseInline
+    OutOfLine     // A float or a positioned box met in the middle of a line, which is a child of the block.
 }
 
 // One entry of an inline formatting context, before and after line breaking.
@@ -51,6 +52,7 @@ struct HtmlInlineItem
     descent:     f32
     x:           f32
     y:           f32
+    raise:       f32     // How far above the baseline of the line the inline elements around it lift its own baseline.
     visible:     bool
 
     // A soft hyphen (`&shy;`) followed this run in the source: a line may break here, and the
@@ -150,10 +152,33 @@ struct HtmlBox
     sticky:    bool
     stickyTop: f32
 
+    // The height comes from the style and not from the content, so the margins at the end of the content stay inside.
+    endsApart: bool
+
+    // The box went below a float that its `clear` names, which keeps its margins from collapsing with those before it.
+    clears: bool
+
+    // How far from its place in the flow a relative box is drawn: what follows it ignores this.
+    relative: Math.Point
+
+    // A line of the block, or of the anonymous block beside it, has the place of this float or positioned box.
+    onLine: bool
+
     // Where the flow would have put an out-of-flow box had it stayed in it. An automatic inset
     // resolves there, which is what `top: auto` on a positioned box means. A container that has
     // no flow position to offer, such as a flex or grid row, gives its content origin instead.
     staticPos: Math.Point
+
+    // The border height this box took at `measuredWidth` with the height its own style gives it, and what its content
+    // took of it. A flex container asks for it before it knows the height to give to the box.
+    measuredWidth:   f32
+    measuredBasis:   HtmlContainingBlock
+    measuredHeight:  f32
+    measuredContent: f32
+    hasMeasured:     bool
+
+    // The height that a percentage height of an image is a share of, or -1 when it is not known.
+    heightBasis: f32 = -1
 
     // Whether this box is already waiting in the out-of-flow queue. A container laid out more
     // than once — a table sizing its columns — must not enqueue the same box twice.

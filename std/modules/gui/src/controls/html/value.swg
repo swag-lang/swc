@@ -240,6 +240,9 @@ impl HtmlLength
         }
     }
 
+    // Reports whether the length is a share of a size that the document may not know yet.
+    mtd const isShare(pool: *const HtmlValuePool)->bool => .isDefinite(pool, true) and not .isDefinite(pool, false)
+
     // Reports whether the length produces a pixel value without measuring anything.
     mtd const isDefinite(pool: *const HtmlValuePool, hasBasis: bool)->bool
     {

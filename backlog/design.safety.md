@@ -904,7 +904,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 163 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 553 | 350 of 396 |
+  | `compiler` | 513 of 553 | 351 of 397 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -1442,12 +1442,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
-- Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
-  `ends any TaskGraphNode`. The capture walk scans past the plain function address in
-  `Work` and mistakes the adjacent closure for its captures. An exact-layout probe removes
-  the false findings but also omits the end caused by a callback that clears an owner
-  field. Trace the effects of the actual work closure before narrowing the fallback.
-  Reset already describes expiration of its node storage.
+- Evidence: Core clause checks pass on Linux and Windows after correcting capture lookup
+  for the plain function address in `Work`. The checker omits capture effects only for
+  an exact function field in an unambiguous layout. The adjacent closure still keeps
+  its captured owner. The earlier `String.clear` probe only writes existing storage.
+  The clause fixture checks that a submitted `Array.free` callback ends `items.buffer`,
+  and the strict Work fixture rejects reuse of a view after the callback and wait. The
+  layout fixture checks that overlays cannot prove a plain function slot. The five
+  `TaskGraph` findings are resolved.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

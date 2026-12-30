@@ -506,9 +506,8 @@ private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched,
 
 private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuarded: bool)->Operand
 {
-    let tree    = body.tree()
-    let builder = ref body.builder
-    let value   = state.value
+    let tree  = body.tree()
+    let value = state.value
     if tree.kindOf(label) == .NullLiteral and
        isDynamicPointer(body.program, value.type) and
        not body.program.types.allowsNull(value.type)
@@ -549,34 +548,48 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
     }
 
     state.isLoose = true
-    let lowNode     = tree.child(label, Slot.RangeExpr.Low)
-    let highNode    = tree.child(label, Slot.RangeExpr.High)
-    let isInclusive = tree.node(label).flags & NodeFlag.RangeInclusive != 0
-    let low         = lowNode == 0 ? Operand.nothing() : labelValue(body, value, lowNode)
-    let high        = highNode == 0 ? Operand.nothing() : labelValue(body, value, highNode)
-    if low.isError() or high.isError()
+    let range = caseRange(body, value, label)
+    if range.low.isError() or range.high.isError()
     {
         return Operand.error()
     }
+
+    if not isGuarded
+    {
+        state.ranges.add(range)
+    }
+
+    return matchRange(body, value, state.node, label, range)
+}
+
+private func caseRange(body: *Body, value: Operand, node: NodeId, notConstant = DiagnosticId.SemaErrSwitchCaseNotConst)->CaseRange
+{
+    let tree = body.tree()
+    let low  = tree.child(node, Slot.RangeExpr.Low)
+    let high = tree.child(node, Slot.RangeExpr.High)
+    return {low != 0 ? labelValue(body, value, low, notConstant) : Operand.nothing(),
+            high != 0 ? labelValue(body, value, high, notConstant) : Operand.nothing(),
+            tree.node(node).flags & NodeFlag.RangeInclusive != 0}
+}
+
+private func matchRange(body: *Body, value: Operand, subject, label: NodeId, range: CaseRange)->Operand
+{
+    let tree     = body.tree()
+    let builder  = ref body.builder
+    let lowNode  = tree.child(label, Slot.RangeExpr.Low)
+    let highNode = tree.child(label, Slot.RangeExpr.High)
+    let low      = range.low
+    let high     = range.high
+    let isInclusive = range.isInclusive
 
     // A range can be open on one side.
     if lowNode == 0 or highNode == 0
     {
         let operator: TokenKind = highNode == 0 ? .SymGreaterEqual : isInclusive ? .SymLessEqual : .SymLess
         let bound = highNode == 0 ? low : high
-        if not isGuarded
-        {
-            state.ranges.add({low, high, isInclusive})
-        }
-
         return bound.isValue()
-               ? compareValues(body, operator, value, bound, label, state.node, label)
+               ? compareValues(body, operator, value, bound, label, subject, label)
                : body.unsupported(label, "this range")
-    }
-
-    if not isGuarded
-    {
-        state.ranges.add({low, high, isInclusive})
     }
 
     let order = compareValues(body, .SymGreater, low, high, label, lowNode, highNode)
@@ -586,8 +599,8 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
         return body.reject(.SemaErrRangeInvalidBounds, label, {"left", left}, {"right", body.program.constantText(high)})
     }
 
-    let above = compareValues(body, .SymGreaterEqual, value, low, label, state.node, lowNode)
-    let below = compareValues(body, isInclusive ? .SymLessEqual : .SymLess, value, high, label, state.node, highNode)
+    let above = compareValues(body, .SymGreaterEqual, value, low, label, subject, lowNode)
+    let below = compareValues(body, isInclusive ? .SymLessEqual : .SymLess, value, high, label, subject, highNode)
     if above.isError() or below.isError()
     {
         return Operand.error()
@@ -602,7 +615,7 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
 }
 
 // Evaluates the constant of a label in the type of the compared value.
-private func labelValue(body: *Body, value: Operand, node: NodeId)->Operand
+private func labelValue(body: *Body, value: Operand, node: NodeId, notConstant = DiagnosticId.SemaErrSwitchCaseNotConst)->Operand
 {
     let isCall = body.tree().kindOf(node) == .CallExpr
     let result = isCall ? evaluateConstant(body, node, Native.Invalid, 0) : evaluateValue(body, node, value.type)
@@ -613,10 +626,79 @@ private func labelValue(body: *Body, value: Operand, node: NodeId)->Operand
 
     if not result.isKnown()
     {
-        return body.reject(.SemaErrSwitchCaseNotConst, node)
+        return body.reject(notConstant, node)
     }
 
     return convert(body, result, value.type, node)
+}
+
+// A membership test uses the same constant values and bounds as the value labels of a switch.
+func evaluateMembership(body: *Body, node: NodeId)->Operand
+{
+    let tree    = body.tree()
+    let subject = tree.child(node, Slot.MembershipExpr.Value)
+    var value   = body.detach(settle(body, evaluateValue(body, subject), subject))
+    if value.isError()
+    {
+        return value
+    }
+
+    if isTagged(body.program, value.type)
+    {
+        value = body.detach(tagOf(body, value))
+    }
+
+    if not isSwitchable(body, value.type) or TypeTable.isDynamic(body.kindOf(value.type))
+    {
+        return body.reject(.SemaErrMembershipSubject, subject, {"type", body.program.typeName(value.type)})
+    }
+
+    var result = Operand.boolean(false)
+    for item in tree.childList(node, Slot.MembershipExpr.Items)
+    {
+        var test: Operand
+        if tree.kindOf(item) == .RangeExpr
+        {
+            let range = caseRange(body, value, item, .SemaErrMembershipItemNotConst)
+            if range.low.isError() or range.high.isError()
+            {
+                return Operand.error()
+            }
+
+            test = matchRange(body, value, subject, item, range)
+        }
+        else
+        {
+            let constant = labelValue(body, value, item, .SemaErrMembershipItemNotConst)
+            test = compareValues(body, .SymEqualEqual, value, constant, item, subject, item)
+        }
+
+        if test.isError()
+        {
+            return test
+        }
+
+        if test.isKnown()
+        {
+            if test.bits != 0
+            {
+                result = test
+            }
+        }
+        else if result.isKnown()
+        {
+            if result.bits == 0
+            {
+                result = test
+            }
+        }
+        else
+        {
+            result = Operand.value(Native.Bool, body.builder.compute(.Or, .I8, body.scalar(result), body.scalar(test)))
+        }
+    }
+
+    return body.operatorOf(node) == .KwdNot ? invert(body, result) : result
 }
 
 private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, node: NodeId)

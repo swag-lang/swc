@@ -20,7 +20,7 @@ impl CallEvaluator
         if limit.op != .Const or
            limit.imm == 0 or
            limit.imm > 8 or
-           (test.op != .LtS and test.op != .LtU) or
+           not isIntegerLess(test.op) or
            test.a != 0 or
            test.b != limit.dst or
            branch.op != .Branch or

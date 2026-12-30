@@ -40,7 +40,7 @@ private impl RowCounter
 
         let at   = end.first + end.count - 2
         let test = function.code[at]
-        if (test.op != .LtS and test.op != .LtU) or
+        if not isIntegerLess(test.op) or
            test.type != .I64 or
            test.dst != function.terminatorOf(tail).dst
         {

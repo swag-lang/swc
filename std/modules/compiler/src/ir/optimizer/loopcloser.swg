@@ -226,7 +226,7 @@ private impl LoopCloser
 
         // Read the condition as `counter < last` when the loop goes on.
         let compare  = ref function.code[at]
-        let isLess   = compare.op == .LtS or compare.op == .LtU
+        let isLess   = isIntegerLess(compare.op)
         let isLessEq = compare.op == .LeS or compare.op == .LeU
         let counter  = isStaying ? compare.a : compare.b
         let last     = isStaying ? compare.b : compare.a

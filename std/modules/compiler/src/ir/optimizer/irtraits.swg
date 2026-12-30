@@ -148,6 +148,10 @@ func onlyFollowsRay(inst: *const IrInst)->bool => inst.op == .Device and follows
 #[Swag.Inline]
 func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect
 
+// Tells whether `op` tests that an integer is less than another one, and not equal to it.
+#[Swag.Inline]
+func isIntegerLess(op: IrOp)->bool => op == .LtS or op == .LtU
+
 // Tells whether `op` accesses memory at once, for the other threads.
 #[Swag.Inline]
 func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare

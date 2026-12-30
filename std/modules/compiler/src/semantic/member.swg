@@ -118,7 +118,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         }
 
         let lent = findLent(program, body.unit, left.first, name)
-        if lent.symbol != 0 or lent.owner != Native.Invalid
+        if lent.isKnown()
         {
             return foundOperand(body, lent, node)
         }

@@ -191,7 +191,7 @@ private impl EdgeSplitter
         }
 
         let cmp = ref function.code[test]
-        if cmp.op != .LtS and cmp.op != .LtU
+        if not isIntegerLess(cmp.op)
         {
             return false
         }
@@ -267,7 +267,7 @@ private impl EdgeSplitter
         }
 
         let test = ref function.code[it.test]
-        if (test.op != .LtS and test.op != .LtU) or (test.type != .I64 and test.type != .I32)
+        if not isIntegerLess(test.op) or (test.type != .I64 and test.type != .I32)
         {
             return false
         }
@@ -430,7 +430,7 @@ private impl EdgeSplitter
                 }
 
                 let number = .numberOf(function, it, fixed)
-                let isLess = inst.op == .LtS or inst.op == .LtU
+                let isLess = isIntegerLess(inst.op)
                 if not number.isKnown or
                    Math.abs(number.bits) > MaxTurn or
                    (not isSigned and (it.start + distance < 0 or (not number.isFromEnd and number.bits < 0))) or

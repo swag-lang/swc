@@ -366,7 +366,7 @@ private func isDefined(body: *Body, node: NodeId)->Operand
             body.locals[local - 1].isUsed = true
         }
 
-        return Operand.boolean(local != 0 or found.symbol != 0 or found.owner != Native.Invalid)
+        return Operand.boolean(local != 0 or found.isKnown())
     }
 
     if tree.kindOf(node) != .MemberAccessExpr

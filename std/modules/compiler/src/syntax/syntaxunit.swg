@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Holds what the front end knows about one source: its tokens, its syntax and what is wrong with it.

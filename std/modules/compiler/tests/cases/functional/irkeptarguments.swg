@@ -31,8 +31,7 @@ private func registersOf(function: *const IrFunction)->u32
 // Returns the registers that function `index` receives something in, and never writes.
 private func heldBy(module: *const IrModule, index: u32)->u32
 {
-    var body: X64.Body
-    body.build(module, index)
+    var body = bodyOf(module, index)
     body.findHeld(module)
     return body.held
 }

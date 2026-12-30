@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -58,7 +59,8 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
 // FFmpeg stores the whole subtitle file as one document.
 #test
 {
-    let reader = expect Reader.open(videoFixturePath("ffmpeg-ttml.mp4"))
+    let path   = videoFixturePath("ffmpeg-ttml.mp4")
+    let reader = expect Reader.open(path.toString())
     requireTrack(ref reader, "fra", [
         MarkupCue{0.4, 1.2, "First line\nA & B < C"},
         MarkupCue{1.0, 2.0, "Overlap"},
@@ -78,7 +80,8 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
 
     // The times of the Smooth Streaming form count from the sample.
     let entry = Utf8.indexOf(bytes.toSlice(), "stpp")
-    Memory.copy(bytes.storage() + entry, "dfxp".buffer, 4)
+    Swag.require(entry != Swag.U64.Max)
+    Slice.copy(bytes.toSlice()[entry until entry + 4], cast([..] const u8, "dfxp"))
     let relative = expect Reader.openMemory("a.mp4", bytes.toSlice())
     requireTrack(ref relative, "fra", [
         MarkupCue{0.4, 1.2, "Première ligne\na & b < c"},
@@ -99,12 +102,15 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
         MarkupCue{10, 12, "one"},
         MarkupCue{13, 15, "two"}])
 
-    // A frame rate also gives the length of a tick.
-    var timed = String.from("<tt xmlns:p='http://www.w3.org/ns/ttml#parameter' p:frameRate='30' p:frameRateMultiplier='1000 1001'><body>")
-    timed += "<p begin='00:00:01:15' end='60f'>frames</p><p begin='30t' end='0.5h'>ticks</p></body></tt>"
-    requireMarkup(timed.toString(), [
-        MarkupCue{1.5005, 2.002, "frames"},
-        MarkupCue{1, 1800, "ticks"}])
+    // A frame rate also gives the length of a tick. Older documents use a colon in the factor.
+    const Root = "<tt xmlns:p='http://www.w3.org/ns/ttml#parameter' p:frameRate='30' p:frameRateMultiplier='%'><body>"
+    const Body = "<p begin='00:00:01:15' end='60f'>frames</p><p begin='30t' end='0.5h'>ticks</p></body></tt>"
+    for factor in ["1000 1001", "1000:1001"]
+    {
+        var timed = Format.toString(Root, factor)
+        timed += Body
+        requireMarkup(timed.toString(), [MarkupCue{1.5005, 2.002, "frames"}, MarkupCue{1, 1800, "ticks"}])
+    }
 }
 
 // White space is collapsed, unless the document keeps it.

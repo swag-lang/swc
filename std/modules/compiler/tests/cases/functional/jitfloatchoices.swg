@@ -97,9 +97,7 @@ private func buildChoice(module: *IrModule, type: IrType, compare: IrOp, choice:
         b.copy(sum, b.op(.Add, .I64, sum, b.op(.Select, .I64, first, 1, test)))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, Count * Count)), loop, end)
-    b.begin(end)
+    b.nextTurnBelow(index, Count * Count, loop, end)
     for value in kept
     {
         b.copy(sum, b.op(.Xor, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.FloatToIntS, .I64, value)))

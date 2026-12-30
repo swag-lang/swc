@@ -127,6 +127,20 @@ func lowerShaderText(text: string)->ShaderReport
     return result
 }
 
+// Compiles a program that must be right, and returns its `count` shaders, which are valid.
+func lowerShaders(text: string, count: u64)->Array!{SpirvShader}
+{
+    let parsed  = ParsedSources.from([text])
+    let program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == count, Format.toString("% shaders", program.shaders.count).toString())
+    for ref shader in program.shaders
+    {
+        requireValidSpirv(shader)
+    }
+
+    return program.shaders
+}
+
 func requireValidSpirv(shader: *const SpirvShader)
 {
     let configured = Env.variable("SWAG_SPIRV_VAL")

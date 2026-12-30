@@ -157,8 +157,7 @@ private func buildWalk(seed: u64, isDown: *bool)->IrModule
         requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         if body.vectorLoops.count
         {
             up   += isDown ? 0 : 1

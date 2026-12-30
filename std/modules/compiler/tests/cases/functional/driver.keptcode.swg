@@ -74,8 +74,7 @@ func replaced(text, from, by: string)->String
     var work: DriverWorkspace
     work.add("compiler", "1")
     work.add("app/module.swg", "#run {}\n")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     requireSame(ref work, Start, End)
     let kept = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/imports"), ".code")
     Swag.require(kept.count == 1)
@@ -120,8 +119,7 @@ func replaced(text, from, by: string)->String
     var work: DriverWorkspace
     work.add("compiler", "1")
     work.add("app/module.swg", "#run {}\n")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     requireSame(ref work, Apply, Main)
     requireSame(ref work, Apply, replaced(Main, "n * 3", "n * 5"))
     requireSame(ref work, Apply, Main)
@@ -185,8 +183,7 @@ func replaced(text, from, by: string)->String
     var work: DriverWorkspace
     work.add("compiler", "1")
     work.add("app/module.swg", "#run {}\n")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     for _ in 3
     {
         requireSame(ref work, Types, Main)
@@ -202,8 +199,7 @@ func replaced(text, from, by: string)->String
     var work: DriverWorkspace
     work.add("compiler", "1")
     work.add("app/module.swg", "#run {}\n")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     requireSame(ref work, Start, End, Checked)
     let imports = Path.combine(work.directory, "cache/imports")
     let kept    = expect Directory.enumerateFiles(imports, ".machine")

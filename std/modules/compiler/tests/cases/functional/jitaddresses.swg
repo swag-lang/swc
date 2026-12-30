@@ -189,8 +189,7 @@ impl UpdateWriter
         b.begin(done)
         b.ret(offset)
         Swag.require(verifyModule(ref module).isValid())
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require((body.values[at].uses != 0) == isEarly)
         let program = compileVariant(ref module, 0)
         var words: [80] u64

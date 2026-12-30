@@ -131,8 +131,7 @@ impl BitWriter
         let sum   = b.binary(shape == .Mask ? .And : .Or, .I32, left, right)
         b.ret(.I32, shape == .Shared ? b.binary(.Mul, .I32, sum, left) : sum)
 
-        var body: X64.Body
-        body.build(ref b.module, 0)
+        let body = bodyOf(ref b.module)
         var turns = 0
         for ref inst in body.insts where inst.form == .Rotate
         {
@@ -159,8 +158,7 @@ impl BitWriter
                 let test    = b.compare(op == .ShrS ? .Ne : .Eq, type, shifted, b.constant(type, 0))
                 b.ret(.I64, b.emit(.ExtendU, .I64, .I64, test))
                 Swag.require(verifyModule(ref b.module).isValid())
-                var body: X64.Body
-                body.build(ref b.module, 0)
+                let body = bodyOf(ref b.module)
                 var shifts = 0
                 for ref inst in body.insts where inst.op == op
                 {

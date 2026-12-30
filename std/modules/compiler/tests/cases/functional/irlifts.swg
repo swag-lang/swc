@@ -68,9 +68,7 @@ func buildSearch(b: *IrBuilder, shape: LiftShape)
         b.copy(sum, b.binary(.Add, .I64, sum, b.emit(.ExtendU, .I64, .I64, b.load(.I32, at, 4))))
     }
 
-    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, turn, b.constant(.I64, 40)), loop, done)
-    b.enter(done)
+    b.nextTurnBelow(turn, 40, loop, done)
     b.ret(.I64, sum)
 }
 

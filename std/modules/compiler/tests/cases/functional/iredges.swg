@@ -124,9 +124,7 @@ impl EdgeWriter
         b.copy(.counter, update)
         b.branch(b.op(less, .type, .dice.chance(50) ? update : .counter, .limit), loop, next)
         b.begin(next)
-        b.copy(turns, b.op(.Add, .I64, turns, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, turns, b.integer(.I64, outer ? 3 : 1)), again, done)
-        b.begin(done)
+        b.nextTurnBelow(turns, outer ? 3 : 1, again, done)
         let last = .type == .I64 ? .counter : b.op(.ExtendU, .I64, .counter)
         b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, .sum, b.integer(.I64, 31)), last))
     }

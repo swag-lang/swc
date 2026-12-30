@@ -17,10 +17,7 @@
                 }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 1)
-    requireValidSpirv(ref program.shaders[0])
+    discard lowerShaders(source, 1)
 }
 
 #test
@@ -110,13 +107,7 @@
                 }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
+    discard lowerShaders(source, 2)
 }
 
 #test

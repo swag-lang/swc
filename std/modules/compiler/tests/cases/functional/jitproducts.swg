@@ -98,9 +98,7 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
         }
     }
 
-    b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, turn, b.integer(.I64, 9)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(turn, 9, head, done)
     b.ret(b.op(.Xor, .I64, hash, b.op(.Mul, .I64, 0, b.integer(.I64, dice.pick(Factors)))))
     return b.index
 }
@@ -129,8 +127,7 @@ func scaleOf(size: u64, isShared: bool)->struct {scale: u8, rest: u64}
     let product = b.op(.Mul, .I64, 1, b.integer(.I64, size))
     let left    = b.op(.Load, .I64, b.op(.Add, .I64, 0, product))
     b.ret(isShared ? b.op(.Xor, .I64, left, product) : left)
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     var scale = 0_u8
     for address in body.addresses
     {

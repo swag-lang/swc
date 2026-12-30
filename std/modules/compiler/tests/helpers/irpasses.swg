@@ -71,10 +71,17 @@ func packLanes(module: *IrModule)->bool
     return packer.run(ref module.functions[0], [], ref graph)
 }
 
+// Returns the instructions of the machine that a function becomes.
+func bodyOf(module: *const IrModule, index = 0_u32)->X64.Body
+{
+    var result: X64.Body
+    result.build(module, index)
+    return result
+}
+
 // Returns the number of loops of the first function of `module` whose machine code works on vectors.
 func countVectorLoops(module: *const IrModule)->u64
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     return body.vectorLoops.count
 }

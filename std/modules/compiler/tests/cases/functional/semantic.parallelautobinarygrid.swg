@@ -71,14 +71,7 @@
                 Swag.print(dst[0], " ", dst[1], " ", dst[117], "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 8)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 8)
     expectCompiledOutput(source, "33 8\n8 8\n8 33\n4 8 99\n")
 }
 
@@ -110,8 +103,6 @@
                 Swag.print(d[0], " ", d[19], "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    let program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 0)
+    discard lowerShaders(source, 0)
     expectOutput(source, "122 123\n")
 }

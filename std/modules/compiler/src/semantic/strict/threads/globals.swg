@@ -25,10 +25,7 @@ func checkGlobals(program: *const Program, signatures: *const StrictSignatures, 
     var waiting: Array!{bool}
     var isAny = false
     waiting.resize(program.symbols.count)
-    for ref symbol, i in program.symbols where symbol.kind == .Global and
-                                               symbol.state == .Done and
-                                               symbol.value.type != Native.Invalid and
-                                               symbol.value.count == 0 and
+    for ref symbol, i in program.symbols where symbol.isPlaced() and
                                                symbol.value.flags & .Mutable != .Zero and
                                                program.units[symbol.unit].isStrict and
                                                effects.levels.guardOf(program, symbol.attributes.uses) == 0 and

@@ -427,7 +427,7 @@ impl MemoryChecker
         // A call that returns a whole value writes it there.
         let code    = unwrap .code
         let program = unwrap .program
-        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in code.code where isCall(inst.op)
         {
             let args   = code.argumentsOf(inst)
             let callee = .callees[i]
@@ -483,8 +483,7 @@ impl MemoryChecker
                     break
                 }
 
-                let ways = successorsOf(code.lastOf(block))
-                for way in [ways.first, ways.second] where way != NoValue and not seen.contains(way)
+                for way in successorsOf(code.lastOf(block)) where not seen.contains(way)
                 {
                     seen.add(way)
                     next.add(code.blocks[way].first)

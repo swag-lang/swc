@@ -781,8 +781,6 @@ private impl ConditionMerger
 {
     mtd rebuild(function: *IrFunction)
     {
-        .code.clear()
-        .blocks.clear()
         rebuildBlocks(function, ref .code, ref .blocks)
         {
             for at in block.first until block.first + block.count

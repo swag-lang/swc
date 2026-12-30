@@ -120,7 +120,7 @@ impl MemoryChecker
 
         .readLoops()
         .sharing.clear()
-        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in .code!.code where isCall(inst.op)
         {
             if .canShare(cast(u32, i), inst)
             {

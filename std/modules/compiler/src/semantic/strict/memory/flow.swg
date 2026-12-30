@@ -213,8 +213,7 @@ impl MemoryChecker
         while not .flow.waiting.isEmpty()
         {
             let block = ref code.blocks[.flow.waiting.popBack()]
-            let next  = successorsOf(code.lastOf(block))
-            for goal in [next.first, next.second] where goal != NoValue and not .flow.isAfter[goal]
+            for goal in successorsOf(code.lastOf(block)) where not .flow.isAfter[goal]
             {
                 .flow.isAfter[goal] = true
                 .flow.waiting.add(goal)
@@ -690,7 +689,7 @@ impl MemoryChecker
 
         .applyEvents(at, true)
         .applyTurns(at)
-        if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        if isCall(inst.op)
         {
             // What the call puts in a variable can be there before it ends something.
             .flow.fresh.pass(at)

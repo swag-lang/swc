@@ -222,7 +222,7 @@ private func lowerExpression(body: *Body, node: NodeId)
             callee = tree.child(callee, Slot.MemberAccessExpr.Name)
         }
 
-        let name      = body.program.tokenText(body.unit, tree.node(callee).token)
+        let name      = body.textOf(callee)
         let intrinsic = IntrinsicKind.fromName(name)
         let isUpdate  = intrinsic >= .AtomicAdd and intrinsic <= .AtomicXor and intrinsic != .AtomicGet
         if kind == .CallExpr ? body.isDiscardable or isRunOnly(body, node) : isUpdate
@@ -609,7 +609,7 @@ private func lowerIf(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
     let condition = tree.child(node, Slot.IfStmt.Condition)
-    if tree.kindOf(condition) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(condition).token) == "false"
+    if tree.kindOf(condition) == .BoolLiteral and body.textOf(condition) == "false"
     {
         lowerHidden(body, tree.child(node, Slot.IfStmt.Then))
         lowerStatement(body, tree.child(node, Slot.IfStmt.Else))

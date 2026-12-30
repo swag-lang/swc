@@ -208,6 +208,23 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     Swag.require((expect File.readAllText(path)) == "prefix body")
 }
 
+// An error on the third span leaves the progress of the first two spans in the sink.
+#test
+{
+    var buffer: ConcatBuffer
+    var sink = ByteSink.createMemory(ref buffer)
+    sink.written = Swag.U64.Max - 3
+
+    expect sink.write([], [], [])
+    Swag.require(sink.position() == Swag.U64.Max - 3)
+    requireError(try sink.write("ab", "c", "d"), OverflowError)
+    Swag.require(sink.position() == Swag.U64.Max)
+
+    expect sink.close()
+    Swag.require(buffer.toString() == "abc")
+    requireError(try sink.write([], [], []), BadParameterError)
+}
+
 // An unrepresentable position fails before the memory sink changes its buffer or cursor.
 #test
 {

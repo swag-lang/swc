@@ -111,12 +111,8 @@ impl KnownReleases
             .uses.watchers[function] = true
         }
 
-        // A variable `tls` has its place in other data.
         var variables: Array!{VariableRange}
-        for ref symbol in program.symbols where symbol.kind == .Global and
-                                                symbol.state == .Done and
-                                                symbol.value.type != Native.Invalid and
-                                                symbol.value.count == 0 and
+        for ref symbol in program.symbols where symbol.isPlaced() and
                                                 program.types.sizeOf(symbol.type) != 0
         {
             variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})

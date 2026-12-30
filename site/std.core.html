@@ -26637,16 +26637,25 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 <p>Appends space for <span class="code-inline">count</span> bytes and returns it in a memory sink.</p>
 <p>The destination buffer owns the returned bytes. Fill them before the next sink operation or before reading the destination. A successful reservation advances <span class="code-inline">position</span> by <span class="code-inline">count</span>. An open file sink and a zero-byte reservation return null and preserve the position. An overflowing memory reservation fails with <a href="#Core_Errors_OverflowError">Core.Errors.OverflowError</a> before appending.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reserveMemory</span>(count: <span class="STpe">u64</span>)-&gt;<span class="SKwd">maybe</span> [..] <span class="STpe">u8</span> <span class="SKwd">fail</span>
-    <span class="SLgc">where</span> ends .buffer.firstBucket</span></div>
+    <span class="SLgc">where</span> result from .buffer</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_ByteSink_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ByteSink.write</span> <a class="api-item-permalink" href="#Core_ByteSink_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/bytesink.swg#L108">src</a></div>
 <p>Appends <span class="code-inline">bytes</span> to the stream.</p>
 <p>Fails with <a href="#Core_Errors_OverflowError">Core.Errors.OverflowError</a> before appending if the stream position would exceed U64.Max. A file I/O failure can leave a partial destination; after one, this sink is closed and later writes, patches, and flushes fail with <a href="#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>) <span class="SKwd">fail</span>
-    <span class="SLgc">where</span> ends .buffer.firstBucket
+    <span class="SLgc">where</span> ends .buffer
     <span class="SLgc">where</span> ends .pending
     <span class="SLgc">where</span> ends .stream</span></div>
+<p>Appends three borrowed spans in order as separate writes.</p>
+<p>The spans must remain valid and apart from the sink's storage until the call returns. An empty span checks whether the sink is open and leaves the position unchanged. If a write fails, the logical position still counts the spans already accepted.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(first, second, third: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>) <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> ends .buffer
+    <span class="SLgc">where</span> ends .pending
+    <span class="SLgc">where</span> ends .stream
+    <span class="SLgc">where</span> .buffer apart from first, second, third
+    <span class="SLgc">where</span> .pending apart from first, second, third
+    <span class="SLgc">where</span> .stream apart from first, second, third</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_ByteSink_writeBigEndian" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ByteSink.writeBigEndian</span> <a class="api-item-permalink" href="#Core_ByteSink_writeBigEndian" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/bytesink.swg#L263">src</a></div>

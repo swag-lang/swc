@@ -284,7 +284,7 @@ private func evaluateRuns(program: *Program, runs: *Array!{u32})
 
     let first = deref ref program.functions[runs.back()]
     let node  = first.node
-    var body  = Body.forConstants(program, first.unit, first.container)
+    var body  = Body.forConstants(program, ref first)
     body.readsGlobals = true
     let place = Memory.align(program.module.data.count, 16)
     for index, i in runs

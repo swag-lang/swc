@@ -527,7 +527,7 @@ private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
 func lowerTexts(program: *Program, index: u32)
 {
     let info    = deref program.function(index)
-    var body    = Body.forConstants(program, info.unit, info.container)
+    var body    = Body.forConstants(program, ref info)
     let builder = ref body.builder
     builder.start("Swag.textsOf", .I64)
     let kind = builder.newValue(.I64)
@@ -666,7 +666,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let isAssumed = guard.word == .KwdAssume and tree.kindOf(insideParens(tree, guard.operand)) == .CastExpr
     if not isWrong and not hasFailure and not isAssumed
     {
-        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.program.tokenText(body.unit, tree.node(node).token)})
+        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.textOf(node)})
         isWrong = true
     }
 
@@ -899,7 +899,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     body.errors.removeBack()
     if body.failures == failures and program.errors == hadErrors
     {
-        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", program.tokenText(body.unit, tree.node(node).token)})
+        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.textOf(node)})
     }
 
     body.failures = failures
@@ -1292,7 +1292,7 @@ func lowerView(program: *Program, index: u32)
     let info    = deref program.function(index)
     let goal    = info.receiver
     let types   = ref program.types
-    var body    = Body.forConstants(program, info.unit, info.container)
+    var body    = Body.forConstants(program, ref info)
     let name    = Format.toString("%.is", program.typeName(goal).toString())
     let builder = ref body.builder
     builder.start(name.toString(), .I64)

@@ -549,6 +549,24 @@ impl ConcatBuffer
         return result
     }
 
+    // Appends a contiguous reservation at the end, preserving the buckets already used.
+    internal mtd reserveAtEnd(count: u64)->[..] u8
+        where result from me
+    {
+        Swag.assert(.isAtEnd)
+        Swag.assert(count <= Swag.U64.Max - .count())
+        if count or not .lastBucket
+        {
+            .grow(Math.max(count, 1_u64))
+        }
+
+        let bucket = unwrap .lastBucket
+        let start  = .cursor
+        .cursor      += count
+        bucket.count += count
+        return bucket.storage()[start until start + count]
+    }
+
     // Reserves `count` contiguous bytes at the cursor and returns them for writing.
     //
     // The cursor moves past the reserved bytes, so the caller fills them in place and keeps
@@ -561,17 +579,7 @@ impl ConcatBuffer
     {
         if .isAtEnd
         {
-            Swag.assert(count <= Swag.U64.Max - .count())
-            if count or not .lastBucket
-            {
-                .grow(Math.max(count, 1_u64))
-            }
-
-            let bucket = unwrap .lastBucket
-            let start  = .cursor
-            .cursor      += count
-            bucket.count += count
-            return bucket.storage()[start until start + count]
+            return .reserveAtEnd(count)
         }
 
         let bucket = unwrap .curBucket

@@ -105,6 +105,16 @@ const Missing = [
     "'M.Writer.finish' does not say 'ends .output.items', which its body does",
     "'M.Shape.reset' does not say 'ends me', which 'M.Bag.Shape.reset' does"]
 
+// Asks for the clauses of a module `m` with one source, which uses the module Core.
+private func checkClauses(source: string)->String
+{
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", source)
+    return work.run("sema --module m --check-clauses")
+}
+
 // What a caller of another module can see has to be in the signature: neither what the body hides, nor what an internal function
 // does, is asked for. A trusted function does what its clauses say, and its body is not read. What a private field keeps is said by the
 // value that has the field, and the objects of a list that owns them do not move when it grows.
@@ -229,11 +239,7 @@ const Missing = [
             where result from nothing => body()
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Narrow)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Narrow)
     for text in ["'M.clearShown' does not say 'ends g_Shown', which",
                  "'M.choose' does not say 'run.font keeps font', which",
                  "'M.chooseOther' does not say 'run.font keeps other', which",
@@ -364,11 +370,7 @@ const Missing = [
         }
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Made)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Made)
     for text in ["'M.makeOther' does not say 'result keeps other', which",
                  "'M.makeStyled' does not say 'result keeps from.style', which",
                  "'M.makeThrough' does not say 'result keeps parent', which",
@@ -577,11 +579,7 @@ const Missing = [
         }
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Origin)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Origin)
     for name in ["parseInto", "clearNext", "clearOther", "clearPath"]
     {
         let text = Format.toString("'M.%' does not say 'ends any Path.points', which", name)
@@ -678,11 +676,7 @@ const Missing = [
         }
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Behind)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Behind)
     for text in ["'M.Node.clearHalf' does not say 'ends .parent.names', which",
                  "'M.Node.clearUnsaid' does not say 'ends .parent.tags', which",
                  "'M.Node.createUnsaid' does not say 'ends parent.tags', which"]
@@ -771,11 +765,7 @@ const Missing = [
         }
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Forwarded)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Forwarded)
     for text in ["'Chain.insertUnsaid' does not say 'node.prev keeps value', which",
                  "'M.insertAll' does not say 'chain.head keeps value' and 'node.prev keeps value', which",
                  "sema m, 2 errors"]
@@ -828,11 +818,7 @@ const Missing = [
         }
         """
 
-    var work: DriverWorkspace
-    work.root = rootOfSources()
-    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
-    work.add("m/src/a.swg", Listed)
-    let result = work.run("sema --module m --check-clauses")
+    let result = checkClauses(Listed)
     for text in ["'M.Menu.clearNames' does not say 'ends any Item.name', which",
                  "sema m, 1 error"]
     {

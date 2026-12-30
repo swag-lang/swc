@@ -232,11 +232,7 @@ impl ThreadEffects
             }
         }
 
-        // A variable `tls` has its place in other data.
-        for ref symbol, i in program.symbols where symbol.kind == .Global and
-                                                   symbol.state == .Done and
-                                                   symbol.value.type != Native.Invalid and
-                                                   symbol.value.count == 0
+        for ref symbol, i in program.symbols where symbol.isPlaced()
         {
             let uses      = symbol.attributes.uses
             let isWatched = uses != 0 and (.levels.guardOf(program, uses) != 0 or .executors.boundOf(program, uses) != 0)

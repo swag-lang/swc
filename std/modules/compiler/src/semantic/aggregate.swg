@@ -467,15 +467,8 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
 private func listTakenBy(program: *Program, type: TypeId)->TypeId
 {
     var result = Native.Invalid
-    var symbol = program.find(program.types.structOf(type).symbol, program.names.intern("opSet"))
-    for
+    for index in functionsNamed(program, type, "opSet")
     {
-        let index = nextFunction(program, ref symbol)
-        if index == NoValue
-        {
-            break
-        }
-
         let info  = deref program.function(index)
         let param = info.paramCount == 2 ? program.params[info.firstParam + 1].type : Native.Invalid
         let kind  = program.types.kindOf(param)

@@ -342,7 +342,7 @@ private impl BorrowAnalyzer
             carried = NoValue
             let following = i + 1 < .graph.order.count ? .graph.order[i + 1] : NoValue
             let never     = last.op == .Branch ? .neverTaken(block, last) : NoValue
-            for target in [next.first, next.second] where target != NoValue
+            for target in next
             {
                 if target == never
                 {

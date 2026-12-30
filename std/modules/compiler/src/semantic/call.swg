@@ -1085,7 +1085,7 @@ private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, 
 // Evaluates the default value of a parameter where the function is declared.
 func defaultArgument(program: *Program, info: FunctionInfo, param: Parameter)->Operand
 {
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     body.receiver = info.receiver
     if isCallerLocation(program, info.unit, param.init)
     {

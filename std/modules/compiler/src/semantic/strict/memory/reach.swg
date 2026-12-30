@@ -400,8 +400,7 @@ impl MemoryChecker
         for ref block, b in code.blocks
         {
             let last = block.first + block.count - 1
-            let next = successorsOf(ref code.code[last])
-            for goal in [next.first, next.second] where goal != NoValue and goal <= b
+            for goal in successorsOf(ref code.code[last]) where goal <= b
             {
                 let start = code.blocks[goal].first
                 loops[start] = Math.max(loops[start], cast(u32, last + 1))

@@ -196,9 +196,8 @@ impl CursorWriter
         writer.write()
         let source = module
         requireValid(ref module)
-        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireRight(ref module, seed)
+        requireOptimized(ref module, ref source, seed)
 
         // A place before the index can only come from there: the counts above are nearly all positive.
         let body = bodyOf(ref source)

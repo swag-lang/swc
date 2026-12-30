@@ -190,7 +190,7 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
         if isMoved
         {
             requireValid(ref module)
-            Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+            requireAlike(ref module, ref source, seed)
         }
     }
 }

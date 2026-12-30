@@ -89,7 +89,7 @@ impl MemoryChecker
         .aroundSeen.clear()
         .regionHides.clear()
         .moduleCalls.clear()
-        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, i in .code!.code where isCall(inst.op)
         {
             if .runsModule(cast(u32, i), inst)
             {

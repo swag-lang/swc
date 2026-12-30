@@ -42,8 +42,7 @@ private impl BlockLiveness
     mtd visit(function: *IrFunction, index: u32)->bool
     {
         reset(ref .row, .words, 0)
-        let ways = successorsOf(function.terminatorOf(index))
-        for way in [ways.first, ways.second] where way != NoValue
+        for way in successorsOf(function.terminatorOf(index))
         {
             for i in .words
             {

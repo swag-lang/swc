@@ -552,17 +552,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.088 — A `#run` value that writes a global depends on the file names
-
-- Tags: #bug #design #language #compiler
-- Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
-  global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
-  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/compiletime/buildrun.swg)) does not see them:
-  they are evaluated when their value is first needed, and write through `keepWrites`.
-- Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
-- Next: count the `#run` values of the workspaces that change a global, then choose.
-- Done when: renaming a source cannot change what a `#run` value returns or leaves in a global.
-
 ### language.design.089 — Check the code that nothing instantiates or selects
 
 - Tags: #bug #feature #design #language #compiler
@@ -621,19 +610,6 @@ propose language declarations where they can express facts that the compiler can
   `break` are accepted too.
 - Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
-- Related: language.design.094.
-
-### language.design.102 — Test a value against a set
-
-- Tags: #feature #optim #design #language
-- Evidence: a membership test repeats its subject, as the four tests of `next` in `parser.swg` before a variable
-  declaration ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)). A `case` list only exists in a
-  `switch`, and a flags enum does not suit a large one such as the token kinds.
-- Proposed contract: `value in (.A, .B)` and `value not in (.A, .B)` evaluate the value once, with the values and
-  ranges that a `case` accepts.
-- Decisions: the spelling, its precedence, and whether constant sets compile to a bit test.
-- Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
-- Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
 - Related: language.design.094.
 
 ### language.design.104 — Name several places in one clause

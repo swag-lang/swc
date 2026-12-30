@@ -212,22 +212,26 @@ private func aliasedSymbol(body: *Body, node: NodeId)->Operand
     }
 }
 
-// Reports a declaration reached through too many others.
-private func rejectChain(program: *Program, id: SymbolId)
+// Makes a declaration one that has an error, and returns it.
+private func failSymbol(program: *Program, id: SymbolId)->*Symbol
 {
-    let symbol = ref program.symbols[id]
+    let symbol = program.symbols.opIndexPtr(id)
     symbol.state = .Failed
     symbol.type  = Native.Invalid
     symbol.value = Operand.error()
+    return symbol
+}
+
+// Reports a declaration reached through too many others.
+private func rejectChain(program: *Program, id: SymbolId)
+{
+    let symbol = failSymbol(program, id)
     program.reportTooLong(symbol.unit, symbol.token)
 }
 
 func reportCycle(program: *Program, id: SymbolId)
 {
-    let symbol = ref program.symbols[id]
-    symbol.state = .Failed
-    symbol.type  = Native.Invalid
-    symbol.value = Operand.error()
+    let symbol = failSymbol(program, id)
     if not reportNeeds(program, id)
     {
         program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})

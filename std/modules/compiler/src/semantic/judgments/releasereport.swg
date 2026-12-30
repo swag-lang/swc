@@ -19,8 +19,7 @@ func markRequest(body: *Body, info: FunctionInfo)
         return
     }
 
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let request = space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
+    let request = allocatorRequest(program)
     let element = types.plainOf(types.get(last).element)
     if request == 0 or program.symbols[request].type != element
     {

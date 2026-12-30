@@ -363,8 +363,7 @@ internal impl Optimizer
 
         if changed
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
 
             // Several choices on one condition can be a single branch now.
             if level == .Full
@@ -404,8 +403,7 @@ internal impl Optimizer
 
             if .domains.run(function, .plan.places.toSlice())
             {
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
             }
 
             .graph.build(function)
@@ -422,15 +420,13 @@ internal impl Optimizer
             if .ends.run(function, .plan.places.toSlice()) or isPacked
             {
                 .graph.forgetValues()
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
             }
 
             if .twins.run(function)
             {
                 .graph.forgetValues()
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
             }
 
             .graph.build(function)
@@ -448,14 +444,12 @@ internal impl Optimizer
             if .hoister.run(function)
             {
                 .graph.forgetValues()
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
 
                 // Two tests can be on the same load now, and the first one tells what the second one gives.
                 if .threadJumps(module, function)
                 {
-                    .numberValues(module, function)
-                    discard .cfg.run(function)
+                    .renumber(module, function)
                 }
 
                 // What is left of two sides can be short enough for a selection.
@@ -718,8 +712,7 @@ internal impl Optimizer
 
         // The comparisons left without a use would count as work for a branch to convert.
         discard .cfg.run(function)
-        .numberValues(module, function)
-        discard .cfg.run(function)
+        .renumber(module, function)
         return true
     }
 
@@ -769,8 +762,7 @@ internal impl Optimizer
 
             changed = true
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
 
         return changed
@@ -806,8 +798,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
     }
 
@@ -827,8 +818,7 @@ internal impl Optimizer
             discard .cfg.run(function)
             if .guards.hasDivided
             {
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
             }
 
             .graph.build(function)
@@ -856,14 +846,12 @@ internal impl Optimizer
             }
 
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
 
             // The elements of a small array can be values now.
             if .slots.run(function)
             {
-                .numberValues(module, function)
-                discard .cfg.run(function)
+                .renumber(module, function)
             }
 
             // With a constant index in each copy, table entries can bound the final sum.
@@ -880,8 +868,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
             .unrollLoops(module, function)
         }
     }
@@ -908,8 +895,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
     }
 
@@ -922,8 +908,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .convertBranches(function, isLate: true)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
     }
 
@@ -940,8 +925,7 @@ internal impl Optimizer
         if .mover.run(function, .plan!.places.toSlice(), ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
 
         .moveGuards(module, function)
@@ -952,10 +936,7 @@ internal impl Optimizer
         if .table.run(function, ref .graph)
         {
             .graph.forgetValues()
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         let kept = .places.run(function, .plan.places.toSlice(), ref .graph)
@@ -963,10 +944,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         let sunk = .delayer.run(function, .plan.places.toSlice(), ref .graph)
@@ -974,8 +952,7 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
 
         // A kept value can expose a checked position inside the loop.
@@ -994,49 +971,33 @@ internal impl Optimizer
 
         if .carrier.run(function, ref .graph, ref .indices)
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if .storer.run(function, ref .graph, ref .indices)
         {
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if .columns.run(function, ref .graph, ref .indices)
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if .totals.run(function, ref .graph)
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if .reducer.run(function, ref .graph)
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if .strides.run(function, ref .graph, ref .indices)
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
     }
 
@@ -1055,8 +1016,7 @@ internal impl Optimizer
             }
 
             .graph.forgetValues()
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
     }
 
@@ -1067,10 +1027,7 @@ internal impl Optimizer
         .graph.findLoops()
         if .checked.run(function, ref .graph, .plan!.places.toSlice())
         {
-            .numberValues(module, function)
-            discard .cfg.run(function)
-            .graph.build(function)
-            .graph.findLoops()
+            .renumberLoops(module, function)
         }
 
         if not .safeLoops.run(function, ref .graph, .plan.places.toSlice())
@@ -1080,8 +1037,7 @@ internal impl Optimizer
 
         .graph.forgetValues()
         discard .cfg.run(function)
-        .numberValues(module, function)
-        discard .cfg.run(function)
+        .renumber(module, function)
         .graph.build(function)
         if .products.run(function, ref .graph)
         {
@@ -1095,8 +1051,7 @@ internal impl Optimizer
         }
 
         discard .mover.run(function, .plan.places.toSlice(), ref .graph)
-        .numberValues(module, function)
-        discard .cfg.run(function)
+        .renumber(module, function)
     }
 
     // Runs at once several turns of the loops around others.
@@ -1114,9 +1069,31 @@ internal impl Optimizer
 
             .graph.forgetValues()
             discard .cfg.run(function)
-            .numberValues(module, function)
-            discard .cfg.run(function)
+            .renumber(module, function)
         }
+    }
+
+    // Numbers the values again after a change, then removes the blocks that nothing reaches any more.
+    mtd renumber(module: *IrModule, function: *IrFunction)
+        where ends .cfg
+        where ends .webs
+        where ends function.code
+        where ends function.values
+    {
+        .numberValues(module, function)
+        discard .cfg.run(function)
+    }
+
+    // Does the same between two passes on loops.
+    mtd renumberLoops(module: *IrModule, function: *IrFunction)
+        where ends .cfg
+        where ends .webs
+        where ends function.code
+        where ends function.values
+    {
+        .renumber(module, function)
+        .graph.build(function)
+        .graph.findLoops()
     }
 
     mtd numberValues(module: *IrModule, function: *IrFunction)

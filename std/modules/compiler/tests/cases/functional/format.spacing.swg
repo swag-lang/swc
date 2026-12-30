@@ -527,3 +527,19 @@
     const Expected = "func f()->(func()->(func() fail)) => g\n"
     requireFormat(Source, Expected, "space-around-arrow = false")
 }
+
+// A membership operator separates its subject from the list, including its two-word form.
+#test
+{
+    const Source = """
+        func first(value: s32)->bool => value in(1,2)
+        func other(value: s32)->bool => value  not  in(1,2)
+
+        """
+    const Expected = """
+        func first(value: s32)->bool => value in (1, 2)
+        func other(value: s32)->bool => value not in (1, 2)
+
+        """
+    requireFormat(Source, Expected, "normalize-horizontal-whitespace = true\nspace-around-binary-operators = true\nspace-after-comma = true\n")
+}

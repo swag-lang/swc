@@ -303,3 +303,41 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     let devmode = work.run("test -w w -m app -od out")
     Swag.require(Utf8.contains(cast([..] const u8, devmode), "lib/src/a.swg:1:"), devmode.toString())
 }
+
+// Renaming either file leaves both values and the emitted global unchanged.
+#test
+{
+    const Shared = #raw """
+
+        var counter: s32
+
+        func bump(place: *s32, amount: s32)->s32
+        {
+            deref place += amount
+            return deref place
+        }
+
+        #main { Swag.print(First, " ", Second, " ", counter, "\n") }
+
+        """
+    const First = "const First = #run bump(ref counter, 1)\n"
+    const Second = #raw """
+
+        const Second = #run
+        {
+            counter += 10
+            return counter
+        }
+
+        """
+
+    var work: DriverWorkspace
+    work.add("first/a.swg", First)
+    work.add("first/b.swg", Second)
+    work.add("first/shared.swg", Shared)
+    work.add("second/a.swg", Second)
+    work.add("second/b.swg", First)
+    work.add("second/shared.swg", Shared)
+    work.require("run -d first -e native -bc release -s", "1 10 0\nexit 0\n")
+    work.require("run -d second -e native -bc release -s", "1 10 0\nexit 0\n")
+}

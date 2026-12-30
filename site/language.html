@@ -760,6 +760,7 @@ indent-style = spaces</span></div>
 <div class="code-block"><span class="SCde"><span class="SLgc">and</span>  <span class="SLgc">as</span>  <span class="SLgc">break</span>  <span class="SLgc">case</span>  <span class="SLgc">continue</span>  <span class="SLgc">default</span>  <span class="SLgc">defer</span>  <span class="SKwd">destructure</span>  <span class="SLgc">else</span>
 <span class="SLgc">fallthrough</span>  <span class="SLgc">for</span>  <span class="SLgc">if</span>  <span class="SLgc">in</span>  <span class="SLgc">is</span>  <span class="STpe">me</span>  <span class="SLgc">not</span>  <span class="SLgc">or</span>  <span class="SLgc">orelse</span>  <span class="SLgc">parallel</span>  <span class="SLgc">return</span>
 <span class="SLgc">scope</span>  <span class="SLgc">switch</span>  <span class="SLgc">to</span>  <span class="SLgc">unreachable</span>  <span class="SLgc">until</span>  <span class="SLgc">where</span>  <span class="SLgc">while</span>  <span class="SKwd">_</span></span></div>
+<p><span class="code-inline">in</span> separates an iteration binding from its input. In expressions, <span class="code-inline">in</span> and 'not in' compare a value with a parenthesized list of constants and ranges.</p>
 <p>The words of a signature clause, after <span class="code-inline">where</span>, are not keywords: <span class="code-inline">drops</span>, <span class="code-inline">ends</span>, <span class="code-inline">holds</span>, <span class="code-inline">keeps</span>, <span class="code-inline">lends</span>, <span class="code-inline">locks</span>, <span class="code-inline">never</span>, <span class="code-inline">on</span>, <span class="code-inline">result</span> and <span class="code-inline">waits</span> are ordinary names anywhere else. So is <span class="code-inline">reduce</span>, which starts a capture of a <span class="code-inline">parallel for</span>.</p>
 <h3 id="_002_007_keywords_swg_Values__Errors__and_Conversion">Values, Errors, and Conversion</h3>
 <div class="code-block"><span class="SCde"><span class="SKwd">assume</span>  <span class="SKwd">cast</span>  <span class="SKwd">catch</span>  <span class="SKwd">deref</span>  <span class="SKwd">discard</span>  <span class="SKwd">expect</span>  <span class="SKwd">fail</span>  <span class="SKwd">false</span>  <span class="SKwd">maybe</span>  <span class="SKwd">null</span>
@@ -2231,6 +2232,26 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span>) == <span class="STpe">u32</span>)
     <span class="SCmp">#assert</span>(<span class="SNum">255_</span><span class="STpe">u8</span> + <span class="SItr">#prom</span> <span class="SNum">1_</span><span class="STpe">u8</span> == <span class="SNum">256</span>)
 }</span></div>
+<h3 id="_003_006_operators_swg_Membership_Tests">Membership Tests</h3>
+<p>'value in (a, b, low to high)' checks whether the value equals a listed item or lies inside one of the ranges. 'not in' gives the opposite result. The subject is evaluated once. The parenthesized list has one or more items. Each value and range bound is a compile-time constant in the subject's type, so an enum member can use a leading dot. A tagged union compares its tag. Use <span class="code-inline">is</span> or a tagged union <span class="code-inline">case</span> to bind a matching value.</p>
+<p>A range ending in 'to high' includes <span class="code-inline">high</span>. A range ending in 'until high' excludes it. Either form can omit the lower bound. This syntax tests a finite list written in the program. Use a collection's lookup operation to test membership in a runtime collection.</p>
+<p>The membership operators bind after arithmetic and bitwise operators, and before <span class="code-inline">and</span> and <span class="code-inline">or</span>. Like the other comparisons, they need parentheses when the result is compared.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Signal</span>
+{
+    <span class="SCst">Stop</span>
+    <span class="SCst">Yield</span>
+    <span class="SCst">Go</span>
+}
+
+<span class="SKwd">func</span> <span class="SFct">mustPause</span>(signal: <span class="SCst">Signal</span>)-&gt;<span class="STpe">bool</span> =&gt; signal <span class="SLgc">in</span> (.<span class="SCst">Stop</span>, .<span class="SCst">Yield</span>)
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">mustPause</span>(.<span class="SCst">Yield</span>) <span class="SLgc">and</span> <span class="SLgc">not</span> <span class="SFct">mustPause</span>(.<span class="SCst">Go</span>))
+    <span class="SCmp">#assert</span>(<span class="SNum">3</span> + <span class="SNum">4</span> <span class="SLgc">in</span> (<span class="SNum">0</span>, <span class="SNum">2</span> <span class="SLgc">to</span> <span class="SNum">7</span>, <span class="SNum">9</span> <span class="SLgc">until</span> <span class="SNum">12</span>))
+    <span class="SCmp">#assert</span>(<span class="SNum">12</span> <span class="SLgc">not</span> <span class="SLgc">in</span> (<span class="SNum">0</span>, <span class="SNum">2</span> <span class="SLgc">to</span> <span class="SNum">7</span>, <span class="SNum">9</span> <span class="SLgc">until</span> <span class="SNum">12</span>))
+    <span class="SCmp">#assert</span>(-<span class="SNum">2</span> <span class="SLgc">in</span> (<span class="SLgc">until</span> <span class="SNum">0</span>))
+}</span></div>
 <h3 id="_003_006_operators_swg_Operator_Precedence">Operator Precedence</h3>
 <p>Precedence runs from tightest (top) to loosest (bottom). Operators listed on the same line share a level.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">unwrap</span> <span class="SKwd">ref</span> <span class="SKwd">deref</span> <span class="SLgc">not</span> ~ - +    (prefix)
@@ -2240,7 +2261,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SKwd">ref</span>
 ^
 |
-&lt;=&gt; &lt; &lt;= &gt; &gt;=
+&lt;=&gt; &lt; &lt;= &gt; &gt;= <span class="SLgc">is</span> <span class="SLgc">is</span> <span class="SLgc">not</span> <span class="SLgc">in</span> <span class="SLgc">not</span> <span class="SLgc">in</span>
 == !=
 <span class="SLgc">and</span>
 <span class="SLgc">or</span>
@@ -11933,7 +11954,7 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 }</span></div>
 <p>Swag can act like a scripting language: if a project only contains <span class="code-inline">#run</span> blocks, it behaves like a compile-time script.</p>
 <h3 id="_014_002_run_swg_The___run__Expression">The <span class="code-inline">#run</span> Expression</h3>
-<p><span class="code-inline">#run</span> can also be used as an expression block. Its return type is inferred from the <span class="code-inline">return</span> statement inside the block.</p>
+<p>A <span class="code-inline">#run</span> used as an expression computes a value. A block expression gets its result from its <span class="code-inline">return</span> statements. Each evaluation gets its own view of the program's data. It can change that data while it runs, and only its result is kept. Its changes to globals do not carry into other evaluations or the emitted program. Use a file-scope <span class="code-inline">#run</span> block to initialize globals in the emitted program.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SFct">#run</span>
@@ -13061,6 +13082,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Spaceship Operator|_003_006_operators_swg_Spaceship_Operator|",
 "h|Null-Coalescing Operator|_003_006_operators_swg_Null-Coalescing_Operator|",
 "h|Type Promotion|_003_006_operators_swg_Type_Promotion|",
+"h|Membership Tests|_003_006_operators_swg_Membership_Tests|",
 "h|Operator Precedence|_003_006_operators_swg_Operator_Precedence|",
 "h|Cast|_003_007_cast_swg|",
 "h|Explicit Cast with cast|_003_007_cast_swg_Explicit_Cast_with__cast_|",

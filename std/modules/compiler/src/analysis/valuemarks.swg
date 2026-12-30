@@ -106,6 +106,8 @@ struct ElementMark
     value:   IrValue     // The address of the array, plus some elements
     room:    u32         // Bytes from the first element to the last one, plus one
     bounded: bool        // The program tests the index before computing the address
+    deferredOffset: u64  // Constant offset of the array, when lowering adds it after the index
+    elementBytes:   u32  // Size of one element, independent of how the index was computed
 }
 
 // Tells that a value has just taken the bytes of another one, and that its type has put them right.

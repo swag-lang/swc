@@ -4,56 +4,10 @@ using Core, Pixel
 
 private const DefaultImageName = "../theme/widgets.svg"
 
-private const DefaultFontRegularName    = "../theme/inter-regular.ttf"
-private const DefaultFontBoldName       = "../theme/inter-bold.ttf"
-private const DefaultFontBoldItalicName = "../theme/inter-bolditalic.ttf"
-private const DefaultFontItalicName     = "../theme/inter-italic.ttf"
-private const DefaultFontLightName      = "../theme/inter-light.ttf"
-private const DefaultFontSemiBoldName   = "../theme/inter-semibold.ttf"
-
-private const DefaultFontSerifRegularName    = "../theme/liberation-serif-regular.ttf"
-private const DefaultFontSerifBoldName       = "../theme/liberation-serif-bold.ttf"
-private const DefaultFontSerifBoldItalicName = "../theme/liberation-serif-bolditalic.ttf"
-private const DefaultFontSerifItalicName     = "../theme/liberation-serif-italic.ttf"
-
-private const DefaultFontFsRegularName    = "../theme/robotomono-regular.ttf"
-private const DefaultFontFsBoldName       = "../theme/robotomono-bold.ttf"
-private const DefaultFontFsBoldItalicName = "../theme/robotomono-bolditalic.ttf"
-private const DefaultFontFsItalicName     = "../theme/robotomono-italic.ttf"
-
 private const DefaultIconsName = "../theme/icons.svg"
 
-private const DefaultImage               = #include(DefaultImageName)
-private const DefaultFontRegular         = #include("../theme/inter-regular.ttf.zlib")
-private const DefaultFontBold            = #include("../theme/inter-bold.ttf.zlib")
-private const DefaultFontBoldItalic      = #include("../theme/inter-bolditalic.ttf.zlib")
-private const DefaultFontItalic          = #include("../theme/inter-italic.ttf.zlib")
-private const DefaultFontLight           = #include("../theme/inter-light.ttf.zlib")
-private const DefaultFontSemiBold        = #include("../theme/inter-semibold.ttf.zlib")
-private const DefaultFontSerifRegular    = #include("../theme/liberation-serif-regular.ttf.zlib")
-private const DefaultFontSerifBold       = #include("../theme/liberation-serif-bold.ttf.zlib")
-private const DefaultFontSerifBoldItalic = #include("../theme/liberation-serif-bolditalic.ttf.zlib")
-private const DefaultFontSerifItalic     = #include("../theme/liberation-serif-italic.ttf.zlib")
-private const DefaultFontFsRegular       = #include("../theme/robotomono-regular.ttf.zlib")
-private const DefaultFontFsBold          = #include("../theme/robotomono-bold.ttf.zlib")
-private const DefaultFontFsBoldItalic    = #include("../theme/robotomono-bolditalic.ttf.zlib")
-private const DefaultFontFsItalic        = #include("../theme/robotomono-italic.ttf.zlib")
-private const DefaultIcons               = #include(DefaultIconsName)
-
-private const DefaultFontRegularSize:         u64 = 349252
-private const DefaultFontBoldSize:            u64 = 358040
-private const DefaultFontBoldItalicSize:      u64 = 363676
-private const DefaultFontItalicSize:          u64 = 355768
-private const DefaultFontLightSize:           u64 = 350456
-private const DefaultFontSemiBoldSize:        u64 = 357356
-private const DefaultFontSerifRegularSize:    u64 = 393692
-private const DefaultFontSerifBoldSize:       u64 = 370196
-private const DefaultFontSerifBoldItalicSize: u64 = 376892
-private const DefaultFontSerifItalicSize:     u64 = 375760
-private const DefaultFontFsRegularSize:       u64 = 112300
-private const DefaultFontFsBoldSize:          u64 = 113232
-private const DefaultFontFsBoldItalicSize:    u64 = 122544
-private const DefaultFontFsItalicSize:        u64 = 125064
+private const DefaultImage = #include(DefaultImageName)
+private const DefaultIcons = #include(DefaultIconsName)
 
 // Parsed theme art and its cached rasterizations, the backing type of a [[Gui.Theme]].
 //
@@ -108,13 +62,53 @@ private const ResFontFsBoldName          = "theme/robotomono-bold.ttf"
 private const ResFontFsBoldItalicName    = "theme/robotomono-bolditalic.ttf"
 private const ResFontFsItalicName        = "theme/robotomono-italic.ttf"
 
+// One face of a family that the module holds: the name of its resource, and the number of bytes of its program.
+private struct EmbeddedFont
+{
+    name: string
+    size: u64
+}
+
+// The faces of a family, one after the other in one stream: together they take a third less room than apart.
+//
+// `tools/std/gui/compress-theme-fonts.swgs` writes the streams, with the faces in this order.
+private struct EmbeddedFontFamily
+{
+    bytes: [..] const u8
+    fonts: [..] const EmbeddedFont
+}
+
+private const MaxFamilyFonts = 6_u64
+
+// The faces of a family, once its stream is decoded.
+private struct EmbeddedFaces
+{
+    lock:  Swag.Mutex
+    faces: [MaxFamilyFonts] maybe *const TypeFace     // In the order of [[EmbeddedFontFamily.fonts]]
+}
+
+private const EmbeddedFontFamilies: [3] EmbeddedFontFamily = [
+    {#include("../theme/inter.ttf.zst"), [{ResFontRegularName, 349252},
+                                          {ResFontLightName, 350456},
+                                          {ResFontSemiBoldName, 357356},
+                                          {ResFontBoldName, 358040},
+                                          {ResFontBoldItalicName, 363676},
+                                          {ResFontItalicName, 355768}]},
+    {#include("../theme/liberation-serif.ttf.zst"), [{ResFontSerifRegularName, 393692},
+                                                     {ResFontSerifBoldName, 370196},
+                                                     {ResFontSerifBoldItalicName, 376892},
+                                                     {ResFontSerifItalicName, 375760}]},
+    {#include("../theme/robotomono.ttf.zst"), [{ResFontFsRegularName, 112300},
+                                               {ResFontFsItalicName, 125064},
+                                               {ResFontFsBoldItalicName, 122544},
+                                               {ResFontFsBoldName, 113232}]}]
+
 // System font file names preferred for CJK document text. The first available face is optional:
 // applications still have the embedded theme face on minimal installations.
 private const CjkFontCandidates: [5] string = ["YuGothR.ttc", "msgothic.ttc", "meiryo.ttc", "NotoSansCJK-Regular.ttc", "NotoSansJP-Regular.otf"]
 
-private var g_DefaultThemeImages:    ThemeImages
-private var g_EmbeddedFontFaces:     HashTable!{string, *const TypeFace}
-private var g_EmbeddedFontFacesLock: Swag.Mutex
+private var g_DefaultThemeImages: ThemeImages
+private var g_EmbeddedFaces:      [EmbeddedFontFamilies.count] EmbeddedFaces
 
 // Registers the embedded theme art and fonts as the fallback providers of `bundle`.
 //
@@ -126,20 +120,15 @@ internal func registerDefaultThemeResources(bundle: *Resources.Bundle)
 {
     bundle.addEmbedded(ResImageName, DefaultImage)
     bundle.addEmbedded(ResIconsName, DefaultIcons)
-    bundle.addEmbeddedZlib(ResFontRegularName, DefaultFontRegular, DefaultFontRegularSize)
-    bundle.addEmbeddedZlib(ResFontBoldName, DefaultFontBold, DefaultFontBoldSize)
-    bundle.addEmbeddedZlib(ResFontBoldItalicName, DefaultFontBoldItalic, DefaultFontBoldItalicSize)
-    bundle.addEmbeddedZlib(ResFontItalicName, DefaultFontItalic, DefaultFontItalicSize)
-    bundle.addEmbeddedZlib(ResFontLightName, DefaultFontLight, DefaultFontLightSize)
-    bundle.addEmbeddedZlib(ResFontSemiBoldName, DefaultFontSemiBold, DefaultFontSemiBoldSize)
-    bundle.addEmbeddedZlib(ResFontSerifRegularName, DefaultFontSerifRegular, DefaultFontSerifRegularSize)
-    bundle.addEmbeddedZlib(ResFontSerifBoldName, DefaultFontSerifBold, DefaultFontSerifBoldSize)
-    bundle.addEmbeddedZlib(ResFontSerifBoldItalicName, DefaultFontSerifBoldItalic, DefaultFontSerifBoldItalicSize)
-    bundle.addEmbeddedZlib(ResFontSerifItalicName, DefaultFontSerifItalic, DefaultFontSerifItalicSize)
-    bundle.addEmbeddedZlib(ResFontFsRegularName, DefaultFontFsRegular, DefaultFontFsRegularSize)
-    bundle.addEmbeddedZlib(ResFontFsBoldName, DefaultFontFsBold, DefaultFontFsBoldSize)
-    bundle.addEmbeddedZlib(ResFontFsBoldItalicName, DefaultFontFsBoldItalic, DefaultFontFsBoldItalicSize)
-    bundle.addEmbeddedZlib(ResFontFsItalicName, DefaultFontFsItalic, DefaultFontFsItalicSize)
+    for family in EmbeddedFontFamilies
+    {
+        var start = 0_u64
+        for font in family.fonts
+        {
+            bundle.addEmbeddedZstd(font.name, family.bytes, start, font.size)
+            start += font.size
+        }
+    }
 }
 
 // Creates the typeface behind one theme font resource, honoring a disk override.
@@ -170,32 +159,45 @@ private func themeTypeFace(res: *const Resources.Bundle, name: string)->*const T
 
     for ref entry in res.embedded where entry.name == name
     {
-        let bytes = unwrap entry.bytes
-        if entry.zlibCompressed
-        {
-            return try embeddedFontTypeFace(name, bytes, entry.uncompressedSize)
-        }
-
-        return try TypeFace.create(name, bytes)
+        return entry.compression == .None ? try TypeFace.create(name, unwrap entry.bytes) : try embeddedFontTypeFace(name)
     }
 
     fail Errors.FileNotFoundError{fileName: Errors.mkString(name)}
 }
 
-private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncompressedSize: u64)->*const TypeFace fail
+// Returns the face of a font that the module holds.
+private func embeddedFontTypeFace(name: string)->*const TypeFace fail
 {
-    Sync.scopedLock(ref g_EmbeddedFontFacesLock)
-    if let found = g_EmbeddedFontFaces.tryFind(name)
+    for ref family, index in EmbeddedFontFamilies
     {
-        return found.value
+        for ref font, place in family.fonts where font.name == name
+        {
+            try loadEmbeddedFamily(index)
+            return unwrap g_EmbeddedFaces[index].faces[place]
+        }
     }
 
-    Memory.useProcessAllocator()
-    var zlib: Compress.ZLib
-    let bytes = try zlib.decompress(compressed, uncompressedSize)
-    let face  = try TypeFace.create(name, bytes.toSlice())
-    g_EmbeddedFontFaces.add(name, face)
-    return face
+    fail Errors.FileNotFoundError{fileName: Errors.mkString(name)}
+}
+
+// Creates the faces of a family, all at once: they come out of its stream together, and a theme needs them all.
+private func loadEmbeddedFamily(index: u64) fail
+{
+    let loaded = ref g_EmbeddedFaces[index]
+    let family = ref EmbeddedFontFamilies[index]
+    Sync.scopedLock(ref loaded.lock)
+    if loaded.faces[family.fonts.count - 1]
+    {
+        return
+    }
+
+    let bytes = try Compress.Zstd.decompress(family.bytes, Swag.U64.Max)
+    var start = 0_u64
+    for ref font, place in family.fonts
+    {
+        loaded.faces[place] = try TypeFace.create(font.name, bytes.toSlice()[start to][0 until font.size])
+        start += font.size
+    }
 }
 
 // Returns the typeface compiled into the module that is closest to a shape.
@@ -219,38 +221,38 @@ func embeddedTypeFace(fixedPitch: bool, style: FontFamilyStyle)->*const TypeFace
     {
         if bold and italic
         {
-            return try embeddedFontTypeFace(ResFontFsBoldItalicName, DefaultFontFsBoldItalic, DefaultFontFsBoldItalicSize)
+            return try embeddedFontTypeFace(ResFontFsBoldItalicName)
         }
 
         if bold
         {
-            return try embeddedFontTypeFace(ResFontFsBoldName, DefaultFontFsBold, DefaultFontFsBoldSize)
+            return try embeddedFontTypeFace(ResFontFsBoldName)
         }
 
         if italic
         {
-            return try embeddedFontTypeFace(ResFontFsItalicName, DefaultFontFsItalic, DefaultFontFsItalicSize)
+            return try embeddedFontTypeFace(ResFontFsItalicName)
         }
 
-        return try embeddedFontTypeFace(ResFontFsRegularName, DefaultFontFsRegular, DefaultFontFsRegularSize)
+        return try embeddedFontTypeFace(ResFontFsRegularName)
     }
 
     if bold and italic
     {
-        return try embeddedFontTypeFace(ResFontBoldItalicName, DefaultFontBoldItalic, DefaultFontBoldItalicSize)
+        return try embeddedFontTypeFace(ResFontBoldItalicName)
     }
 
     if bold
     {
-        return try embeddedFontTypeFace(ResFontBoldName, DefaultFontBold, DefaultFontBoldSize)
+        return try embeddedFontTypeFace(ResFontBoldName)
     }
 
     if italic
     {
-        return try embeddedFontTypeFace(ResFontItalicName, DefaultFontItalic, DefaultFontItalicSize)
+        return try embeddedFontTypeFace(ResFontItalicName)
     }
 
-    return try embeddedFontTypeFace(ResFontRegularName, DefaultFontRegular, DefaultFontRegularSize)
+    return try embeddedFontTypeFace(ResFontRegularName)
 }
 
 private func systemCjkTypeFace()->maybe *const TypeFace fail
@@ -699,6 +701,12 @@ impl Theme
             if .defaultTypeFaceR != null
             {
                 return
+            }
+
+            // The lines below report the family that cannot be read.
+            parallel for index in EmbeddedFontFamilies.count
+            {
+                discard catch loadEmbeddedFamily(index)
             }
 
             .defaultTypeFaceR       = expect themeTypeFace(resources, ResFontRegularName)

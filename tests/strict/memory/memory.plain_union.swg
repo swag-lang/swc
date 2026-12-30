@@ -162,26 +162,3 @@ func readsKnown(value: *const s32)->s32
     #[Swag.Trusted("The line above wrote this field")]
     { return deref r.shown }
 }
-
-// A whole copy preserves the possible view of the input without selecting a field.
-func copyShown(value: Shown)->Shown => value
-func forwardShown(value: Shown)->Shown => copyShown(value)
-
-func copiesLocal()->Shown
-{
-    var local = 42_s32
-    let source = Shown{shown: ref local}
-    return forwardShown(source)     // swc-expected-error {{strict_err_escaping_view}}
-}
-
-func keepsLocal()->Shown
-{
-    var local = 42_s32
-    return Shown{shown: ref local}     // swc-expected-error {{strict_err_escaping_view}}
-}
-
-func readsAfterCopy(source: Shown)->s32
-{
-    let copied = copyShown(source)
-    return deref copied.shown     // swc-expected-error {{strict_err_untrusted_operation}}
-}

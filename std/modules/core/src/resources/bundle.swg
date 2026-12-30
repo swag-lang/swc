@@ -4,15 +4,24 @@
 
 using Core.Errors
 
+// How the bytes of an embedded resource are stored.
+enum EmbeddedCompression
+{
+    None     // The bytes are the resource itself.
+    ZLib     // The bytes are a zlib stream that holds the resource alone.
+    Zstd     // The bytes are a Zstandard stream that can hold several resources, one after the other.
+}
+
 // One embedded resource: a name and its compile-time bytes.
 struct EmbeddedResource
 {
     public
     {
-        name:             String     // Resource name, with `/` separators.
+        name:             String                  // Resource name, with `/` separators.
         bytes:            maybe [..] const u8     // Compile-time bytes, owned by the program image.
-        zlibCompressed:   bool       // Whether `bytes` is a zlib stream.
-        uncompressedSize: u64        // Decoded size, used to reserve the result buffer.
+        compression:      EmbeddedCompression     // How `bytes` stores the resource.
+        start:            u64                     // First byte of the resource in the decoded stream, 0 unless it shares one.
+        uncompressedSize: u64                     // Decoded size of the resource, 0 when it is not compressed.
     }
 }
 
@@ -61,7 +70,7 @@ impl Bundle
         where .embedded keeps bytes
         where ends .embedded
     {
-        .setEmbedded(name, bytes, false, 0)
+        .setEmbedded(name, bytes, .None, 0, 0)
     }
 
     // Registers zlib-compressed compile-time bytes as the fallback provider for `name`.
@@ -72,22 +81,36 @@ impl Bundle
         where .embedded keeps bytes
         where ends .embedded
     {
-        .setEmbedded(name, bytes, true, uncompressedSize)
+        .setEmbedded(name, bytes, .ZLib, 0, uncompressedSize)
     }
 
-    private mtd setEmbedded(name: string, bytes: [..] const u8, zlibCompressed: bool, uncompressedSize: u64)
+    // Registers a part of a Zstandard-compressed stream as the fallback provider for `name`.
+    //
+    // The resource is the `uncompressedSize` bytes at `start` in the decoded stream. Resources that look alike, such as the
+    // styles of a font family, take less room in one stream than in one each: register each of them with the same `bytes`.
+    // `load` decodes the whole stream for each resource, with the same owned-byte contract as [[addEmbedded]], and fails with
+    // [[Core.Errors.InvalidFormatError]] when the stream ends before the resource does.
+    mtd addEmbeddedZstd(name: string, bytes: [..] const u8, start, uncompressedSize: u64)
+        where .embedded keeps bytes
+        where ends .embedded
+    {
+        .setEmbedded(name, bytes, .Zstd, start, uncompressedSize)
+    }
+
+    private mtd setEmbedded(name: string, bytes: [..] const u8, compression: EmbeddedCompression, start, uncompressedSize: u64)
         where .embedded keeps bytes
         where ends .embedded
     {
         for ref entry in .embedded where entry.name == name
         {
-            entry.bytes = bytes
-            entry.zlibCompressed   = zlibCompressed
+            entry.bytes            = bytes
+            entry.compression      = compression
+            entry.start            = start
             entry.uncompressedSize = uncompressedSize
             return
         }
 
-        .embedded.add({name, bytes, zlibCompressed, uncompressedSize})
+        .embedded.add({name, bytes, compression, start, uncompressedSize})
     }
 
     // Returns whether `name` resolves through any provider.
@@ -119,14 +142,27 @@ impl Bundle
             fail FileNotFoundError{fileName: Errors.mkString(name)}
         }
 
-        if entry.zlibCompressed
+        let bytes = unwrap entry.bytes
+        var result: #returntype
+        switch entry.compression
         {
+        case .None:
+            result.add(bytes)
+
+        case .ZLib:
             var zlib: Compress.ZLib
-            return try zlib.decompress(unwrap entry.bytes, entry.uncompressedSize)
+            result = try zlib.decompress(bytes, entry.uncompressedSize)
+
+        case .Zstd:
+            let stream = try Compress.Zstd.decompress(bytes, Swag.U64.Max)
+            if entry.start > stream.count or entry.uncompressedSize > stream.count - entry.start
+            {
+                fail InvalidFormatError{"embedded resource past the end of its stream"}
+            }
+
+            result.add(stream.toSlice()[entry.start to][0 until entry.uncompressedSize])
         }
 
-        var result: #returntype
-        result.add(entry.bytes)
         return result
     }
 

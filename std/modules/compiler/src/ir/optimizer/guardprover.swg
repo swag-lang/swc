@@ -1826,6 +1826,16 @@ private impl GuardProver
     // Reads `x - first <= last - first`, which tells both ends of `x`.
     mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
     {
+        // An unsigned upper bound below the sign bit also gives a signed lower bound of zero.
+        if limit.isKnown and (relation == .BelowU or relation == .AtMostU)
+        {
+            let most = maskOf(.names[name].type) >> 1
+            if limit.bits <= most or relation == .BelowU and limit.bits == most + 1
+            {
+                .addFact(name, .AtLeastS, NoValue, 0, block, from)
+            }
+        }
+
         if limit.isKnown and relation == .BelowU and .names[name].input != NoValue
         {
             .boundSuccessor(name, limit.bits, block, from)

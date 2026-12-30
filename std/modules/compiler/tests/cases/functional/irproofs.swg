@@ -212,6 +212,21 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     }
 }
 
+// Each word fits its signed type and is nonnegative, so the difference
+// fits as well. Both conversions still have to trap on a set sign bit.
+#test
+{
+    const Difference = "func run(a, b: u32)->s32 => cast(s32, a) - cast(s32, b)"
+    requireStops(Difference, 2)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(0, 2147483647)) }", Difference), "-2147483647")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648, 0)) }", Difference), .Overflow, 1, 29)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(0, 2147483648)) }", Difference), .Overflow, 1, 44)
+
+    // Allowing the sign bit itself admits the most negative signed word.
+    const Wider = "func run(a: u32)->s32\n{ if a > 2147483648 { return 0 }\n    return cast #bit(s32, a) - 1 }"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648)) }", Wider), .Overflow, 3, 30)
+}
+
 // The test of a loop is the one of its index.
 #test
 {

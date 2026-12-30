@@ -22,133 +22,15 @@ func __itoa(result: [*] u8, value: s64)->[*] u8
     return result + count
 }
 
-#[Safety(.All, false)]
-private func __ftoaScientific(result: [*] u8, value: f64)->[*] u8
-{
-    var mantissa = value < 0 ? -value : value
-    var exponent = 0_s64
-    while mantissa >= 10
-    {
-        mantissa /= 10
-        exponent += 1
-    }
-
-    var ptr = result
-    if value < 0
-    {
-        deref ptr = '-'
-        ptr       += 1
-    }
-
-    let firstDigit = cast(u8, mantissa)
-    deref ptr = cast(u8, '0') + firstDigit
-    ptr       += 1
-    mantissa  = (mantissa - firstDigit) * 10
-    deref ptr = '.'
-    ptr       += 1
-
-    // Seventeen significant digits retain the useful precision of an f64.
-    for _ in 16
-    {
-        let digit = cast(u8, mantissa)
-        deref ptr = cast(u8, '0') + digit
-        ptr       += 1
-        mantissa  = (mantissa - digit) * 10
-    }
-
-    deref ptr = 'e'
-    ptr       += 1
-    if exponent >= 0
-    {
-        deref ptr = '+'
-        ptr       += 1
-    }
-
-    return __itoa(ptr, exponent)
-}
-
-// Writes `value` with eight fractional digits, or in scientific notation when its integer part does
-// not fit in an `s64`. The text ends with a null terminator, whose address is returned.
+// Copies the floating-point text and its terminator into the caller's raw buffer.
+// Returns the address of the terminator.
 #[Safety(.All, false)]
 func __ftoa(result: [*] u8, value: f64)->[*] u8
 {
-    if value != value
-    {
-        Swag.memcpy(result, "nan".buffer, 4)
-        return result + 3
-    }
-
-    if value > Swag.F64.Max or value < -Swag.F64.Max
-    {
-        if value < 0
-        {
-            Swag.memcpy(result, "-inf".buffer, 5)
-            return result + 4
-        }
-
-        Swag.memcpy(result, "inf".buffer, 4)
-        return result + 3
-    }
-
-    // The fixed-point path converts the integer part to s64. Large finite floats still
-    // have a meaningful decimal form, but must not pass through that narrowing cast.
-    if value >= cast(f64, Swag.S64.Max) or value < cast(f64, Swag.S64.Min)
-    {
-        return __ftoaScientific(result, value)
-    }
-
-    const FractionDigits = 8
-    const FractionScale  = 100_000_000_s64
-
-    var integer  = cast(s64, value)
-    var fraction = value - cast(f64, integer)
-    if fraction < 0
-    {
-        fraction = -fraction
-    }
-
-    for _ in FractionDigits
-    {
-        fraction *= 10
-    }
-
-    var decimals = cast(s64, fraction)
-    if fraction - decimals > 0.5
-    {
-        decimals += 1
-    }
-
-    if decimals == FractionScale
-    {
-        integer  += value < 0 ? -1 : 1
-        decimals = 0
-    }
-
-    // An integer part of zero carries no sign of its own.
-    var cursor = result
-    if integer == 0 and value < 0
-    {
-        deref cursor = '-'
-        cursor       += 1
-    }
-
-    cursor       = __itoa(cursor, integer)
-    deref cursor = '.'
-    cursor       += 1
-
-    // Count padding after rounding: a carry can consume a leading fractional zero.
-    if decimals
-    {
-        var place = FractionScale / 10
-        while decimals < place
-        {
-            deref cursor = '0'
-            cursor       += 1
-            place        /= 10
-        }
-    }
-
-    return __itoa(cursor, decimals)
+    var buffer: [FloatTextCapacity] u8
+    let count = __writeFloatText(ref buffer, value)
+    Swag.memcpy(result, ref buffer[0], count + 1)
+    return result + count
 }
 
 func __printU64(value: u64)
@@ -167,9 +49,9 @@ func __printS64(value: s64)
 
 func __printF64(value: f64)
 {
-    var buffer: [64] u8
-    let text:   [*] u8 = ref buffer[0]
-    __printString(Swag.makeString(text, cast(u64, __ftoa(text, value) - text)))
+    var buffer: [FloatTextCapacity] u8
+    let count = __writeFloatText(ref buffer, value)
+    __printString(cast(string, buffer[until count]))
 }
 
 // Basic print to console function

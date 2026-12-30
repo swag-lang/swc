@@ -133,7 +133,7 @@ private func selectableFieldType(body: *Body, subject: Operand, name: NameId)->T
     let source  = body.typeOf(subject.type)
     let type    = TypeTable.isPointer(source.kind) ? source.element : subject.type
     let record  = body.typeOf(type)
-    if (record.kind != .Struct and record.kind != .Record) or record.flags & (TypeFlags.Union | .Tuple)
+    if not TypeTable.hasFields(record.kind) or record.flags & (TypeFlags.Union | .Tuple)
     {
         return Native.Invalid
     }
@@ -268,7 +268,7 @@ func rejectAutoName(body: *Body, node: NodeId, id: NameId)->Operand
         }
 
         let kind = body.kindOf(targetOfSubject(body, subject.type))
-        if kind == .Struct or kind == .Record
+        if TypeTable.hasFields(kind)
         {
             return rejectAutoMember(body, targetOfSubject(body, subject.type), name, id)
         }

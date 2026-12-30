@@ -200,7 +200,7 @@ private impl ClauseCheck
         while item != Native.Invalid and step.first != AnyOffset and step.size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or not isOwn and types.sizeOf(item) == step.size and rest == 0
+            if not TypeTable.hasFields(kind) or not isOwn and types.sizeOf(item) == step.size and rest == 0
             {
                 break
             }

@@ -694,7 +694,7 @@ private func isOwnedField(program: *Program, owner: TypeId, names: [..] const Na
     for name, k in names
     {
         item = TypeTable.isAddress(program.types.kindOf(item)) ? program.types.plainOf(program.types.get(item).element) : item
-        if program.types.kindOf(item) != .Struct and program.types.kindOf(item) != .Record
+        if not TypeTable.hasFields(program.types.kindOf(item))
         {
             return false
         }

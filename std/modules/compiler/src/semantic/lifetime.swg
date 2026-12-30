@@ -87,7 +87,7 @@ func hasLifetime(program: *const Program, type: TypeId)->bool
     }
 
     let kind = program.types.kindOf(item)
-    return kind != .Struct and kind != .Record or program.lifetimes.contains(item)
+    return not TypeTable.hasFields(kind) or program.lifetimes.contains(item)
 }
 
 // Returns the name of the function a struct declares for a part of the lifetime of its values.
@@ -136,7 +136,7 @@ private func copyDenial(program: *Program, type: TypeId)->TypeId
         return type
     }
 
-    if record.kind == .Struct or record.kind == .Record
+    if TypeTable.hasFields(record.kind)
     {
         let layout = deref program.types.structOf(type)
         for i in layout.fieldCount

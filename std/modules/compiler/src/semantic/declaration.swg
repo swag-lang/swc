@@ -278,7 +278,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     if init == 0
     {
         let kind = program.types.kindOf(type)
-        if isConst and (kind == .Struct or kind == .Record)
+        if isConst and TypeTable.hasFields(kind)
         {
             value = defaultOf(ref body, type, symbol.token)
         }

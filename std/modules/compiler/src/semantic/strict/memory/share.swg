@@ -117,7 +117,7 @@ impl MemoryChecker
         }
 
         let kind = program.types.kindOf(item.type)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return false
         }

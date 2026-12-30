@@ -228,7 +228,7 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         let kind  = types.kindOf(types.plainOf(type))
-        if kind != .Struct and kind != .Record or target == Native.Invalid
+        if not TypeTable.hasFields(kind) or target == Native.Invalid
         {
             return false
         }

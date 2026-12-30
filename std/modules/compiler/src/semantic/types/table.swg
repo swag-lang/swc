@@ -822,6 +822,9 @@ impl TypeTable
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Closure
 
+        // Returns whether a kind is made of fields: a struct, a tuple or a record without a name.
+        func hasFields(kind: TypeKind)->bool => kind == .Struct or kind == .Record
+
         // Returns whether a kind is the address of a value, or that of several ones.
         func isPointer(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 

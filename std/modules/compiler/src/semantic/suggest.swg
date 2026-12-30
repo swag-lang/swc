@@ -111,7 +111,7 @@ func nearestMember(body: *Body, space: SymbolId, type: TypeId, name: NameId)->st
 private func visitMembers(program: *const Program, type: TypeId, stmt: #code(name: string))
 {
     let kind = program.types.kindOf(type)
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let layout = deref program.types.structOf(type)
         for ref field in program.types.fieldsOf(ref layout)

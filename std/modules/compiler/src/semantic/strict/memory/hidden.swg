@@ -518,7 +518,7 @@ impl MemoryChecker
             step.offset = size == 0 ? 0_u64 : step.offset % size
         }
 
-        return types.kindOf(step.type) == .Struct or types.kindOf(step.type) == .Record
+        return TypeTable.hasFields(types.kindOf(step.type))
     }
 
     // Returns whether nobody else can have a view of what a part of a region owns: each way to it goes through a hidden field.

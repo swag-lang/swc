@@ -186,7 +186,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
             return countOf(body, left, node)
         }
 
-        let hasFields = kind == .Struct or kind == .Record
+        let hasFields = TypeTable.hasFields(kind)
         if not isCounted and not hasFields and kind != .Any and kind != .Null and kind != .Invalid
         {
             let isAccess = access != 0 and body.tree().kindOf(access) == .MemberAccessExpr
@@ -238,7 +238,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         return memberOfInterface(body, subject, node, access != 0 ? access : node)
     }
 
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let field = fieldOf(body, subject, name, node)
         if field.kind != .Nothing
@@ -285,7 +285,7 @@ func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let kind = body.kindOf(record.element)
-    if kind != .Struct and kind != .Record and not isVector(body.program, record.element)
+    if not TypeTable.hasFields(kind) and not isVector(body.program, record.element)
     {
         return value
     }
@@ -378,7 +378,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             }
 
             let kind = body.kindOf(inner.type)
-            if kind == .Struct or kind == .Record
+            if TypeTable.hasFields(kind)
             {
                 let found = fieldOf(body, inner, name, node)
                 if found.kind != .Nothing
@@ -461,7 +461,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 func declaresField(body: *Body, type: TypeId, name: NameId)->bool
 {
     let kind = body.kindOf(type)
-    return (kind == .Struct or kind == .Record) and directField(body.program, body.program.types.structOf(type), name)
+    return TypeTable.hasFields(kind) and directField(body.program, body.program.types.structOf(type), name)
 }
 
 // Returns whether a struct has a declaration of this name, without those of what it borrows.
@@ -672,7 +672,7 @@ func hasField(body: *Body, type: TypeId, name: NameId)->bool
 {
     let program = body.program
     let kind    = body.kindOf(type)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -727,7 +727,7 @@ func hasMember(body: *Body, subject: Operand, name: NameId)->bool
         type = body.typeOf(type).element
     }
 
-    if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
+    if not TypeTable.hasFields(body.kindOf(type))
     {
         return false
     }

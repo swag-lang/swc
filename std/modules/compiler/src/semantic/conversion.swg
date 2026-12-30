@@ -316,7 +316,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
     }
 
     // A pointer to a struct or to an array gives what it points at.
-    let isOpened = result.kind == .Struct or result.kind == .Record or result.kind == .Array
+    let isOpened = TypeTable.hasFields(result.kind) or result.kind == .Array
     if isOpened and
        TypeTable.isPointer(source.kind) and
        source.element == target and
@@ -497,7 +497,7 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
     let isOpen = source.kind == .Record or result.kind == .Record or isCast
-    if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
+    if result.kind == .Struct and not TypeTable.hasFields(source.kind)
     {
         // A pointer is never taken for a value here: it would hide a missing `deref`.
         let layout = types.structOf(target)
@@ -1524,7 +1524,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     }
 
     let goalKind  = program.types.kindOf(target)
-    let isStructs = given == .Struct and goalKind == .Record or (given == .Struct or given == .Record) and goalKind == .Struct
+    let isStructs = given == .Struct and goalKind == .Record or TypeTable.hasFields(given) and goalKind == .Struct
     if problem == .SemaErrCannotCast and
        isStructs and
        reportFields(body, value.type, target, node, context)

@@ -114,6 +114,26 @@ func landscapeDominantPaint(collision: *const LandscapeCollision, quads: u32)->L
     return #move result
 }
 
+// Adds to `colors` the weights that `channel` of `image` gives to layer `index`.
+func addLandscapeWeights(tile: *const LandscapeTile, image: *const Pixel.Image, quads, channel: u32, index: u64, colors: *Array!{Vector4}) fail
+{
+    let basis = [Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW]
+    let side  = cast(u64, quads) + 1
+
+    // Weightmaps keep duplicated vertices at subsection boundaries, unlike geometry.
+    for y in side
+    {
+        try checkCancellation()
+        let sy = (y * tile.quads + quads / 2) / quads
+        for x in side
+        {
+            let sx     = (x * tile.quads + quads / 2) / quads
+            let weight = try landscapeWeightTexel(tile, image, sx, sy, channel)
+            colors[y * side + x] += basis[index] * weight
+        }
+    }
+}
+
 func landscapeWeightTexel(tile: *const LandscapeTile, image: *const Pixel.Image, x, y: u64, channel: u32)->f32 fail
 {
     let count = cast(u64, tile.subsectionQuads)

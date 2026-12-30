@@ -1482,7 +1482,7 @@ private func viewsHeld(program: *const Program, signatures: *const StrictSignatu
             continue
         }
 
-        if record.kind != .Struct and record.kind != .Record or seen.contains(program.types.structIndex(item))
+        if not TypeTable.hasFields(record.kind) or seen.contains(program.types.structIndex(item))
         {
             continue
         }
@@ -1495,7 +1495,7 @@ private func viewsHeld(program: *const Program, signatures: *const StrictSignatu
         {
             let field = ref program.types.records[program.types.plainOf(program.types.fields[i].type)]
             let use   = signatures.structs.useOf(i)
-            if field.kind == .Struct or field.kind == .Record or field.kind == .Array
+            if TypeTable.hasFields(field.kind) or field.kind == .Array
             {
                 waiting.add(program.types.fields[i].type)
             }

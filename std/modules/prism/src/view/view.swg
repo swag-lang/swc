@@ -141,7 +141,6 @@ struct View
     overlaysSet:      bool            // Whether `overlays` changed since the worker last took them.
     players:          Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
     panes:            Array!{ViewPane}            // Panes following frames are split into; empty for one.
-    paneWireframes:   Array!{IRenderOverlay}      // Overlays of the panes that ask for the wireframe.
     panesSet:         bool                        // Whether the panes changed since the worker last took them.
     panePivot:        f32                         // Distance of the point the derived panes turn around, or zero.
     playersSet:       bool            // Whether `players` changed since the worker last took them.
@@ -1481,7 +1480,6 @@ internal impl View
         // start. This thread uses the device itself only once the frames are complete and the
         // device thread is done (`presenting`), so the device is used by one thread at a time.
         var panes:          Array!{ViewPane}
-        var paneWireframes: Array!{IRenderOverlay}
         var paneDevice:     ViewPaneDevice
         var panePivot:      f32
         view.deviceThread.start("Prism Device")
@@ -1712,8 +1710,6 @@ internal impl View
                 {
                     panes.clear()
                     panes.add(view.panes.toSlice())
-                    paneWireframes.clear()
-                    paneWireframes.add(view.paneWireframes.toSlice())
                     view.panesSet = false
                     newOverlays   = true
                 }
@@ -1788,7 +1784,7 @@ internal impl View
             // Release the overlays no longer drawn, and remember the new ones.
             for index in reversed(known.count)
             {
-                if known[index] != hudOverlay and not overlays.contains(known[index]) and not paneWireframes.contains(known[index])
+                if known[index] != hudOverlay and not overlays.contains(known[index])
                 {
                     known[index].release(device)
                     known.removeAt(index)
@@ -1796,11 +1792,6 @@ internal impl View
             }
 
             for overlay in overlays where not known.contains(overlay)
-            {
-                known.add(overlay)
-            }
-
-            for overlay in paneWireframes where not known.contains(overlay)
             {
                 known.add(overlay)
             }
@@ -1966,7 +1957,7 @@ internal impl View
                             overlays: drawn.toSlice(),
                             simulationTick: frame.request.simulationTick,
                             frameRequest: request.serial}
-                        try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
+                        try paneDevice.render(ref renderer, device, world, panes.toSlice(), draw, width, height, panePivot)
                     }
                     else
                     {

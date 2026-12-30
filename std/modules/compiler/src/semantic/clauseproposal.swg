@@ -694,7 +694,7 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
             continue
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             place.target   = rest == 0 ? shownType(program, item) : Native.Invalid
             place.isNumber = not hasAddress(program, item)
@@ -822,7 +822,7 @@ private func hasAddress(program: *const Program, type: TypeId, depth = 0_u32)->b
         return hasAddress(program, record.element, depth)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return TypeTable.isAddress(record.kind) or TypeTable.isPair(record.kind) or record.kind == .Closure
     }
@@ -909,7 +909,7 @@ private func hasValue(program: *Program, type, goal: TypeId, depth = 0_u32)->boo
         return hasValue(program, record.element, goal, depth + 1)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return false
     }

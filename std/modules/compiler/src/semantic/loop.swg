@@ -278,7 +278,7 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let isTuple = body.typeOf(value.type).flags & .Tuple
         body.report(isTuple ? .SemaErrTypeNotIndexable : .SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
@@ -599,7 +599,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
         let name     = body.program.nameOf(body.unit, names[0])
 
         // The elements that are structs are not copied: the name is their address.
-        if byRef or kind == .Struct or kind == .Record
+        if byRef or TypeTable.hasFields(kind)
         {
             let type = types.pointerTo(element, byRef and isMutable ? .Zero : .Const)
             var held = variableStorage(body, name, type)

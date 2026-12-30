@@ -34,7 +34,9 @@ func endOf(program: *Program, type: TypeId)->TypeEnd
             continue
         }
 
-        if kind != .Struct and kind != .Record or not (lifetimeOf(program, item) & .Drop) or seen.contains(item)
+        if not TypeTable.hasFields(kind) or
+           not (lifetimeOf(program, item) & .Drop) or
+           seen.contains(item)
         {
             continue
         }

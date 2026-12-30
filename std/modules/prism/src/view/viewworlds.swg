@@ -29,6 +29,22 @@ internal impl ViewSceneWork
     // Reports whether everything asked has run.
     mtd const isDone()->bool => not .asksDevice() and (.scene == null or .extracted)
 
+    // Reports whether clips, skins or morph targets can place `scene` apart from its extraction.
+    func needsPose(scene: *const Scene)->bool
+    {
+        if not scene.animations.isEmpty() or not scene.skins.isEmpty()
+        {
+            return true
+        }
+
+        for ref mesh in scene.meshes where mesh.targetCount()
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Extracts the new scene, if any, into the world `worlds` poses.
     mtd extract(worlds: *ViewWorlds, profiler: *FrameProfiler)
     {
@@ -41,9 +57,18 @@ internal impl ViewSceneWork
         let extracting = profiler.beginJob("extract")
         defer profiler.endJob(extracting)
         worlds.extracted.extract(scene)
-        worlds.rig  = AnimationRig.create(scene)
-        worlds.pose = AnimationInstance.create(ref worlds.rig)
-        worlds.pose.bind(ref worlds.extracted)
+        worlds.rig  = {}
+        worlds.pose = {}
+
+        // The extraction already placed everything at rest. A rig copies each placement, which a
+        // scene without anything to pose never reads.
+        if needsPose(scene)
+        {
+            worlds.rig  = AnimationRig.create(scene)
+            worlds.pose = AnimationInstance.create(ref worlds.rig)
+            worlds.pose.bind(ref worlds.extracted)
+        }
+
         worlds.posed = false
         .extracted   = true
     }

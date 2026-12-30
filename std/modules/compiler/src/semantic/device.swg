@@ -209,7 +209,7 @@ func localLayoutOf(program: *Program, type: TypeId)->u32
         layout.kind    = .Ray
         layout.isLocal = true
     }
-    else if kind == .Struct or kind == .Record
+    else if TypeTable.hasFields(kind)
     {
         let shape = deref types.structOf(type)
         layout.kind = .Structure

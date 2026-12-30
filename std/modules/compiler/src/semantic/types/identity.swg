@@ -23,7 +23,7 @@ func holdsIdentity(types: *const TypeTable, type: TypeId)->bool
     }
 
     let kind = types.kindOf(leaf)
-    return (kind == .Struct or kind == .Record) and types.structOf(leaf).holdsIdentity
+    return TypeTable.hasFields(kind) and types.structOf(leaf).holdsIdentity
 }
 
 // Adds the places of the words that belong to a struct itself, in the order of its fields.
@@ -95,7 +95,7 @@ func stampWhole(body: *Body, target: Operand)
 {
     let program = body.program
     let kind    = body.kindOf(target.type)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return
     }
@@ -171,7 +171,7 @@ func storeWithIdentity(body: *Body, target, value: Operand)
     let kind    = types.kindOf(target.type)
     var places: Array!{u64}
     var words:  Array!{IrValue}
-    if target.flags & .Kept and (kind == .Struct or kind == .Record)
+    if target.flags & .Kept and TypeTable.hasFields(kind)
     {
         addIdentities(types, target.type, 0, ref places)
         for place in places

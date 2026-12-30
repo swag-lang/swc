@@ -317,7 +317,7 @@ func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
         return hasCases(program, record.element, depth + 1)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return false
     }

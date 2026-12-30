@@ -184,7 +184,7 @@ func lendsFields(program: *Program, type: TypeId)->bool
     let record = program.types.get(program.types.plainOf(type))
     let isLink = TypeTable.isPointer(record.kind)
     let kind   = isLink ? program.types.kindOf(program.types.plainOf(record.element)) : record.kind
-    return kind == .Struct or kind == .Record
+    return TypeTable.hasFields(kind)
 }
 
 private func collectFields(body: *Body, children: [..] const u32, fields: *Array!{Field}, model: Field)

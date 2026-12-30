@@ -1725,8 +1725,8 @@ private func canCompareContent(body: *Body, left, right: TypeId)->bool
 {
     let a        = body.typeOf(left)
     let b        = body.typeOf(right)
-    let isFirst  = a.kind == .Record or a.kind == .Struct
-    let isSecond = b.kind == .Record or b.kind == .Struct
+    let isFirst  = TypeTable.hasFields(a.kind)
+    let isSecond = TypeTable.hasFields(b.kind)
     if isFirst and isSecond
     {
         return hasSameFields(body, left, right)
@@ -1758,7 +1758,7 @@ private func hasSameFields(body: *Body, left, right: TypeId)->bool
 
     let a = types.kindOf(left)
     let b = types.kindOf(right)
-    if (a != .Struct and a != .Record) or (b != .Struct and b != .Record)
+    if not TypeTable.hasFields(a) or not TypeTable.hasFields(b)
     {
         return false
     }

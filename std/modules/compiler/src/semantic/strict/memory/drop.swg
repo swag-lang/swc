@@ -108,7 +108,7 @@ impl MemoryChecker
             return .readsAtEnd(record.element, offset == AnyOffset or width == 0 ? AnyOffset : offset % width, isInOwner)
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             return false
         }

@@ -226,7 +226,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
     }
 
     let kind = body.kindOf(target.type)
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         completeType(program, target.type)
         let field = fieldOf(body, target, name, node)

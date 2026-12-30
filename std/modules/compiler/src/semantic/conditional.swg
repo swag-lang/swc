@@ -350,7 +350,7 @@ private func kindOfArm(body: *Body, node: NodeId)->AstKind => body.tree().kindOf
 private func isMadeOfFields(body: *Body, type: TypeId)->bool
 {
     let kind = body.program.types.storageKind(type)
-    return kind == .Struct or kind == .Record or kind == .Any or kind == .Interface
+    return TypeTable.hasFields(kind) or kind == .Any or kind == .Interface
 }
 
 // Returns whether the second arm of `?:` is another choice that makes the owner of a text or of items, beside a view.

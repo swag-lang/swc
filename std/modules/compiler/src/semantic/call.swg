@@ -1018,7 +1018,7 @@ private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size &
 func isLentStruct(program: *Program, type: TypeId)->bool
 {
     let kind = program.types.kindOf(type)
-    return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
+    return kind == .Closure or TypeTable.hasFields(kind) and not fitsRegister(program.types.sizeOf(type))
 }
 
 // Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes, or any plain struct for a
@@ -1026,7 +1026,7 @@ func isLentStruct(program: *Program, type: TypeId)->bool
 private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
 {
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
-    let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
+    let size = TypeTable.hasFields(kind) ? body.program.types.sizeOf(value.type) : 0
     return size != 0 and
            (isNative or fitsRegister(size)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and

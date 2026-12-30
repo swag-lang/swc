@@ -239,7 +239,7 @@ private func isIncomplete(program: *Program, type: TypeId)->bool
     }
 
     let kind = program.types.get(held).kind
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -402,7 +402,7 @@ private func lentOffset(body: *Body, type: TypeId, name: NameId)->u64
         }
 
         let kind  = types.kindOf(field.type)
-        let isIn  = field.isUsing and (kind == .Struct or kind == .Record)
+        let isIn  = field.isUsing and TypeTable.hasFields(kind)
         let inner = isIn ? lentOffset(body, field.type, name) : 0_u64
         if inner != 0
         {
@@ -437,7 +437,7 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
         return owner
     }
 
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return body.reject(.SemaErrInvalidOffsetof, node)
     }
@@ -648,7 +648,7 @@ private func fieldOfType(body: *Body, node: NodeId)->Operand
 
     completeType(program, owner.type)
     let kind = body.kindOf(owner.type)
-    return kind == .Struct or kind == .Record ? typeOfField(body, owner.type, body.nameOf(tree.slot(node, 1)), node) : Operand.nothing()
+    return TypeTable.hasFields(kind) ? typeOfField(body, owner.type, body.nameOf(tree.slot(node, 1)), node) : Operand.nothing()
 }
 
 // Returns the type of a field of a struct, or of one that it borrows, or `Nothing`.

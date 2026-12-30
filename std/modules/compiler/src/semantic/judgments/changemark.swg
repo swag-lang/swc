@@ -302,7 +302,7 @@ private func holdsTagged(program: *Program, type: TypeId, depth: u32)->bool
         return holdsTagged(program, record.element, depth + 1)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return false
     }
@@ -356,7 +356,7 @@ func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
         return holdsShared(program, record.element, depth)
     }
 
-    if record.kind != .Struct and record.kind != .Record or depth >= MaxDepth
+    if not TypeTable.hasFields(record.kind) or depth >= MaxDepth
     {
         return false
     }

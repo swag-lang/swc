@@ -318,7 +318,7 @@ impl DateTime
     {
         switch #complete fmt
         {
-        case .DateIso:   return Format.toString("%-%{02}-%{02}", .year, .month, .day)
+        case .DateIso:   return Format.toString("%{04}-%{02}-%{02}", .year, .month, .day)
         case .TimeIso:   return Format.toString("%{02}:%{02}:%{02}", .hour, .minute, .second)
         case .TimeIsoMs: return Format.toString("%{02}:%{02}:%{02}.%{03}", .hour, .minute, .second, .millisecond)
         case .TimeIsoHm: return Format.toString("%{02}:%{02}", .hour, .minute)
@@ -348,7 +348,7 @@ impl DateTime
                                                  .second,
                                                  .millisecond)
 
-        case .DateTimeIso: return Format.toString("%-%{02}-%{02} %{02}:%{02}:%{02}",
+        case .DateTimeIso: return Format.toString("%{04}-%{02}-%{02} %{02}:%{02}:%{02}",
                                                   .year,
                                                   .month,
                                                   .day,
@@ -356,7 +356,7 @@ impl DateTime
                                                   .minute,
                                                   .second)
 
-        case .DateTimeIsoMs: return Format.toString("%-%{02}-%{02} %{02}:%{02}:%{02}.%{03}",
+        case .DateTimeIsoMs: return Format.toString("%{04}-%{02}-%{02} %{02}:%{02}:%{02}.%{03}",
                                                     .year,
                                                     .month,
                                                     .day,
@@ -365,7 +365,7 @@ impl DateTime
                                                     .second,
                                                     .millisecond)
 
-        case .DateTimeIsoHm: return Format.toString("%-%{02}-%{02} %{02}:%{02}", .year, .month, .day, .hour, .minute)
+        case .DateTimeIsoHm: return Format.toString("%{04}-%{02}-%{02} %{02}:%{02}", .year, .month, .day, .hour, .minute)
         }
     }
 }

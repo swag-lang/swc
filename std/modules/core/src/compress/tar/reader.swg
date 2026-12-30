@@ -242,11 +242,16 @@ impl Reader
     {
         let header       = .bytes[.at until .at + BlockSize]
         let name         = field(header[0 until 100])
-        let prefix       = field(header[345 until 500])
         var path: String = name
-        if prefix.count
+
+        // Only a POSIX header has a path prefix: GNU and Version 7 headers give these bytes other uses.
+        if Slice.equals(header[257 until 263], cast([..] const u8, "ustar\0"))
         {
-            path = Format.toString("%/%", prefix, name)
+            let prefix = field(header[345 until 500])
+            if prefix.count
+            {
+                path = Format.toString("%/%", prefix, name)
+            }
         }
 
         if not Utf8.isValid(path.toSlice())

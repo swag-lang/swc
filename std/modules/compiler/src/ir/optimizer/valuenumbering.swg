@@ -885,7 +885,7 @@ private impl ValueNumbering
             return .own.of(inst.a) != NoValue
 
         case .Call:
-            for value, i in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .own.holds(.rootOfValue(value)) and .callees.ofArgument(inst, i).isWritten
+            for value, i in .function!.argumentsOf(inst) where .own.holds(.rootOfValue(value)) and .callees.ofArgument(inst, i).isWritten
             {
                 return true
             }
@@ -905,7 +905,7 @@ private impl ValueNumbering
             return false
         }
 
-        for value, i in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .rootOfValue(value) == slot and .callees.ofArgument(inst, i).isWritten
+        for value, i in .function!.argumentsOf(inst) where .rootOfValue(value) == slot and .callees.ofArgument(inst, i).isWritten
         {
             return true
         }
@@ -940,7 +940,7 @@ private impl ValueNumbering
             var isRead: bool
             if inst.op == .Call
             {
-                for value, k in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .facts[.numberOf(value)].root == root
+                for value, k in .function!.argumentsOf(inst) where .facts[.numberOf(value)].root == root
                 {
                     isRead = isRead or .callees.ofArgument(inst, k).isRead
                 }
@@ -1021,7 +1021,7 @@ private impl ValueNumbering
     {
         let address   = .facts[.numberOf(inst.a)]
         let module    = unwrap .module
-        let arguments = rangeOf(ref .function!.arguments, inst.b, inst.imm)
+        let arguments = .function!.argumentsOf(inst)
         if address.op == .FuncAddress
         {
             // It can be called with more than it takes, whether it needs an error or not.

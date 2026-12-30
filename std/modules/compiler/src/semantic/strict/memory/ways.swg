@@ -225,7 +225,7 @@ impl MemoryChecker
                 continue
             }
 
-            for value in rangeOf(ref code.arguments, inst.b, inst.imm) where .regionOf[value] != NoValue
+            for value in code.argumentsOf(inst) where .regionOf[value] != NoValue
             {
                 .addGivenRegion(.regionOf[value])
             }

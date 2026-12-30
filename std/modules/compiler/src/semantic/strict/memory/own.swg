@@ -436,9 +436,9 @@ impl MemoryChecker
 
         // A callback, or an object behind an interface, can have the object without any type that says it.
         let info = ref .program!.functions[callee]
-        let args = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args = .code!.argumentsOf(inst)
         var next = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
-        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        for ref param in .program.paramsOf(info)
         {
             if .runsCode(param.type) and
                next < args.count and

@@ -1035,15 +1035,13 @@ private func listOf(body: *Body, children: [..] const u32)->TypeId
         return Native.Invalid
     }
 
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
+    let mark  = body.mark()
     let facts = saveFacts(body)
     let tried = beginAttempt(body.program)
     defer
     {
         endAttempt(body.program, tried)
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         restoreFacts(body, ref facts)
     }
 
@@ -1216,13 +1214,11 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
 // later.
 private func commonElement(body: *Body, children: [..] const u32, first: *Operand, literals: *Array!{Operand})->TypeId
 {
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
+    let mark  = body.mark()
     let facts = saveFacts(body)
     defer
     {
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         restoreFacts(body, ref facts)
     }
 

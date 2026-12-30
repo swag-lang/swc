@@ -426,7 +426,7 @@ private impl IrVerifier
     // Checks that the arguments of a call are values of the function.
     mtd hasValues(inst: *const IrInst)->bool
     {
-        for value, i in rangeOf(ref .function.arguments, inst.b, inst.imm) where value >= .function.values.count
+        for value, i in .function.argumentsOf(inst) where value >= .function.values.count
         {
             return .fails("argument % is value %, there are % values", i, value, .function.values.count)
         }
@@ -683,7 +683,7 @@ private impl IrVerifier
             return false
         }
 
-        let arguments = rangeOf(ref .function.arguments, inst.b, inst.imm)
+        let arguments = .function.argumentsOf(inst)
 
         if inst.dst != NoValue and not .require("dst", inst.dst, inst.type)
         {

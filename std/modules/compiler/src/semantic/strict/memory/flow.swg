@@ -1173,7 +1173,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let types   = ref program.types
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args    = .code!.argumentsOf(inst)
         if callee != NoValue and program.functions[callee].kind == .View
         {
             // A cast looks in what a dynamic value shows, where the address of an object can be.
@@ -1522,7 +1522,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let info    = unwrap .info
-        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        for ref capture in program.capturesOf(info)
         {
             if meets(place.first, place.size, capture.offset, capture.isAddress ? 8_u64 : program.types.sizeOf(capture.type))
             {

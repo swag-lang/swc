@@ -82,9 +82,16 @@ func buildCabacTables()->[992] u8
 }
 
 // A slice chooses one of the four context tables and an integer QP in 0 through 51.
-private const InitialCabacContexts: [4 * 52 * 1024] u8 = #run buildInitialCabacContexts()
+//
+// The first slice makes them all: the program does not hold these 208 KB.
+private struct InitialCabacContexts
+{
+    states: [4 * 52, 1024] u8
+}
 
-private func buildInitialCabacContexts()->[4 * 52 * 1024] u8
+private var g_InitialCabacContexts: Swag.Once!{InitialCabacContexts}
+
+private func buildInitialCabacContexts()->InitialCabacContexts
 {
     var result: #returntype
     for set in 4_u64
@@ -97,7 +104,7 @@ private func buildInitialCabacContexts()->[4 * 52 * 1024] u8
                 let m        = cast(s32, set == 0 ? CabacInitI[base] : CabacInitPB[base])
                 let n        = cast(s32, set == 0 ? CabacInitI[base + 1] : CabacInitPB[base + 1])
                 let preState = Math.clamp(((m * cast(s32, qp)) >> 4) + n, 1, 126)
-                result[(set * 52 + qp) * 1024 + index] = preState <= 63 ? cast(u8, ((63 - preState) << 1)) : cast(u8, (((preState - 64) << 1) | 1))
+                result.states[set * 52 + qp, index] = preState <= 63 ? cast(u8, ((63 - preState) << 1)) : cast(u8, (((preState - 64) << 1) | 1))
             }
         }
     }
@@ -112,7 +119,8 @@ impl CabacReader
     {
         let set = sliceType == SliceTypeI ? 0_u64 : cast(u64, cabacInitIdc) + 1
         let qp  = cast(u64, Math.clamp(sliceQp, 0, 51))
-        Memory.copy(.contexts.buffer, InitialCabacContexts.buffer + (set * 52 + qp) * 1024, #sizeof(.contexts))
+        let all = g_InitialCabacContexts.get(func()->InitialCabacContexts => buildInitialCabacContexts())
+        Memory.copy(.contexts.buffer, ref all.states[set * 52 + qp, 0], #sizeof(.contexts))
     }
 
     // Starts the arithmetic engine on the byte-aligned slice data, section 9.3.1.2: nine bits of

@@ -807,6 +807,14 @@ impl GuardProver
         .findFacts(function)
     }
 
+    // Tells whether the unsigned offset added at `at` is at most `limit` on entry to `block`.
+    mtd offsetFits(at, block: u32, limit: u64)->bool
+    {
+        .beginProof(MaxSteps)
+        let bound = .rangeOf(.code[at].b, false, false, {block}, MaxRange)
+        return bound.high == 0 and bound.low <= limit
+    }
+
     // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
     mtd passesInLoop(function: *IrFunction, block, loop: u32)->bool
         where ends .needs

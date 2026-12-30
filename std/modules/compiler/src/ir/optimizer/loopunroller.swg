@@ -114,15 +114,16 @@ impl LoopUnroller
                 limit = MaxSize
             }
 
-            if size > limit and
-               .firstInner[loop] != NoValue and
-               not .isForDevice and
-               .helpsInside(function, graph, loop)
+            if size > limit and .firstInner[loop] != NoValue and not .isForDevice
             {
-                .isOpen = true
-                size    = .measure(function, graph, loop, ref turns)
-                limit   = MaxOpenSize
-                .isOpen = false
+                let splitsBits = .testsBit(function, graph, loop)
+                if splitsBits or .helpsInside(function, graph, loop)
+                {
+                    .isOpen = true
+                    size    = .measure(function, graph, loop, ref turns)
+                    limit   = splitsBits ? MaxNestSize : MaxOpenSize
+                    .isOpen = false
+                }
             }
 
             if size > limit or growth + size > (.isForDevice ? MaxDeviceGrowth : MaxGrowth) or not .isForDevice and .isForVectors(function, graph, loop, turns)
@@ -531,6 +532,61 @@ private impl LoopUnroller
         }
 
         return size
+    }
+
+    // Each copy tests one fixed bit. Separate branches can learn that different bits
+    // take different paths, even when both paths run loops of unknown length.
+    mtd testsBit(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        let counter = .counters[loop].value
+        var block   = graph.loops[loop].header
+        if counter == NoValue
+        {
+            return false
+        }
+
+        // Follow the successful path through any guards before the bit test.
+        for _ in function.blocks.count
+        {
+            let branch = function.terminatorOf(block)
+            if branch.op != .Branch
+            {
+                return false
+            }
+
+            if not isStop(function, branch.a) and not isStop(function, branch.b)
+            {
+                return .testsShift(function, branch.dst, counter)
+            }
+
+            block = isStop(function, branch.a) ? branch.b : branch.a
+            if graph.loopOf[block] != loop or block == graph.loops[loop].header
+            {
+                return false
+            }
+        }
+
+        return false
+    }
+
+    mtd testsShift(function: *IrFunction, flag, counter: u32)->bool
+    {
+        let test = .definitions!.instructionOf(function, flag)
+        if not test or
+           (test.op != .Eq and test.op != .Ne) or
+           .definitions.numberOf(function, test.b, 1) != 0
+        {
+            return false
+        }
+
+        let mask = .definitions.instructionOf(function, test.a)
+        if not mask or mask.op != .And or .definitions.numberOf(function, mask.b, 0) != 1
+        {
+            return false
+        }
+
+        let shift = .definitions.instructionOf(function, mask.a)
+        return shift and shift.op == .ShrU and .dependsOn(function, shift.b, counter, 0)
     }
 
     // Tells whether a loop inside `loop` computes something from its counter that is not only an address.

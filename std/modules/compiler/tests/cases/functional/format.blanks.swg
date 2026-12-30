@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Max consecutive empty lines unlimited.
 #test
 {

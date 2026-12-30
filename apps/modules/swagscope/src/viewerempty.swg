@@ -189,7 +189,7 @@ impl EmptyPane
         }
         else
         {
-            showPaneLink(.link, null, .workspace.canLinkEmptyCell())
+            showPaneLink(.link, "", .workspace.canLinkEmptyCell())
         }
 
         .invalidate()

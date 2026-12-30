@@ -1214,7 +1214,7 @@ impl Decoder
         let luma   = anchor.reference(0)
         let x      = mbX * 16
         let y      = mbY * 16
-        let target = .current.sampleAt(0, x, y)
+        let target = .current.samplesAt(0, x, y).buffer
         let stride = .current.strideLuma
         switch motion.shape
         {
@@ -1241,7 +1241,7 @@ impl Decoder
             for plane in 1_u64 until 3
             {
                 let whole = anchor.reference(plane)
-                let into  = .current.sampleAt(plane, mbX * 8, mbY * 8)
+                let into  = .current.samplesAt(plane, mbX * 8, mbY * 8).buffer
                 for field in 2_u64
                 {
                     let source = whole.field(motion.selects[field])
@@ -1262,7 +1262,7 @@ impl Decoder
                 {
                     let bx = cast(s32, (block & 1)) * 8
                     let by = cast(s32, (block >> 1)) * 8
-                    fetch!{8, 8}(.current.sampleAt(0, x + bx, y + by), stride, ref luma, x + bx, y + by, motion.vectors[block], header.rounding, quarter, average)
+                    fetch!{8, 8}(.current.samplesAt(0, x + bx, y + by).buffer, stride, ref luma, x + bx, y + by, motion.vectors[block], header.rounding, quarter, average)
                 }
             }
             else
@@ -1282,7 +1282,7 @@ impl Decoder
     private mtd predictWhole(anchor: *const Frame, rounding: u32, mbX, mbY: s32, vector: Vector, average: bool)
     {
         let luma = anchor.reference(0)
-        fetch!{16, 16}(.current.sampleAt(0, mbX * 16, mbY * 16), .current.strideLuma, ref luma, mbX * 16, mbY * 16, vector, rounding, false, average)
+        fetch!{16, 16}(.current.samplesAt(0, mbX * 16, mbY * 16).buffer, .current.strideLuma, ref luma, mbX * 16, mbY * 16, vector, rounding, false, average)
         .predictChroma(anchor, rounding, mbX, mbY, singleChromaVector(vector), average)
     }
 

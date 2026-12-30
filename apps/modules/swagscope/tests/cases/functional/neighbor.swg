@@ -34,7 +34,7 @@ using Core, Gui
 
     slot.start(next)
     slot.task.wait()
-    host.click(window.readingLine.fileSteps.next.surfaceRect().center())
+    window.navigate(1)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == next and window.currentView is Viewers.Picture.Panel)
     window.prepareNextPicture(slot.armedAt + 250_000)

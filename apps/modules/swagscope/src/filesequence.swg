@@ -155,33 +155,11 @@ impl ViewerWindow
         return result
     }
 
-    mtd refreshFileSteps()
+    // Remembers the listing that holds the displayed file, so a filter that later leaves this file
+    // out still leads its steps.
+    mtd noteFileSource()
     {
-        let steps    = .readingLine.fileSteps
-        let sequence = .fileSequence()
-        let show     = sequence.files.count > 1 and
-                       not .fullScreen and
-                       not .currentFile.isEmpty() and
-                       not .isExploring() and
-                       .isWorkspaceActive() and
-                       .acceptsViewCommands() and
-                       not .thumbnailMode and
-                       not (.workspace?.scene()?.compared orelse false) and
-                       .canShowFileStepsDuringPlayback()
-        steps.show(show)
-        steps.update(sequence, .keyShortcutName(ViewerCommands.PreviousFile), .keyShortcutName(ViewerCommands.NextFile))
-        .readingLine.computeLayout()
-    }
-
-    // Video uses its timed transport and cell footer. The file controls follow the transport veil.
-    private mtd canShowFileStepsDuringPlayback()->bool
-    {
-        if .currentView is Viewers.Film.Panel as film
-        {
-            return film.veilsShown
-        }
-
-        return true
+        discard .workspace?.fileSequenceExplorer(me)
     }
 
     mtd navigate(delta: s32)

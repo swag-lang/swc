@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Space after comma.
 #test
 {

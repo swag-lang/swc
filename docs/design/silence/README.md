@@ -828,7 +828,9 @@ the screen to its work.
   holds its tabs and none of the explorer's navigation. The page keeps 12 px of air at each side at every
   width, so a pane fills its room, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
   the form selector; the breadcrumb on the same line, without a folder icon, which keeps the
-  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
+  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`). In every pane the path keeps
+  96 px clear before the buttons, or 56 before the filter field and the chips, and folds its
+  ancestors to do so. The name alone may use that air before it is cut. Then comes the filter
   as a search glyph; the pane menu and close. Back, Forward, Parent Folder and pinning are in the
   pane menu, and keep their keys. The house glyph always opens the root menu, with hidden levels
   before the location commands. Counts and sizes start the foot line, and its right end holds the sort and

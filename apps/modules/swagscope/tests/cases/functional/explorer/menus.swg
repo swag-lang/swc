@@ -662,6 +662,15 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         Swag.require(header.contains(address) and header.contains(tools))
         Swag.require(address.x - header.x >= Explorer.HeaderGap - 0.5)
         Swag.require(tools.x - address.right() >= Explorer.HeaderGap - 0.5)
+
+        // The path folds its ancestors to keep air before the tools; its name alone may use it.
+        let path = explorer.address.breadcrumb
+        let leaf = path.items.backPtr()
+        if path.items.count > 1 and not path.items[path.items.count - 2].bodyRect.isEmpty()
+        {
+            Swag.require(path.clientRect().right() - leaf.bodyRect.right() >= Explorer.PathGap - 0.5)
+        }
+
         Swag.require(header.right() - tools.right() >= Explorer.HeaderGap - 0.5)
         Swag.require(explorer.scroll.surfaceRect().y >= header.bottom())
         Swag.require(explorer.modeMenu.isVisible() and

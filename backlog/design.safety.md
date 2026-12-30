@@ -936,7 +936,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 78 of 348 |
+  | `core` | 58 of 407 | 78 of 349 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
@@ -1211,8 +1211,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   cases pass natively on Linux and check for Windows in Release and Release Safe.
 - Waiting in Audio: the clause audit attributes the update callback's effects to `Thread.init`,
   even when a check-only variant removes `Thread.start`. Init only keeps the callback in its
-  owner. Start publishes it to the native thread, where it can close voices. The engine startup
-  contracts still carry that effect while the two steps share a checker model.
+  owner. Start publishes it to the native thread, where it can close voices. The strict Core
+  fixture `thread.publication.swg` checks the two callback slots and exactly one execution after
+  start and wait. It passes natively in both Release configurations and checks for Windows.
+  The engine startup contracts still carry that effect while the two steps share a checker model.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

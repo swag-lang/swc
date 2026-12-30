@@ -16,6 +16,7 @@ struct CheckedRows
         counter:  u32
         count:    u64
         valid:    u32
+        signs:    u32
         position: u32
         store:    u32
     }
@@ -224,11 +225,13 @@ private impl CheckedRows
         .first = cast(u32, function.values.count)
         reset(ref .lanes, function.values.count, NoValue)
         .valid = NoValue
+        .signs = NoValue
         var block        = header
         var offset       = NoValue
         var displacement = NoValue
         var known: [8] u32
         var used         = 0_u32
+        var checkSigns   = .count <= 2048
         for _ in 8
         {
             let range = function.blocks[block]
@@ -304,7 +307,7 @@ private impl CheckedRows
                     return false
                 }
 
-                return .valid != NoValue
+                return .valid != NoValue or .signs != NoValue
             }
 
             let test   = function.code[last]
@@ -352,6 +355,20 @@ private impl CheckedRows
 
             known[used] = last
             used        += 1
+
+            // An unsigned word fits a signed word when its sign bit is clear.
+            // One sign mask tests the whole row, including several conversions.
+            // When only conversions need checking, keep the full comparisons
+            // beyond 8 KiB per array. The sign mask alone slows streaming loads.
+            let isCast = .constant(function, test.a) == 0x7FFF_FFFF
+            if isCast and checkSigns
+            {
+                .signs = .signs == NoValue ? b : .packed(.Or, .signs, b)
+                block  = branch.b
+                continue
+            }
+
+            checkSigns = checkSigns or not isCast
 
             // The trap edge tests a < b. Each safe lane has min(a, b) == b.
             let least = .packed(.MinU, a, b)
@@ -419,9 +436,15 @@ private impl CheckedRows
         let row    = function.addBlock()
         let commit = function.addBlock()
         function.terminatorOf(entry).a = row
-        let bits  = .packed(.SignMask, .valid, .valid)
-        let all   = .literal(.I32, (1 << RowSize) - 1)
-        let holds = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: all})
+        var mask = .valid
+        if .signs != NoValue
+        {
+            mask = .valid == NoValue ? .signs : .packed(.AndNot, .signs, .valid)
+        }
+
+        let bits     = .packed(.SignMask, mask, mask)
+        let expected = .literal(.I32, .valid == NoValue ? 0 : (1 << RowSize) - 1)
+        let holds    = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: expected})
         .code.add(IrInst{op: .Branch, dst: holds, a: commit, b: header, position: .position})
         let size = cast(u32, .code.count)
         function.blocks[row] = {cast(u32, function.code.count), size}

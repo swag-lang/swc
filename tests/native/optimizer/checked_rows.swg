@@ -146,3 +146,78 @@ func wrappedProduct()
         }
     }
 }
+
+var differences: [Count] s32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func subtractWords()
+{
+    for i in Count
+    {
+        differences[i] = cast(s32, left[i]) - cast(s32, right[i])
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func subtractScaled()
+{
+    for i in Count
+    {
+        differences[i] = cast(s32, left[i] * 3) - cast(s32, right[i])
+    }
+}
+
+// Check both signs and the combination with an ordinary overflow mask.
+// The product can wrap to a small positive word before the conversion.
+#test
+{
+    for kind in 5
+    {
+        for stop in Count
+        {
+            for i in Count
+            {
+                left[i]        = 7
+                right[i]       = 3
+                differences[i] = -1
+            }
+
+            right[Count - 1] = Swag.U32.Max
+            if kind == 4
+            {
+                left[stop] = Swag.U32.Max / 3 + 1
+            }
+            else if kind == 2
+            {
+                left[stop] = Swag.U32.Max / 3
+            }
+            else if kind == 0
+            {
+                left[stop] = 0x8000_0000
+            }
+            else
+            {
+                right[stop] = 0x8000_0000
+            }
+
+            let caught = kind < 2 ? Swag.catchPanic(func() { subtractWords() }) : Swag.catchPanic(func() { subtractScaled() })
+            Swag.require(caught.raised)
+            for i in Count
+            {
+                Swag.require(differences[i] == (i < stop ? (kind < 2 ? 4 : 18) : -1))
+            }
+        }
+    }
+
+    for i in Count
+    {
+        left[i]  = 0
+        right[i] = 0x7FFF_FFFF
+    }
+
+    subtractWords()
+    for value in differences
+    {
+        Swag.require(value == -2147483647)
+    }
+}

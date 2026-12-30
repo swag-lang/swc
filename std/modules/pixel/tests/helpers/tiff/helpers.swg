@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global internal
 
 using Swag, Core
@@ -10,6 +12,7 @@ private func isInlineShort(entry: TiffEntry)->bool => entry[1] == 3 and entry[2]
 
 // Appends a little-endian directory entry.
 func writeLittleTiffEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
+    where ends writer.writeBuffer.buffer
 {
     writer.writeLittleEndian(tag)
     writer.writeLittleEndian(kind)
@@ -19,6 +22,7 @@ func writeLittleTiffEntry(writer: *ByteStream, tag, kind: u16, count, value: u32
 
 // Appends a big-endian directory entry, moving a single SHORT to the front of the value field.
 func writeBigTiffEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
+    where ends writer.writeBuffer.buffer
 {
     writer.writeBigEndian(tag)
     writer.writeBigEndian(kind)

@@ -81,12 +81,21 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
 
     bytes.add(cast([..] const u8, Format.toString("trailer\n<< /Size 9 /Root 1 0 R /Info 5 2 R /Encrypt 6 0 R /ID [<%> <%>] >>\nstartxref\n%\n%%EOF\n", Identifier, Identifier, xref).toString()))
 
-    let document = expect Document.decode(bytes.toSlice())
-    Swag.require(document.metadata.title == "Book Élan")
-    Swag.require(document.metadata.author == "Independent author")
-    Swag.require(document.metadata.creationDate == "D:20070512153404Z")
-    Swag.require(document.pages.count == 1)
-    discard onlyItem(document.pages[0], .Path)
+    // The second read has no cross-reference table, and takes the object numbers from the repair scan.
+    for isDamaged in [false, true]
+    {
+        if isDamaged
+        {
+            Slice.fill(bytes.toSlice()[xref until xref + 4], ' ')
+        }
+
+        let document = expect Document.decode(bytes.toSlice())
+        Swag.require(document.metadata.title == "Book Élan")
+        Swag.require(document.metadata.author == "Independent author")
+        Swag.require(document.metadata.creationDate == "D:20070512153404Z")
+        Swag.require(document.pages.count == 1)
+        discard onlyItem(document.pages[0], .Path)
+    }
 }
 
 // Info strings use the key of their containing object or their own indirect object.

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Sort ascending.
 #test
 {

@@ -76,10 +76,21 @@ impl BitCounter
         {
             let last = function.terminatorOf(i)
             if last.op != .Branch or
-               (last.a != i and last.b != i) or
                last.a == last.b or
                function.blocks[i].count > MaxBitLoop
             {
+                continue
+            }
+
+            if last.a != i and last.b != i
+            {
+                if .checkedLowest(function, graph, i)
+                {
+                    graph.forgetValues()
+                    graph.build(function)
+                    hasFound = true
+                }
+
                 continue
             }
 
@@ -110,6 +121,119 @@ impl BitCounter
 
 private impl BitCounter
 {
+    // A nonzero word reaches its first set bit before a checked counter can overflow.
+    // The original loop still handles zero and reports overflow at its source.
+    mtd checkedLowest(function: *IrFunction, graph: *FlowGraph, header: u32)->bool
+    {
+        let check = function.blocks[header]
+        if check.count != 4
+        {
+            return false
+        }
+
+        let code   = function.code.toSlice()
+        let seen   = code[check.first]
+        let bit    = code[check.first + 1]
+        let zero   = code[check.first + 2]
+        let branch = code[check.first + 3]
+        if seen.op != .Copy or seen.type != .I32 or bit.op != .And or bit.type != .I32 or
+           zero.op != .Eq or zero.a != bit.dst or branch.dst != zero.dst
+        {
+            return false
+        }
+
+        let update = function.blocks[branch.a]
+        if update.count != 4 or branch.a == header or branch.b == header
+        {
+            return false
+        }
+
+        let shift = code[update.first]
+        let count = code[update.first + 1]
+        let carry = code[update.first + 2]
+        let step  = code[update.first + 3]
+        if shift.op != .ShrU or shift.type != .I32 or shift.a != bit.a or shift.dst != shift.a or
+           count.op != .Add or count.type != .I32 or count.a != seen.a or count.dst != count.a or
+           shift.dst == count.dst or seen.dst == seen.a or seen.dst == shift.dst or
+           carry.op != .LtS or carry.a != count.dst or carry.b != seen.dst or
+           step.op != .Branch or step.dst != carry.dst or step.b != header
+        {
+            return false
+        }
+
+        let trap = function.terminatorOf(step.a)
+        let paths = graph.predecessorsOf(header)
+        if trap.op != .Trap or trap.imm != cast(u8, IrTrap.Overflow) or function.blocks[step.a].count != 1 or
+           paths.count != 2 or (paths[0] != branch.a and paths[1] != branch.a)
+        {
+            return false
+        }
+
+        let entry = paths[paths[0] == branch.a ? 1 : 0]
+        let enter = function.terminatorOf(entry)
+        if enter.op != .Jump or enter.a != header
+        {
+            return false
+        }
+
+        let preds = graph.predecessorsOf(branch.a)
+        if preds.count != 1 or preds[0] != header
+        {
+            return false
+        }
+
+        let defs = graph.describeValues(function)
+        if defs.isVariable[bit.dst] or defs.isVariable[zero.dst] or defs.isVariable[carry.dst] or
+           not isNumber(function, defs, zero.b, 0) or not isNumber(function, defs, bit.b, 1) or
+           not isNumber(function, defs, count.b, 1) or not isNumber(function, defs, shift.b, 1)
+        {
+            return false
+        }
+
+        let before = function.blocks[entry]
+        var seed   = Swag.U64.Max
+        for ref inst in code[before.first until before.first + before.count - 1] where writesValue(inst) and inst.dst == count.a
+        {
+            seed = inst.op == .Copy ? defs.numberOf(function, inst.a, Swag.U64.Max) : Swag.U64.Max
+        }
+
+        if seed > Swag.S32.Max - 31
+        {
+            return false
+        }
+
+        for value in [shift.dst, count.dst, bit.dst, zero.dst, carry.dst]
+        {
+            if isReadOutside(function, value, check, update)
+            {
+                return false
+            }
+        }
+
+        .writeCheckedLowest(function, entry, header, branch.b, seen.dst, shift.dst, seed, shift.position)
+        return true
+    }
+
+    mtd writeCheckedLowest(function: *IrFunction, entry, header, exit, result, input: u32, seed: u64, place: u32)
+    {
+        let check = function.addBlock()
+        let fast  = function.addBlock()
+        function.terminatorOf(entry).a = check
+        let zero  = function.addValue(.I32)
+        let valid = function.addValue(.I8)
+        let turns = function.addValue(.I32)
+        let start = function.addValue(.I32)
+        function.blocks[check] = {cast(u32, function.code.count), 3}
+        function.code.add(IrInst{op: .Const, type: .I32, dst: zero, position: place})
+        function.code.add(IrInst{op: .Ne, type: .I32, dst: valid, a: input, b: zero, position: place})
+        function.code.add(IrInst{op: .Branch, dst: valid, a: fast, b: header, position: place})
+        function.blocks[fast] = {cast(u32, function.code.count), 4}
+        function.code.add(IrInst{op: .TrailingZeros, type: .I32, dst: turns, a: input, position: place})
+        function.code.add(IrInst{op: .Const, type: .I32, dst: start, imm: seed, position: place})
+        function.code.add(IrInst{op: .Add, type: .I32, dst: result, a: turns, b: start, position: place})
+        function.code.add(IrInst{op: .Jump, dst: NoValue, a: exit, position: place})
+    }
+
     // A turn divides by a constant and increments a counter. Only the counter is read afterwards.
     // The test already uses the dividend: the quotient is at least the base when the dividend
     // is at least its square. The five instructions leave no room for an overflow guard.
@@ -631,12 +755,12 @@ private func isNumber(function: *const IrFunction, definitions: *const Definitio
     return at != NoValue and (function.code[at].imm & maskOf(function.code[at].type)) == bits
 }
 
-private func isReadOutside(function: *IrFunction, value: u32, range: IrBlock)->bool
+private func isReadOutside(function: *IrFunction, value: u32, range: IrBlock, second = IrBlock{})->bool
 {
     var isFound = false
     for ref inst, i in function.code
     {
-        if i >= range.first and i < range.first + range.count
+        if i >= range.first and i < range.first + range.count or i >= second.first and i < second.first + second.count
         {
             continue
         }

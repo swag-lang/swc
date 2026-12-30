@@ -818,3 +818,71 @@ private alias AddSamples = func(u64)
         }
     }
 }
+
+// Two masked stores share their condition. Arithmetic between the stores
+// cannot disappear when the total after the second store still reads it.
+#test
+{
+    const Count = 128_u64
+    for reused in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "pair", .I32, [.I64, .I64, .I64])
+        let zero  = b.integer(.I32, 0)
+        let total = b.value(.I32)
+        b.copy(total, zero)
+        let {index, loop, done} = b.beginTurns()
+        let store  = b.addBlock()
+        let step   = b.addBlock()
+        let offset = b.op(.Shl, .I64, index, b.integer(.I64, 2))
+        let from   = b.op(.Add, .I64, 0, offset)
+        let into   = b.op(.Add, .I64, 1, offset)
+        let value  = b.op(.Load, .I32, from)
+        b.branch(b.op(.LtS, .I32, value, zero), store, step)
+        b.begin(store)
+        b.store(.I32, into, value)
+        let next = b.op(.Add, .I32, value, b.integer(.I32, 17))
+        b.store(.I32, into, next, Count * 4)
+        if reused
+        {
+            b.copy(total, b.op(.Add, .I32, total, next))
+        }
+
+        b.jump(step)
+        b.begin(step)
+        b.nextTurn(index, 2, loop, done)
+        b.ret(total)
+        requireValid(ref module)
+        let variant = compileVariant(ref module, 0)
+
+        // VPTEST on a low or a high vector register.
+        let joined = holdsMark(ref variant.program, 0x177D_42C4) or holdsMark(ref variant.program, 0x177D_E2C4)
+        Swag.require(joined != reused, Format.toString("mask % total %", joined, reused).toString())
+        for width in [0_u64, 1, 4, 8, 15, 16]
+        {
+            var input: [Count] s32
+            for i in Count
+            {
+                input[i] = (i & 15) < width ? -cast(s32, i) - 1 : cast(s32, i)
+            }
+
+            for length in 1_u64 to Count
+            {
+                var wanted, output: [2 * Count] s32
+                var sum: s32
+                for i in length where input[i] < 0
+                {
+                    wanted[i]         = input[i]
+                    wanted[Count + i] = input[i] + 17
+                    if reused
+                    {
+                        sum += input[i] + 17
+                    }
+                }
+
+                let actual = variant.call(0, cast(u64, ref input[0]), cast(u64, ref output[0]), length, 0)
+                Swag.require(cast #wrap(s32, actual) == sum and not Memory.compare(ref output, ref wanted, #sizeof(#typeof(output))))
+            }
+        }
+    }
+}

@@ -74,6 +74,34 @@ using Core, Pixel, Pdf
     Swag.require((expect reader.loadPageText(1)) == "Second page")
 }
 
+// A page whose compressed content is cut keeps what comes before the cut, and says so.
+#test
+{
+    var content: String
+    for line in 200
+    {
+        content += Format.toString("BT /F1 8 Tf 10 % Td (line %) Tj ET\n", line, line * 7919 % 1009)
+    }
+
+    var codec: Compress.ZLib
+    let packed = expect codec.compress(cast([..] const u8, content.toString()))
+    let half   = packed.toSlice()[until packed.count / 2]
+    var extra:  Array!{u8}
+    addStreamObject(ref extra, 5, "/Filter /FlateDecode", half)
+    let resources = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+    let bytes     = singlePagePdf(resources, [], extra.toSlice(), pageDictionary: "/Contents 5 0 R")
+    let path      = Testing.tempFilePath("cut-content", ".pdf")
+    expect File.writeAllBytes(path, bytes.toSlice())
+    defer discard catch File.delete(path)
+
+    var reader = expect Reader.open(path)
+    requireError(try reader.loadPage(0))
+    let page = expect reader.loadPage(0, allowPartial: true)
+    Swag.require(not page.omissions.isEmpty() and page.omissions[0].kind == .Content)
+    Swag.require(page.items.count > 20 and page.items.count < 180)
+    Swag.require(page.items[0].textValue() == "line 0" and page.items[10].textValue() == "line 488")
+}
+
 // Diagnoses visual fallbacks while keeping readable marks around a damaged delimiter.
 #test
 {

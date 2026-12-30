@@ -5,6 +5,7 @@
 //
 #global namespace Mpeg4
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -36,6 +37,9 @@ impl Frame
 {
     // Sizes the planes for one layer geometry, keeping what is already the right size.
     mtd prepare(codedWidth, codedHeight, visibleWidth, visibleHeight: u32)
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         let strideLuma   = spreadStride(cast(u64, (codedWidth + 2 * FramePadding)))
         let strideChroma = spreadStride(cast(u64, (codedWidth / 2 + 2 * FramePadding)))
@@ -47,9 +51,9 @@ impl Frame
             .luma.resize(strideLuma * rowsLuma)
             .chromaB.resize(strideChroma * rowsChroma)
             .chromaR.resize(strideChroma * rowsChroma)
-            Memory.set(.luma.storage(), 0, .luma.count)
-            Memory.set(.chromaB.storage(), 128, .chromaB.count)
-            Memory.set(.chromaR.storage(), 128, .chromaR.count)
+            Slice.fill(.luma.toSlice(), 0_u8)
+            Slice.fill(.chromaB.toSlice(), 128_u8)
+            Slice.fill(.chromaR.toSlice(), 128_u8)
         }
 
         .strideLuma    = strideLuma
@@ -76,10 +80,6 @@ impl Frame
         }
     }
 
-    // Where one sample of a plane is stored.
-    mtd sampleAt(plane: u64, x, y: s32)->[*] u8
-        where result from .luma or .chromaB or .chromaR => .samplesAt(plane, x, y).buffer
-
     // Borrows the padded plane starting at one sample.
     mtd samplesAt(plane: u64, x, y: s32)->[..] u8
         where result from .luma or .chromaB or .chromaR
@@ -101,12 +101,12 @@ impl Frame
     // padding has to hold what a clamp would have produced.
     mtd extendEdges()
     {
-        .extendPlane(.luma.storage(), .strideLuma, .width, .height)
-        .extendPlane(.chromaB.storage(), .strideChroma, .width / 2, .height / 2)
-        .extendPlane(.chromaR.storage(), .strideChroma, .width / 2, .height / 2)
+        extendPlane(.luma.toSlice(), .strideLuma, .width, .height)
+        extendPlane(.chromaB.toSlice(), .strideChroma, .width / 2, .height / 2)
+        extendPlane(.chromaR.toSlice(), .strideChroma, .width / 2, .height / 2)
     }
 
-    private mtd extendPlane(plane: [*] u8, stride: u64, width, height: u32)
+    private func extendPlane(plane: [..] u8, stride: u64, width, height: u32)
     {
         let pad    = cast(u64, FramePadding)
         let origin = pad * stride + pad
@@ -114,25 +114,29 @@ impl Frame
         // Left and right of every row.
         for y in cast(u64, height)
         {
-            let row   = origin + y * stride
-            let first = plane[row]
-            let last  = plane[row + cast(u64, width) - 1]
-            Memory.set(plane + row - pad, first, pad)
-            Memory.set(plane + row + cast(u64, width), last, pad)
+            let first = origin + y * stride
+            let end   = first + cast(u64, width)
+            Slice.fill(plane[first - pad until first], plane[first])
+            Slice.fill(plane[end until end + pad], plane[end - 1])
         }
 
         // Whole rows above and below, which now include the corners.
         let top    = origin - pad
-        let bottom = origin + (cast(u64, height) - 1) * stride - pad
-        for y in pad
+        let bottom = top + (cast(u64, height) - 1) * stride
+        let first  = plane[top until top + stride]
+        let last   = plane[bottom until bottom + stride]
+        for y in 1_u64 until pad + 1
         {
-            Memory.copy(plane + top - (y + 1) * stride, plane + top, stride)
-            Memory.copy(plane + bottom + (y + 1) * stride, plane + bottom, stride)
+            let above = top - y * stride
+            let below = bottom + y * stride
+            Slice.copy(plane[above until above + stride], first)
+            Slice.copy(plane[below until below + stride], last)
         }
     }
 
     // Hands the visible picture over as three tightly packed planes.
     mtd const writePlanar(target: *PlanarFrame)
+        where ends target
     {
         let width        = cast(s32, .displayWidth)
         let height       = cast(s32, .displayHeight)
@@ -145,17 +149,18 @@ impl Frame
         target.color       = {range: .Limited}
         target.fieldOrder  = .order
 
-        let lumaAt = .lumaOrigin()
-        for y in cast(u64, height)
-        {
-            Memory.copy(target.luma.storage() + y * cast(u64, width), .luma.storage() + lumaAt + y * .strideLuma, cast(u64, width))
-        }
+        copyVisiblePlane(target.luma.toSlice(), .luma.toSlice(), .lumaOrigin(), .strideLuma, cast(u64, width), cast(u64, height))
+        copyVisiblePlane(target.chromaB.toSlice(), .chromaB.toSlice(), .chromaOrigin(), .strideChroma, chromaWidth, chromaHeight)
+        copyVisiblePlane(target.chromaR.toSlice(), .chromaR.toSlice(), .chromaOrigin(), .strideChroma, chromaWidth, chromaHeight)
+    }
 
-        let chromaAt = .chromaOrigin()
-        for y in chromaHeight
+    private func copyVisiblePlane(target: [..] u8, source: [..] const u8, origin, stride, width, height: u64)
+    {
+        for y in height
         {
-            Memory.copy(target.chromaB.storage() + y * chromaWidth, .chromaB.storage() + chromaAt + y * .strideChroma, chromaWidth)
-            Memory.copy(target.chromaR.storage() + y * chromaWidth, .chromaR.storage() + chromaAt + y * .strideChroma, chromaWidth)
+            let output = y * width
+            let input  = origin + y * stride
+            Slice.copy(target[output until output + width], source[input until input + width])
         }
     }
 }

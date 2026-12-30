@@ -173,6 +173,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     sweeps:    SweepMover
+    batch:     OutputBatch
     dot:       RowDot
     readHint:  ReadHint
     heapRead:  HeapRead
@@ -1057,6 +1058,13 @@ internal impl Optimizer
         }
 
         .jamLoops(module, function)
+        if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()

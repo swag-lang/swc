@@ -611,7 +611,7 @@ impl MemoryChecker
     private mtd loosenCall(at: u32, inst: *const IrInst)
     {
         let fresh     = ref .flow.fresh
-        let givesView = .canGiveView(.callees[at])
+        let givesView = .canGiveView(at)
         var passed    = fresh.shown
         for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where .isAddress(value)
         {
@@ -640,8 +640,9 @@ impl MemoryChecker
     }
 
     // Returns whether a call can leave a view in what it reaches: its signature says so, or it runs code that no signature tells.
-    private mtd canGiveView(callee: u32)->bool
+    private mtd canGiveView(at: u32)->bool
     {
+        let callee    = .callees[at]
         let signature = callee != NoValue ? .signatures!.of(callee) : null
         if signature == null or signature.isInferred and not signature.isFound or signature.blockViews != 0
         {
@@ -650,16 +651,19 @@ impl MemoryChecker
 
         // A list of numbers keeps no view, whatever the clause of its type says for all types.
         let info = ref .program!.functions[callee]
+        var keeps: bool
         for ref clause in signature.clauses where clause.kind == .Keeps
         {
             let subject = placeOf(.program, info, ref clause.subject)
-            if not .isViewless(ref subject, info)
-            {
-                return true
-            }
+            keeps = keeps or not .isViewless(ref subject, info)
         }
 
         for ref fact in signature.found where fact.kind == .Keeps
+        {
+            keeps = true
+        }
+
+        if keeps and not .keepsConstants(at)
         {
             return true
         }
@@ -679,6 +683,34 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Returns whether all that a call keeps here are constants, which no event ends: the fields that only receive one stay as they were.
+    private mtd keepsConstants(at: u32)->bool
+    {
+        var result: bool
+        for ref store in .stores where store.at == at
+        {
+            if store.source == NoValue or not .graph.isFixed(store.source)
+            {
+                return false
+            }
+
+            result = true
+        }
+
+        // A list that owns its objects and a closure receive theirs in another way.
+        for ref item in .items where item.at == at
+        {
+            return false
+        }
+
+        for ref kept in .kept where kept.at == at
+        {
+            return false
+        }
+
+        return result
     }
 
     // Returns whether a call can give an object a view of itself, which no signature says: it is a fact of the type.

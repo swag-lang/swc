@@ -544,3 +544,19 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   `decodeWhole` and `textureSourceExtent` pass bytes only. Read in code, not reproduced end to end.
 - Related: std.prism.import.002
 
+### std.prism.import.078 — Leave the geometry of USD, FBX and Blender files in place
+
+- Tags: #optim #memory #startup #3d #streaming
+- Evidence: glTF buffers and Unreal packages give Prism file ranges that it decodes on demand. The
+  other importers build every vertex array before the scene opens. A USD crate decodes each array
+  value of a layer when the layer is read, whether or not a mesh uses it, and outside GLB
+  `Scene.load` reads the whole main file first. The text formats OBJ, PLY and STL need one scan
+  to find their ranges. `Prism.PrimitiveDecoder` already carries what an importer needs to
+  describe such a primitive.
+- Next: Keep large crate arrays as file ranges, and describe a static polygonal USD mesh with a
+  primitive decoder. Do the same for FBX binary arrays, then Blender blocks, then the text
+  formats. Generate a crate of several GiB, since no sample is that large.
+- Done when: A scene larger than memory opens in each format with its hierarchy, bounds and
+  materials, without an intermediate file. Its deferred primitives match those of an eager
+  import, and skinned, morphed or subdivided meshes that stay eager are documented.
+- Related: std.prism.import.002, std.prism.import.029, app.scope.model.035.

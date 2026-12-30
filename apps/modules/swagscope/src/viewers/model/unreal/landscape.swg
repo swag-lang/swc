@@ -209,12 +209,7 @@ impl LandscapeReader
         // A tile consumes its samples before requesting the next image. Evict
         // previous tiles instead of dropping the remaining terrain.
         const Budget = 256 * 1024 * 1024_u64
-        if image.pixels.count > Budget
-        {
-            fail OverflowError{"The Unreal landscape image exceeds the preview memory limit."}
-        }
-
-        if image.pixels.count > Budget - .bytes
+        if .bytes and image.pixels.count > Budget - Math.min(.bytes, Budget)
         {
             .images = {}
             .bytes = 0

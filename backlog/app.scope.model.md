@@ -614,20 +614,26 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.035 — Bound Unreal map import and hand admitted resources to cooking
 
 - Tags: #optim #test #robustness #memory #3d #streaming
-- Evidence: the reader maps packages and stages large static primitives and full-resolution
-  images in temporary files for Prism. Inline budgets are one million vertices and 128 MiB of
-  texture pixels. Images over 2,048 pixels on either side go straight to file storage. Admission
-  allows 524,288 nodes, four million instances and 2,048 levels with depth 16. The initial
-  decode and staging still precede first display. The UE5.4
+- Evidence: static mesh payloads over 1 MiB and package images over 65,536 pixels stay in their
+  package. Prism receives their file ranges with a decoder and reads them on demand, so
+  the import writes no temporary file. Counts are bounded by the bytes that hold them, and
+  Prism's cook budget decides what is too large. The full UE5 Electric Dreams map, with 15,174
+  external actors, 1,852 meshes, 1,994,278 instances and 393 images, imports without a missing
+  dependency in about 13 s from a warm disk cache. A cold import took 104 s before compressed
+  blocks were decoded in parallel, and has not been timed since. Three of its meshes,
+  near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
+  budget. Landscape, skeletal, recovered FBX, collision and USD stage meshes are still decoded at
+  import, and the whole map is read before first display. The UE5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
   with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
   and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
-- Next: run a scaled actor and texture corpus across the limits, starting with Asian Village's
-  4.7 million placed triangles. Record eager decode memory, time to first useful scene, cook
-  publication and texture residency separately. Cancel during decode and cook, then reopen.
+- Next: cook a mesh larger than the budget in parts, then run a scaled actor and texture corpus,
+  starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
+  first useful scene, cook publication and texture residency separately. Cancel during decode and
+  cook, then reopen.
 - Done when: limits give named partial results or located refusals with no broken scene references,
   and cancellation reclaims temporary import and cook state. Reopening the same map yields the
   same counts and valid cache entries under the documented budgets.

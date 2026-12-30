@@ -3,8 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumBuildEntries = 65536_u32
-private const MaximumBakedBytes   = 64 * 1024 * 1024_u64
 
 private struct MeshLightmap
 {
@@ -118,7 +116,7 @@ private impl BuiltLighting
             return
         }
 
-        let meshCount = try reader.count(MaximumBuildEntries)
+        let meshCount = try reader.elements()
         for _ in meshCount
         {
             try checkCancellation()
@@ -173,7 +171,7 @@ private impl BuiltLighting
         }
 
         // Skip the legacy sparse light samples without allocating copies.
-        let lightVolumeCount = try reader.count(MaximumBuildEntries)
+        let lightVolumeCount = try reader.elements()
         for _ in lightVolumeCount
         {
             try reader.skip(16)
@@ -187,15 +185,14 @@ private impl BuiltLighting
             }
         }
 
-        let volumetricCount = try reader.count(MaximumBuildEntries)
+        let volumetricCount = try reader.elements()
         for _ in volumetricCount
         {
             try reader.skip(16)
             if try reader.number!{u32}()
             {
-                let budget = .volume.indirection.isEmpty() ? MaximumBakedBytes - .bytes : 0
-                var volume = try readBuiltLightVolume(reader, budget)
-                if not volume.indirection.isEmpty()
+                var volume = try readBuiltLightVolume(reader)
+                if .volume.indirection.isEmpty() and not volume.indirection.isEmpty()
                 {
                     .bytes  += volume.byteCount()
                     .volume = #move volume
@@ -203,7 +200,7 @@ private impl BuiltLighting
             }
         }
 
-        let lightCount = try reader.count(MaximumBuildEntries)
+        let lightCount = try reader.elements()
         for _ in lightCount
         {
             let id      = Guid128.fromBytes(try reader.read(16))
@@ -217,20 +214,20 @@ private impl BuiltLighting
             try skipArray(reader, 2)
         }
 
-        let captureCount = try reader.count(MaximumBuildEntries)
+        let captureCount = try reader.elements()
         for _ in captureCount
         {
             let id   = Guid128.fromBytes(try reader.read(16))
             let side = try reader.number!{u32}()
             discard try reader.float32()     // Average captured brightness.
             let brightness = try reader.float32()
-            let pixels     = try reader.read(try reader.count(cast(u32, MaximumBakedBytes)))
+            let pixels     = try reader.read(try reader.elements())
             try reader.skip(4)     // Encoded mobile texture reference.
             if side and
-               side <= 1024 and
                (side & (side - 1)) == 0 and
                Math.isFinite(brightness) and
                brightness >= 0 and
+               cast(u64, side) * side <= pixels.count and
                pixels.count == cubeByteCount(side)
             {
                 .captures[id] = {side, brightness, pixels}
@@ -240,7 +237,7 @@ private impl BuiltLighting
 
     mtd readShadowmap(reader: *Archive, id: Guid128) fail
     {
-        let count = try reader.count(MaximumBuildEntries)
+        let count = try reader.elements()
         let guids = try reader.read(cast(u64, count) * 16)
         var result: MeshShadowmap
         result.atlas = try reader.number!{s32}()
@@ -415,7 +412,7 @@ private impl BuiltLighting
             return Prism.NoTexture
         }
 
-        var source = try readTexture(package, object, (MaximumBakedBytes - .bytes) / 4)
+        var source = try readTexture(package, object)
         if source.image.pixelFormat != .RGBA8
         {
             source.image = source.image.convertedSamplesTo(.RGBA8)
@@ -433,7 +430,7 @@ private impl BuiltLighting
     {
         // Decode one source at a time. Two half-height images take the same storage
         // as the combined source atlas and all placements share them.
-        var source = try readTexture(package, object, (MaximumBakedBytes - .bytes) / 4)
+        var source = try readTexture(package, object)
         if source.image.pixelFormat != .RGBA8
         {
             source.image = source.image.convertedSamplesTo(.RGBA8)
@@ -442,7 +439,7 @@ private impl BuiltLighting
         let width  = source.image.width
         let height = source.image.height / 2
         let bytes  = cast(u64, width) * cast(u64, height) * 8
-        if not height or source.image.height % 2 or bytes > MaximumBakedBytes - .bytes
+        if not height or source.image.height % 2
         {
             return
         }
@@ -530,8 +527,7 @@ private impl BuiltLighting
         {
             let capture = ref found.value
             if Math.isFinite(radius) and
-               radius > 0 and
-               (capture.cube != Prism.NoTexture or capture.pixels.count <= MaximumBakedBytes - .bytes)
+               radius > 0
             {
                 // Reflection capture positions are relative to the attachment hierarchy.
                 var center = component.translation
@@ -662,7 +658,7 @@ private func readVector4(reader: *Archive)->Vector4 fail
 
 private func skipArray(reader: *Archive, stride: u64) fail
 {
-    try reader.skip(cast(u64, try reader.count(cast(u32, MaximumLightingArrayBytes / stride))) * stride)
+    try reader.skip(cast(u64, try reader.elements(stride)) * stride)
 }
 
 private func cubeByteCount(side: u32)->u64

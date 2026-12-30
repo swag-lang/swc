@@ -35,9 +35,7 @@ const PropertyBoolean  = 5_u8
 private func storeId(text: string)->Guid128 => expect Guid128.parse(text)
 
 // Identifies a reference stored inside one item payload.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0101"),
-    Serialization.Version(1)]
-
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0101"), Serialization.Version(1)]
 struct Reference
 {
     public
@@ -62,9 +60,7 @@ struct Reference
 }
 
 // Stores the name and searchable metadata shown to users.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0102"),
-    Serialization.Version(2)]
-
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0102"), Serialization.Version(2)]
 struct UserInfo
 {
     public
@@ -87,9 +83,7 @@ struct UserInfo
 }
 
 // Stores one typed value selected for database-style metadata queries.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0106"),
-    Serialization.Version(1)]
-
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0106"), Serialization.Version(1)]
 struct IndexedProperty
 {
     public
@@ -349,9 +343,7 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
 }
 
 // Describes an item summary stored in the catalogue.
-#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0103"),
-    Serialization.Version(1)]
-
+#[Serialization.TagBinTypeId("b7830000-76a8-43b0-b789-549f1eac0103"), Serialization.Version(1)]
 struct CatalogEntry
 {
     public

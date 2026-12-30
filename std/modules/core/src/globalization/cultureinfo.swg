@@ -221,13 +221,8 @@ public impl CultureInfo
             return isSlavicFew(integer) ? .Few : .Many
         }
 
-        if .isLanguage("pl")
+        if .isLanguage("pl") and integral
         {
-            if not integral
-            {
-                return .Many
-            }
-
             if integer == 1
             {
                 return .One
@@ -376,58 +371,63 @@ public impl CultureInfo
         var result: #returntype
         Utf8.visitRunes(source.toSlice())
         {
-            let letters = (german ? germanLetters(c) : swedish ? swedishLetters(c) : null) orelse baseLetter(c)
-            if letters.count
-            {
-                result.append(letters)
-            }
-            else
+            let lower   = Unicode.toLower(c)
+            let letters = (german ? germanLetters(lower) : swedish ? swedishLetters(lower) : null) orelse baseLetter(lower)
+            if not letters.count
             {
                 result.append(c)
+                continue
+            }
+
+            // The key keeps the case, so that an upper-case accented letter stays beside its base letter.
+            for letter in letters
+            {
+                result.append(lower == c ? letter : Latin1.toUpper(letter))
             }
         }
 
         return result
     }
 
-    // Returns the letters a German phonebook files `c` under, or null when it has no rule of its own.
+    // Returns the letters a German phonebook files the lower-case `c` under, or null when it has no rule of its own.
     private func germanLetters(c: rune)->maybe string
     {
         switch c
         {
-        case 0x00E4, 0x00C4: return "ae"
-        case 0x00F6, 0x00D6: return "oe"
-        case 0x00FC, 0x00DC: return "ue"
-        case 0x00DF:         return "ss"
-        default:             return null
+        case 0x00E4: return "ae"
+        case 0x00F6: return "oe"
+        case 0x00FC: return "ue"
+        case 0x00DF: return "ss"
+        default:     return null
         }
     }
 
-    // Returns the key of a Swedish letter that sorts after `z`, or null for any other one.
+    // Returns the key of a lower-case Swedish letter that sorts after `z`, or null for any other one.
     private func swedishLetters(c: rune)->maybe string
     {
         switch c
         {
-        case 0x00E5, 0x00C5: return "{a"
-        case 0x00E4, 0x00C4: return "{b"
-        case 0x00F6, 0x00D6: return "{c"
-        default: return null
+        case 0x00E5: return "{a"
+        case 0x00E4: return "{b"
+        case 0x00F6: return "{c"
+        default:     return null
         }
     }
 
-    // Returns the unaccented form of a Latin-1 letter, or an empty string when it has none.
+    // Returns the unaccented form of a lower-case Latin-1 letter, or an empty string when it has none.
     private func baseLetter(c: rune)->string
     {
         switch c
         {
-        case 0x00E0 to 0x00E5, 0x00C0 to 0x00C5: return "a"
-        case 0x00E7, 0x00C7:                     return "c"
-        case 0x00E8 to 0x00EB, 0x00C8 to 0x00CB: return "e"
-        case 0x00EC to 0x00EF, 0x00CC to 0x00CF: return "i"
-        case 0x00F1, 0x00D1:                     return "n"
-        case 0x00F2 to 0x00F6, 0x00D2 to 0x00D6: return "o"
-        case 0x00F9 to 0x00FC, 0x00D9 to 0x00DC: return "u"
-        default: return ""
+        case 0x00E0 to 0x00E5: return "a"
+        case 0x00E7:           return "c"
+        case 0x00E8 to 0x00EB: return "e"
+        case 0x00EC to 0x00EF: return "i"
+        case 0x00F1:           return "n"
+        case 0x00F2 to 0x00F6: return "o"
+        case 0x00F9 to 0x00FC: return "u"
+        case 0x00FD, 0x00FF:   return "y"
+        default:               return ""
         }
     }
 

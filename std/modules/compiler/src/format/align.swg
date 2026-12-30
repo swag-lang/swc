@@ -52,6 +52,7 @@ private struct Aligner
 
 // Lines up the columns of neighbour lines.
 func arrangeColumns(model: *Model)
+    where ends model.text
 {
     let options = ref model.options
     var aligner = Aligner{model}

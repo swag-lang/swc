@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -204,7 +205,7 @@ struct PieceRange
 // Holds a source as pieces and gaps, which the passes edit before the text is written again.
 struct Model
 {
-    options: Options
+    options: #decltype(DefaultLayout) = DefaultLayout
 
     pieces: Array!{Piece}
     gaps:   Array!{Gap}     // Gap before each piece, then the one after the last
@@ -239,21 +240,28 @@ impl Model
 {
     // Splits a parsed source into pieces and retains its scalar layout settings.
     mtd build(source: *const SourceFile, tokens: *const TokenList, options: *const Options)
+        where .text apart from options
+        where .text apart from source
+        where ends .bitwiseExpressions
+        where ends .blocks
+        where ends .branchChains
+        where ends .branches
+        where ends .caseItems
+        where ends .caseValues
+        where ends .functionBodies
         where ends .gaps
+        where ends .hangingLines
+        where ends .logicalExpressions
         where ends .pieces
         where ends .stack
         where ends .text
         where ends .tokenToPiece
     {
-        var layout = deref options
-        layout.formatOffComment = ""
-        layout.formatOnComment  = ""
-        if layout.indentStyle == .Tabs
+        .options = layoutOf(options)
+        if .options.indentStyle == .Tabs
         {
-            layout.tabWidth = layout.indentWidth     // A tab is one level, or each measure of a line would indent it more
+            .options.tabWidth = .options.indentWidth     // A tab is one level, or each measure of a line would indent it more
         }
-
-        .options = layout
 
         .pieces.clear()
         .gaps.clear()
@@ -405,6 +413,7 @@ impl Model
         where ends .text => .text.tabs(count, spaces)
 
     mtd replaceText(piece: u32, text: string)
+        where .text apart from text
         where ends .text
     {
         .pieces[piece].text = .addText(text)
@@ -619,6 +628,7 @@ impl Model
 
     // Returns `indent` one level deeper.
     mtd deeper(indent: TextSpan)->TextSpan
+        where ends .text
     {
         let style = .options.indentStyle
         let width = Math.max(.options.indentWidth, 1)
@@ -633,6 +643,7 @@ impl Model
 
     // Returns the indent that reaches a column.
     mtd indentTo(column: u32)->TextSpan
+        where ends .text
     {
         if .options.indentStyle != .Tabs
         {

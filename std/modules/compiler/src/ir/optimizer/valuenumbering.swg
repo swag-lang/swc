@@ -1589,6 +1589,23 @@ private impl ValueNumbering
             return a
         }
 
+        // A sum of flagged amounts need not wait for a running total at each test.
+        let sum = .facts[a]
+        if not .isForDevice and
+           (inst.type == .I32 or inst.type == .I64) and
+           sum.op == .Add and
+           (sum.a == b or sum.b == b) and
+           (.facts[b].op == .Add or .facts[b].op == .ShrS or .facts[b].op == .ShrU) and
+           .testsFlag(condition)
+        {
+            let amount = .holderOf(sum.a == b ? sum.b : sum.a)
+            if amount != NoValue and not .constantOf(.numberOf(amount)).isKnown
+            {
+                .addSelected(inst, amount, condition)
+                return NoValue
+            }
+        }
+
         // A selection between 1 and 0 is the condition itself.
         let whenTrue  = .constantOf(a)
         let whenFalse = .constantOf(b)
@@ -2448,6 +2465,80 @@ private impl ValueNumbering
         }
     }
 
+    // Tests whether the condition reads a single bit.
+    mtd testsFlag(condition: u32)->bool
+    {
+        let test = .facts[condition]
+        if test.op != .Ne
+        {
+            return false
+        }
+
+        let left = .facts[test.a].op == .And
+        let bits = .facts[left ? test.a : test.b]
+        let zero = .constantOf(left ? test.b : test.a)
+        if bits.op != .And or not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        let first = .constantOf(bits.a)
+        let mask  = first.isKnown ? first : .constantOf(bits.b)
+        return mask.isKnown and isPowerOfTwo(mask.bits)
+    }
+
+    // Replace `c ? x + y : x` by `x + (c ? y : 0)`. The original addition, including
+    // any overflow test using its result, stays where it was as long as it is needed.
+    mtd addSelected(inst: *IrInst, amount, condition: u32)
+    {
+        let type   = inst.type
+        let zero   = .numberOfConstant(type, 0)
+        let number = .numberOfExpression(.Select, type, type, .numberOf(amount), zero, condition)
+        if .holderOf(number) == NoValue
+        {
+            let none  = .materialize(zero)
+            let value = .function!.addValue(type)
+            .current.add(number)
+            .emit({op: .Select, type: type, dst: value, a: amount, b: none, imm: inst.imm})
+            .offerHolder(number, value)
+        }
+
+        deref inst = {op: .Add, type: type, dst: inst.dst, a: inst.b, b: .materialize(number)}
+    }
+
+    // Setting unrelated flags cannot change a masked value.
+    mtd skipFlags(inst: *IrInst, number: u32, mask: u64)
+    {
+        var current = number
+        for _ in 8
+        {
+            let choice = .facts[current]
+            if choice.op != .Select
+            {
+                return
+            }
+
+            let added = .facts[choice.a]
+            if added.op != .Or or (added.a != choice.b and added.b != choice.b)
+            {
+                return
+            }
+
+            let flags = .constantOf(added.a == choice.b ? added.b : added.a)
+            if not flags.isKnown or (flags.bits & mask) != 0
+            {
+                return
+            }
+
+            current = choice.b
+            let holder = .holderOf(current)
+            if holder != NoValue
+            {
+                inst.a = holder
+            }
+        }
+    }
+
     // Simplifies an integer operation whose last operand is a constant.
     mtd simplifyWithConstant(inst: *IrInst, a: u32, bits: u64)->u32
     {
@@ -2462,6 +2553,16 @@ private impl ValueNumbering
             inst.b  = .constant(type, 0_u64 - #wrap bits)
 
         case .Add, .Or, .Xor, .And, .Mul:
+
+            if inst.op == .And and fact.op == .Select and isPowerOfTwo(bits) and not .isForDevice
+            {
+                let before = inst.a
+                .skipFlags(inst, a, bits)
+                if before != inst.a
+                {
+                    return NoValue
+                }
+            }
 
             // `(32 - x) & 31` is `-x & 31`.
             let from = inst.op == .And and fact.op == .Sub ? .constantOf(fact.a) : Folded{}

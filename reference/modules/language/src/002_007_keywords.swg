@@ -28,6 +28,9 @@ fallthrough  for  if  in  is  me  not  or  orelse  parallel  return
 scope  switch  to  unreachable  until  where  while  _
 ```
 
+'in' separates an iteration binding from its input. In expressions, 'in' and 'not in'
+compare a value with a parenthesized list of constants and ranges.
+
 The words of a signature clause, after `where`, are not keywords: `drops`, `ends`, `holds`, `keeps`,
 `lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else. So is `reduce`, which
 starts a capture of a `parallel for`.

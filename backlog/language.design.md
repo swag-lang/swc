@@ -612,19 +612,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
 - Related: language.design.094.
 
-### language.design.102 — Test a value against a set
-
-- Tags: #feature #optim #design #language
-- Evidence: a membership test repeats its subject, as the four tests of `next` in `parser.swg` before a variable
-  declaration ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)). A `case` list only exists in a
-  `switch`, and a flags enum does not suit a large one such as the token kinds.
-- Proposed contract: `value in (.A, .B)` and `value not in (.A, .B)` evaluate the value once, with the values and
-  ranges that a `case` accepts.
-- Decisions: the spelling, its precedence, and whether constant sets compile to a bit test.
-- Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
-- Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
-- Related: language.design.094.
-
 ### language.design.104 — Name several places in one clause
 
 - Tags: #feature #design #safety #language

@@ -808,6 +808,13 @@ private impl Classifier
         case .BinaryExpr, .RelationalExpr, .LogicalExpr:
             .visitBinary(node, span, visit.parent)
 
+        case .MembershipExpr:
+            let operator = .markOperator(.spanAt(node, Slot.MembershipExpr.Value), .BinaryOp)
+            if .isKind(operator, .KwdNot)
+            {
+                .mark(.nextIf(operator, .KwdIn), .BinaryOp)
+            }
+
         case .NullCoalescingExpr:
             discard .markOperator(.spanAt(node, Slot.NullCoalescingExpr.Left), .BinaryOp)
 

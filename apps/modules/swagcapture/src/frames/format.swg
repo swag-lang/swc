@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Frames
 
 using Core, Pixel
@@ -86,31 +87,36 @@ impl Area
 
 // Copies the rows of `area` from `image` into `bytes`, top row first.
 func readArea(image: Image, area: Area, bytes: *Array!{u8})
+    where ends bytes.buffer
 {
-    let rowBytes = cast(u64, area.w * image.bytesPerPixel)
+    let pixelBytes = cast(u64, image.bytesPerPixel)
+    let rowBytes   = cast(u64, area.w) * pixelBytes
     bytes.resize(rowBytes * cast(u64, area.h))
 
-    let source = image.pixels.storage()
-    let target = bytes.storage()
+    let source = image.pixels.toSlice()
+    let target = bytes.toSlice()
     for row in area.h
     {
-        let bufferRow = image.height - 1 - (area.y + row)
-        let from      = source + cast(u64, bufferRow * image.rowStride + area.x * image.bytesPerPixel)
-        Memory.copy(target + cast(u64, row) * rowBytes, from, rowBytes)
+        let bufferRow = cast(u64, image.height - 1 - (area.y + row))
+        let from      = bufferRow * cast(u64, image.rowStride) + cast(u64, area.x) * pixelBytes
+        let into      = cast(u64, row) * rowBytes
+        Slice.copy(target[into until into + rowBytes], source[from until from + rowBytes])
     }
 }
 
 // Copies `bytes`, rows of `area` top row first, into `image`.
 func writeArea(image: *Image, area: Area, bytes: [..] const u8)
 {
-    let rowBytes = cast(u64, area.w * image.bytesPerPixel)
+    let pixelBytes = cast(u64, image.bytesPerPixel)
+    let rowBytes   = cast(u64, area.w) * pixelBytes
     Swag.assert(bytes.count == rowBytes * cast(u64, area.h))
 
-    let target = image.pixels.storage()
+    let target = image.pixels.toSlice()
     for row in area.h
     {
-        let bufferRow = image.height - 1 - (area.y + row)
-        let into      = target + cast(u64, bufferRow * image.rowStride + area.x * image.bytesPerPixel)
-        Memory.copy(into, bytes.buffer + cast(u64, row) * rowBytes, rowBytes)
+        let bufferRow = cast(u64, image.height - 1 - (area.y + row))
+        let into      = bufferRow * cast(u64, image.rowStride) + cast(u64, area.x) * pixelBytes
+        let from      = cast(u64, row) * rowBytes
+        Slice.copy(target[into until into + rowBytes], bytes[from until from + rowBytes])
     }
 }

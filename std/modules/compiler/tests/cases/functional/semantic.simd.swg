@@ -218,6 +218,59 @@
     expectOutput(source, "0")
 }
 
+// A dynamic divisor shares the factor. The correction includes exact multiples and the least signed number.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.NoInline]
+            func check(a: #simd [8] s16, b: #simd [4] u32, x: s16, y: u32)
+            {
+            let qa = a / x
+            let ra = a % x
+            let qb = b / y
+            let rb = b % y
+            var bad = 0
+            for i in 8
+            {
+                let v = cast(s32, a[i])
+                let q = v / cast(s32, x)
+                if qa[i] != cast(s16, q == 32768 ? -32768 : q) or ra[i] != v % cast(s32, x) { bad += 1 }
+            }
+            for i in 4
+            {
+                if qb[i] != b[i] / y or rb[i] != b[i] % y { bad += 1 }
+            }
+            Swag.print(bad)
+            }
+            #main
+            {
+            let a: #simd [8] s16 = [-32768, -21, -7, -1, 0, 7, 8, 32767]
+            let b: #simd [4] u32 = [7, 2147483648, 4294967292, 4294967295]
+            check(a, b, -7, 7)
+            check(a, b, -1, 1)
+            check(a, b, -32768, 0xFFFF_FFFF)
+            }
+            """
+    expectOutput(source, "000")
+}
+
+// A dynamic zero still traps at the vector division.
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                let a: #simd [4] s32 = [1, 2, 3, 4]
+                var d = 0
+                let q = a / d
+                Swag.print(q[0])
+            }
+            """
+    expectTrap(source, .DivideByZero, 5, 15)
+}
+
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {

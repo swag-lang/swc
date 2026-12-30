@@ -818,7 +818,46 @@ private func divideByProduct(body: *Body, isQuotient: bool, shape: VectorShape, 
     return vectorAt(shape.type, quotient)
 }
 
-// The divisors of a vector must be known, and those of 64 bits a power of two.
+// Use a single unsigned division to prepare the factor shared by all the lanes.
+private func divideByScalar(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: IrValue)->Operand
+{
+    var code     = codeOf(body, shape)
+    let builder  = ref body.builder
+    let type     = shape.machine
+    var size     = divisor
+    var mask     = NoValue
+    if shape.isSigned
+    {
+        mask = builder.compute(.ShrS, type, divisor, builder.constant(type, shape.bits - 1))
+        size = builder.compute(.Sub, type, builder.compute(.Xor, type, divisor, mask), mask)
+    }
+
+    // For B = 2^bits and d = size, floor((B - 1) / d) is at most one below B / d.
+    // The high product is therefore exact or one too small, since the dividend is below B.
+    let factor   = builder.compute(.DivU, type, builder.constant(type, maskOf(type)), size)
+    let factors  = splat(body, shape, Operand.value(shape.lane, factor))
+    let sizes    = splat(body, shape, Operand.value(shape.lane, size))
+    let source   = body.addressOf(left)
+    let dividend = shape.isSigned ? code.run(.Abs, type, source) : source
+    let quotient = code.multiplyHigh(type, dividend, factors, false, isUniform: true)
+    let rest     = code.run(.Sub, type, dividend, code.multiply(type, quotient, sizes))
+    let adjust   = code.run(.Eq, type, code.run(.MinU, type, rest, sizes), sizes)
+    var result   = isQuotient ? code.run(.Sub, type, quotient, adjust) : code.run(.Sub, type, rest, code.both(adjust, sizes))
+    if shape.isSigned
+    {
+        var sign = code.shift(.ShrS, type, source, shape.bits - 1)
+        if isQuotient
+        {
+            sign = code.differ(sign, splat(body, shape, Operand.value(shape.lane, mask)))
+        }
+
+        result = code.run(.Sub, type, code.differ(result, sign), sign)
+    }
+
+    return vectorAt(shape.type, result)
+}
+
+// A vector divisor must be known. Lanes of 64 bits need a known power of two.
 private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, left, right: Operand, node, rightNode: NodeId)->Operand
 {
     let isKnownList = isVector(body.program, right.type)
@@ -864,6 +903,11 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
     if divisor != NoValue and body.has(.Math)
     {
         builder.trapWhen(builder.compare(.Eq, type, divisor, builder.constant(type, 0)), .DivideByZero)
+    }
+
+    if divisor != NoValue and not shape.isSmall
+    {
+        return divideByScalar(body, isQuotient, shape, left, divisor)
     }
 
     let source = body.addressOf(left)

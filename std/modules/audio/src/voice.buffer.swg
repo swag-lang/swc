@@ -1,6 +1,6 @@
 #global #[Swag.StrictSafety]
 
-using Core
+using Core, Core.Errors
 
 impl Voice
 {
@@ -60,4 +60,61 @@ impl Voice
 
         return Math.min(targetBytes, .decodedBufferCapacity())
     }
+
+    // Asks the source of a computed sound for the whole frames that fit in `destBuffer`.
+    mtd readSampleSource(destBuffer: [..] u8)->u64
+    {
+        let file          = unwrap .file
+        let bytesPerFrame = cast(u64, file.channelCount) * #sizeof(f32)
+        let frames        = Math.min(destBuffer.count, file.dataSize - .streamCurSeek) / bytesPerFrame
+        let samples       = samplesOf!{f32}(destBuffer)[until frames * file.channelCount]
+        file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
+        return frames * bytesPerFrame
+    }
+}
+
+// Reads the remaining PCM bytes of successive packets from their indexed source positions.
+internal func readVoicePcmChunks(file: *const SoundFile, source: *ByteSource, destBuffer: [..] u8,
+                                byteOffset, firstPacket, bytesPerFrame: u64)->u64 fail
+    where ends source.window
+{
+    var packetIndex       = firstPacket
+    var logicalByteOffset = byteOffset
+    var writtenBytes: u64
+    while writtenBytes < destBuffer.count and packetIndex < file.packets.count
+    {
+        let packet          = file.packets[packetIndex]
+        let packetStartByte = file.packetStarts[packetIndex] * bytesPerFrame
+        let packetEndByte   = packetStartByte + packet.sampleFrameCount * bytesPerFrame
+        if logicalByteOffset >= packetEndByte
+        {
+            packetIndex += 1
+            continue
+        }
+
+        let packetSkipBytes = logicalByteOffset - packetStartByte
+        let readBytes       = Math.min(packetEndByte - logicalByteOffset, destBuffer.count - writtenBytes)
+        let part            = destBuffer[writtenBytes until writtenBytes + readBytes]
+        if packet.byteSize
+        {
+            try source.seek(packet.sourceOffset + packetSkipBytes)
+            if try source.read(part) != readBytes
+            {
+                fail InvalidFormatError{"PCM source chunk is truncated"}
+            }
+        }
+        else
+        {
+            Slice.fill(part, pcmSilence(file.encoding))
+        }
+
+        writtenBytes      += readBytes
+        logicalByteOffset += readBytes
+        if logicalByteOffset == packetEndByte
+        {
+            packetIndex += 1
+        }
+    }
+
+    return writtenBytes
 }

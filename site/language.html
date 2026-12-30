@@ -11933,7 +11933,7 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 }</span></div>
 <p>Swag can act like a scripting language: if a project only contains <span class="code-inline">#run</span> blocks, it behaves like a compile-time script.</p>
 <h3 id="_014_002_run_swg_The___run__Expression">The <span class="code-inline">#run</span> Expression</h3>
-<p><span class="code-inline">#run</span> can also be used as an expression block. Its return type is inferred from the <span class="code-inline">return</span> statement inside the block.</p>
+<p>A <span class="code-inline">#run</span> used as an expression computes a value. A block expression gets its result from its <span class="code-inline">return</span> statements. Each evaluation gets its own view of the program's data. It can change that data while it runs, and only its result is kept. Its changes to globals do not carry into other evaluations or the emitted program. Use a file-scope <span class="code-inline">#run</span> block to initialize globals in the emitted program.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SFct">#run</span>

@@ -88,8 +88,11 @@ blocks, it behaves like a compile-time script.
 /**
 # The '#run' Expression
 
-'#run' can also be used as an expression block. Its return type is inferred
-from the 'return' statement inside the block.
+A '#run' used as an expression computes a value. A block expression gets its
+result from its 'return' statements. Each evaluation gets its own view of the
+program's data. It can change that data while it runs, and only its result is
+kept. Its changes to globals do not carry into other evaluations or the emitted program.
+Use a file-scope '#run' block to initialize globals in the emitted program.
 */
 #test
 {

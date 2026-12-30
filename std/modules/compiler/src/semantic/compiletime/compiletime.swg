@@ -424,31 +424,10 @@ func isPureCall(outer: *Body, node: NodeId)->bool
 // Evaluates `#run value` or `#run { ... }`.
 func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
 {
-    // One that changed variables does it once, however many times its value is asked for.
-    let program = outer.program
-    let place   = RunPlace{outer.unit, node, outer.function, outer.parent, outer.expansion}
-    for ref known in program.changingRuns where known.place == place
-    {
-        return known.value
-    }
-
-    let count  = program.changeCount
-    let result = evaluateRunOnce(outer, node, expected)
-    if program.changeCount != count and result.isKnown()
-    {
-        program.changingRuns.add({place, result})
-    }
-
-    return result
-}
-
-private func evaluateRunOnce(outer: *Body, node: NodeId, expected: TypeId)->Operand
-{
     let program = outer.program
     let inner   = outer.tree().slot(node, 0)
     var body    = openConstant(outer)
     body.readsGlobals = true
-    body.keepsWrites  = true
     if outer.tree().kindOf(node) == .CompilerRunExpr
     {
         var given = evaluate(ref body, inner, expected)
@@ -854,7 +833,6 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
     }
 
-    keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
 }
 
@@ -1174,7 +1152,6 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         return rejectResult(body, ref reader, node)
     }
 
-    keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
 }
 

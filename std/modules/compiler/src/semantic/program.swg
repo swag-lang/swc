@@ -235,8 +235,6 @@ struct Program
     ranImports:      bool                               // The `#run` of the imported modules ran, and their variables hold what these wrote
     unset:           HashSet!{u64}                      // Variables that these would give a value, by their place in the data
     unsetUses:       Array!{UnsetUse}                   // Whether each function of the module uses one of them
-    changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables
-    changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     globals:         Array!{GlobalVariable}             // Global variables, in the order they were resolved
     endedGlobals:    u64                                // Number of them that the functions below know
@@ -1411,16 +1409,6 @@ func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
     return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
 }
 
-// Names a `#run` that has a value, in a function, an instance or an expansion.
-struct RunPlace
-{
-    unit:      u32
-    node:      NodeId
-    function:  u32
-    parent:    SymbolId
-    expansion: u32
-}
-
 // Tells which function a constant names, such as the first value of a variable or of a field. No code takes its address.
 struct DataFunction
 {
@@ -1428,13 +1416,6 @@ struct DataFunction
     position: u32     // As in [[Compiler.IrInst.position]]
     target:   u32
     isMade:   bool     // Only an instance or an expansion has it
-}
-
-// Holds the value of a `#run` that changed variables of the program.
-struct ChangingRun
-{
-    place: RunPlace
-    value: Operand
 }
 
 // Returns whether writing a constant in the module data writes an address too.

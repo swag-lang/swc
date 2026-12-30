@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Lens
 
@@ -35,7 +36,7 @@ func splitPrefix(query: string)->struct {prefix: Prefix, rest: string}
         return {.None, query}
     }
 
-    let rest = Swag.makeString(query.buffer + 1, query.count - 1)
+    let rest = query[1 to]
     switch query[0]
     {
     case ':': return {.Line, rest}
@@ -170,11 +171,14 @@ impl Section
     // The pointer stays valid until the next row is added to this section.
     #[Swag.Discardable]
     mtd addEntry(title: string)->*Entry
+        where result from .entries
         where ends .entries
     {
-        let result = .entries.emplaceInitAddress()
-        result.title = title
-        return result
+        var text  = String.from(title)
+        let entry = ref .entries.emplaceInitSlice(1)[0]
+        // A newly initialized row has no title storage to release.
+        entry.title = #nodrop #move text
+        return entry
     }
 
     // Appends a row titled `title` that the query answered as `found`, and returns it, to be
@@ -186,17 +190,19 @@ impl Section
     // pointer stays valid until the next row is added to this section.
     #[Swag.Discardable]
     mtd addEntry(title: string, found: #move Match)->*Entry
+        where result from .entries
         where ends .entries
     {
-        let result = .addEntry(title)
-        result.answered = true
+        let entry = .addEntry(title)
+        entry.answered = true
         if found.matched
         {
-            result.score = Math.max(found.score, 0)
-            result.spans = #move found.spans
+            entry.score = Math.max(found.score, 0)
+            // addEntry initially leaves the spans empty.
+            entry.spans = #nodrop #move found.spans
         }
 
-        return result
+        return entry
     }
 
     // Appends a picture to the strip of the section and returns it, to be filled further.
@@ -204,11 +210,12 @@ impl Section
     // The pointer stays valid until the next picture is added to this section.
     #[Swag.Discardable]
     mtd addPicture(title: string)->*Picture
-        where ends .pictures
+        where ends .pictures.buffer
     {
-        let result = .pictures.emplaceInitAddress()
-        result.title = title
-        return result
+        var text    = String.from(title)
+        let picture = ref .pictures.emplaceInitSlice(1)[0]
+        picture.title = #move text
+        return picture
     }
 
     // Ends the strip of pictures with a link: `text`, such as "Library →", runs `run` when chosen.
@@ -280,6 +287,7 @@ impl Results
     // named command through [[Gui.Lens.View.runCommand]] without changing the chosen result.
     // The notice belongs to this query. The next collection starts without one.
     mtd setNotice(text, action, command: string)
+        where ends .notice
     {
         .notice = {text, action, command}
     }
@@ -295,16 +303,17 @@ impl Results
 
     // Appends a section labelled `label` and returns it, to be filled with rows.
     //
-    // The pointer stays valid as long as these results. `count` is written after the label; zero
-    // writes none.
+    // The pointer stays valid until its section is removed or these results are reset or released.
+    // `count` is written after the label when it is nonzero.
     #[Swag.Discardable]
     mtd addSection(label: string, count: u32 = 0)->*Section
-        where ends .sections
+        where ends .sections.buffer
     {
-        let result = .sections.addNew()
-        result.label = label
-        result.count = count
-        return result
+        let section = .sections.allocate()
+        section.label = label
+        section.count = count
+        .sections.add(section)
+        return section
     }
 
     // Returns the number of rows of every section.
@@ -321,6 +330,8 @@ impl Results
 
     // Removes the first `count` sections, which those added after them replace.
     internal mtd dropSections(count: u64)
+        where ends .sections
+        where drops Section
     {
         for _ in count
         {
@@ -329,9 +340,16 @@ impl Results
     }
 
     internal mtd reset(query: string, prefix: Prefix, collectingShortcuts = false, collectingCommands = false)
+        where ends .query
+        where ends .folded
+        where ends .paging
+        where ends .notice
+        where ends .sections
+        where drops Section
     {
+        var folded           = Query.create(query)
         .query               = query
-        .folded              = Query.create(query)
+        .folded              = #move folded
         .prefix              = prefix
         .collectingShortcuts = collectingShortcuts
         .collectingCommands  = collectingCommands

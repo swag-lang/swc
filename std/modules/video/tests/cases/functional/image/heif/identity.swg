@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel
@@ -7,7 +9,8 @@ const IdentityGrid    = "edited-hevc-identity-grid.heic"
 
 func sourcePicture(name: string)->Image
 {
-    var reader = expect Reader.open(videoFixturePath(name), pictureOnly: true)
+    let path   = videoFixturePath(name)
+    var reader = expect Reader.open(path, pictureOnly: true)
     var result: Image
     expect reader.decodeFrameInto(ref result, 0)
     return #move result

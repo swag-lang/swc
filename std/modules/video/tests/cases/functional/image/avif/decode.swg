@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel
@@ -160,7 +162,7 @@ using Swag, Core, Core.Errors, Pixel
     writeBigEndianU32(ref transformed, extentOffset - removed, oldOffset - cast(u32, removed))
 
     var expected = Image.create(original.width, original.height, original.pixelFormat)
-    Memory.copy(expected.pixels.storage(), original.pixels.storage(), original.byteCount)
+    Slice.copy(expected.pixels.toSlice()[until original.byteCount], original.pixels.toSlice()[until original.byteCount])
     expected.orient(6)
     let oriented = expect Image.decode("rotated.avif", transformed.toSlice())
     Swag.require(oriented.width == 9 and oriented.height == 19)

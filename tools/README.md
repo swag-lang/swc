@@ -244,6 +244,16 @@ place that does it, and `swc audit` lists it. It also lists the functions with `
 Use `swc audit --workspace std --os linux` and `swc audit --workspace std --os windows` to see the active
 sources and trusted code for each target.
 
+To check ordinary test bodies for the other target, build the test artifact with the test directory
+included explicitly.
+
+```sh
+swc build --module std/modules/win32 --directory tests --artifact-kind test --os windows -bc release
+```
+
+This uses the build command in `#command`. A source gated on `Swag.CompilerCommand.Test` still needs the
+test command. Running the test executable on Windows is a separate check.
+
 ## Isolated Linux test campaigns
 
 ```sh

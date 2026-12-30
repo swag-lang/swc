@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Pixel
@@ -14,19 +16,19 @@ using Swag, Core, Pixel
         let probe  = expect Image.load(path, DecodeOptions{decodePixels: false})
         Swag.require(image.width == 18 and image.height == 6 and image.pixelFormat == format)
         Swag.require(probe.pixelFormat == format and not probe.pixels.count)
-        let words    = cast([*] const u16, image.pixels.storage())
+        let pixels   = image.pixels.toSlice()
         let channels = alpha ? 4_u64 : 3_u64
         for y in image.height
         {
             for x in image.width
             {
                 let at = cast(u64, (image.height - y - 1) * image.width + x) * channels
-                Swag.require(words[at] == ((19013 * x + 577 * y + 73) & 65535))
-                Swag.require(words[at + 1] == ((911 * x + 13979 * y + 11) & 65535))
-                Swag.require(words[at + 2] == ((3359 * x + 3311 * y + 523) & 65535))
+                Swag.require(Slice.loadAt!{u16}(pixels, (at) * #sizeof(u16)) == ((19013 * x + 577 * y + 73) & 65535))
+                Swag.require(Slice.loadAt!{u16}(pixels, (at + 1) * #sizeof(u16)) == ((911 * x + 13979 * y + 11) & 65535))
+                Swag.require(Slice.loadAt!{u16}(pixels, (at + 2) * #sizeof(u16)) == ((3359 * x + 3311 * y + 523) & 65535))
                 if alpha
                 {
-                    Swag.require(words[at + 3] == ((1187 * x + 997 * y + 137) & 65535))
+                    Swag.require(Slice.loadAt!{u16}(pixels, (at + 3) * #sizeof(u16)) == ((1187 * x + 997 * y + 137) & 65535))
                 }
             }
         }

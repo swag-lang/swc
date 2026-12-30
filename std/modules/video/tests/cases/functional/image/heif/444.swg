@@ -1,10 +1,13 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Pixel
 
 func decodeFirstFrame(fileName: string)->Image
 {
-    var video = expect Reader.open(videoFixturePath(fileName), pictureOnly: true)
+    let path  = videoFixturePath(fileName)
+    var video = expect Reader.open(path, pictureOnly: true)
     var image: Image
     expect video.decodeFrameInto(ref image, 0)
     return #move image

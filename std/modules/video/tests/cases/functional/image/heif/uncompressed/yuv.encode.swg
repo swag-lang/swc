@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Pixel
@@ -32,7 +34,7 @@ using Swag, Core, Pixel
             let data    = encoded.toArray()
             let decoded = expect Image.decode("encoded.heif", data.toSlice())
             Swag.require(decoded.width == 14 and decoded.height == 10 and decoded.pixelFormat == .RGB8)
-            Swag.require(Memory.compare(decoded.pixels.storage(), expected.pixels.storage(), decoded.byteCount) == 0)
+            Swag.require(Slice.equals(decoded.pixels.toSlice(), expected.pixels.toSlice()))
         }
     }
 }

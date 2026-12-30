@@ -142,11 +142,51 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A shift of a byte must keep even the set bits of its neighbor out of its result.
+#test
+{
+    var input: [514] u8
+    for i in 256_u32
+    {
+        input[2 * i]     = cast(u8, i)
+        input[2 * i + 1] = cast(u8, 255 - i)
+    }
+
+    input[512] = 0x81
+    for op in [IrOp.Shl, .ShrU, .ShrS]
+    {
+        for amount in 1_u64 until 8
+        {
+            var module: IrModule
+            buildLoop(ref module, 1, func|op, amount|(b, offset)
+            {
+                let x     = b.op(.Load, .I8, b.op(.Add, .I64, 1, offset))
+                let value = b.op(op, .I8, x, b.integer(.I8, cast(s64, amount)))
+                b.store(.I8, b.op(.Add, .I64, 0, offset), value)
+            })
+
+            Swag.require(isVectorized(ref module))
+            let program = expect JitProgram.compile(ref module)
+            for count in [31_u64, 32, 33, 48, 63, 64, 65, 513]
+            {
+                var out: [514] u8
+                cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+                for i in count
+                {
+                    Swag.require(out[i] == foldBinary(op, .I8, input[i], amount).bits)
+                }
+
+                Swag.require(out[count] == 0)
+            }
+        }
+    }
+}
+
 // A negative divisor changes only the quotient. Compare every lane with the scalar IR.
 #test
 {
     var dice = IrDice{107}
-    for type in [IrType.I16, .I32, .I64]
+    for type in [IrType.I8, .I16, .I32, .I64]
     {
         let size = sizeOf(type)
         let high = 1_u64 << cast(u32, size * 8 - 1)

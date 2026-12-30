@@ -59,7 +59,7 @@ using Core, Audio
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv"))
     waitForMatroskaAudio(ref reader, 2)
-    let decoder = cast(*Matroska.Decoder, (unwrap reader.decoder).buffer)
+    let decoder = cast(*Matroska.Decoder, unwrap reader.decoder?.buffer)
     let index   = unwrap decoder.fileIndex
 
     // The window that opening the file asked for must be over too: it publishes a window of its own when it ends

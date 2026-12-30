@@ -1024,7 +1024,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
     func writeFrames(writer: *Writer)
     {
-        let encoder = cast(*Avi.Encoder, (unwrap writer.encoder).buffer)
+        let encoder = cast(*Avi.Encoder, unwrap writer.encoder?.buffer)
         encoder.riffLimit = Limit
         for index in Frames
         {
@@ -1125,7 +1125,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
         let picture = videoGrayImage(8, 8, 80)
         expect writer.addFrame(picture)
 
-        let encoder = cast(*Avi.Encoder, (unwrap writer.encoder).buffer)
+        let encoder = cast(*Avi.Encoder, unwrap writer.encoder?.buffer)
         switch limit
         {
         case 0:

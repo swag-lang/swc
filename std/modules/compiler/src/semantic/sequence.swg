@@ -114,10 +114,14 @@ func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let isString = record.kind == .String
     let element  = isString or isText ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
     let isConst  = isString or isText or record.flags & .Const
-    let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (types.get(provenType(body, value)).flags & .Maybe))
+    // A method table can be present without an object, even on a proven interface.
+    let isInterface = record.kind == .Interface
+    let isMaybe     = isInterface or types.get(provenType(body, value)).flags & .Maybe != .Zero
+    let type        = types.blockPointerTo(element, (isConst ? TypeFlags.Const : .Zero) | (isMaybe ? TypeFlags.Maybe : .Zero))
     if value.kind == .Data
     {
-        return Operand.data(type, value.bits)
+        // A folded interface stores zero in place of the data offset when it has no object.
+        return isInterface and value.bits == 0 ? Operand.constant(type, 0) : Operand.data(type, value.bits)
     }
 
     return Operand.value(type, isText ? body.scalar(value) : body.pair(value).first)

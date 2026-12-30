@@ -1186,3 +1186,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: give the refusal the location of the expression, then repeat the batch until it fails again.
 - Done when: the cause is fixed, or the message names the expression that it refuses.
 - Related: std.compiler.121
+
+### std.compiler.140 — Report a view that a trusted module keeps through a union case passed to a method
+
+- Tags: #bug #compiler #safety
+- Evidence: `python3 tools/tool.py clauses pixel` did not report that `Painter.bindRenderTarget` puts `tgt` in
+  `commandBuffer`, through `putCommand(.BindRenderTarget{tgt, paintAlpha}, true)`, which writes the `CommandOp` union into a
+  slot of the list. A strict caller could read a target that ended from the recording. The clause is now written by hand, as
+  the ones of `captureBackdrop` and `tryCopyTargetRegion`: the tool reported the last one only once its callee said it.
+- Evidence: the same shape in one strict source, with a `*s32` and a private method that writes through a pointer to the
+  slot, is refused without the clause, so the cause is not the union alone.
+- Next: reduce `putCommand` under tests/strict with a union that has a case with an owner and a write through `last.op`.
+- Done when: the clause check reports the missing `keeps` of such a recorder.

@@ -766,3 +766,16 @@ ships; history lives in Git, not here.
   installation. No skipped or silently emulated hardware row is counted as coverage.
 - Related: design.gpu.016, std.pixel.059, std.pixel.060, std.pixel.061, std.pixel.062, std.pixel.063,
   std.pixel.image.104
+
+### std.pixel.065 — Let a strict caller release a render target
+
+- Tags: #bug #safety #diagnostic
+- Evidence: in a strict pixel test, with a local `RenderCpu` behind `IRenderer`, `acquireRenderTarget` then
+  `releaseRenderTarget` is refused with `strict_err_shared_argument`: the interface says both `me keeps target` and
+  `ends target`. `Painter.releaseRenderTarget` is refused in the same way after `bindRenderTarget`.
+- Evidence: a local `Painter` with `setRenderer`, then `acquireRenderTarget` on that renderer, reports at
+  `bindRenderTarget` that `painter` shows storage that `acquireRenderTarget` ended.
+- Next: reduce both under tests/strict and decide whether the clauses of pixel or the checker are wrong.
+- Done when: a strict function acquires, binds, releases and submits a render target, and a read of the target after
+  its release is refused.
+- Related: std.compiler.140

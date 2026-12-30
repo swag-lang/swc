@@ -1891,6 +1891,7 @@ impl Painter
     mtd bindRenderTarget(tgt: *RenderTarget, paintAlpha = false)
         where .curRT keeps tgt
         where .stackRT keeps tgt
+        where .commandBuffer keeps tgt
         where ends me
     {
         // The backend recomputes its model matrix when the target changes.
@@ -2004,6 +2005,7 @@ impl Painter
     }
 
     internal mtd captureBackdrop(target: *RenderTarget, rect: Math.Rectangle)
+        where .commandBuffer keeps target
         where ends .commandBuffer
     {
         .putCommand(.CaptureBackdrop{target, rect}, true)
@@ -2019,6 +2021,7 @@ impl Painter
     // failures are reported by [[Pixel.IRenderer.draw]].
     mtd tryCopyTargetRegion(target: *RenderTarget, sourcePixels: Math.Rectangle)->bool
         where ends .commandBuffer
+        where .commandBuffer keeps target
     {
         var aligned = sourcePixels
         aligned.round()

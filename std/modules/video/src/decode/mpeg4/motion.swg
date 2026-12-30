@@ -63,7 +63,8 @@ impl Motion
 // One plane of a reference, or one field of it with the stride of two lines.
 struct Reference
 {
-    samples: [*] const u8
+    #[Swag.View]
+    samples: [..] const u8
     origin:  u64     // The first sample of the picture inside the padded plane.
     stride:  u64
     width:   u32
@@ -75,6 +76,7 @@ impl Reference
 {
     // The same plane reduced to one of its two fields.
     mtd const field(bottom: u8)->Reference
+        where result from .samples
     {
         return Reference{samples: .samples, origin: .origin + (bottom ? .stride : 0), stride: .stride * 2, width: .width, height: .height / 2, rows: .rows / 2}
     }
@@ -86,12 +88,16 @@ impl Reference
     // block lies wholly in the padding, where every position repeats the edge, so the bound may
     // depend on the block size without changing a sample.
     #[Swag.Inline]
-    mtd const locate(x, y: s32, width, height: s32)->[*] const u8
+    mtd const locateOffset(x, y: s32, width, height: s32)->u64
     {
         let atX = Math.clamp(x, -cast(s32, FramePadding), cast(s32, .width + FramePadding) - width - 2)
         let atY = Math.clamp(y, -cast(s32, .rows), cast(s32, .height + .rows) - height - 2)
-        return .samples + cast(u64, cast(s64, .origin) + cast(s64, atY) * cast(s64, .stride) + cast(s64, atX))
+        return cast(u64, cast(s64, .origin) + cast(s64, atY) * cast(s64, .stride) + cast(s64, atX))
     }
+
+    #[Swag.Inline]
+    mtd const locate(x, y: s32, width, height: s32)->[*] const u8
+        where result from .samples => .samples.buffer + .locateOffset(x, y, width, height)
 }
 
 // Reads one motion vector difference, clause 7.6.3.

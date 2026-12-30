@@ -188,7 +188,7 @@ const Mpeg4Cases = [
         }
     }
 
-    func check!{Size: u64, Rows: u64}(samples: [*] const u8)
+    func check!{Size: u64, Rows: u64}(samples: [..] const u8)
     {
         let reference = Mpeg4.Reference{samples: samples, origin: 32 * Stride + 32, stride: Stride, width: Side, height: Side}
         for position in 32_u32
@@ -233,9 +233,9 @@ const Mpeg4Cases = [
         }
     }
 
-    check!{16, 16}(samples.buffer)
-    check!{16, 8}(samples.buffer)
-    check!{8, 8}(samples.buffer)
+    check!{16, 16}(samples)
+    check!{16, 8}(samples)
+    check!{8, 8}(samples)
 }
 
 // Every reversible code must reach its own event, and the escape the entry behind them all.

@@ -66,25 +66,33 @@ impl Frame
 
     // One plane as motion compensation reads it: zero is luminance.
     mtd const reference(plane: u64)->Reference
+        where result from .luma or .chromaB or .chromaR
     {
         switch plane
         {
-        case 0:  return {samples: .luma.storage(), origin: .lumaOrigin(), stride: .strideLuma, width: .width, height: .height}
-        case 1:  return {samples: .chromaB.storage(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
-        default: return {samples: .chromaR.storage(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
+        case 0:  return {samples: .luma.toSlice(), origin: .lumaOrigin(), stride: .strideLuma, width: .width, height: .height}
+        case 1:  return {samples: .chromaB.toSlice(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
+        default: return {samples: .chromaR.toSlice(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
         }
     }
 
     // Where one sample of a plane is stored.
     mtd sampleAt(plane: u64, x, y: s32)->[*] u8
+        where result from .luma or .chromaB or .chromaR => .samplesAt(plane, x, y).buffer
+
+    // Borrows the padded plane starting at one sample.
+    mtd samplesAt(plane: u64, x, y: s32)->[..] u8
+        where result from .luma or .chromaB or .chromaR
     {
         if not plane
         {
-            return .luma.storage() + .lumaOrigin() + cast(u64, y) * .strideLuma + cast(u64, x)
+            let first = .lumaOrigin() + cast(u64, y) * .strideLuma + cast(u64, x)
+            return .luma.toSlice()[first until]
         }
 
-        let samples = plane == 1 ? .chromaB.storage() : .chromaR.storage()
-        return samples + .chromaOrigin() + cast(u64, y) * .strideChroma + cast(u64, x)
+        let samples = plane == 1 ? .chromaB.toSlice() : .chromaR.toSlice()
+        let first   = .chromaOrigin() + cast(u64, y) * .strideChroma + cast(u64, x)
+        return samples[first until]
     }
 
     // Replicates the border of every plane into the padding.

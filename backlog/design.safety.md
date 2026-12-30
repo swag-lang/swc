@@ -1120,6 +1120,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `Bus` is strict and releases its native handle through the backend with an
   effect on that handle. The engine driver still owns the code that registers a new bus
   with a borrowed parent. The opaque handle itself still needs an ownership proof.
+- Evidence: Audio copies complete loop passes and fills prefetched or stored PCM through strict
+  bounded slices. File-backed reads name the source window they may replace. The 55 fixtures
+  pass natively on Linux and check on Windows in Release and Release Safe. Codec dispatch and
+  source opening stay in `voice.decode.swg`.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

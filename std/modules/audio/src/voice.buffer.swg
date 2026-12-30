@@ -118,3 +118,40 @@ internal func readVoicePcmChunks(file: *const SoundFile, source: *ByteSource, de
 
     return writtenBytes
 }
+
+// Copies the whole pass ending at `writtenBytes` until the wanted size is reached.
+internal func repeatVoiceLoopPass(destination: [..] u8, passStart, writtenBytes, wantedBytes: u64)->u64
+{
+    var next = writtenBytes
+    while next < wantedBytes
+    {
+        let pass = destination[passStart until writtenBytes]
+        Slice.copy(destination[next until next + pass.count], pass)
+        next += pass.count
+    }
+
+    return next
+}
+
+// Takes as much prefetched PCM as fits in the destination.
+internal func readVoicePrefetchedPcm(prefetched: [..] const u8, destination: [..] u8, offset: u64)->u64
+{
+    let count = Math.min(prefetched.count - offset, destination.count)
+    Slice.copy(destination[until count], prefetched[offset until offset + count])
+    return count
+}
+
+// Reads the indexed PCM range after the source has been opened.
+internal func readVoiceStoredPcm(source: *ByteSource, destination: [..] u8, fileOffset, availableBytes, wantedBytes: u64)->u64 fail
+    where ends source.window
+{
+    if fileOffset >= source.size()
+    {
+        fail InvalidFormatError{"sound payload is truncated"}
+    }
+
+    try source.seek(fileOffset)
+    let count = Math.min(wantedBytes, availableBytes)
+    try source.readExact(destination[until count])
+    return count
+}

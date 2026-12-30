@@ -67,10 +67,7 @@ impl Voice
         // The last part starts before the wanted size, and is one packet or one repetition at most.
         let destination = ref .decodedBuffers[.decodedBufferIdx]
         let capacity    = wantedBytes + .decodedBufferCapacity()
-        if destination.count < capacity
-        {
-            destination.resize(capacity)
-        }
+        destination.growResize(capacity)
 
         let destBuffer   = destination.toSlice()
         var writtenBytes = 0_u64
@@ -99,12 +96,7 @@ impl Voice
 
             if passStart != Swag.U64.Max
             {
-                let passBytes = writtenBytes - passStart
-                while writtenBytes < wantedBytes
-                {
-                    Slice.copy(destBuffer[writtenBytes until writtenBytes + passBytes], destBuffer[passStart until passStart + passBytes])
-                    writtenBytes += passBytes
-                }
+                writtenBytes = repeatVoiceLoopPass(destBuffer, passStart, writtenBytes, wantedBytes)
             }
 
             .moveSource(.loopStart)
@@ -241,10 +233,7 @@ impl Voice
                 .rewindData()
             }
 
-            if .decodedBuffers[.decodedBufferIdx].count < .decodedBufferCapacity()
-            {
-                .decodedBuffers[.decodedBufferIdx].resize(.decodedBufferCapacity())
-            }
+            .decodedBuffers[.decodedBufferIdx].growResize(.decodedBufferCapacity())
 
             let destBuffer   = .decodedBuffers[.decodedBufferIdx].toSlice()
             let decodedBytes = try .decodePacketData(destBuffer, .decodedFillSize())
@@ -558,8 +547,7 @@ impl Voice
         var wantedBytes = destBuffer.count
         if .streamCurSeek < file.data.count
         {
-            let prefetchedBytes = Math.min(file.data.count - .streamCurSeek, wantedBytes)
-            Slice.copy(destBuffer[until prefetchedBytes], file.data.toSlice()[.streamCurSeek until .streamCurSeek + prefetchedBytes])
+            let prefetchedBytes = readVoicePrefetchedPcm(file.data.toSlice(), destBuffer, .streamCurSeek)
             .streamCurSeek += prefetchedBytes
             if .streamCurSeek >= file.dataSize
             {
@@ -578,16 +566,8 @@ impl Voice
 
         // Read exactly the indexed payload range. A file shortened after it was loaded is
         // malformed input, not a shorter sound.
-        let fileOffset = file.dataOffset + .streamCurSeek
-        if fileOffset >= .stream.size()
-        {
-            fail InvalidFormatError{"sound payload is truncated"}
-        }
-
-        try .stream.seek(fileOffset)
-        wantedBytes = Math.min(wantedBytes, file.dataSize - .streamCurSeek)
-        try .stream.readExact(destBuffer[until wantedBytes])
-        return wantedBytes
+        return try readVoiceStoredPcm(ref .stream, destBuffer, file.dataOffset + .streamCurSeek,
+                                      file.dataSize - .streamCurSeek, wantedBytes)
     }
 
     // Reads a logical byte range from PCM chunks that are scattered through a container.

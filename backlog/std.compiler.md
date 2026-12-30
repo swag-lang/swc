@@ -1198,3 +1198,17 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   slot, is refused without the clause, so the cause is not the union alone.
 - Next: reduce `putCommand` under tests/strict with a union that has a case with an owner and a write through `last.op`.
 - Done when: the clause check reports the missing `keeps` of such a recorder.
+
+### std.compiler.141 — Accept the values that strict code still refuses after the text filter and dynamic storage fixes
+
+- Tags: #bug #compiler #safety
+- Evidence: an object that a function makes (`var filter = Text.NameFilter.create("a")`) and hands to a method with
+  `where ends any T` beside a second argument is still refused, although its fields only show constants or nothing: what a
+  function returns is taken to show anything.
+- Evidence: with `#global #[Swag.StrictSafety]`, core's test `collections/dynamicstorage.swg` is refused at `insertAt` and at
+  a read of `copied`, after `add` of a view of a `#[Swag.DynCast]` struct to an `Array` and to a `StaticArray` (`values` shows
+  storage that `add` ended). The same sequence in a module that imports core is accepted.
+- Evidence: with the mark, `core/src/text/namefilter.swg` has ten refusals of its own, over borrowed arguments and `keeps`
+  of `any RegExp` without an `apart from` clause.
+- Next: reduce the `dynamicstorage` refusal in a module that compiles the source of `Array`.
+- Done when: each case is accepted, or its message says what to write, and the two core sources are marked.

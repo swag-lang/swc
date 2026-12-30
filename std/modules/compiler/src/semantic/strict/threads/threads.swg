@@ -840,7 +840,12 @@ private impl ThreadChecker
         }
 
         .requireHeld(inst, callee)
-        .meetOwn(at, effects.of(program, callee), effects.ofCall(program, function.index, callee), nameOfCallee(program, callee).toString())
+
+        // The callee of the end of an `Own` can be one that nothing else calls: what was found of it depends on the other sources.
+        if not effects.isOwnerEnd(function.index)
+        {
+            .meetOwn(at, effects.of(program, callee), effects.ofCall(program, function.index, callee), nameOfCallee(program, callee).toString())
+        }
 
         // What the callee can run during its call.
         let info = ref program.functions[callee]

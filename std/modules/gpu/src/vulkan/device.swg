@@ -406,7 +406,7 @@ struct VulkanDevice
     identity:                   String
     counters:                   VulkanDeviceStats
     validationLog:              VulkanValidationLog
-    options:                    VulkanDeviceOptions
+    options:                    VulkanDeviceSettings
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
     targetFormatLimits:         Array!{VulkanTargetFormatLimits}
@@ -739,7 +739,7 @@ impl VulkanDevice
             }
         }
 
-        result.options          = options
+        result.options          = VulkanDeviceSettings.from(options)
         result.shaderCache      = shaderCache
         result.pipelineStore    = pipelineStore
         result.pipelineProfile  = profile

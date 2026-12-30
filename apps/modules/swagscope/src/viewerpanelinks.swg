@@ -27,6 +27,32 @@ impl ViewerWindow
         return source == Swag.U64.Max ? null : scene.views[source].document
     }
 
+    // Names the pane in `cell` by where it stands from this one. What it shows changes under the
+    // link, so its folder or file would name it wrongly.
+    mtd sourceName(cell: u64)->String
+    {
+        let texts = appStrings()
+        if let scene = .workspace?.scene()
+        {
+            let index = scene.viewIndex(me)
+            if index != Swag.U64.Max
+            {
+                let own     = scene.cellOf(index)
+                let columns = Math.max(cast(u64, scene.dimensions(useMaximized: false).x), 1)
+                switch
+                {
+                case cell + 1 == own and own % columns != 0:  return texts.scene_SourceLeft
+                case own + 1 == cell and cell % columns != 0: return texts.scene_SourceRight
+                case cell + columns == own:                   return texts.scene_SourceAbove
+                case own + columns == cell:                   return texts.scene_SourceBelow
+                default:                                      break
+                }
+            }
+        }
+
+        return Format.toString(texts.scene_SourceNumber, cell + 1)
+    }
+
     // The panes that could drive this one, by their cells.
     mtd paneSourceCells()->Array!{u64}
     {
@@ -112,19 +138,26 @@ impl ViewerWindow
     // struck through while it could, and nothing where no pane can drive it.
     mtd refreshPaneLinkButton(button: *IconButton)
     {
-        showPaneLink(button, .paneSource(), .canFollowPane())
+        var source: String
+        if let pane = .paneSource()
+        {
+            let scene = unwrap .workspace?.scene()
+            source = .sourceName(scene.cellOf(scene.viewIndex(pane)))
+        }
+
+        showPaneLink(button, source, .canFollowPane())
     }
 }
 
 const PaneLinkGlyphSize = 14.0
 
-// Brings the link glyph `button` to a pane that follows `source`, or that `available` tells could
-// follow one.
-func showPaneLink(button: *IconButton, source: maybe *ViewerWindow, available: bool)
+// Brings the link glyph `button` to a pane that follows the one named `source`, or, when it is
+// empty, that `available` tells could follow one.
+func showPaneLink(button: *IconButton, source: string, available: bool)
 {
-    let following = source != null
+    let following = source.count != 0
     button.show(following or available)
-    button.toolTip     = source ? Format.toString(appStrings().scene_PaneUnlink, source.paneName()) : String.from(appStrings().scene_PaneLink)
+    button.toolTip     = following ? Format.toString(appStrings().scene_PaneUnlink, source) : String.from(appStrings().scene_PaneLink)
     button.iconPainter = func|following|(button, bc, _, flags)
     {
         let colors = button.themeColors()

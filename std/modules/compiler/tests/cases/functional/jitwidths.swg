@@ -342,3 +342,95 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// Three bytes or two overlapping words cover a short copy. A store before a load can
+// change its input when the destination follows the source by a few bytes.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "forward", .I64, [.I64, .I64, .I64])
+    let {index, loop, done} = b.beginTurns()
+    let byte = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
+    b.store(.I8, b.op(.Add, .I64, 1, index), byte)
+    b.nextTurn(index, 2, loop, done)
+    b.ret(index)
+    requireValid(ref module)
+    let body  = bodyOf(ref module)
+    var words = 0
+    for ref inst in body.insts where inst.op == .Store and inst.type == .I32
+    {
+        words += 1
+    }
+
+    Swag.require(words == 2 and body.vectorLoops.count == 1)
+    let compiled = compileVariant(ref module, 0)
+    var pool: [192] u8
+    for i in pool.count
+    {
+        pool[i] = cast(u8, ((i * 0x9E37) >> 7) & 0xFF)
+    }
+
+    // The test follows the body, so even a limit of zero copies one byte.
+    for limit in 0_u64 to 97
+    {
+        let count = Swag.max(limit, 1)
+        for into in 0_u64 to 64
+        {
+            var wanted = pool
+            for i in count
+            {
+                wanted[into + i] = wanted[32 + i]
+            }
+
+            var bytes = pool
+            let base  = cast(u64, ref bytes[0])
+            Swag.require(compiled.call(0, base + 32, base + into, limit, 0) == count)
+            Swag.require(not Memory.compare(ref bytes, ref wanted, pool.count), Format.toString("count % into %", count, into))
+        }
+    }
+}
+
+// A checked negation must keep its original overflow site at either width.
+#test
+{
+    const Position = 137_u32
+    for type in [IrType.I32, IrType.I64]
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "negate", .I64, [type])
+        let safe = b.addBlock()
+        let stop = b.addBlock()
+        let most = maskOf(type) >> 1
+        let min  = b.integer(type, cast #bit(s64, most + 1))
+        b.branch(b.op(.Eq, type, 0, min), stop, safe)
+        b.begin(safe)
+        let negative = b.op(.Neg, type, 0)
+        b.ret(type == .I32 ? b.op(.ExtendS, .I64, negative) : negative)
+        b.begin(stop)
+        b.emit({op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow), position: Position})
+        requireValid(ref module)
+
+        let body = bodyOf(ref module)
+        var fused = false
+        for ref inst in body.insts where inst.op == .Ne and inst.form == .Overflow
+        {
+            fused = true
+        }
+
+        Swag.require(fused)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for input in [0_u64, 1, most, maskOf(type)]
+            {
+                let expected = cast #bit(u64, X64.signExtend(type, 0_u64 - #wrap input))
+                Swag.require(compiled.call(0, input, 0, 0, 0) == expected)
+                Swag.require(compiled.program.trap().reason == .None)
+            }
+
+            discard compiled.call(0, most + 1, 0, 0, 0)
+            let error = compiled.program.trap()
+            Swag.require(error.reason == .Trap and error.code == .Overflow and error.position == Position)
+        }
+    }
+}

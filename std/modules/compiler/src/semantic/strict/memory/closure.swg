@@ -79,6 +79,15 @@ impl MemoryChecker
             return false
         }
 
+        let holder = .graph.find(target.region)
+        let origin = .graph.find(source.region)
+        if callee == NoValue and target.size == Size and source.size == Size and holder != origin and
+           .isWholeLocalClosure(holder, target.first) and .isWholeLocalClosure(origin, source.first) and .isWriteOnlyClosure(holder)
+        {
+            // The flow still checks the copy's source. Nothing can read a captured address from this destination.
+            return true
+        }
+
         var offsets: Array!{u64}
         var word = .graph.regions[.graph.find(source.region)].firstWord
         while word != NoValue
@@ -117,6 +126,65 @@ impl MemoryChecker
             }
 
             .copyWord(at, target, source, shift, shift, .View, callee, isExact: not isAny)
+        }
+
+        return true
+    }
+
+    private mtd const isWholeLocalClosure(region: u32, first: u64)->bool
+    {
+        let item = ref .graph.regions[region]
+        return first == 0 and item.flags == .Local and .graph.isOne(region) and
+               .program!.types.kindOf(item.type) == .Closure
+    }
+
+    private mtd isWriteOnlyClosure(region: u32)->bool
+    {
+        let slot  = .graph.regions[region].root
+        let known = .codeSearch.writeOnlySlots.find(slot)
+        if known != Swag.U64.Max
+        {
+            return known != 0
+        }
+
+        let isWriteOnly = .readWriteOnlySlot(slot)
+        .codeSearch.writeOnlySlots.set(slot, isWriteOnly ? 1_u64 : 0_u64)
+        return isWriteOnly
+    }
+
+    // The slot has one address, and every use of it overwrites the entire closure.
+    private mtd readWriteOnlySlot(slot: u32)->bool
+    {
+        let code = unwrap .code
+        .graph.steps += code.code.count
+        var address = NoValue
+        for ref inst in code.code where inst.op == .SlotAddress and inst.a == slot
+        {
+            if address != NoValue or inst.imm != 0 or .writes[inst.dst] != 1
+            {
+                return false
+            }
+
+            address = inst.dst
+        }
+
+        if address == NoValue
+        {
+            return false
+        }
+
+        .graph.steps += code.code.count
+        for ref inst in code.code
+        {
+            let traits = traitsOf(inst)
+            if traits & .ReadsA and inst.a == address and (inst.op != .MemCopy or inst.imm != ClosureCaptureSize + 8) or
+               traits & .ReadsB and inst.b == address or
+               traits & .ReadsImm and inst.imm == address or
+               traits & .ReadsDst and inst.dst == address or
+               traits & .ReadsList and Slice.contains(code.argumentsOf(inst), address)
+            {
+                return false
+            }
         }
 
         return true

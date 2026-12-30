@@ -2311,7 +2311,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IDeviceProfile">Gpu.IDeviceProfile</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Captures startup intervals and independent worker spans. The receiver lives until work drains.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Holds any storage reservation until the cache bytes are consumed.</p>
+<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Holds a storage reservation independently of the cache bytes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineObserver">Gpu.IPipelineObserver</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Receives pipeline progress on the thread that makes progress. The receiver lives until work drains.</p>
 </td></tr>
@@ -2329,7 +2329,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_PassRegion">Gpu.PassRegion</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A rectangle in a render target or a texture level, from the top left in pixels.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_PipelineCacheData">Gpu.PipelineCacheData</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a cache blob and any associated storage reservation.</p>
+<tr><td class="code-type"><a href="#Gpu_PipelineCacheData">Gpu.PipelineCacheData</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a cache blob and releases its optional reservation after freeing the blob.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_PipelineCacheKey">Gpu.PipelineCacheKey</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The adapter and driver that produced an opaque Vulkan pipeline cache.</p>
 </td></tr>
@@ -4387,7 +4387,8 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_Vulkan_InstanceTable_load">InstanceTable.load</a></td><td><p>Resolves every entry point of the table.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease_release">IPipelineCacheLease.release</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease_release">IPipelineCacheLease.release</a></td><td><p>Releases the storage reservation and consumes the lease.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineObserver_begin">IPipelineObserver.begin</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineObserver_finish">IPipelineObserver.finish</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineObserver_queue">IPipelineObserver.queue</a></td><td></td></tr>
@@ -4895,7 +4896,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IDeviceProfile">Gpu.IDeviceProfile</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Captures startup intervals and independent worker spans. The receiver lives until work drains.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Holds any storage reservation until the cache bytes are consumed.</p>
+<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Holds a storage reservation independently of the cache bytes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_IPipelineObserver">Gpu.IPipelineObserver</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Receives pipeline progress on the thread that makes progress. The receiver lives until work drains.</p>
 </td></tr>
@@ -4913,7 +4914,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_PassRegion">Gpu.PassRegion</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A rectangle in a render target or a texture level, from the top left in pixels.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_PipelineCacheData">Gpu.PipelineCacheData</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a cache blob and any associated storage reservation.</p>
+<tr><td class="code-type"><a href="#Gpu_PipelineCacheData">Gpu.PipelineCacheData</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a cache blob and releases its optional reservation after freeing the blob.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_PipelineCacheKey">Gpu.PipelineCacheKey</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The adapter and driver that produced an opaque Vulkan pipeline cache.</p>
 </td></tr>
@@ -8173,15 +8174,16 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Gpu_IPipelineCacheLease" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Gpu.IPipelineCacheLease</span> <a class="api-item-permalink" href="#Gpu_IPipelineCacheLease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L14">src</a></div>
-<p>Holds any storage reservation until the cache bytes are consumed.</p>
+<div class="api-item api-item-interface"><span id="Gpu_IPipelineCacheLease" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Gpu.IPipelineCacheLease</span> <a class="api-item-permalink" href="#Gpu_IPipelineCacheLease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L15">src</a></div>
+<p>Holds a storage reservation independently of the cache bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IPipelineCacheLease</span></span></div>
 </section>
 <h3 id="Gpu_IPipelineCacheLease_methods">Methods</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease_release">release</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_IPipelineCacheLease_release">release</a></td><td><p>Releases the storage reservation and consumes the lease.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -8216,7 +8218,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Gpu_IPipelineStore" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Gpu.IPipelineStore</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L38">src</a></div>
+<div class="api-item api-item-interface"><span id="Gpu_IPipelineStore" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Gpu.IPipelineStore</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L46">src</a></div>
 <p>Stores opaque native pipeline cache blobs. The device owns the optional store and releases it after its last read and save. Reads and idle saves can run on worker threads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IPipelineStore</span></span></div>
 </section>
@@ -8325,8 +8327,8 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_PipelineCacheData" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.PipelineCacheData</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L21">src</a></div>
-<p>Owns a cache blob and any associated storage reservation.</p>
+<div class="api-item api-item-struct"><span id="Gpu_PipelineCacheData" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.PipelineCacheData</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L25">src</a></div>
+<p>Owns a cache blob and releases its optional reservation after freeing the blob.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">PipelineCacheData</span></span></div>
 </section>
@@ -8335,7 +8337,8 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td id="Gpu_PipelineCacheData_bytes" class="code-type">bytes</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{u8}</td><td></td></tr>
-<tr><td id="Gpu_PipelineCacheData_lease" class="code-type">lease</td><td class="code-type">maybe <a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td></td></tr>
+<tr><td id="Gpu_PipelineCacheData_lease" class="code-type">lease</td><td class="code-type">maybe <a href="#Gpu_IPipelineCacheLease">Gpu.IPipelineCacheLease</a></td><td><p>Optional reservation held until the blob is dropped.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="Gpu_PipelineCacheData_methods">Methods</h3>
@@ -8346,7 +8349,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gpu_PipelineCacheKey" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.PipelineCacheKey</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L6">src</a></div>
+<div class="api-item api-item-struct"><span id="Gpu_PipelineCacheKey" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.PipelineCacheKey</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L7">src</a></div>
 <p>The adapter and driver that produced an opaque Vulkan pipeline cache.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PipelineCacheKey</span></span></div>
 </section>
@@ -25763,8 +25766,11 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(resolve: <span class="SCst"><a href="#Gpu_Vulkan_InstanceResolver">InstanceResolver</a></span>, instance: <span class="SCst"><a href="#Gpu_Vulkan_VkInstance">VkInstance</a></span>)-&gt;<span class="SCst"><a href="#Gpu_Vulkan_InstanceTable">InstanceTable</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_IPipelineCacheLease_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineCacheLease.release</span> <a class="api-item-permalink" href="#Gpu_IPipelineCacheLease_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L16">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
+<div class="api-item api-item-func"><span id="Gpu_IPipelineCacheLease_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineCacheLease.release</span> <a class="api-item-permalink" href="#Gpu_IPipelineCacheLease_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L18">src</a></div>
+<p>Releases the storage reservation and consumes the lease.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()
+    <span class="SLgc">where</span> ends <span class="STpe">me</span>
+    <span class="SLgc">where</span> drops <span class="SCst"><a href="#Gpu_IPipelineCacheLease">IPipelineCacheLease</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_IPipelineObserver_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineObserver.begin</span> <a class="api-item-permalink" href="#Gpu_IPipelineObserver_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelineobserver.swg#L13">src</a></div>
@@ -25798,17 +25804,17 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetPipelineStatistics</span>(pool: <span class="SCst"><a href="#Gpu_QueryPoolHandle">QueryPoolHandle</a></span>, count: <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.load</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L41">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.load</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L49">src</a></div>
 <p>Returns the complete blob for the key, or an empty result when the cache is unavailable.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">load</span>(key: <span class="SCst"><a href="#Gpu_PipelineCacheKey">PipelineCacheKey</a></span>)-&gt;<span class="SCst"><a href="#Gpu_PipelineCacheData">PipelineCacheData</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.release</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L50">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.release</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L58">src</a></div>
 <p>Releases the storage owned by this store.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.save</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L47">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_IPipelineStore_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IPipelineStore.save</span> <a class="api-item-permalink" href="#Gpu_IPipelineStore_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L55">src</a></div>
 <p>Supplies <span class="code-inline">capacity</span> bytes to <span class="code-inline">fill</span> and publishes the bytes it wrote when it succeeds.</p>
 <p>A store may skip the write without calling <span class="code-inline">fill</span>. The store must call it synchronously and may borrow its captures only for the duration of this call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">save</span>(key: <span class="SCst"><a href="#Gpu_PipelineCacheKey">PipelineCacheKey</a></span>, capacity: <span class="STpe">u64</span>, fill: <span class="SKwd">func</span>||([..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span>) <span class="SKwd">fail</span></span></div>
@@ -25982,8 +25988,11 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
     <span class="SLgc">where</span> ends .machine.faults</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_PipelineCacheData_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PipelineCacheData.opDrop</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheData_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L29">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+<div class="api-item api-item-func"><span id="Gpu_PipelineCacheData_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PipelineCacheData.opDrop</span> <a class="api-item-permalink" href="#Gpu_PipelineCacheData_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/pipelinestore.swg#L34">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()
+    <span class="SLgc">where</span> ends .bytes
+    <span class="SLgc">where</span> ends .lease
+    <span class="SLgc">where</span> drops <span class="SCst"><a href="#Gpu_IPipelineCacheLease">IPipelineCacheLease</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_PipelineDesc_resolved" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PipelineDesc.resolved</span> <a class="api-item-permalink" href="#Gpu_PipelineDesc_resolved" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/device.swg#L810">src</a></div>
@@ -27426,9 +27435,9 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "v|Gpu.PassRegion.width|Gpu_PassRegion_width|Number of columns.",
 "v|Gpu.PassRegion.x|Gpu_PassRegion_x|First column.",
 "v|Gpu.PassRegion.y|Gpu_PassRegion_y|First row.",
-"s|Gpu.PipelineCacheData|Gpu_PipelineCacheData|Owns a cache blob and any associated storage reservation.",
+"s|Gpu.PipelineCacheData|Gpu_PipelineCacheData|Owns a cache blob and releases its optional reservation after freeing the blob.",
 "v|Gpu.PipelineCacheData.bytes|Gpu_PipelineCacheData_bytes|",
-"v|Gpu.PipelineCacheData.lease|Gpu_PipelineCacheData_lease|",
+"v|Gpu.PipelineCacheData.lease|Gpu_PipelineCacheData_lease|Optional reservation held until the blob is dropped.",
 "s|Gpu.PipelineCacheKey|Gpu_PipelineCacheKey|The adapter and driver that produced an opaque Vulkan pipeline cache.",
 "v|Gpu.PipelineCacheKey.device|Gpu_PipelineCacheKey_device|",
 "v|Gpu.PipelineCacheKey.driver|Gpu_PipelineCacheKey_driver|",
@@ -30895,7 +30904,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "v|Gpu.Vulkan.Shader.Reflection.workgroupSize|Gpu_Vulkan_Shader_Reflection_workgroupSize|Local workgroup size of a compute, task or mesh shader.",
 "i|Gpu.IDevice|Gpu_IDevice|Executes rendering work on one GPU through one graphics API.",
 "i|Gpu.IDeviceProfile|Gpu_IDeviceProfile|Captures startup intervals and independent worker spans. The receiver lives until work drains.",
-"i|Gpu.IPipelineCacheLease|Gpu_IPipelineCacheLease|Holds any storage reservation until the cache bytes are consumed.",
+"i|Gpu.IPipelineCacheLease|Gpu_IPipelineCacheLease|Holds a storage reservation independently of the cache bytes.",
 "i|Gpu.IPipelineObserver|Gpu_IPipelineObserver|Receives pipeline progress on the thread that makes progress. The receiver lives until work drains.",
 "i|Gpu.IPipelineStatistics|Gpu_IPipelineStatistics|Optional device capability for measuring the work of command lists.",
 "i|Gpu.IPipelineStore|Gpu_IPipelineStore|Stores opaque native pipeline cache blobs. The device owns the optional store and releases it",
@@ -33710,7 +33719,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "f|Gpu.IDeviceProfile.begin|Gpu_IDeviceProfile_begin|",
 "f|Gpu.IDeviceProfile.finish|Gpu_IDeviceProfile_finish|",
 "f|Gpu.IDeviceProfile.startup|Gpu_IDeviceProfile_startup|",
-"f|Gpu.IPipelineCacheLease.release|Gpu_IPipelineCacheLease_release|",
+"f|Gpu.IPipelineCacheLease.release|Gpu_IPipelineCacheLease_release|Releases the storage reservation and consumes the lease.",
 "f|Gpu.IPipelineObserver.begin|Gpu_IPipelineObserver_begin|",
 "f|Gpu.IPipelineObserver.finish|Gpu_IPipelineObserver_finish|",
 "f|Gpu.IPipelineObserver.queue|Gpu_IPipelineObserver_queue|",

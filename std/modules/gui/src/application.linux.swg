@@ -710,10 +710,6 @@ namespace LinuxDesktop
             if status == 3
             {
                 context.xkb_compose_state_reset(surface.compose)
-            }
-
-            if status == 3
-            {
                 return
             }
         }

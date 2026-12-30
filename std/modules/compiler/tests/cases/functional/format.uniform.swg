@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Chain braces every branch when one needs it.
 #test
 {

@@ -172,9 +172,13 @@ ships; history lives in Git, not here.
 - Tags: #optim #design #simd #image
 - Evidence: with caller-owned output and no fancy upsampling, Swag/libwebp 1.5.0 take
   61.55/64.97 ms on FileSamples and 103.90/101.61 ms on noisy VP8. This mode is pixel-exact;
-  ordinary libwebp defaults to a different chroma reconstruction.
+  ordinary libwebp defaults to a different chroma reconstruction. The JPEG decoder repeats chroma samples
+  too, where libjpeg-turbo interpolates by default. On a smooth 130 × 71 picture with colored edges at
+  quality 92, the RMS error of red, green and blue against the source is 12.5/6.6/34.4 for Swag and
+  9.5/5.4/30.9 for libjpeg-turbo in 4:2:0, and 13.9/7.9/36.0 against 10.8/6.3/32.4 for libwebp at quality 60.
 - Next: isolate vertical deblocking and residual parsing on photographic and high-entropy inputs.
-  Decide whether to expose fancy chroma upsampling separately from the fast matching mode.
+  Decide whether both decoders interpolate chroma by default, with `YuvPlanarView` weights, and whether
+  the fast matching mode stays available.
 - Done when: each hot stage has a measured decision and the covered VP8 and VP8L outputs retain
   predictor, filter, and image-boundary behavior.
 - Related: std.core.043, std.compiler.082

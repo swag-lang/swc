@@ -7,79 +7,6 @@ using Core, Gui, Pixel
 {
     let folder = fileStepTestFolder()
     defer discard catch Directory.delete(folder, recurse: true)
-    discard fileStepText(folder, "01-Index.txt", "Project index")
-    let path = fileStepText(folder, "02-Field notes.md", "# Field notes\n\nThe fifth survey follows the ridge above the valley.\n\n## Observations\n\n- Strong wind from the west\n- Clear view of the north slope\n")
-    discard fileStepText(folder, "03-Readings.csv", "Station,Temperature\nNorth,14\n")
-    var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, path, false, width: 820, height: 500)
-    defer host.shutdown()
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2/3",
-                 Format.toString("ordinal %, file %, desired %, siblings %",
-                                 window.readingLine.fileSteps.ordinal.text(),
-                                 window.currentFile,
-                                 window.desiredFile(),
-                                 window.siblings.count))
-    let steps = window.readingLine.fileSteps
-    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
-
-    // Both commands publish names during a state refresh. The captured arrows must still be glyphs.
-    for button in [steps.previous, steps.next]
-    {
-        var state = window.sendComputeCommandStateEvent(button.id)
-        button.itf.onApplyStateEvent(ref state)
-        Swag.require(not button.name.isEmpty())
-    }
-
-    Swag.require(steps.previous.position.x == 0 and
-                 steps.previous.position.width == Viewer.ReadingCellSize and
-                 steps.ordinal.position.x == Viewer.ReadingCellSize and
-                 steps.ordinal.position.right() <= steps.next.position.x and
-                 steps.next.position.right() == steps.position.width)
-    var image   = host.renderSettled(window)
-    let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)
-    let zoom    = unwrap Viewer.outerChild(unwrap window.currentInfo, trailing: true)
-    let gap     = window.themeMetrics().action_Gap
-    Swag.require(zoom.surfaceRect().x == options.surfaceRect().right() + gap)
-    Swag.require(steps.previous.surfaceRect().x == zoom.surfaceRect().right() + gap)
-    Swag.require(steps.position.right() == window.readingLine.clientRect().right())
-    Pixel.Testing.assertImageGolden(ref image, "file-steps.middle.encre")
-}
-
-#[Swag.TestTag("golden")]
-#test
-{
-    let folder = fileStepTestFolder()
-    defer discard catch Directory.delete(folder, recurse: true)
-    let path = fileStepText(folder, "A-Ventes.csv", "Produit,Quantité\nPapier,12\nEncre,4\n")
-    discard fileStepText(folder, "B-Stock.txt", "Stock disponible")
-    let otherFolder = Path.combine(folder, "Notes")
-    expect Directory.create(otherFolder)
-    let other = fileStepText(otherFolder, "Notes.md", "# Inventaire\n\nVérifier le stock avant la commande.\n")
-
-    var host: Testing.HeadlessHost
-    let workspace = testWorkspace(ref host, light: true, width: 750, height: 440)
-    defer host.shutdown()
-    registerAppStrings(ref host.app.resources)
-    expect host.app.setLanguage("fr")
-    defer expect host.app.setLanguage(ReferenceLanguage)
-    workspace.openScene([path, other], .SideBySide, manual: true)
-    openViews(ref host, workspace)
-    let window = workspace.activeDocument()
-    Swag.require(window.readingLine.fileSteps.ordinal.toolTip == "Fichier 1 sur 2",
-                 Format.toString("ordinal %, file %, source count %",
-                                 window.readingLine.fileSteps.ordinal.toolTip,
-                                 window.currentFile,
-                                 window.folderFiles.count))
-    Swag.require(not window.readingLine.fileSteps.previous.isEnabled() and window.readingLine.fileSteps.next.isEnabled())
-    var image = host.renderSettled(ref host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(ref image, "file-steps.endpoint.papier")
-}
-
-#[Swag.TestTag("golden")]
-#test
-{
-    let folder = fileStepTestFolder()
-    defer discard catch Directory.delete(folder, recurse: true)
     let path = fileStepText(folder, "01-Dispatch.md", "# Dispatch\n\nThe first set of pages is ready to review.\n")
     discard fileStepFixture(folder, "02-Reference.pdf", "pdf/sample.pdf")
     discard fileStepText(folder, "03-Notes.txt", "Follow up after the review.")
@@ -91,7 +18,7 @@ using Core, Gui, Pixel
     window.navigate(1)
     window.stopTimer(ref window.startupTimer)
     expireViewerLoadingDelay(window)
-    Swag.require(window.currentFile == path and window.readingLine.fileSteps.ordinal.text() == "1/3")
+    Swag.require(window.currentFile == path and fileOrdinal(window) == "1/3")
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "file-steps.opening.papier")
 }

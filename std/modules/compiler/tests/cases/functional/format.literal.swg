@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Preserve leaves numeric literals untouched.
 #test
 {

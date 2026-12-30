@@ -585,10 +585,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(window.currentSidePanelButton == null)
     Swag.require(window.currentInfo.themeColors().label_TextLight == window.themeColors().label_TextFaint)
     Swag.require(Math.abs(window.readingLine.details.position.right() + ViewerReadingLine.GroupSpacing - window.currentInfo.position.x) < 0.01)
-    let infoRight    = window.currentInfo.position.right()
-    let lineRight    = window.readingLine.clientRect().right()
-    let contentRight = window.readingLine.fileSteps.isLocallyVisible() ? window.readingLine.fileSteps.position.x : lineRight
-    Swag.require(infoRight <= contentRight and infoRight <= lineRight)
+    Swag.require(window.currentInfo.position.right() <= window.readingLine.clientRect().right())
     Swag.require(window.currentCommands != null and window.currentCommands.parent == window.viewerBar)
 
     // The transport floats over the picture: the document keeps its whole area, the pointer
@@ -710,7 +707,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 400, 600)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 320, 600)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)

@@ -902,7 +902,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 404 | 76 of 334 |
+  | `core` | 61 of 405 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -995,6 +995,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   token, and a decoded text value owns its string. Reflective field assignment retains its
   existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
   Windows semantic checks, with the same diagnostics for malformed string values.
+- Evidence: Snappy Frame chunk parsing, decoding and checksum validation use strict code.
+  The tests cover compressed and stored chunks, concatenated frames and multi-chunk inputs.
+  The parallel frame driver still needs proof of disjoint writes.
 - Evidence: slice extrema, reversal and permutation use strict code. The extrema initialize
   the result index explicitly for elements that carry borrowed text. Mapping and reduction still
   need result provenance for callbacks.

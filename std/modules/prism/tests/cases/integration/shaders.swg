@@ -434,7 +434,8 @@ func bakedViewFrames(options: VulkanDeviceOptions, scene: *const Scene, composit
         let folders: [5] String = [local, share, empty, baked, other]
         defer deleteDirectories(folders)
 
-        let vertex   = Gpu.ShaderTextSource{text: CoverScreenSwag, stage: .Vertex, fileName: "vertex"}
+        let cover    = CoverScreenSwag.wholeText()
+        let vertex   = Gpu.ShaderTextSource{text: cover, stage: .Vertex, fileName: "vertex"}
         let fragment = Gpu.ShaderTextSource{text: PaintSwag, stage: .Fragment, fileName: "fragment"}
         let tiers: [1] Cook.Tier = [{path: baked}]
         var baker: ShaderCache
@@ -813,7 +814,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         if renderer.probeRayQueries and renderer.rayStructures.isBuilt()
         {
             let fallback = GlobalIllumination.traceShaders(false, false, factors: true)
-            let stage    = RayVertexStorage.stageOf(fallback.compute.text, gpu.features().maxStorageBufferBytes)
+            let stage    = RayVertexStorage.stageOf(fallback.compute.wholeText(), gpu.features().maxStorageBufferBytes)
             Swag.require(shadersOf(gpu).find({text: stage, stage: .Compute}).origin == .Found,
                          "scene preparation must cache the software probe fallback before the first frame")
         }

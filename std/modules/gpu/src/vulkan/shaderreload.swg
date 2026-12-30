@@ -641,7 +641,7 @@ impl VulkanShaderReload
         .place()
         for given in stages where not given.source.isEmpty()
         {
-            let text = given.source.text
+            let text = given.source.wholeText()
             if not isSwagStage(text)
             {
                 pipeline.stages.clear()

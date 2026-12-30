@@ -12,15 +12,15 @@ struct TransparentVisibilityPass
 
 impl TransparentVisibilityPass
 {
-    private func traceSwag(mode: Shading.TransparentVisibilityMode)->string
+    private func traceSwag(mode: Shading.TransparentVisibilityMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagTransparentEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
-        return kept(swagStage("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly), cast(u64, mode)]))
+        return stageOf("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly), cast(u64, mode)])
     }
 
-    private func filterSwag()->string
+    private func filterSwag()->StageSource
     {
-        return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagTransparentEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
+        return stageOf("filterTransparentVisibility", [SwagCommon, SwagTransparentEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))])
     }
 
     const Modes = cast(u32, Shading.TransparentVisibilityMode.Emissive) + 1

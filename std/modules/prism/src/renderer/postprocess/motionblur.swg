@@ -16,8 +16,8 @@ struct MotionBlur
 impl MotionBlur
 {
     private const Shader      = #run swagFile("motionblur.swg", #include("shaders/motionblur.swg"))
-    private const BoundsSwag  = #run kept(swagStage("boundMotion", [SwagCommon, SwagScreenSpace, Shader]))
-    private const ResolveSwag = #run kept(swagStage("resolveMotion", [SwagCommon, SwagScreenSpace, Shader]))
+    private const BoundsSwag  = #run stageOf("boundMotion", [SwagCommon, SwagScreenSpace, Shader])
+    private const ResolveSwag = #run stageOf("resolveMotion", [SwagCommon, SwagScreenSpace, Shader])
 
     const BoundsShaders  = ShaderSources{compute: BoundsSwag, name: "motionblur.bounds.comp"}
     const ResolveShaders = ShaderSources{compute: ResolveSwag, name: "motionblur.resolve.comp"}

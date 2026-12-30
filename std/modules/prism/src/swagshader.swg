@@ -8,8 +8,8 @@ const SwagCullRecords = #run swagFile("cullrecords.swg", #include("shaders/cullr
 
 // The vertex stages of the passes that cover the screen, and the file that declares what they give.
 const SwagFullScreen    = #run swagFile("fullscreen.swg", #include("shaders/fullscreen.swg"))
-const CoverScreenSwag   = #run kept(swagStage("coverScreen", [SwagCommon, SwagFullScreen]))
-const CoverFarPlaneSwag = #run kept(swagStage("coverFarPlane", [SwagCommon, SwagFullScreen]))
+const CoverScreenSwag   = #run stageOf("coverScreen", [SwagCommon, SwagFullScreen])
+const CoverFarPlaneSwag = #run stageOf("coverFarPlane", [SwagCommon, SwagFullScreen])
 
 // The files that several passes share.
 const SwagBrdf = #run swagFile("brdf.swg", #include("lighting/shaders/brdf.swg"))
@@ -87,7 +87,22 @@ func swagStage(entry: string, files: [..] const string, arguments: [..] const u6
     return result
 }
 
-// Returns the text of a stage, made by [[swagStage]], for other generic arguments.
+// Returns a stage whose text is the one of [[swagStage]], and that refers to `files` instead of copying them: the
+// executable then holds each file once, whatever the number of its stages.
+//
+// Call it through `#run`, as [[Gpu.shaderText]].
+func stageOf(entry: string, files: [..] const string, arguments: [..] const u64 = [])->StageSource
+{
+    let shared = cast([*] string, Memory.alloc(files.count * #sizeof(string)))
+    for file, index in files
+    {
+        shared[index] = file
+    }
+
+    return {text: kept(swagStage(entry, [], arguments)), files: Swag.makeSlice(shared, files.count)}
+}
+
+// Returns the first line of a stage made by [[stageOf]], for other generic arguments.
 func stageWith(text: string, arguments: [..] const u64)->String
 {
     let lineEnd = Utf8.indexOf(text, "\n")
@@ -105,9 +120,9 @@ func stageWith(text: string, arguments: [..] const u64)->String
 // Returns the text of a stage whose function `entry` is in one file, `name`, that needs no other one than the common one.
 //
 // Call it through `#run`, as [[Gpu.shaderText]].
-func swagShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->string
+func swagShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->StageSource
 {
-    return kept(swagStage(entry, [SwagCommon, swagFile(name, source)], arguments))
+    return stageOf(entry, [SwagCommon, swagFile(name, source)], arguments)
 }
 
 // Returns a vector as the shaders have it.

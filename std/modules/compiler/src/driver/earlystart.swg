@@ -43,6 +43,7 @@ impl EarlyStart
     mtd lower(sources: [..] const LoweringSource, options: LoweringOptions, isSplit: *bool)->LoweredProgram
     {
         .use.open(unwrap .owner!.cache)
+        .lowering.parts = ref Semantic.WholeParts
         .lowering.start(sources, options, .use.isKnown ? ref .use.unused : null)
         deref isSplit = .lowering.isSplit() or not .use.isKnown and .lowering.count() >= .owner.options.earlyStartSize
         return deref isSplit ? .lowering.split(ref .split) : .lowering.finish()

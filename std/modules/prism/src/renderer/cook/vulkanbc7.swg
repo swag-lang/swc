@@ -22,7 +22,7 @@ impl VulkanBc7Encoder
     const Shaders = ShaderSources{compute: Source, name: "texturecook.bc7.comp"}
 
     // Separates experimental packs when the shader changes.
-    func identity()->u64 => Hash.xxHash64(Source)
+    func identity()->u64 => Hash.xxHash64(Source.wholeText())
 
     mtd opDrop()
     {

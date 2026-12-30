@@ -19,7 +19,7 @@ const TotalSteps = 4_000_000_000_s64
 private const ResultLimit = 64_u64 * 1024 * 1024
 
 // Holds the part of the program that one evaluation runs.
-private struct Image
+struct Image
 {
     module:   IrModule                 // Host functions, and the functions once they are optimized
     code:     *IrFunction              // Computes the result
@@ -44,7 +44,7 @@ private struct Image
 //
 // The data of a program with interfaces leads to most of its functions, and an evaluation calls few of them. It starts without
 // any, and each one that it calls is added for the next try, with those of the same tables.
-private struct ImageExtent
+struct ImageExtent
 {
     asked:   Array!{u32}       // Functions that only the data refers to, by their index in the module
     turns:   u64               // Number of times that it started again
@@ -725,7 +725,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
 
         memory.release()
-        return runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
+        return program.parts!.runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
     }
 
     if not result.isFinished() and image.isPart and image.isAbsent
@@ -1062,7 +1062,7 @@ private func giveData(program: *Program, image: *Image, native: *NativeRun, abse
     }
 }
 
-private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory, extent: *ImageExtent)->Operand
+func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory, extent: *ImageExtent)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)

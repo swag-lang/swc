@@ -3,7 +3,7 @@
 
 using Core
 
-private const DeviceSource: [..] const u8 = #include("../../../../../runtime/gpu.swg")
+private const DeviceSource: [..] const u8 = #run codeOf(#include("../../../../../runtime/gpu.swg"))
 
 // Holds a table of descriptors, with the type of the elements of its buffers.
 struct DeviceTable

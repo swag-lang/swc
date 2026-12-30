@@ -279,7 +279,7 @@ impl EnvironmentBaker
     private const SheenSwag      = #run filterSwag("filterSheen")
     private const BrdfSwag       = #run filterSwag("integrateReflectance")
 
-    private func filterSwag(entry: string)->string => kept(swagStage(entry, [SwagCommon, SwagBrdf, SwagReflectance, SwagIbl, SwagFilter]))
+    private func filterSwag(entry: string)->StageSource => stageOf(entry, [SwagCommon, SwagBrdf, SwagReflectance, SwagIbl, SwagFilter])
 
     // Largest finite value of a 16-bit float, the radiance a 16-bit cube clamps to.
     //
@@ -293,7 +293,7 @@ impl EnvironmentBaker
         where ends device
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
-        let swag: [5] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
+        let swag: [5] StageSource = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
         for source, index in swag
         {
             device.prepareGraphics(passDesc(source, names[index]))
@@ -301,7 +301,7 @@ impl EnvironmentBaker
     }
 
     // Returns the description of a filter pass of fragment stage `source`.
-    func passDesc(source: string, name: string = "environment")->PipelineDesc
+    func passDesc(source: StageSource, name: string = "environment")->PipelineDesc
         where result from source or name
     {
         return {shaders: {vertex: CoverScreenSwag, fragment: source, name: name},
@@ -325,10 +325,10 @@ impl EnvironmentBaker
         }
 
         // What is cached depends on the device and its driver, and on the shaders that computed it.
-        let features                  = device.features()
-        let identity                  = features.identity.count ? features.identity : features.name
-        let filterSources: [4] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag]
-        let tableSources:  [1] string = [BrdfSwag]
+        let features                       = device.features()
+        let identity                       = features.identity.count ? features.identity : features.name
+        let filterSources: [4] StageSource = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag]
+        let tableSources:  [1] StageSource = [BrdfSwag]
 
         var result = EnvironmentBaker{device: device}
         result.cache.cook      = options.cache
@@ -748,12 +748,12 @@ internal impl EnvironmentBaker
     func bytesOf!{T}(values: [..] const T)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
 
     // Returns a hash of the identity of a device and of shader sources.
-    func sourcesHash(identity: string, sources: [..] const string)->u64
+    func sourcesHash(identity: string, sources: [..] const StageSource)->u64
     {
         var result = Hash.xxHash64(identity)
         for source in sources
         {
-            result = Hash.xxHash64(source, result)
+            result = Hash.xxHash64(source.wholeText(), result)
         }
 
         return result
@@ -1006,7 +1006,7 @@ private impl EnvironmentBaker
     }
 
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
-    mtd createPass(source: string, name: string = "environment")->PipelineHandle fail
+    mtd createPass(source: StageSource, name: string = "environment")->PipelineHandle fail
     {
         return try .device.createPipeline(passDesc(source, name))
     }

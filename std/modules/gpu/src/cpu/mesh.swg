@@ -50,13 +50,14 @@ impl CpuDevice
         }
 
         let name = desc.shaders.name
+        var taskText, meshText: String
         var task: StageWords
         if not desc.shaders.task.isEmpty()
         {
-            task = try .loadStage(stageRequest(desc.shaders.task, .Task, "task"), name)
+            task = try .loadStage(stageRequest(wholeStage(desc.shaders.task, ref taskText), .Task, "task"), name)
         }
 
-        let mesh      = try .loadStage(stageRequest(try requiredStage(desc.shaders.mesh), .Mesh, "mesh"), name)
+        let mesh = try .loadStage(stageRequest(wholeStage(try requiredStage(desc.shaders.mesh), ref meshText), .Mesh, "mesh"), name)
         try checkShaderFloat32Controls(mesh.toSlice(), .caps)
         try checkShaderFloat32Controls(task.toSlice(), .caps)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())

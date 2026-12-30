@@ -25,10 +25,11 @@ struct StageRequest
     code:   maybe *const Swag.ShaderCode     // Function of the program, which has no text to compile.
 }
 
-// Returns the request of a stage, whose text is named `fileName` in the messages.
+// Returns the request of a stage, made whole by [[wholeStage]], whose text is named `fileName` in the messages.
 func stageRequest(stage: StageSource, kind: Vulkan.Shader.Stage, fileName: string)->StageRequest
     where result from stage or fileName
 {
+    Swag.assert(stage.files.count == 0)
     return {source: {stage.text, kind, fileName}, code: stage.code}
 }
 

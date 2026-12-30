@@ -955,7 +955,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 62 of 176 | 26 of 175 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 491 of 578 | 359 of 424 |
+  | `compiler` | 491 of 579 | 359 of 424 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1003,6 +1003,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   extraction declares that its output lines keep views of the original source text. The 49
   documentation and driver cases pass natively in each Release configuration and check for
   Windows.
+- Evidence: adding an IR value or constant to an instruction buffer is strict. The emitter
+  describes the growth of its value table and code buffer and their separation. The focused
+  optimizer tests pass natively in both Release configurations and check for Windows,
+  including the updated backward-minimum cases. Pattern emitters with both arrays under one
+  receiver still need a separation proof at their calls.
 - Evidence: the compiler recognizes the bisection, row-minimum and reduction-suffix loop
   patterns in strict code. Matching declares which scratch arrays can grow. The four optimizer
   tests compare the transformed paths in each native Release configuration and check for

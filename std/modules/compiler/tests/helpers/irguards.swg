@@ -320,7 +320,7 @@ private impl IrGuardRandomizer
         case 6, 7:
             let value = .dice.pick(.pool.toSlice())
             let wide  = .typeOf(value) == .I64 ? value : b.op(.ExtendS, .I64, value)
-            b.copy(.sum, b.op(.Add, .I64, b.op(.Mul, .I64, .sum, b.integer(.I64, 31)), wide))
+            b.copy(.sum, b.addTo(.sum, wide))
 
         case 8, 9:
             let yes  = b.addBlock()

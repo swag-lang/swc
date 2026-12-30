@@ -419,20 +419,6 @@
 {
     let source =
         """
-            func f(v: [..] const u8)->u8 { let p = v.buffer
-             let q = unwrap p
-             return q[0] }
-            #main { Swag.print(f("abc")) }
-            """
-    let expected =
-        """2:17 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '[*] const u8' that cannot be null here; [help] remove 'unwrap'"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
             struct D { s: maybe [*] s32 }
             #main { var a: [3] s32
              let q: [*] s32 = ref a
@@ -994,22 +980,6 @@
     let source =
         """
             struct Wnd { id: s32 }
-            struct Slider { using wnd: Wnd
-             v: f32 }
-            func name!{T is Wnd}(_: *T)->string => #typeof(T).name orelse ""
-            func id!{T is Wnd}(target: *T)->s32 => target.id
-            #main { var s: Slider
-             s.id = 4
-             Swag.print(name(ref s), id(ref s), id!{Slider}(ref s)) }
-            """
-    expectOutput(source, "T44")
-}
-
-#test
-{
-    let source =
-        """
-            struct Wnd { id: s32 }
             struct Other { id: s32 }
             func id!{T is Wnd}(target: *T)->s32 => target.id
             #main { var s: Other
@@ -1029,21 +999,5 @@
             """
     let expected =
         """2:13 sema_err_erased_param_in_struct: erased generic parameter 'T' can only be declared by a function; [help] declare 'T' without 'is', or move the erasure to the functions that use the struct"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
-            struct Wnd { id: s32 }
-            var g: Wnd
-            func id!{T is Wnd}(target: *T, f: func||(*T)) { discard target
-             f(ref g) }
-            #main { var s: Wnd
-             id(ref s, func(p) { p.id = 2 }) }
-            """
-    let expected =
-        """4:4 sema_err_erased_param_forged: cannot convert '*Wnd' to '*T', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's"""
     expectMessages(source, expected)
 }

@@ -92,7 +92,7 @@ impl IrCarriedWriter
         {
             for at in CarriedBytes / sizeOf(.type)
             {
-                b.copy(number, b.op(.Add, .I64, b.op(.Mul, .I64, number, b.integer(.I64, 0x5851F42D4C957F2D)), b.integer(.I64, 0x14057B7EF767814F)))
+                b.copy(number, b.nextNumber(number))
                 b.store(.type, b.op(.SlotAddress, .I64, slot), .numberOf(b.op(.ShrU, .I64, number, b.integer(.I64, 40))), at * sizeOf(.type))
             }
         }

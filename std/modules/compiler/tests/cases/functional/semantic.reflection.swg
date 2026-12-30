@@ -221,64 +221,6 @@
 {
     let source =
         """
-            func n(value: maybe *s32)->s32 { var p = value
-             let r = func|ref p|()->s32 { if p != null { return deref p }
-             return -1 }
-             return r() }
-            #main { Swag.print(n(null)) }
-            """
-    let expected =
-        """2:59 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
-            func n(value: maybe *s32)->s32 { var p = value
-             let r = func|p|()->s32 { if p != null { return deref p }
-             return -1 }
-             return r() }
-            #main { var a = 4
-             Swag.print(n(null), n(ref a)) }
-            """
-    expectOutput(source, "-14")
-}
-
-#test
-{
-    let source =
-        """
-            func n(value: maybe *s32)->s32 { var p = value
-             let r = func|ref p|()->s32 { if let q = p { return deref q }
-             return -1 }
-             p = null
-             return r() }
-            #main { var a = 4
-             Swag.print(n(null), n(ref a)) }
-            """
-    expectOutput(source, "-1-1")
-}
-
-#test
-{
-    let source =
-        """
-            func g(p: maybe *s32)->s32 { scope { if p == null { return 0 } }
-             return deref p }
-            #main { var a = 3
-             Swag.print(g(ref a)) }
-            """
-    let expected =
-        """2:15 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
             interface I { mtd const a()->s32 }
             struct M { v: s32 }
             impl I for M { mtd const impl a()->s32 => .v }

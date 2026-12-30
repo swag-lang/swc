@@ -152,29 +152,25 @@ propose language declarations where they can express facts that the compiler can
   borrowed-result escapes, and the formatter/reference/editor agree on the chosen syntax.
 - Related: language.design.055.
 
-### language.design.055 — Describe a tagged union's tag in reflection
+### language.design.055 — Serialize tagged unions in TagBin
 
 - Tags: #feature #design #language
-- Evidence: tagged unions ship ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)):
-  `union(Kind)` and `union Name(Kind)` with case-labelled members, `.Case`/`.Case{...}`
-  construction, `switch`, `is`, `Swag.kindOf`, flow proofs and the postfix `!`, and lifecycle and
-  equality dispatched on the tag. `EditBox`, `Pixel.Command` and `TrueType.OutlineCommand` use
-  them. Reflection does not know them: `TypeInfoStruct` lists the members at their payload offset
-  and says nothing about the tag, so a reflection-driven serializer writes every member and cannot
-  restore which one is active.
-- Consequence: `Scc.MetadataValue` stays a wide struct, because the SCC header is TagBin-encoded
-  through reflection ([scc.swg](../std/modules/core/src/filesystem/scc.swg)).
-- Proposed contract: a tagged union's type info publishes its tag type and, for each member, the
-  tag values that select it. TagBin writes the tag and only the active member, and refuses on
-  decode a tag that no value of the tag type names.
-- Decisions: where the case sets live in `TypeInfoStruct` and in the type table of the compiler, and how the runtime
-  cache identity moves with that layout; whether TagBin's wire format grows a tagged-union record
-  or writes the tag as an ordinary enum field. Separately, whether `?.` should also skip a payload
-  access when another case is active; `if u is .Case` covers that need today.
-- Next: add the tag type and per-member case sets to `TypeInfoStruct`, then teach the TagBin
-  encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
-- Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
-  is rejected on decode, and `Scc.MetadataValue` is a tagged union.
+- Evidence: a tagged union's `TypeInfoStruct.unionInfo()` supplies the tag enum and
+  maps its raw values to reflected payload fields
+  ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)).
+- Proposed contract: TagBin writes the tag and only its active payload. It rejects
+  any tag that the enum does not name, including for extensible or incomplete
+  enums. Decode replaces the tag and payload together, releasing the former
+  payload and preserving the destination if decoding fails.
+- Decisions: choose the wire encoding for tagged unions and specify how a tag with
+  no reflected payload is represented. `Scc.MetadataValue` uses explicit field
+  encoders and decoders and retains unknown field IDs
+  ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Decide how existing SCC
+  files and values with several populated fields are handled before migrating it.
+- Next: use the tag descriptor in the planned, direct, dynamic and named TagBin
+  paths, then migrate `Scc.MetadataValue` under the agreed wire policy.
+- Done when: TagBin round-trips only the active payload, rejects unknown tags and
+  preserves the previous value on failure, and SCC uses a tagged representation.
 - Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source

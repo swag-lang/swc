@@ -409,18 +409,7 @@ func __dynamicCastImpl(toType, fromType: maybe typeinfo, ptr: maybe *void, view:
 
 // A descriptor's public fields describe a type; only the hidden self reference proves
 // that this descriptor was issued by the compiler. Copying the fields cannot forge it.
-func __isCompilerType(type: maybe typeinfo)->bool
-{
-    if type == null
-    {
-        return false
-    }
-
-    const identityOffset = #sizeof(TypeInfo) - #sizeof(*void)
-    let address  = cast([*] const u8, cast(*const void, type)) + identityOffset
-    let identity = deref cast(*const (*const DynamicStructInfo), address)
-    return cast(maybe *const void, identity.runtimeType) == cast(*const void, type)
-}
+func __isCompilerType(type: maybe typeinfo)->bool => type != null and type.isCompilerDescriptor()
 
 struct RuntimeTypeCastVisit
 {

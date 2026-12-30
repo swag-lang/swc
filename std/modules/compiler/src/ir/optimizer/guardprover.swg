@@ -294,6 +294,20 @@ impl GuardProver
                 continue
             }
 
+            // A positive width also makes the first test of a row and its divisor check redundant.
+            let cmp = .definitionOf(last.dst)
+            if cmp and cmp.type == .I64 and (cmp.op == .LtS or cmp.op == .LtU or cmp.op == .Eq)
+            {
+                let left  = .constantOf(cmp.a)
+                let right = .constantOf(cmp.b)
+                if (left.isKnown and not left.bits and .growsByTwo(cmp.b)) or
+                   (cmp.op == .Eq and right.isKnown and not right.bits and .growsByTwo(cmp.a))
+                {
+                    .passes.add(Pass{block, cmp.op == .Eq ? last.b : last.a})
+                    continue
+                }
+            }
+
             let stopsYes = isStop(function, last.a)
             if stopsYes == isStop(function, last.b)
             {
@@ -3186,10 +3200,16 @@ private impl GuardProver
 
             return isProven
 
-        case .Mul where not isSigned and not isLeast and not question.isBaseSigned and question.base != NoValue:
+        case .Mul where not isSigned and not isLeast and not question.isBaseSigned:
+            if question.base == NoValue
+            {
+                return .boundedQuotientProduct(question, def, moment, depth) or .proveByRange(question, moment)
+            }
+
             return .proveGroup(question, def, moment, depth) or
                    .orderedProducts(question, def, moment, depth) or
-                   .productFits(def, question.base, question.offset, moment, depth)
+                   .productFits(def, question.base, question.offset, moment, depth) or
+                   .boundedQuotientProduct(question, def, moment, depth)
 
         case .Shl:
             return .proveGroup(question, def, moment, depth) or .proveByRange(question, moment)
@@ -3325,6 +3345,35 @@ private impl GuardProver
                 {
                     return true
                 }
+            }
+        }
+
+        return false
+    }
+
+    // For 0 <= i < width and n > 0, i * floor(n / width) < n. If the
+    // quotient is zero, the product is zero and still below n.
+    mtd boundedQuotientProduct(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        for part in [def.a, def.b]
+        {
+            let quotient = .definitionOf(part)
+            if not quotient or quotient.op != .DivU and quotient.op != .DivS
+            {
+                continue
+            }
+
+            let index    = part == def.a ? def.b : def.a
+            let isSigned = quotient.op == .DivS
+            let positive = Question{quotient.a, NoValue, isSigned, false, true, {1, 0}}
+            let dividend = Question{quotient.a, question.base, isSigned, false, false, question.offset.plus(Wide.of(1))}
+            let before   = Question{value: index, base: quotient.b, isSigned: isSigned, isBaseSigned: isSigned, offset: Wide.of(-1)}
+            if .prove(positive, moment, depth - 1) and
+               .prove(dividend, moment, depth - 1) and
+               (not isSigned or .isPositive(index, moment, depth)) and
+               .prove(before, moment, depth - 1)
+            {
+                return true
             }
         }
 
@@ -3538,8 +3587,140 @@ private impl GuardProver
         return {0, 1}
     }
 
+    // A row starts at a multiple of 2*w. When w starts at a power of two and doubles up to
+    // the same power-of-two limit n, 2*w divides n. Even the second run of w elements fits.
+    mtd withinRows(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        if def.type != .I64 or
+           question.isLeast or
+           question.base != NoValue or
+           question.offset.high != 0 or
+           question.offset.low >= 1_u64 << 62
+        {
+            return false
+        }
+
+        let limit = question.offset.low + 1
+        if not isPowerOfTwo(limit)
+        {
+            return false
+        }
+
+        let first = .definitionOf(def.a)
+        let pair  = first and first.op == .Add ? first : def
+        let step  = .limitedStep(pair.a, limit, true)
+        if not step or step.op != .Add or step.a != pair.a
+        {
+            return false
+        }
+
+        let stride = .definitionOf(step.b)
+        if not stride or stride.op != .Shl or not .isOne(stride.b)
+        {
+            return false
+        }
+
+        let width = stride.a
+        if width == NoValue
+        {
+            return false
+        }
+
+        let home = .names[width].block
+        let row  = .names[pair.a].block
+        if (pair != def and def.b != width) or home == row or not .graph!.dominates(home, row)
+        {
+            return false
+        }
+
+        if not .growsByTwo(width, limit)
+        {
+            return false
+        }
+
+        let below = Question{value: pair.b, base: width, isSigned: true, isBaseSigned: true, offset: Wide.of(-1)}
+        return .isPositive(pair.b, moment, depth) and .prove(below, moment, depth - 1)
+    }
+
+    mtd growsByTwo(value: u32, limit = 0_u64)->bool
+    {
+        let twice = .limitedStep(value, limit, false)
+        return twice and twice.op == .Shl and twice.a == value and .isOne(twice.b)
+    }
+
+    mtd isOne(value: u32)->bool
+    {
+        let factor = .constantOf(value)
+        return factor.isKnown and factor.bits == 1
+    }
+
+    // The test that goes back must compare the exact next value with the limit.
+    mtd limitedStep(value: u32, limit: u64, zero: bool)->maybe *IrInst
+    {
+        if value == NoValue
+        {
+            return null
+        }
+
+        let merge = .names[value]
+        if merge.input == NoValue or merge.type != .I64
+        {
+            return null
+        }
+
+        let graph = unwrap .graph
+        let edges = graph.predecessorsOf(merge.block)
+        if edges.count != 2
+        {
+            return null
+        }
+
+        let back = graph.dominates(merge.block, edges[0]) ? 0_u32 : 1
+        if not graph.dominates(merge.block, edges[back]) or graph.dominates(merge.block, edges[1 - back])
+        {
+            return null
+        }
+
+        let start = .constantOf(.beforeCopy(.inputs[merge.input + 1 - back]))
+        if not start.isKnown or (zero ? start.bits != 0 : not isPowerOfTwo(start.bits))
+        {
+            return null
+        }
+
+        let block = .function!.blocks[edges[back]]
+        let jump  = .code[block.first + block.count - 1]
+        if jump.op != .Branch or jump.a != merge.block or jump.b == merge.block
+        {
+            return null
+        }
+
+        let test = .definitionOf(jump.dst)
+        let next = .beforeCopy(.inputs[merge.input + back])
+        if not test or (test.op != .LtS and test.op != .LtU) or .beforeCopy(test.a) != next
+        {
+            return null
+        }
+
+        let bound = .constantOf(test.b)
+        if not bound.isKnown or
+           (limit and bound.bits != limit) or
+           not isPowerOfTwo(bound.bits) or
+           bound.bits > 1_u64 << 62 or
+           start.bits >= bound.bits
+        {
+            return null
+        }
+
+        return .definitionOf(next)
+    }
+
     mtd proveSum(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
     {
+        if .withinRows(question, def, moment, depth)
+        {
+            return true
+        }
+
         let isSigned = question.isSigned
         let isLeast  = question.isLeast
         var bits     = .constantOf(def.b)

@@ -1611,3 +1611,17 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     Swag.require(gray.pixelColor(0, 0) == Color.fromRgb(52, 52, 52))
     Swag.require(rgb.pixelColor(0, 0) == Color.fromRgb(52, 69, 101))
 }
+
+// A placement of any size draws, although no copy of the image could be made at that size.
+#test
+{
+    for matrix in ["99999999999999999999 0 0 99999999999999999999 0 0", "3e9 0 0 6e9 -1e9 -1e9", "9e9 9e9 -9e9 9e9 0 0", "4294967296 0 0 4294967296 0 0"]
+    {
+        var extra: Array!{u8}
+        addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Interpolate true", [0_u8, 85, 170, 255])
+        let content  = Format.toString("q % cm /Im0 Do Q", matrix)
+        var document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content.toString()), extra.toSlice()).toSlice())
+        let image    = expect document.editPage(0).render({scale: 1})
+        Swag.require(image.width == 200 and image.height == 100)
+    }
+}

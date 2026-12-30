@@ -25,10 +25,9 @@ struct MemoryFlow
     isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
     isKeptOuter: Array!{bool}     // The same, by place that a relocation left with bytes
     isLeft:      Array!{bool}     // The same: nothing is lost with it, and its place is perhaps another element of the same block
-    moveAt:      Array!{u32}
-    entries:     Array!{u64}     // By block, what is ended at its start
-    ends:        Array!{u64}     // By block, what it ends
-    keeps:       Array!{u64}     // By block, what it leaves as it was
+    entries:     Array!{u64}      // By block, what is ended at its start
+    ends:        Array!{u64}      // By block, what it ends
+    keeps:       Array!{u64}      // By block, what it leaves as it was
     low:         Array!{u64}
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported

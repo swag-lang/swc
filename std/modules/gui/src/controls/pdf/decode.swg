@@ -4368,7 +4368,12 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "Tr":
             if ops.count
             {
-                state.renderMode = operandInteger(ref content, ops, ops.count - 1).value
+                // An unknown mode leaves the current one, as in other readers.
+                let mode = operandInteger(ref content, ops, ops.count - 1).value
+                if mode >= 0 and mode <= 7
+                {
+                    state.renderMode = mode
+                }
             }
 
         case "Tm":

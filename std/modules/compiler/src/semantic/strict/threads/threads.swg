@@ -1246,7 +1246,7 @@ private impl ThreadChecker
             }
             else
             {
-                .uses.add({place.at(mark.place), program.types.sizeOf(mark.type), at, .scopeOf(place.at(lock.offset)), mark.name})
+                .uses.add({place.at(mark.place), program.types.sizeOf(mark.type), .scopeOf(place.at(lock.offset)), mark.name})
             }
 
             if lock != null and
@@ -1286,7 +1286,7 @@ private impl ThreadChecker
         }
         else
         {
-            .uses.add({{.Global, 0, known.offset}, known.size, .at, .scopeOf(place), symbol.name})
+            .uses.add({{.Global, 0, known.offset}, known.size, .scopeOf(place), symbol.name})
         }
 
         if .holds(place, false) and not .holds(place, true)

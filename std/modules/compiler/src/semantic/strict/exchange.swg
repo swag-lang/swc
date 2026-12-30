@@ -45,7 +45,6 @@ private struct ExchangeWalk
     program:    *const Program
     signatures: *StrictSignatures
     code:       *const IrFunction
-    function:   u32
     size:       u64
     ways:       u32
 }
@@ -94,7 +93,7 @@ func exchanges(program: *const Program, signatures: *StrictSignatures, function:
         return false
     }
 
-    var walk = ExchangeWalk{program: program, signatures: signatures, code: code, function: function, size: size}
+    var walk = ExchangeWalk{program: program, signatures: signatures, code: code, size: size}
     var state: ExchangeState
     state.values.resize(code.values.count)
     state.places.resize(code.slots.count + 2)

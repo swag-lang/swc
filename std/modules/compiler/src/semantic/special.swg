@@ -441,7 +441,7 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId, isWrong:
         endAttempt(program, tried)
         if index == NoValue
         {
-            site.rejected.add({item.index, program.lastHushed})
+            site.rejected.add(program.lastHushed)
             continue
         }
 
@@ -649,7 +649,7 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
 
     if first.function == NoValue
     {
-        for item in onLeft.rejected where item.reason == .SemaErrFunctionWhereFailed
+        for reason in onLeft.rejected where reason == .SemaErrFunctionWhereFailed
         {
             // The type has this operator for other cases.
             return rejectOperands(body, left, right, node, leftNode, rightNode)

@@ -104,7 +104,22 @@ private impl ProductNarrower
             return false
         }
 
-        let first = .sourceOf(function, wide.a, inst.type, block, at)
+        var first = .sourceOf(function, wide.a, inst.type, block, at)
+        var right = wide.b
+        if first == NoValue and wide.op == .Mul and not definitions.isConstant[right]
+        {
+            let other = .sourceOf(function, right, inst.type, block, at)
+            if other != NoValue
+            {
+                first = inst.type == .I32 ? .narrowOffset(function, wide.a) : NoValue
+                if first == NoValue
+                {
+                    first = other
+                    right = wide.a
+                }
+            }
+        }
+
         if first == NoValue
         {
             return wide.op == .Mul and
@@ -114,21 +129,21 @@ private impl ProductNarrower
                    .narrowConstant(function, wide, inst, at)
         }
 
-        if not definitions.isConstant[wide.b]
+        if not definitions.isConstant[right]
         {
             if wide.op != .Mul
             {
                 return false
             }
 
-            var second = .sourceOf(function, wide.b, inst.type, block, at)
+            var second = .sourceOf(function, right, inst.type, block, at)
             .resizeOperand(function, first, inst.type)
             if second == NoValue
             {
                 // Capture the low bits where the product read them. Other users still get the wide value.
                 second = cast(u32, function.values.count)
                 function.values.add(inst.type)
-                deref wide = {op: .Truncate, type: inst.type, dst: second, a: wide.b, b: NoValue, position: wide.position}
+                deref wide = {op: .Truncate, type: inst.type, dst: second, a: right, b: NoValue, position: wide.position}
             }
             else
             {
@@ -140,7 +155,7 @@ private impl ProductNarrower
             return true
         }
 
-        let bits = function.code[definitions.at[wide.b]].imm
+        let bits = function.code[definitions.at[right]].imm
         if wide.op == .Shl and bits >= sizeOf(inst.type) * 8
         {
             return false
@@ -185,6 +200,50 @@ private impl ProductNarrower
         }
 
         return (inst.op == .ExtendU or inst.op == .ExtendS) and sizeOf(function.values[inst.a]) < sizeOf(.I32)
+    }
+
+    // A private factor such as a centered byte uses only the low bits of its offset.
+    mtd narrowOffset(function: *IrFunction, value: u32)->u32
+    {
+        let defs  = unwrap .definitions
+        let place = defs.homeOf(value)
+        if place == NoValue or .uses[value] != 1
+        {
+            return NoValue
+        }
+
+        let inst = ref function.code[place]
+        if inst.op != .Add or inst.type != .I64 or not defs.isConstant[inst.b]
+        {
+            return NoValue
+        }
+
+        let base = defs.homeOf(inst.a)
+        if base == NoValue or .uses[inst.a] != 1
+        {
+            return NoValue
+        }
+
+        let ext = ref function.code[base]
+        if (ext.op != .ExtendU and ext.op != .ExtendS) or sizeOf(function.values[ext.a]) >= sizeOf(.I32)
+        {
+            return NoValue
+        }
+
+        let bits   = function.code[defs.at[inst.b]].imm & maskOf(.I32)
+        let offset = function.addValue(.I32)
+        if not .after.count
+        {
+            reset(ref .after, function.code.count, IrInst{})
+        }
+
+        .after[place]           = IrInst{op: .Add, type: .I32, dst: value, a: inst.a, b: offset, position: inst.position}
+        function.values[value]  = .I32
+        function.values[inst.a] = .I32
+        ext.type                = .I32
+        deref inst              = IrInst{op: .Const, type: .I32, dst: offset, imm: bits, position: inst.position}
+        .uses[value]            = 0
+        return value
     }
 
     // The low product only needs the low bits of the original factor.

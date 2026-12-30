@@ -64,7 +64,6 @@ private struct KnownEnd
 private struct OwedState
 {
     first, count: u32
-    isKnown:      bool
     isEntered:    bool     // The walk passed there
 }
 
@@ -504,7 +503,7 @@ private impl PromiseChecker
             }
         }
 
-        deref state = {first, cast(u32, .kept.count) - first, true, false}
+        deref state = {first, cast(u32, .kept.count) - first, false}
     }
 
     mtd visit(inst: *const IrInst)

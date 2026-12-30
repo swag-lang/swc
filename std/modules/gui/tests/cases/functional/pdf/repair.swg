@@ -110,6 +110,18 @@ private func requireBothPages(bytes: *const Array!{u8})
     }
 
     nested += "\n"
-
     requireBothPages(scannedPdf(between: nested.toString()))
+}
+
+// Containers that never end are read once, whatever their number.
+#test
+{
+    var bytes = scannedPdf()
+    for _ in 200
+    {
+        bytes.add(cast([..] const u8, "8 0 obj\n[[<</A[["))
+    }
+
+    let document = expect Document.decode(bytes.toSlice())
+    Swag.require(document.pages.count == 2)
 }

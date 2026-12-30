@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 #global namespace Swag
 
 // An optional instruction family that can be selected at runtime.
@@ -128,7 +130,7 @@ private
 
     // Marks `cpuFeatureBits` as known, whatever the CPU supports.
     const CpuFeaturesDetected = 1_u32 << 31
-    var cpuFeatureBits: u32
+    var cpuFeatureBits: AtomicValue!{u32}
 
     #[Swag.NoInline]
     func detectCpuFeatures()->u32
@@ -158,7 +160,7 @@ private
         }
 
         let bits = CpuFeaturesDetected | cpuFeaturesOf(cpu)
-        Swag.atomicStore(ref cpuFeatureBits, bits)
+        cpuFeatureBits.storeRelease(bits)
         return bits
     }
 }
@@ -170,7 +172,7 @@ private
 #[Swag.Inline]
 public func hasCpuFeature(feature: CpuFeature)->bool
 {
-    var bits = Swag.atomicLoad(ref cpuFeatureBits)
+    var bits = cpuFeatureBits.loadAcquire()
     if not bits
     {
         bits = detectCpuFeatures()

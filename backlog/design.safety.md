@@ -877,7 +877,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 72 of 160 | 27 of 168 |
+  | `gpu` | 72 of 161 | 28 of 169 |
   | `video` | 112 of 316 | 152 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 523 of 545 | 369 of 393 |
@@ -1252,11 +1252,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
-- Evidence: the full Windows `gpu` semantic check accepted 396 tests on `3611b0a1a6`, through
-  both the workspace and module entry points. Earlier compilers had reported two ended views
-  after `IDevice.createHeap` in `cases/integration/vulkan/slots.swg`. The Vulkan override still
-  needs a checked view contract for the allocation stored in the heap slot. Native Vulkan tests
-  require the Khronos validation layer on the test host.
+- Evidence: the Linux-hosted compiler on `3611b0a1a6` accepted 396 `gpu` tests for the Windows
+  target through both entry points. The Windows-hosted check on `b8ff9d06eb` still reported
+  failures in `cases/integration/vulkan/slots.swg`. Rerun those cases on a matching revision.
+  The Vulkan override still needs a checked view contract for the allocation stored in the
+  heap slot. Native Vulkan tests require the Khronos validation layer on the test host.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

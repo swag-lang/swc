@@ -912,7 +912,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
   | `gpu` | 68 of 168 | 28 of 171 |
-  | `video` | 98 of 318 | 135 of 206 |
+  | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 512 of 564 | 359 of 407 |
 

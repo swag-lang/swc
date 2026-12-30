@@ -2353,7 +2353,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Video_H264_Encoder" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">H264.Encoder</span> <a class="api-item-permalink" href="#Video_H264_Encoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L76">src</a></div>
 <p>Encodes NV12 pictures as H.264 access units for a fragmented MP4 writer.</p>
-<p>QP 0 keeps every sample: flat intra blocks, exact residuals, integer-pixel copies and P-skip, with I_PCM for whatever these cannot hold. A positive QP trades precision for size: each macroblock is predicted from its neighbours or from the preceding picture at quarter-sample precision, only the quantized difference is written, and block edges are smoothed in the loop, so a decoder rebuilds the exact picture the encoder predicts from. The quantizer is fixed for the encoder's lifetime; the size of a picture follows its content. The result borrows the encoder's packet storage until the next call to encode. The AVC configuration remains valid for the encoder's lifetime and uses four-byte NAL lengths.</p>
+<p>QP 0 keeps every sample: flat intra blocks, exact residuals, integer-pixel copies and P-skip, with I_PCM for whatever these cannot hold. A positive QP trades precision for size: each macroblock is predicted from its neighbours or from the preceding picture at quarter-sample precision, only the quantized difference is written, and block edges are smoothed in the loop, so a decoder rebuilds the exact picture the encoder predicts from. The quantizer is fixed for the encoder's lifetime; the size of a picture follows its content. The result borrows the encoder's packet storage until the next call to encode or repeat. The AVC configuration remains valid for the encoder's lifetime and uses four-byte NAL lengths.</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"video"</span>)
 <span class="SKwd">using</span> <span class="SCst"><a href="#namespace_Video">Video</a></span>
 
@@ -4644,23 +4644,33 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Video_H264_Encoder_decoderConfig" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.decoderConfig</span> <a class="api-item-permalink" href="#Video_H264_Encoder_decoderConfig" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L164">src</a></div>
 <p>Borrows the AVC decoder configuration until this encoder is destroyed.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decoderConfig</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decoderConfig</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span>
+    <span class="SLgc">where</span> result from .config
+    <span class="SLgc">where</span> never writes</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_H264_Encoder_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.encode</span> <a class="api-item-permalink" href="#Video_H264_Encoder_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L183">src</a></div>
+<div class="api-item api-item-func"><span id="Video_H264_Encoder_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.encode</span> <a class="api-item-permalink" href="#Video_H264_Encoder_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L185">src</a></div>
 <p>Encodes one picture and returns its MP4-ready access unit.</p>
-<p>The input must have the dimensions supplied to create and exactly one tightly packed NV12 picture. Decode times may have gaps but cannot overlap; durations are positive. The packet payload is borrowed until the next encode call. Validation failure leaves the previously encoded picture and packet intact. A quantized macroblock that would take more bits than its samples is stored instead, so no quantized packet outgrows one and a half times the picture by more than its headers, escape bytes included.</p>
+<p>The input must have the dimensions supplied to create and exactly one tightly packed NV12 picture. Decode times may have gaps but cannot overlap; durations are positive. The packet payload is borrowed until the next encode or repeat call. Validation failure leaves the previously encoded picture and packet intact. A quantized macroblock that would take more bits than its samples is stored instead, so no quantized packet outgrows one and a half times the picture by more than its headers, escape bytes included.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">encode</span>(frame: *<span class="SKwd">const</span> <span class="SCst"><a href="#Video_Nv12Frame">Nv12Frame</a></span>, decodeTime: <span class="STpe">u64</span>, duration: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Video_EncodedPacket">EncodedPacket</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> result from .packet
+    <span class="SLgc">where</span> ends .packet.buffer
+    <span class="SLgc">where</span> ends .previous.buffer
+    <span class="SLgc">where</span> ends .previousInput.buffer
     <span class="SLgc">where</span> ends .sliceScratch
-    <span class="SLgc">where</span> ends <span class="STpe">me</span></span></div>
+    <span class="SLgc">where</span> ends .lossy</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_H264_Encoder_repeatPrevious" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.repeatPrevious</span> <a class="api-item-permalink" href="#Video_H264_Encoder_repeatPrevious" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L307">src</a></div>
+<div class="api-item api-item-func"><span id="Video_H264_Encoder_repeatPrevious" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Encoder.repeatPrevious</span> <a class="api-item-permalink" href="#Video_H264_Encoder_repeatPrevious" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/encode/h264/encoder.swg#L318">src</a></div>
 <p>Holds the last encoded picture for another video slot without analyzing its pixels.</p>
 <p>The first picture must already have been encoded. At an IDR boundary the stored input picture is encoded normally, preserving the configured clean-point interval. The packet borrows its bytes until the next encode or repeat call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">repeatPrevious</span>(decodeTime: <span class="STpe">u64</span>, duration: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Video_EncodedPacket">EncodedPacket</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> result from .packet
+    <span class="SLgc">where</span> ends .packet.buffer
+    <span class="SLgc">where</span> ends .previous.buffer
+    <span class="SLgc">where</span> ends .previousInput.buffer
     <span class="SLgc">where</span> ends .sliceScratch
-    <span class="SLgc">where</span> ends <span class="STpe">me</span></span></div>
+    <span class="SLgc">where</span> ends .lossy</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Video_Mp4_FragmentedIndex_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FragmentedIndex.close</span> <a class="api-item-permalink" href="#Video_Mp4_FragmentedIndex_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/video/src/decode/mp4/fragmented.index.swg#L303">src</a></div>

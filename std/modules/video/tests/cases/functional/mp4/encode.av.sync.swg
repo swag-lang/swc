@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Audio, Pixel
@@ -9,7 +11,7 @@ using Swag, Core, Audio, Pixel
     defer discard catch File.delete(path)
     var rgb: Array!{u8}
     rgb.resize(32 * 16 * 3)
-    Memory.set(rgb.storage(), 100, rgb.count)
+    Slice.fill(rgb.toSlice(), 100_u8)
     let image = Image.create(32, 16, .RGB8, rgb.toSlice())
     var nv12: Nv12Frame
     expect nv12.convertFrom(ref image)
@@ -28,7 +30,8 @@ using Swag, Core, Audio, Pixel
     // 1,024 audio samples equal 1,920 ticks at the 90 kHz video timescale.
     for frame in 13_u64
     {
-        expect writer.addPacket(expect video.encode(ref nv12, 1_920 + frame * 1_500, 1_500))
+        let packet = expect video.encode(ref nv12, 1_920 + frame * 1_500, 1_500)
+        expect writer.addPacket(packet)
     }
 
     var source: [10 * 1_024] s16
@@ -44,7 +47,7 @@ using Swag, Core, Audio, Pixel
     {
         let count = Math.min(317_u64, source.count - cursor)
         var packet: Array!{u8}
-        cursor += expect audio.push(Swag.makeSlice(ref source[cursor], count), ref packet)
+        cursor += expect audio.push(source[cursor until cursor + count], ref packet)
         if packet.count
         {
             expect writer.addAudioPacket(EncodedPacket{packet.toSlice(), audio.lastPacketStartSample(),

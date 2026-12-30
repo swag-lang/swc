@@ -932,7 +932,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 65 of 170 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 494 of 569 | 354 of 415 |
+  | `compiler` | 491 of 569 | 353 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -968,6 +968,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: all three Pixel CPU resolve fixtures are strict and keep the same target across
   the optimized and general passes. Render-target pool fixtures still need an ownership
   transfer for the descriptor returned by acquisition and handed back at release.
+- Evidence: the compiler fact sets, region sets and mark table are strict. Operations that
+  allocate or clear their backing arrays declare those effects. A rebuilt compiler passes
+  the 472-source corpus in Release and Release Safe. The mark table fixture also passes
+  natively in Release Safe and in Windows semantic analysis.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

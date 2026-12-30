@@ -248,8 +248,9 @@ private impl Classifier
             return first
 
         case .AssignStmt:
-            let open = .isDestructuring(node) ? .patternBefore(anchor) : NoPiece
-            return open != NoPiece ? open : first
+            let open  = .isDestructuring(node) ? .spanAt(node, Slot.AssignStmt.Left).first : NoPiece
+            let start = .previousIf(open, .KwdDestructure)
+            return start != NoPiece ? start : first
 
         default:
             return first
@@ -278,7 +279,7 @@ private impl Classifier
         return token != NoToken ? .model.tokenToPiece[token] : NoPiece
     }
 
-    // Returns whether a node is `{a, b} = value`.
+    // Returns whether a node is `destructure {a, b} = value`.
     mtd const isDestructuring(node: NodeId)->bool
     {
         if node == 0 or .tree.kindOf(node) != .AssignStmt
@@ -1189,12 +1190,12 @@ private impl Classifier
     mtd visitAssign(node: NodeId, span: NodeSpan)
     {
         .mark(span.first, .AssignStart)
+        let left = .spanAt(node, Slot.AssignStmt.Left)
         if .isDestructuring(node)
         {
-            .markPattern(span.first, isStatement: true)
+            .markPattern(left.first, isStatement: true)
         }
 
-        let left     = .spanAt(node, Slot.AssignStmt.Left)
         let operator = left.isValid() ? .afterOperand(left.last) : NoPiece
         if operator != NoPiece and isAssignOperator(.model.pieces[operator].kind)
         {

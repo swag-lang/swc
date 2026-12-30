@@ -289,8 +289,7 @@ private impl LoadForwarder
                 let inst = ref function.code[from]
                 if inst.op == .SlotAddress or inst.op == .GlobalAddress
                 {
-                    access.offset = access.offset + #wrap (inst.imm * #wrap factor)
-                    return addPart(access, inst.op == .SlotAddress ? .Slot : .Data, inst.op == .SlotAddress ? inst.a : 0, factor)
+                    return addBase(access, inst, factor)
                 }
             }
 
@@ -341,8 +340,7 @@ private impl LoadForwarder
                 }
 
             case .SlotAddress, .GlobalAddress:
-                access.offset = access.offset + #wrap (inst.imm * #wrap factor)
-                return addPart(access, inst.op == .SlotAddress ? .Slot : .Data, inst.op == .SlotAddress ? inst.a : 0, factor)
+                return addBase(access, inst, factor)
 
             default:
                 break
@@ -682,4 +680,11 @@ private func objectOf(access: *const Access)->u32
     }
 
     return found
+}
+
+// Adds the address of a variable or of the data, `factor` times.
+private func addBase(access: *Access, inst: *const IrInst, factor: u64)->bool
+{
+    access.offset = access.offset + #wrap (inst.imm * #wrap factor)
+    return addPart(access, inst.op == .SlotAddress ? .Slot : .Data, inst.op == .SlotAddress ? inst.a : 0, factor)
 }

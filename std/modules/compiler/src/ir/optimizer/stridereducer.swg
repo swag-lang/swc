@@ -464,14 +464,13 @@ private impl StrideReducer
 
         .code.clear()
         .blocks.clear()
-        for ref block, i in function.blocks
+        rebuildBlocks(function, ref .code, ref .blocks)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 if at + 1 == block.first + block.count
                 {
-                    .startWalks(function, cast(u32, i), function.code[at].position)
+                    .startWalks(function, cast(u32, index), function.code[at].position)
                 }
 
                 var inst = function.code[at]
@@ -495,12 +494,7 @@ private impl StrideReducer
                     .code.add(IrInst{op: .Add, type: .I64, dst: walk.value, a: walk.value, b: walk.growth, position: inst.position})
                 }
             }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
-
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
     }
 
     // Computes before a loop its variables, and what they grow by.

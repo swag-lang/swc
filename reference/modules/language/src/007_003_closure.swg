@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -260,9 +261,10 @@ Such a closure is a 'Swag.MovedFunc!{F}', where 'F' is the type that it would ha
 '#move'. It is called like any closure and cannot be copied: hand it over with '#move'. A
 'parallel for' cannot take a value this way, because several tasks run its body.
 */
+tls var g_closureDrops: s32
+
 struct Owner
 {
-    count: maybe *s32
     value: s32
 }
 
@@ -270,20 +272,16 @@ impl Owner
 {
     mtd opDrop()
     {
-        if .count
-        {
-            deref .count += 1
-        }
+        g_closureDrops += 1
     }
 }
 
 #test
 {
-    var count = 0
-
     func run(work: #move Swag.MovedFunc!{func||()->s32})->s32 => work() + work()
 
-    var owner = Owner{ref count, 10}
+    g_closureDrops = 0
+    var owner = Owner{10}
     let sum   = run(func|#move owner|()->s32
         {
             owner.value += 1
@@ -291,7 +289,7 @@ impl Owner
         })
 
     Swag.require(sum == 11 + 12)
-    Swag.require(count == 1)
+    Swag.require(g_closureDrops == 1)
 }
 
 /**

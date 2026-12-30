@@ -5685,7 +5685,7 @@
         """
             #main { let (a, b) = (1, 2)
              var c, d: s32
-             (c, d) = (1, 2)
+             destructure (c, d) = (1, 2)
              Swag.print(a, b, c, d) }
             """
     expectOutput(source, "1212")

@@ -34,7 +34,7 @@ position order. An initializer, argument or return value matches those positions
     Swag.require(name == "name" and count == 42)
 
     var pair: (s32, s32) = (10, 20)
-    (pair.item1, pair.item0) = pair
+    destructure (pair.item1, pair.item0) = pair
     Swag.require(pair.item0 == 20 and pair.item1 == 10)
 }
 
@@ -145,17 +145,18 @@ a subset in any order. A missing field or a field selected twice is an error.
 /**
 # Destructuring Assignment
 
-The same patterns assign to existing storage. The source is evaluated once and its values
-are preserved before the targets are overwritten. This also permits exchanging fields.
+Write 'destructure' before a tuple or record pattern to assign to existing storage.
+The source is evaluated once and its values are preserved before the targets are overwritten.
+This also permits exchanging fields.
 */
 #test
 {
     var first, second: s32
-    (first, second) = (10, 20)
+    destructure (first, second) = (10, 20)
     Swag.require(first == 10 and second == 20)
 
     var point = {x: 30, y: 40}
-    {y: point.x, x: point.y} = point
+    destructure {y: point.x, x: point.y} = point
     Swag.require(point.x == 40 and point.y == 30)
 }
 

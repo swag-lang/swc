@@ -1092,8 +1092,7 @@ impl MemoryChecker
         let found = .closuresOf(.regionOf[value], first, ClosureCaptureSize + 8)
         for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
         {
-            let word   = .codeAt(closure.region, closure.first)
-            let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
+            let target = .codeOf(closure)
             if target == NoValue or not .graph.isKnownCode(target)
             {
                 return false

@@ -594,19 +594,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: require an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
-### language.design.099 — Mark destructuring assignments before their pattern
-
-- Tags: #refactor #design #language #compiler
-- Evidence: a statement that starts with `{` or `(` searches for a later `=` in
-  [`atDestructuring`](../std/modules/compiler/src/syntax/parser.swg) to distinguish destructuring
-  assignments from blocks and ordinary expressions. The workspaces have 112 standalone uses and
-  the compiler tests have 15 more in embedded source.
-- Proposed contract: write `destructure (...) = value` or `destructure {...} = value` when assigning
-  to existing places. Declaration patterns still start with `let` or `var`.
-- Next: migrate both pattern forms in the workspaces and embedded sources, preserving ordinary
-  assignments with parentheses, blocks and the evaluation order of destructuring.
-- Done when: the parser selects destructuring from the leading keyword and `atDestructuring` is gone.
-
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
 - Tags: #design #api #language

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -101,7 +102,7 @@ down; a loop that needs the position within the view keeps its own counter.
 */
 #test
 {
-    let text = cast(const cstring, ("ABC").buffer)
+    let text = "ABC"
     var cpt  = 0
     for value, index in text.reversed()
     {

@@ -469,14 +469,8 @@ impl MemoryChecker
         flow.isLeft.clear()
         for i in .moved.count
         {
-            let place = .moved[i]
-            .climb(place.region, place.first, place.size, [])
-            var isOuter: bool
-            for root in .climbed where root.flags & .Param and not (root.flags & .Given) or root.flags == .Global
-            {
-                isOuter = true
-            }
-
+            let place   = .moved[i]
+            let isOuter = .isInOuter(ref place)
             flow.isOuter.add(isOuter and not .movedPlain[i])
             flow.isLeft.add(.movedPlain[i] and not .isExact(ref place))
         }
@@ -485,15 +479,20 @@ impl MemoryChecker
         for i in .stales.count
         {
             let place = .stales[i]
-            .climb(place.region, place.first, place.size, [])
-            var isOuter: bool
-            for root in .climbed where root.flags & .Param and not (root.flags & .Given) or root.flags == .Global
-            {
-                isOuter = true
-            }
-
-            flow.isKeptOuter.add(isOuter)
+            flow.isKeptOuter.add(.isInOuter(ref place))
         }
+    }
+
+    // Returns whether a place can be in a global or in what the caller has.
+    private mtd isInOuter(place: *const MemoryPlace)->bool
+    {
+        .climb(place.region, place.first, place.size, [])
+        for root in .climbed where root.flags & .Param and not (root.flags & .Given) or root.flags == .Global
+        {
+            return true
+        }
+
+        return false
     }
 
     // A release of a place that a relocation left with bytes releases what another value owns now.

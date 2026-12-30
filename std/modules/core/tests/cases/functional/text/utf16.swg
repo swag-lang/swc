@@ -46,25 +46,25 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
     Swag.require(c == 'A'_rune)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf16.decodeRune(values[1 until values.count])
+    destructure {c, eat} = Utf16.decodeRune(values[1 until values.count])
     Swag.require(c == '\u20AC'_rune)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf16.decodeRune(values[2 until values.count])
+    destructure {c, eat} = Utf16.decodeRune(values[2 until values.count])
     Swag.require(c == '\U0001F642'_rune)
     Swag.require(eat == 2)
 
     let loneHigh: [1] u16 = [0xD83D]
-    {c, eat} = Utf16.decodeRune(loneHigh)
+    destructure {c, eat} = Utf16.decodeRune(loneHigh)
     Swag.require(c == Utf16.RuneError)
     Swag.require(eat == 1)
 
     let loneLow: [1] u16 = [0xDE42]
-    {c, eat} = Utf16.decodeRune(loneLow)
+    destructure {c, eat} = Utf16.decodeRune(loneLow)
     Swag.require(c == Utf16.RuneError)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf16.decodeRune(values[until 0])
+    destructure {c, eat} = Utf16.decodeRune(values[until 0])
     Swag.require(c == Utf16.RuneError)
     Swag.require(eat == 0)
 }

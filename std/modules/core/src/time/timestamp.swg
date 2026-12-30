@@ -43,10 +43,10 @@ impl Timestamp
     // Converts the timestamp to calendar components.
     mtd const toDateTime()->DateTime
     {
-        var dateTime: #returntype
-        {year: dateTime.year, month: dateTime.month, day: dateTime.day} = ticksToDate(.ticks)
-        {hour: dateTime.hour, minute: dateTime.minute, second: dateTime.second, millisecond: dateTime.millisecond} = ticksToTime(.ticks)
-        return dateTime
+        let date = ticksToDate(.ticks)
+        let time = ticksToTime(.ticks)
+        return {year: date.year, month: date.month, day: date.day,
+                hour: time.hour, minute: time.minute, second: time.second, millisecond: time.millisecond}
     }
 
     // Shifts the calendar year, clamping a leap day when necessary.

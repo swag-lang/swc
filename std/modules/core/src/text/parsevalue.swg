@@ -263,8 +263,15 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     case .F64:
         eat = try storeParsedNumber(addr, try parseF64(text))
 
-    case .Bool: {value: deref cast(*bool, addr), eat} = try parseBool(text)
-    case .Rune: {value: deref cast(*rune, addr), eat} = try parseRune(text)
+    case .Bool:
+        let parsed = try parseBool(text)
+        deref cast(*bool, addr) = parsed.value
+        eat = parsed.eat
+
+    case .Rune:
+        let parsed = try parseRune(text)
+        deref cast(*rune, addr) = parsed.value
+        eat = parsed.eat
 
     default:
         fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported type [[%]]", type.name))}

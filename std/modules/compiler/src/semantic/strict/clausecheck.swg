@@ -818,9 +818,7 @@ private impl ClauseCheck
     mtd const argumentName(info: *const FunctionInfo, type: TypeId)->String
     {
         let program = .program
-        let isIn    = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
-        let owner   = isIn ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
-        for number in [info.bindings, owner] where number != 0
+        for number in [info.bindings, instanceAround(program, info)] where number != 0
         {
             let instance = ref program.instances[number - 1]
             let generic  = ref program.generics[instance.generic]

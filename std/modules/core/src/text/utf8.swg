@@ -1487,12 +1487,15 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
         var data      = src
         var otherData = dst
 
-        var c1, c2:     rune
         var eat1, eat2: u32
         for
         {
-            {c: c1, eat: eat1} = decodeRune(data)
-            {c: c2, eat: eat2} = decodeRune(otherData)
+            let first  = decodeRune(data)
+            let second = decodeRune(otherData)
+            let c1 = first.c
+            let c2 = second.c
+            eat1 = first.eat
+            eat2 = second.eat
             if eat1 == 0 or eat2 == 0
             {
                 break

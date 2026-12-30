@@ -485,16 +485,7 @@ private impl BranchFlattener
             }
 
             // The turn can still be refused: the call that is there must keep its own arguments.
-            if traitsOf(inst.op) & .ReadsList
-            {
-                let from = inst.b
-                inst.b = cast(u32, function.arguments.count)
-                for i in inst.imm
-                {
-                    let value = function.arguments[from + i]
-                    function.arguments.add(value)
-                }
-            }
+            separateArguments(function, ref inst)
 
             visitReads(function, ref inst)
             {

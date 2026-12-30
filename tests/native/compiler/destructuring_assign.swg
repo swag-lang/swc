@@ -33,8 +33,8 @@ func makeTime()->DestructAssignTime
 func makeDateTime()->DestructAssignDateTime
 {
     var result: #returntype
-    {year: result.year, month: result.month, day: result.day} = makeDate()
-    {hour: result.hour, minute: result.minute, second: result.second, millisecond: result.millisecond} = makeTime()
+    destructure {year: result.year, month: result.month, day: result.day} = makeDate()
+    destructure {hour: result.hour, minute: result.minute, second: result.second, millisecond: result.millisecond} = makeTime()
     return result
 }
 
@@ -53,12 +53,12 @@ func makeDateTime()->DestructAssignDateTime
 #test
 {
     var pair = DestructAssignPair{1, 2}
-    {a: pair.b, b: pair.a} = pair
+    destructure {a: pair.b, b: pair.a} = pair
     Swag.require(pair.a == 2)
     Swag.require(pair.b == 1)
 
     var other = DestructAssignPair{0, 0}
-    {a: other.a, b: _} = pair
+    destructure {a: other.a, b: _} = pair
     Swag.require(other.a == 2)
     Swag.require(other.b == 0)
 }

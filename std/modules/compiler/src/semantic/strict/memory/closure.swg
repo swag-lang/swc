@@ -40,6 +40,13 @@ impl MemoryChecker
         discard .codeSearch.madeAt.add(function, .current)
     }
 
+    // Returns the region of the code of a closure, or `NoValue`.
+    private mtd codeOf(closure: *const MemoryClosure)->u32
+    {
+        let word = .codeAt(closure.region, closure.first)
+        return word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
+    }
+
     // Returns the word of a region that has the code of a closure at an offset, or `NoValue`.
     private mtd codeAt(region: u32, first: u64)->u32
     {
@@ -165,8 +172,7 @@ impl MemoryChecker
         var isKnown = true
         for ref closure in found
         {
-            let word   = .codeAt(closure.region, closure.first)
-            let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
+            let target = .codeOf(closure)
             if target == NoValue or not .graph.isKnownCode(target)
             {
                 .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})

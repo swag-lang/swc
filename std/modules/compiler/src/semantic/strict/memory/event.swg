@@ -3067,11 +3067,7 @@ impl MemoryChecker
                     return {}
                 }
 
-                result.base   = NoValue
-                result.holder = result.region
-                result.from   = .graph.words[word].offset
-                result.region = .graph.words[word].target
-                result.first  = .graph.words[word].shift
+                .goBehind(ref result, word)
             }
 
             result.first = shifted(result.first, place.steps[k].first)
@@ -4027,9 +4023,7 @@ impl MemoryChecker
         let info      = unwrap .info
         let program   = unwrap .program
         let signature = .signatures!.of(.index)
-        let isStruct  = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
-        let owner     = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
-        for number in [info.bindings, owner] where number != 0
+        for number in [info.bindings, instanceAround(program, info)] where number != 0
         {
             let instance = ref program.instances[number - 1]
             let generic  = ref program.generics[instance.generic]

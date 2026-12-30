@@ -4,8 +4,6 @@ using Core, Gui, Pixel
 
 func assertSteps(window: *ViewerWindow, previous, next: bool)
 {
-    let steps = window.readingLine.fileSteps
-    Swag.require(steps.previous.isEnabled() == previous and steps.next.isEnabled() == next)
     let before = window.sendComputeCommandStateEvent(ViewerCommands.PreviousFile)
     let after  = window.sendComputeCommandStateEvent(ViewerCommands.NextFile)
     Swag.require(before.disabled != previous and after.disabled != next)
@@ -17,35 +15,7 @@ func selectedPath(explorer: *Explorer)->string
     return explorer.entries[explorer.selected].path
 }
 
-// Reaching a second digit keeps both hit targets in place, even when the file kind changes.
-#test
-{
-    let folder = fileStepTestFolder()
-    defer discard catch Directory.delete(folder, recurse: true)
-    let first = fileStepText(folder, "00-Notes.txt", "Notes")
-    for index in 9
-    {
-        discard fileStepText(folder, Format.toString("10-%.txt", index), "Notes")
-    }
-
-    let last   = fileStepText(folder, "20-Table.csv", "Item,Count\nPaper,2\n")
-    var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, first, false)
-    defer host.shutdown()
-    let steps = window.readingLine.fileSteps
-    let left  = steps.previous.surfaceRect()
-    let right = steps.next.surfaceRect()
-    Swag.require(steps.ordinal.text() == "1/11")
-
-    window.queueFile(last)
-    completeQueuedViewerFile(ref host, window)
-    host.settleAnimations(window, 8)
-    Swag.require(steps.ordinal.text() == "11/11")
-    Swag.require(steps.previous.surfaceRect() == left and steps.next.surfaceRect() == right)
-    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
-}
-
-// Endpoints, pointer, actual key dispatch, lens catalog and the MCP adapter use the same order.
+// Endpoints, actual key dispatch, lens catalog and the MCP adapter use the same order.
 #test
 {
     let folder = fileStepTestFolder()
@@ -59,7 +29,7 @@ func selectedPath(explorer: *Explorer)->string
     let window = framedViewerWindow(ref host, first, false)
     defer host.shutdown()
     assertSteps(window, false, true)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/3")
+    Swag.require(fileOrdinal(window) == "1/3")
     Swag.require(window.keyShortcut(.Shift, .F8) == ViewerCommands.PreviousFile)
     Swag.require(window.keyShortcut(.None, .F8) == ViewerCommands.NextFile)
 
@@ -68,20 +38,8 @@ func selectedPath(explorer: *Explorer)->string
     host.pumpPostedEvents()
     Swag.require(not window.hasFileRequest())
 
-    let steps = window.readingLine.fileSteps
-    Swag.require(steps.isVisible(), "File-step group should be visible")
-    let source = Accessibility.source(steps)
-    Swag.require(source != null, "File-step group should be an accessible source")
-    let nodes = source.snapshot()
-    Swag.require(nodes.count == 3 and nodes[0].name == "File 1 of 3")
-    Swag.require(nodes[1].name == "Previous File" and nodes[1].state.has(.Unavailable))
-    Swag.require(nodes[2].name == "Next File" and nodes[2].actions.has(.Invoke))
-    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
-    Swag.require(steps.next.toolTipShortcut == "F8")
-
-    host.keyPress(.Tab)
-    Swag.require(window.focusedWindow() != steps.previous)
-    host.click(steps.next.surfaceRect().center())
+    window.viewerFocusTarget()?.setFocus()
+    host.keyPress(.F8)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == middle)
     assertSteps(window, true, true)
@@ -122,8 +80,6 @@ func selectedPath(explorer: *Explorer)->string
     let window = workspace.activeDocument()
     completeQueuedViewerFile(ref host, window)
     assertSteps(window, false, false)
-    Swag.require(not window.readingLine.fileSteps.isLocallyVisible(),
-                 "A single file has no previous or next file controls")
 
     let second = fileStepText(folder, "B.txt", "Second")
     window.queueFile(first)
@@ -138,7 +94,6 @@ func selectedPath(explorer: *Explorer)->string
     openViews(ref host, workspace)
     let compared = workspace.activeDocument()
     assertSteps(compared, false, false)
-    Swag.require(not compared.readingLine.fileSteps.isLocallyVisible())
 }
 
 // Repeat during classification and during a staged view. Only the winning file is published.
@@ -164,7 +119,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(window.desiredFile() == second and window.currentFile == first and window.currentView == shown)
     expireViewerLoadingDelay(window)
     Swag.require(Utf8.contains(window.loadingOverlay.label.text(), "02.pdf"))
-    Swag.require(window.readingLine.details.text() == info and window.readingLine.fileSteps.ordinal.text() == "1/3")
+    Swag.require(window.readingLine.details.text() == info and fileOrdinal(window) == "1/3")
 
     completeViewerWindowClassification(ref host, window)
     if window.openingRequest
@@ -175,7 +130,7 @@ func selectedPath(explorer: *Explorer)->string
 
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == second and window.recent.count == 2 and not window.recent.contains(third))
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2/3")
+    Swag.require(fileOrdinal(window) == "2/3")
     window.navigate(1)
     let revision = window.fileRequest
     window.closeFile()
@@ -205,10 +160,10 @@ func selectedPath(explorer: *Explorer)->string
     assertSteps(window, true, true)
     window.navigate(1)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.currentFile == last and window.readingLine.fileSteps.ordinal.text() == "3/3")
+    Swag.require(window.currentFile == last and fileOrdinal(window) == "3/3")
     window.openFile(first)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
+    Swag.require(fileOrdinal(window) == "1/2")
 }
 
 // A linked filter is authoritative. The next accepted request keeps its identity across a sort.
@@ -325,7 +280,7 @@ func selectedPath(explorer: *Explorer)->string
     }
 
     Swag.require(window.currentFile != original and Utf8.endsWith(window.logicalFile(), "/C.txt"))
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "3/3")
+    Swag.require(fileOrdinal(window) == "3/3")
     Swag.require(window.recent.count == 1 and window.recent[0] == archive)
     window.closeFile()
     completeViewerRetirement(ref host, window)
@@ -539,32 +494,6 @@ func createDelayedFile(host: Viewer.Host)
     Swag.require(window.currentFile == final and not window.recent.contains(slow))
 }
 
-// The ordinal yields in a very narrow reading line. Both buttons keep their hit area and name.
-#test
-{
-    let folder = fileStepTestFolder()
-    defer discard catch Directory.delete(folder, recurse: true)
-    let first = fileStepText(folder, "A.txt", "A")
-    discard fileStepText(folder, "B.txt", "B")
-    var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, first, true)
-    defer host.shutdown()
-    let line  = window.readingLine
-    let steps = line.fileSteps
-    let gap   = line.themeMetrics().action_Gap
-    line.resize(Viewer.ReadingCellSize * 2 + gap, ViewerReadingLine.Height)
-    line.computeLayout()
-    Swag.require(not steps.ordinal.isLocallyVisible())
-    Swag.require(steps.next.position.x - steps.previous.position.right() == gap)
-
-    line.resize(Viewer.ReadingCellSize * 2, ViewerReadingLine.Height)
-    line.computeLayout()
-    Swag.require(not steps.ordinal.isLocallyVisible())
-    Swag.require(steps.next.position.width == Viewer.ReadingCellSize and steps.next.position.x == Viewer.ReadingCellSize)
-    Swag.require(steps.previous.position.width == Viewer.ReadingCellSize and steps.previous.position.x == 0)
-    Swag.require(steps.ordinal.toolTip == "File 1 of 2")
-}
-
 // Switching cells leaves each active request and its cursor with the cell that started it.
 #test
 {
@@ -617,7 +546,7 @@ func createDelayedFile(host: Viewer.Host)
     completeQueuedViewerFile(ref host, window)
     let resumed = assume cast(*Viewers.PdfDocument.Panel, window.currentView)
     Swag.require(window.currentFile == first and resumed.pdfView.pageIndex == 2)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
+    Swag.require(fileOrdinal(window) == "1/2")
 }
 
 // Opening an archive member is one wait: the card that names the file keeps its words until it

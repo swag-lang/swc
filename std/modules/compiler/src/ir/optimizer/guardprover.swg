@@ -64,7 +64,8 @@ struct GuardProver
     }
 
     needs:      Array!{Need}     // What the last answers need, when they are about a loop
-    hasDivided: bool             // The last run changed divisions or indices, which can be simpler now
+    hasDivided:         bool     // The last run changed divisions or indices, which can be simpler now
+    removedPrefixGuard: bool
 }
 
 // Holds what must be true before a loop for a test in it to always pass, between numbers that the loop does not change.
@@ -332,7 +333,8 @@ impl GuardProver
     {
         // What enters the function and a loop at the same place has no merge.
         let isTested = hasStop(function)
-        .hasDivided = false
+        .removedPrefixGuard = false
+        .hasDivided         = false
         if (not isTested and not readsSigns(function) and not hasSelection(function)) or graph.predecessorsOf(0).count != 0
         {
             return false
@@ -374,6 +376,12 @@ impl GuardProver
             let stopsYes = isStop(function, last.a)
             if stopsYes == isStop(function, last.b)
             {
+                if not stopsYes and .removesPrefixGuard(function, last, cmp, block)
+                {
+                    .passes.add(Pass{block, last.b})
+                    .removedPrefixGuard = true
+                }
+
                 continue
             }
 
@@ -413,6 +421,41 @@ impl GuardProver
         }
 
         return changed or .passes.count != 0 or .hasDivided
+    }
+
+    // A previous pass folded checked subtractions into a sign test and two
+    // overflow sites. A newly proven prefix difference can make both unreachable.
+    mtd removesPrefixGuard(function: *IrFunction, branch: *const IrInst, cmp: maybe *const IrInst, block: u32)->bool
+    {
+        if not cmp or cmp.op != .LtS or cmp.type != .I32
+        {
+            return false
+        }
+
+        let split = function.terminatorOf(branch.a)
+        if split.op != .Branch
+        {
+            return false
+        }
+
+        for target in [split.a, split.b]
+        {
+            let trap = function.terminatorOf(target)
+            if trap.op != .Trap or trap.imm != cast(u8, IrTrap.Overflow)
+            {
+                return false
+            }
+        }
+
+        let value = .definitionOf(.beforeCopy(cmp.a))
+        let zero  = .constantOf(cmp.b)
+        if not value or value.op != .Sub or not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        .beginProof(MaxSteps)
+        return .prefixDifference(value, {block}) < Swag.S32.Max
     }
 
     // Combine a pair of checks when one test suffices on the common path.

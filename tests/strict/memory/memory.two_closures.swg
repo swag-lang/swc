@@ -2,8 +2,7 @@
 #global private
 using Core
 
-// Right code that is refused: a variable that can have one of two closures joins what the two captured, so that the end of `other`
-// counts as the end of `name` also for who calls the second closure alone. The program must be accepted.
+// Right: calling an original closure only ends what that closure captured.
 
 func theirOwn(isFirst: bool)
 {
@@ -19,5 +18,13 @@ func theirOwn(isFirst: bool)
     }
 
     two()
-    discard text.count
+    let count = text.count
+    Swag.require(count == 1)
+    Swag.require(other.isEmpty())
+}
+
+#test
+{
+    theirOwn(false)
+    theirOwn(true)
 }

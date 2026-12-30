@@ -31,15 +31,7 @@ using Audio, Core, Gui, Viewers
     workspace.selectView(1)
     var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
 
-    let steps = reader.readingLine.fileSteps
-    Swag.require(not steps.previous.isEnabled() and steps.next.isEnabled())
-    let sourceInfo = Accessibility.source(steps)
-    Swag.require(sourceInfo != null)
-    let names = sourceInfo.snapshot()
-    Swag.require(names[1].name == "Previous File" and names[2].name == "Next File")
-    steps.next.setFocus()
-    input.shortcut(.Tab, .Shift)
-    Swag.require(reader.focusedWindow() != steps.previous)
+    Swag.require(not canStep(reader, -1) and canStep(reader, 1))
 
     for index in 6
     {
@@ -48,14 +40,7 @@ using Audio, Core, Gui, Viewers
         {
             var watch: Time.Stopwatch
             watch.start()
-            if index == 1
-            {
-                input.click(steps.next)
-            }
-            else
-            {
-                input.shortcut(.F8, .None)
-            }
+            input.shortcut(.F8, .None)
 
             journey.waitFor("first presentable file", func|reader, path = path.toString()|()->bool => reader.currentFile == path and reader.currentView != null)
             Console.println("First visit ", keys[index], ": ", watch.elapsedMilliseconds(), " ms")
@@ -100,12 +85,9 @@ using Audio, Core, Gui, Viewers
         Swag.require(reader.currentFile == path)
     }
 
-    Swag.require(not steps.next.isEnabled())
+    Swag.require(not canStep(reader, 1))
     input.shortcut(.F8, .None)
     Swag.require(not reader.hasFileRequest())
-    reader.setFullScreen(true)
-    Swag.require(not steps.isLocallyVisible())
-    reader.setFullScreen(false)
 
     for index in reversed(5)
     {

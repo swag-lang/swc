@@ -60,6 +60,7 @@ enum PlaceMarkKind: u8
     Frame         // The same as a variable, without a name
     Cast          // Until the end of the function: a cast to a type known at run time keeps there what its result can show
     Caught        // Until the end of the handler that names an error, with everything that the error leads to
+    VariadicPack  // The array of variadic arguments made for a call, until the end of its statement
 }
 
 // Tells what an address, or a register, stands for in the source.

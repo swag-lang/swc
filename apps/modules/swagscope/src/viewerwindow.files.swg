@@ -96,7 +96,7 @@ impl ViewerWindow
     internal mtd layoutFileInfo()
     {
         .refreshReadingAppearance()
-        .refreshFileSteps()
+        .noteFileSource()
 
         // Only the active document owns the shared title strip.
         if .canRefreshCaption()
@@ -111,7 +111,6 @@ impl ViewerWindow
         .readingLine.show(.hasCellFooter() or
                           not .fullScreen and
                           (.readingLine.hasProvenanceMark() or
-                           .readingLine.fileSteps.isLocallyVisible() or
                            .readingLine.hasContent() and
                            .canShowReadingLine() and
                            not .isEdgeToEdge()))
@@ -884,7 +883,6 @@ impl ViewerWindow
 
         .folderSameKind = value
         .siblingsDirty  = true
-        .refreshFileSteps()
         catch .saveState()
     }
 

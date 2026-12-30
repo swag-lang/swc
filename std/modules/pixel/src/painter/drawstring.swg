@@ -1118,26 +1118,22 @@ impl Painter
         {
             var decoration = brush.color
             decoration.a = cast(u8, Math.round(decoration.a * Math.clamp(underlineOpacity, 0, 1)))
-            let thickness = Math.floor(font.underlineSize * zoom)
-            var pen       = Pen.createSolid(decoration, .hairline(thickness))
-            pen.begCapStyle = .None
-            pen.endCapStyle = .None
+            let thickness = .hairline(Math.floor(font.underlineSize * zoom))
+            let width     = shaped.metrics.width * zoom
 
             .canSetTexture0 = false
             switch under
             {
             case .Strikeout:
-                let yUnder = y - (shaped.metrics.ascent * zoom / 2)
-                .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
+                .fillRect(drawLeft, y - (shaped.metrics.ascent * zoom + thickness) / 2, width, thickness, decoration)
 
             case .Underline, .DoubleUnderline:
-                // The font states the top of the line, and a pen draws on both sides of its path.
-                let yUnder = y - font.underlinePos * zoom + thickness / 2
-                .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
+                // The font states the top of the line.
+                let lineTop = y - font.underlinePos * zoom
+                .fillRect(drawLeft, lineTop, width, thickness, decoration)
                 if under == .DoubleUnderline
                 {
-                    let second = yUnder + Math.max(thickness, 1) + 1
-                    .drawLine(drawLeft, second, drawLeft + shaped.metrics.width * zoom, second, pen)
+                    .fillRect(drawLeft, lineTop + thickness + 1, width, thickness, decoration)
                 }
 
             case .None:

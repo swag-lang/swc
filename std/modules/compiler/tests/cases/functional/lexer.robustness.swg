@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -276,7 +277,7 @@ private func requireSound(text: string)
             }
         }
 
-        requireSound(Swag.makeString(bytes.storage(), bytes.count))
+        requireSound(cast(string, bytes.toSlice()))
     }
 }
 

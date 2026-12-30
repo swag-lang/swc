@@ -512,3 +512,66 @@ private func buildTest(module: *IrModule, operand: Operand)
         }
     }
 }
+
+// An inner loop runs once for each set bit, for a number of turns known only at run time.
+// Testing the same bit on every turn does not warrant copying the loop.
+#test
+{
+    for varying in [false, true]
+    {
+        var source: IrModule
+        var b     = IrWriter.start(ref source, "bits", .I64, [.I64, .I64, .I64])
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let left  = b.value(.I64)
+        let loop  = b.addBlock()
+        let check = b.addBlock()
+        let inner = b.addBlock()
+        let step  = b.addBlock()
+        let done  = b.addBlock()
+        let stop  = b.addBlock()
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let limit = b.integer(.I64, 8)
+        b.copy(index, zero)
+        b.copy(total, zero)
+        b.jump(loop)
+        b.begin(loop)
+        b.branch(b.op(.LtU, .I64, index, 2), check, stop)
+        b.begin(check)
+        let shifted = b.op(.ShrU, .I64, 0, varying ? index : one)
+        let bit     = b.op(.And, .I64, shifted, one)
+        b.copy(left, 1)
+        b.branch(b.op(.Ne, .I64, bit, zero), inner, step)
+        b.begin(inner)
+        b.copy(total, b.op(.Add, .I64, total, left))
+        b.copy(left, b.op(.Sub, .I64, left, one))
+        b.branch(b.op(.Ne, .I64, left, zero), inner, step)
+        b.begin(step)
+        b.nextTurn(index, limit, loop, done)
+        b.ret(total)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u32, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref source).isValid())
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var unroller: LoopUnroller
+        Swag.require(unroller.run(function, ref graph) == varying)
+        Swag.require(verifyModule(ref module).isValid())
+        for bits in [0_u64, 1, 128, 173, 255]
+        {
+            for n in 9_u64
+            {
+                var before = IrInterpreter{module: ref source, steps: 1000}
+                var after  = IrInterpreter{module: ref module, steps: 1000}
+                let wanted = before.run(0, [bits, 3, n])
+                let found  = after.run(0, [bits, 3, n])
+                let trap   = n < 8 ? cast(u32, IrTrap.Bounds) : NoValue
+                Swag.require(wanted == found and before.trap == trap and after.trap == trap)
+            }
+        }
+    }
+}

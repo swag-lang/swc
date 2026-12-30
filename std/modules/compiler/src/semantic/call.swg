@@ -1003,6 +1003,11 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
 
     let size  = body.sizeOf(element)
     let place = body.addStorage(body.program.types.arrayOf(element, values.count))
+    if body.builder.isStrict
+    {
+        body.builder.markPlace(.VariadicPack, place.first, place.type, body.builder.position)
+    }
+
     for value, i in values
     {
         body.store(Operand.place(element, place.first, place.bits + i * size), value)

@@ -81,6 +81,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
+- Decided: the variadic argument array of a call ends with its statement. A new pack in a loop
+  does not inherit ended references from the previous pack, even when it has too many elements
+  to track separately. An ended view kept outside the loop is still refused when it goes into
+  the new pack (`memory.variadic_loop.swg`, `memory.any_view.swg`).
 - Decided: an end in an object that the function made, where nothing was put since, leaves what is older than this object (`memory.new_end.swg`).
 - Decided: when an unshifted pointer is read only by a return, the checker keeps the regions of its
   alternatives distinct. A method can replace `.next` and return `.next orelse me` with `ends .next`
@@ -288,6 +292,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
   functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
   storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
+  In that fixture the first insertion sees a summarized region already shared by the pending item
+  and the items the list can end. A freshness rule needs to keep the prospective owner separate
+  until the insertion links it to the list.
 - Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
   (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
   ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
@@ -423,12 +430,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
-- Open: copying two closures into the same local joins their captured regions, even if a later call
-  uses one original closure directly (`tests/strict/open/memory.two_closures.swg`). Directional copy
-  links accept the direct call but lose the required ended-view diagnostic for a call through the
-  local. Tracking the original copies restores that diagnostic but still rejects the direct call
-  and five existing valid fixtures. Distinguish the effects of each original closure from the union
-  of effects at a call through the local.
+- Decided: copying plain closures into an exact local slot that is only written in whole copies
+  leaves the original capture bindings separate. The copy still checks its source. Calling through
+  the slot, copying out of it or taking its address keeps the general analysis
+  (`memory.two_closures.swg`, `memory.two_closures_rejected.swg`).
+  Applying the same separation to slots called from a loop refused four programs without a fault
+  in the extended `strictwatch` run. The whole-write rule keeps the original results of that run.
 - Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
   object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
   is no longer refused after the end of another list.
@@ -843,7 +850,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+- Evidence: `tests/strict/open` has 12 memory fixtures outside the normal strict suite. Seven
   produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
   diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.
@@ -881,7 +888,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 52 | |
+  | `runtime` | 27 of 53 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 74 of 328 |
@@ -893,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 161 | 28 of 169 |
   | `video` | 109 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 514 of 546 | 371 of 395 |
+  | `compiler` | 515 of 547 | 350 of 396 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -933,6 +940,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   return the terminator index, checked by the native numeric text tests. Decimal integer output
   now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
   supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
+  own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -1366,6 +1375,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.
+- Waiting: the Pixel examples need the renderer and render target ownership of `pixelcommon`,
+  and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
+  In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
+  needs to be tied to the view before the callbacks can be checked in strict code.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.
@@ -1388,9 +1401,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.039 — Verify public safety clauses across the dependency graph
 
 - Tags: #test #safety #compiler #tooling
-- Evidence: the default [clause check](../tools/repo/clauses.py) covers seven of 13 standard modules.
-  `linux`, `win32`, `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime
-  and applications. A strict caller relies on the signature even when its callee is in a non-strict file.
+- Evidence: the default [clause check](../tools/repo/clauses.py) covers nine of 13 standard modules.
+  `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
+  The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
+- Waiting in Core: start, wait, waitFor, join, run and reset of `TaskGraph` report 17 missing
+  end effects. Trace the effects of stored jobs that can run during these calls and distinguish
+  them from reset, which expires the graph's node handles.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

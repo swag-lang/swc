@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Own line.
 #test
 {

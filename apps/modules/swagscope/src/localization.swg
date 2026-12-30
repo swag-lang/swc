@@ -44,7 +44,12 @@ struct AppStrings
     scene_FormTree:             string = "Tree"
     scene_FormFolder:           string = "Folder"
     scene_FormFile:             string = "File"
-    scene_Following:            string = "Follows %"
+    scene_Following:            string = "Follow %"                   // Menu choice; the pane is one of the names below.
+    scene_SourceLeft:           string = "the pane on the left"
+    scene_SourceRight:          string = "the pane on the right"
+    scene_SourceAbove:          string = "the pane above"
+    scene_SourceBelow:          string = "the pane below"
+    scene_SourceNumber:         string = "pane %"                     // A pane further away, numbered from the top left.
     scene_AddLeft:              string = "On the Left"
     scene_AddRight:             string = "On the Right"
     scene_ViewRecommended:      string = "Recommended for this file"
@@ -488,7 +493,6 @@ struct AppStrings
     ui_SearchResultOverview:            string = "Click a bar to reveal its first match."                             // Whole-file search overview hint.
     ui_SearchResultsUnavailable:        string = "Search again to see matches in the current file."                   // Results whose source version is no longer available.
     ui_DropTitle:                       string = "Drop a file to view it"                                             // Invitation shown while no file is open.
-    ui_FileOrdinal:                     string = "File % of %"                                                        // Position in the file sequence.
     ui_LoadingFile:                     string = "Opening %"                                                          // Names an opening request.
     ui_Loading:                         string = "Loading"                                                            // Status while a requested file is opening.
     ui_ComputingSha256:                 string = "Calculating…"                                                       // Status while the file hash is being calculated.

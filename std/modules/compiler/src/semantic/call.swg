@@ -20,13 +20,6 @@ struct CallArgument
     isTrailing:  bool        // Block written after the call
 }
 
-// Tells why a function that is generic or has constraints cannot take a call.
-struct Rejection
-{
-    function: u32     // The function
-    reason:   DiagnosticId     // Error that calling it alone would report
-}
-
 // Holds the pieces of a call while the function it reaches is chosen.
 struct CallSite
 {
@@ -37,7 +30,7 @@ struct CallSite
     destination: Operand                  // Where the result can be built
     explicit:    maybe [..] const u32     // Generic arguments between braces, or null
     lender:      SymbolId                 // The alias that gives the first generic arguments, or zero
-    rejected:    Array!{Rejection}        // Generic functions that refused the call
+    rejected:    Array!{DiagnosticId}     // By generic function that refused the call: the error that calling it alone would report
     given:       Operand                  // Generic argument that an operator gives
     fillsLanes:  bool                     // A number can fill the lanes of a vector: no function takes the arguments as they are
     isCommuted:  bool                     // The receiver is written after the other operand

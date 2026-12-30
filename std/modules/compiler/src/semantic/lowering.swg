@@ -734,7 +734,6 @@ internal impl Lowering
         program.target          = options.target
         program.tags            = tagsOf(options)
         program.hasRuntime      = options.isRuntime
-        program.isDevmode       = options.isDevmode
         program.contractsFloats = options.contractsFloats
         program.showsVariables  = options.showsVariables
         program.describesLinks  = options.describesLinks

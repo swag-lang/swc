@@ -1089,7 +1089,7 @@ private impl Classifier
         if chain == NoPiece
         {
             chain = cast(u32, .model.branchChains.count)
-            .model.branchChains.add(BranchChain{statement: keyword})
+            .model.branchChains.add(BranchChain{})
         }
 
         .addBranch(chain, keyword, body)

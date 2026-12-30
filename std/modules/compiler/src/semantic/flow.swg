@@ -66,7 +66,6 @@ struct WrittenPlace
     names:    Array!{NameId}     // Name of the variable, then those of the fields, `using` ones included
     holders:  Array!{TypeId}     // Struct that has each of these fields, `Invalid` for the variable
     root:     TypeId             // Type of the variable
-    type:     TypeId             // Type of the place
     isCase:   bool               // It is a tagged union, about whose case something is proven
     isLoose:  bool               // A change of any part of it counts too
     isShared: bool               // A closure holds the address of the variable
@@ -1100,6 +1099,6 @@ func placeOf(body: *const Body, path: u32)->WrittenPlace
         names.removeBack()
     }
 
-    result.type = addFields(body.program, local.value.type, names.toSlice(), ref result)
+    discard addFields(body.program, local.value.type, names.toSlice(), ref result)
     return result
 }

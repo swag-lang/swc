@@ -101,7 +101,6 @@ struct Branch
 // Refers to the branches of one `if` statement, linked in source order.
 struct BranchChain
 {
-    statement:   u32     // First piece of the whole statement
     firstBranch: u32
     lastBranch:  u32
     count:       u32

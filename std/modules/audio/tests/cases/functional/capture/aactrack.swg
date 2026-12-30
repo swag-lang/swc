@@ -85,7 +85,7 @@ using Swag, Core, Core.Errors
     var track = expect CaptureAacTrack.create(ref queue, .Voice)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
-    for index in 4
+    for index in 4_u32
     {
         Swag.require(expect track.nextPacket(ref packet, ref info))
         Swag.require(info.startSample == index * 1_024)
@@ -117,7 +117,7 @@ using Swag, Core, Core.Errors
     var track = expect CaptureAacTrack.create(ref queue)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
-    for index in 3
+    for index in 3_u32
     {
         Swag.require(expect track.nextPacket(ref packet, ref info))
         Swag.require(info.startSample == index * 1_024 and info.validFrames == 1_024)
@@ -177,7 +177,7 @@ using Swag, Core, Core.Errors
     var track = expect CaptureAacTrack.create(ref queue)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
-    for index in 3
+    for index in 3_u32
     {
         Swag.require(expect track.nextPacket(ref packet, ref info))
         Swag.require(info.startSample == index * 1_024)

@@ -31,7 +31,7 @@ func icosphere(levels: u32)->struct {positions: Array!{Vector3}, indices: Array!
         for triangle in result.indices.count / 3
         {
             var mids: [3] u32
-            for corner in 3
+            for corner in 3_u32
             {
                 let a   = result.indices[triangle * 3 + corner]
                 let b   = result.indices[triangle * 3 + (corner + 1) % 3]

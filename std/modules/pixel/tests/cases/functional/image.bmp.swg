@@ -873,7 +873,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
             let masks = Bmp.Masks{r: Bmp.readMask(max << shift),
                                   g: Bmp.readMask(high ? 1_u32 : 1_u32 << bits),
                                   b: Bmp.readMask(high ? 2_u32 : 1_u32 << (bits + 1))}
-            for level in 255
+            for level in 255_u32
             {
                 let boundary = cast(u32, ((cast(u64, max) * (2 * level + 1) + 509) / 510))
                 words[2 * level]     = (boundary - 1) << shift

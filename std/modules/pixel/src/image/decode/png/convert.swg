@@ -180,7 +180,7 @@ impl Decoder
         const GroupPixels = 8
         const GroupBytes  = GroupPixels * CHANNELS
         var colors: [2, CHANNELS] u8
-        for index in 2
+        for index in 2_u32
         {
             let color = .palette[index]
             colors[index, 0] = cast(u8, (color >> 16) & 255)
@@ -336,7 +336,7 @@ impl Decoder
         }
 
         var packedPalette: [256] u32
-        for i in 256
+        for i in 256_u32
         {
             let color      = .palette[i]
             let alphaValue = i < alpha.count ? cast(u32, alpha[i]) : 255_u32

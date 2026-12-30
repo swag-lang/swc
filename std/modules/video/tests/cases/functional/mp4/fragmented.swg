@@ -93,7 +93,7 @@ func fragmentedPacketSource()->ByteSource fail
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice())
     let initializationSize = writer.writtenByteCount()
     Swag.require(initializationSize > 0 and writer.videoEndTime() == 0)
-    for index in 3
+    for index in 3_u32
     {
         let packetSize = expect source.readBigEndian!{u32}()
         var bytes: Array!{u8}
@@ -270,7 +270,7 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.end()
     var packets = expect Mp4.FragmentedPacketReader.open(path)
     Swag.require(packets.packetCount() == 3 and writer.videoPacketCount() == 3)
-    for index in 3
+    for index in 3_u32
     {
         let info = expect packets.packetInfo(index)
         Swag.require(info.decodeTime == index * 1500 and info.duration == 1500)
@@ -672,7 +672,7 @@ func fragmentedPacketSource()->ByteSource fail
     Swag.require(copied.packetCount() == 6 and (expect copied.audioTrack(0)).packetCount == 10)
     var sourceBytes: Array!{u8}
     var copiedBytes: Array!{u8}
-    for index in 6
+    for index in 6_u32
     {
         let sourceIndex = index < 3 ? index : index + 3
         let original    = expect source.readPacket(sourceIndex, ref sourceBytes)
@@ -681,7 +681,7 @@ func fragmentedPacketSource()->ByteSource fail
         Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
     }
 
-    for index in 10
+    for index in 10_u32
     {
         let sourceIndex = index < 5 ? index : index + 5
         let original    = expect source.readAudioPacket(0, sourceIndex, ref sourceBytes)
@@ -722,7 +722,7 @@ func fragmentedPacketSource()->ByteSource fail
     Swag.require(source.packetCount() == 9 and copied.packetCount() == 6)
     var originalBytes: Array!{u8}
     var copiedBytes:   Array!{u8}
-    for index in 6
+    for index in 6_u32
     {
         let sourceIndex = index < 3 ? index : index + 3
         let original    = expect source.readPacket(sourceIndex, ref originalBytes)
@@ -847,7 +847,7 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     Swag.require(run < bytes.count)
-    for i in 4
+    for i in 4_u32
     {
         bytes[run + 12 + i] = 0
     }
@@ -1422,7 +1422,7 @@ func fragmentedPacketSource()->ByteSource fail
                                                                   Swag.makeSlice(ref copiedTracks[0], 2),
                                                                   Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     var payload: Array!{u8}
-    for index in 3
+    for index in 3_u32
     {
         let picture = expect packets.readPacket(index, ref payload)
         expect remux.addPacket(picture)
@@ -1670,7 +1670,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     damaged.clear()
     damaged.add(raw)
-    for byte in 8
+    for byte in 8_u32
     {
         damaged[tfraOffset + 44 + byte] = 0
     }
@@ -1697,7 +1697,7 @@ func fragmentedPacketSource()->ByteSource fail
     damaged[forgedOffset + 5] = 0x6F
     damaged[forgedOffset + 6] = 0x6F
     damaged[forgedOffset + 7] = 0x66
-    for byte in 8
+    for byte in 8_u32
     {
         damaged[tfraOffset + 32 + byte] = cast(u8, (forgedOffset >> cast(u32, (7 - byte) * 8)) & 0xFF)
     }

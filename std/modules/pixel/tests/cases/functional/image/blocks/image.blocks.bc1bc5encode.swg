@@ -134,7 +134,7 @@ using Core.Math, Core
                 let at     = (y * width + x) * 4
                 let blockY = (height - 1 - y) / 4
                 let value  = x / 4 % 2 == 0 ? x / 4 * 19 + blockY * 31 : x * 17 + y * 31
-                for channel in 3
+                for channel in 3_u32
                 {
                     image.pixels[at + channel] = cast(u8, (value + channel * 47) & 255)
                 }
@@ -155,7 +155,7 @@ using Core.Math, Core
             var squared = 0_u64
             for pixel in width * height
             {
-                for channel in 3
+                for channel in 3_u32
                 {
                     let at    = pixel * 4 + channel
                     let delta = Math.abs(cast(s32, rgba.pixels[at]) - cast(s32, decoded.pixels[at]))

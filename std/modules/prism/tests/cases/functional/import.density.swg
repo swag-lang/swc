@@ -91,7 +91,7 @@ using Core, Core.Math
             }
 
             """, geometry, index, -cast(s64, index))
-        for copy in 3
+        for copy in 3_u32
         {
             let model = (copy + 2) * 1_000_000 + index
             objects += Format.toString("Model: %, \"Model::M%_%\", \"Mesh\" {\n}\n", model, index, copy)

@@ -246,7 +246,7 @@ impl StagedProxy
         for t in triangleCount
         {
             var box: Bounds
-            for corner in 3
+            for corner in 3_u32
             {
                 box.add(.vertices[.indices[t * 3 + corner]].position)
             }
@@ -910,7 +910,7 @@ impl RayScene
                 for t in triangleCount
                 {
                     var box: Bounds
-                    for corner in 3
+                    for corner in 3_u32
                     {
                         box.add(primitive.positions[primitive.indices[t * 3 + corner]])
                     }

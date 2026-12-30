@@ -36,7 +36,7 @@ func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: *const H264.
 {
     var expected: [128] u8
     var actual:   [128] u8
-    for index in 128
+    for index in 128_u32
     {
         let value = cast(u8, ((index * (seed * 14 + 1) + seed * 29 + 7) & 255))
         expected[index] = value

@@ -428,7 +428,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     reader.close()
 
     // When the declared spacing would overflow the supported display size, use the coded size.
-    for index in 4
+    for index in 4_u32
     {
         bytes[tag + 4 + index] = 0xFF
     }
@@ -466,7 +466,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     {
         for value, field in values
         {
-            for byteIndex in 4
+            for byteIndex in 4_u32
             {
                 let shift = (3 - byteIndex) * 8
                 bytes[matrix + Offsets[field] + byteIndex] = cast(u8, ((value >> shift) & 0xFF))

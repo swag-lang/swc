@@ -128,7 +128,7 @@ private func termsOf(x: u32)->u32
     {
         var into: [100] u32
         cast(Loop, program.address(0))(ref from, ref into, count)
-        for i in into.count
+        for i in cast(u32, into.count)
         {
             let wanted = i < count ? termsOf(from[i]) : 0_u32
             let name   = Format.toString("count % index % gives % not %", count, i, into[i], wanted)
@@ -183,7 +183,7 @@ private func termsOf(x: u32)->u32
         }
 
         cast(Loop, program.address(0))(ref from, ref into, count)
-        for i in into.count
+        for i in cast(u32, into.count)
         {
             var wanted = i < count ? from[i] : 0_u32
             for k in factors.count where i < count

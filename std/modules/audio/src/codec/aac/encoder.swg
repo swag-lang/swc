@@ -895,7 +895,7 @@ private impl Encoder
         if Adaptive and sequence == .Short
         {
             var windowed: [2 * ShortLines] f32
-            for window in 8
+            for window in 8_u32
             {
                 let start = ShortLead + window * ShortLines
                 for sample in 2 * ShortLines

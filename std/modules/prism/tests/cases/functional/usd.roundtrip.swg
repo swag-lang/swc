@@ -333,7 +333,7 @@ func skinned(scene: Scene, vertex: u64)->Vector3
         {
             let weight = influence.weights[vertex]
             let weights: [4] f32 = [weight.x, weight.y, weight.z, weight.w]
-            for slot in 4 where weights[slot] != 0
+            for slot in 4_u32 where weights[slot] != 0
             {
                 let joint = influence.joints[vertex * 4 + slot]
                 let bind  = skin.inverseBindMatrices[joint].multiplied(worlds[skin.joints[joint]])

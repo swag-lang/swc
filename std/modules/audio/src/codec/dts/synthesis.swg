@@ -45,7 +45,7 @@ func synthesisDct!{T, History: bool = false}(bands: [..] const f64, stride: u64,
 {
     const BitReverse: [16] u32 = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
     var real, imaginary: [16] T
-    for index in 16
+    for index in 16_u32
     {
         let even     = Slice.loadAt!{T}(bands, 2 * index * stride)
         let odd      = Slice.loadAt!{T}(bands, (31 - 2 * index) * stride)

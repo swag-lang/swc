@@ -60,7 +60,7 @@ func murmur3Reference(key: [..] const u8, seed: u64)->u64
     {
         // Independent bytewise little-endian load; do not mirror the production word load.
         var k = 0_u64
-        for b in 8
+        for b in 8_u32
         {
             k |= cast(u64, key[i * 8 + b]) << (b * 8)
         }

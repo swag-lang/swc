@@ -783,7 +783,7 @@ impl TerrainStreaming
         if level
         {
             let stride = terrainTileCount(level - 1)
-            for quadrant in 4
+            for quadrant in 4_u32
             {
                 .removeTile(id + 1 + quadrant * stride, level - 1)
             }
@@ -943,7 +943,7 @@ impl TerrainStreaming
         let duration = view ? 0 : .options.transitionSeconds
         let stride   = terrainTileCount(level - 1)
         var children: [4] u64
-        for quadrant in 4
+        for quadrant in 4_u32
         {
             children[quadrant] = id + 1 + quadrant * stride
         }

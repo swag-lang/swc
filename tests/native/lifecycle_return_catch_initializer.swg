@@ -43,7 +43,7 @@ func open(live: *s32, ready: bool)->Tracked fail
 func fillStack(seed: u64)->u64
 {
     var values: [64] u64
-    for i in 64
+    for i in 64_u32
     {
         values[i] = i + seed
     }

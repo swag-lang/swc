@@ -2303,7 +2303,7 @@ impl Renderer
                     if .deferredPipelines
                     {
                         let gpu = ref .primitives[primitive]
-                        for mirror in 2
+                        for mirror in 2_u32
                         {
                             let at = mesh * 2 + mirror
                             if at < counts.count and
@@ -2535,7 +2535,7 @@ impl Renderer
             return result
         }
 
-        for mirrored in 2
+        for mirrored in 2_u32
         {
             let at = cast(u64, mesh) * 2 + mirrored
             result.slots[mirrored] = at < table.meshCounts.count ? table.meshCounts[at] : 0
@@ -2772,7 +2772,7 @@ impl Renderer
                 {
                     let clusters = .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount
                     let gated    = gateOf.tryFind(primitive)
-                    for mirrored in 2
+                    for mirrored in 2_u32
                     {
                         let at    = cast(u64, mesh) * 2 + mirrored
                         let slots = cast(u64, at < table.meshCounts.count ? table.meshCounts[at] : 0)
@@ -2891,7 +2891,7 @@ impl Renderer
         for gate in cameraGates
         {
             let gpu = ref .primitives[gate.primitive]
-            for mirrored in 2 where gate.slots[mirrored]
+            for mirrored in 2_u32 where gate.slots[mirrored]
             {
                 let pipelines = gate.pipelines[mirrored]
                 classicFirsts.add(cast(u64, gate.primitive) * 2 + mirrored, cast(u32, buckets.count))
@@ -3131,7 +3131,7 @@ impl Renderer
 
                     record.flags      = ShaderKey{.primitives[primitive].key}.has(ShaderKey.DoubleSidedBit) ? 0 : Shading.CutView.Cone
                     visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32 + (entry.groupCount + 31) / 32
-                    for mirrored in 2
+                    for mirrored in 2_u32
                     {
                         record.buckets[mirrored] = Shading.CutNone
                         let at    = cast(u64, mesh) * 2 + mirrored
@@ -3206,7 +3206,7 @@ impl Renderer
             {
                 let record = ref culling.seeds[gate.primitive]
                 record.gates[1] = cast(u32, gateWords.count)
-                for mirrored in 2
+                for mirrored in 2_u32
                 {
                     if let found = classicFirsts.tryFind(cast(u64, gate.primitive) * 2 + mirrored)
                     {

@@ -594,7 +594,7 @@ impl SceneReader
             }
 
             var placement: Placement
-            for axis in 3
+            for axis in 3_u32
             {
                 placement.translation[axis] = positions[index * 3 + axis]
                 if not scales.isEmpty()

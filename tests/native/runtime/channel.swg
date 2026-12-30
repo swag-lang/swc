@@ -45,8 +45,8 @@ impl Noted
         var executor: Swag.Executor
         executor.start()
         defer executor.close()
-        task.submit(func|#move sender|() { for i in 5000 { expect sender.send(i) } }, executor: ref executor)
-        for i in 5000
+        task.submit(func|#move sender|() { for i in 5000_u32 { expect sender.send(i) } }, executor: ref executor)
+        for i in 5000_u32
         {
             Swag.require((expect receiver.receive()) == i)
         }

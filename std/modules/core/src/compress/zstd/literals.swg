@@ -346,7 +346,7 @@ impl HuffmanTable
             decoded = [position, position, position, position]
         }
 
-        for stream in 4
+        for stream in 4_u32
         {
             let end   = stream == 3 ? common : segment
             let start = output[stream * segment until]

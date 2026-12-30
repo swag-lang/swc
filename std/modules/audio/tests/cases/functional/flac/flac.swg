@@ -1101,7 +1101,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     bytes.add(source.toSlice()[lacingEnd until])
     bytes[pageOffset + 26] += 1
     let checksum = Ogg.pageChecksum(bytes.toSlice()[pageOffset until])
-    for index in 4
+    for index in 4_u32
     {
         bytes[pageOffset + 22 + index] = cast(u8, (checksum >> (8 * index)) & 0xFF)
     }

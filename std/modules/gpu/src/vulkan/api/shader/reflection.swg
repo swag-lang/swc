@@ -403,13 +403,13 @@ internal impl SpirvParser
                 .entryNameAt = cast(u32, cursor + 3)
 
             case Spv.OpExecutionMode where words[cursor + 1] == .entryId and words[cursor + 2] == Spv.ExecutionModeLocalSize:
-                for axis in 3
+                for axis in 3_u32
                 {
                     .localSize[axis] = words[cursor + 3 + axis]
                 }
 
             case Spv.OpExecutionMode where words[cursor + 1] == .entryId and words[cursor + 2] == Spv.ExecutionModeLocalSizeId:
-                for axis in 3
+                for axis in 3_u32
                 {
                     .localSize[axis] = words[cursor + 3 + axis]
                 }

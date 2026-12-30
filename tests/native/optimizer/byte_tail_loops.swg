@@ -12,7 +12,7 @@ func xorBlocksAndTail(destination: [*] u8, source: [*] const u8, mask: *[64] u8,
     var offset = 0_u64
     while offset + 64 <= length
     {
-        for byte in 64
+        for byte in 64_u32
         {
             destination[offset + byte] = source[offset + byte] ^ (deref mask)[byte]
         }

@@ -2015,11 +2015,11 @@ private func hasSmallPredictorResiduals!{Vertical: bool}(samples: [..] const u8,
     }
 
     var sourceTotal, residualTotal: s32
-    for y in 8
+    for y in 8_u32
     {
         let rowIndex = Vertical ? 1 + y * (rows - 1) / 8 : y * rows / 8
         let row      = samples.buffer + rowIndex * rowBytes
-        for x in 8
+        for x in 8_u32
         {
             let pixel    = row + (1 + x * (rowBytes / stride - 1) / 8) * stride
             let previous = pixel - (Vertical ? rowBytes : stride)

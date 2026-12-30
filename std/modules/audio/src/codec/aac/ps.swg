@@ -504,7 +504,7 @@ impl PsDecoder
                     im += filterRe * inIm + filterIm * inRe
                 }
 
-                for lane in 4
+                for lane in 4_u32
                 {
                     output.re[LongDelay + 4 * group + lane, target] = re[lane]
                     output.im[LongDelay + 4 * group + lane, target] = im[lane]

@@ -352,7 +352,7 @@ private impl Frame
 
             let along  = .axes[given, least]
             let length = Math.sqrt(1 - along * along)
-            for column in 3
+            for column in 3_u32
             {
                 .axes[row, column] = ((column == least ? 1_f64 : 0_f64) - along * .axes[given, column]) / length
             }

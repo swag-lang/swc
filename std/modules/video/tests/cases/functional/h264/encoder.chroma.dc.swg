@@ -29,7 +29,7 @@ using Core
             {
                 var expected: [64] u8
                 var actual:   [64] u8
-                for pixel in expected.count
+                for pixel in cast(u32, expected.count)
                 {
                     expected[pixel] = cast(u8, (pixel * 37 + seed) & 255)
                     actual[pixel]   = expected[pixel]

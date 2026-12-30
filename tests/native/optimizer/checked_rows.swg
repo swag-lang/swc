@@ -440,7 +440,7 @@ func scaleFactors()
 // halves must pass even when only the last lane of a pair overflows.
 #test
 {
-    for stop in factors.count
+    for stop in cast(u32, factors.count)
     {
         for i in factors.count
         {

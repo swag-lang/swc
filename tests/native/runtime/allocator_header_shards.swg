@@ -9,7 +9,7 @@ using Swag
     for stride in [65536_u64, 262144, 1048576, 4194304, 33554432, 1073741824]
     {
         var used: [AllocatorHeaderShardCount] bool
-        for i in 64
+        for i in 64_u32
         {
             let header = cast(*AllocatorHeader, ((i + 1) * stride))
             let shard  = allocator.shardOf(header)

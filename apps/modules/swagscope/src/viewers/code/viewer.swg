@@ -540,7 +540,7 @@ impl Panel
         let aligned   = requested - (requested - contentStart) % unit
         let context   = Math.min(aligned - contentStart, RevealContextSize)
         let start     = aligned - (context - context % unit)
-        for adjustment in 4
+        for adjustment in 4_u32
         {
             let actual = Math.min(start + adjustment * unit, aligned)
             catch stream.seek(.Begin, actual) { return false }

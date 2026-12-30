@@ -44,7 +44,7 @@ using Swag, Core
     var systemAac:      Array!{u8}
     var microphoneInfo: CaptureAacPacket
     var systemInfo:     CaptureAacPacket
-    for index in 4
+    for index in 4_u32
     {
         Swag.require(expect microphoneTrack.nextPacket(ref microphoneAac, ref microphoneInfo))
         Swag.require(expect systemTrack.nextPacket(ref systemAac, ref systemInfo))
@@ -82,7 +82,7 @@ using Swag, Core
     var track = expect CaptureAacTrack.create(ref output)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
-    for index in 3
+    for index in 3_u32
     {
         Swag.require(expect track.nextPacket(ref packet, ref info))
         Swag.require(info.startSample == index * 1_024)

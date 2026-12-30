@@ -22,7 +22,7 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}
 
     for triangle in geometry.indices.count / 3
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let a = remap[geometry.indices[triangle * 3 + corner]]
             let b = remap[geometry.indices[triangle * 3 + (corner + 1) % 3]]

@@ -208,7 +208,7 @@ impl Guid64
         }
 
         var value: u64 = 0
-        for i in 16
+        for i in 16_u32
         {
             let digit = Latin1.hexValue(str[startIndex + i])
             if digit == 0xFF

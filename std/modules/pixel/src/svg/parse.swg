@@ -12709,14 +12709,14 @@ impl Drawing
 
                         let offset = cast(u64, column) * 4
                         var uncovered: s32
-                        for channel in 3
+                        for channel in 3_u32
                         {
                             uncovered += cast(s32, white[offset + channel]) - cast(s32, black[offset + channel])
                         }
 
                         let alpha = Math.clamp(255 - (uncovered + 1) / 3, 0, 255)
                         destination[offset + 3] = cast(u8, alpha)
-                        for channel in 3
+                        for channel in 3_u32
                         {
                             destination[offset + channel] = alpha == 0 ? 255_u8 : cast(u8, Math.min((cast(s32, black[offset + channel]) * 255 + alpha / 2) / alpha, 255))
                         }

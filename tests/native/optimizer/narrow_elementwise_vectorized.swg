@@ -149,7 +149,7 @@ func halve(c: [*] u8, a: [*] const u8, n: u64)
             subBytes(d.buffer + offset, a.buffer + offset, b.buffer + offset, n)
             mixBytes(e.buffer + offset, a.buffer + offset, cast(u8, n + 9), n)
             invertBytes(f.buffer + offset, a.buffer + offset, n)
-            for i in 160
+            for i in 160_u32
             {
                 if i < offset or i >= offset + n
                 {

@@ -189,7 +189,7 @@ func polynomialPlain(a: [..] f64, b: [..] const f64)
 #test
 {
     var source: [48] u64
-    for i in 48
+    for i in 48_u32
     {
         source[i] = i * 0x1_0000_0001_u64
     }

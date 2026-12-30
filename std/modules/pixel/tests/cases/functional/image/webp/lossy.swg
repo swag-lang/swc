@@ -72,7 +72,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     {
         let sourceOffset  = pixel * 3
         let decodedOffset = pixel * 4
-        for channel in 3
+        for channel in 3_u32
         {
             let a = cast(s32, source.pixels[sourceOffset + channel])
             let b = cast(s32, decoded.pixels[decodedOffset + channel])
@@ -554,7 +554,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
                 let grayAt  = i * grayChannels
                 let colorAt = i * colorChannels
                 gray.pixels[grayAt] = value
-                for channel in 3
+                for channel in 3_u32
                 {
                     color.pixels[colorAt + channel] = value
                 }

@@ -177,7 +177,7 @@ func makeTypeFaceCollection(secondWeight: u16 = 400, secondItalic: bool = false)
 
     func write32(bytes: *Array!{u8}, offset: u64, value: u32)
     {
-        for index in 4
+        for index in 4_u32
         {
             bytes[offset + index] = cast(u8, (value >> ((3 - index) * 8)) & 255)
         }
@@ -320,7 +320,7 @@ func makeNamedFontFile(family, style, typographicFamily, typographicStyle: strin
 
     func write32(bytes: *Array!{u8}, offset: u64, value: u32)
     {
-        for index in 4
+        for index in 4_u32
         {
             bytes[offset + index] = cast(u8, (value >> ((3 - index) * 8)) & 255)
         }

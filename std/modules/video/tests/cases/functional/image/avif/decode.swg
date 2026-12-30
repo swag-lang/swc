@@ -121,7 +121,7 @@ using Swag, Core, Core.Errors, Pixel
     func writeBigEndianU32(target: *Array!{u8}, offset: u64, value: u32)
     {
         let bytes = bigEndianBytes(value)
-        for index in bytes.count
+        for index in cast(u32, bytes.count)
         {
             (deref target)[offset + index] = bytes[index]
         }

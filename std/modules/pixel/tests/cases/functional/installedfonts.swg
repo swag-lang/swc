@@ -26,7 +26,7 @@ using Core
                      cast(u32, invalid[offset + 2]) << 8 | invalid[offset + 3]
         if tag == 0x676C7966 or tag == 0x6C6F6361
         {
-            for byte in 4
+            for byte in 4_u32
             {
                 invalid[offset + byte] = 0
             }

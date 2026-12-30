@@ -151,7 +151,7 @@ func makeChromaPalette(input: [*] const u16, indexes: [*] u8)->ChromaPalette
     if quantized
     {
         var centers: [16] s16
-        for index in 8
+        for index in 8_u32
         {
             let pair = pairs[Math.min(index, count - 1)]
             centers[2 * index]     = cast(s16, pair >> 8)

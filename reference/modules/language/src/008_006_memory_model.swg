@@ -57,7 +57,7 @@ the code after a join reads what the partitions wrote.
     }
 
     // The join is the edge: every partition's write happens before these reads.
-    for index in 8
+    for index in 8_u32
     {
         Swag.require(squares[index] == index * index)
     }

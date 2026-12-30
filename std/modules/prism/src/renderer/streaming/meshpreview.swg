@@ -217,7 +217,7 @@ private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *co
         }
 
         var corners: [3] u32
-        for corner in 3
+        for corner in 3_u32
         {
             let at = 3 * triangle + corner
             let vertex = indexed ? try indices.index(at) : cast(u32, at)
@@ -278,7 +278,7 @@ private func copyPreviewAttributes(file: *const PrimitiveFile, vertices: [..] co
         }
     }
 
-    for set in 4
+    for set in 4_u32
     {
         let accessor = attributes.texCoord(cast(u32, set))
         if accessor == Gltf.Missing

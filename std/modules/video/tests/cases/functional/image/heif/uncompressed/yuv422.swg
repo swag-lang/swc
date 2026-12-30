@@ -48,12 +48,12 @@ using Swag, Core, Pixel
                      {name: "vyuy", order: [1_u8, 2, 0, 3]}]
     for variant in Formats
     {
-        for n in 4
+        for n in 4_u32
         {
             bytes[config + 8 + n] = cast(u8, variant.name[n])
         }
 
-        for i in cb.count
+        for i in cast(u32, cb.count)
         {
             let at = data + 4 + 4 * i
             bytes[at + variant.order[0]] = luma[2 * i]

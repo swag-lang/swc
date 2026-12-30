@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -95,9 +96,6 @@ impl Machine
             return
         }
 
-        if let fault = .report(mod, lane, .Index)
-        {
-            fault.detail = "moves a pointer out of the workgroup memory"
-        }
+        discard .report(mod, lane, .Index, "moves a pointer out of the workgroup memory")
     }
 }

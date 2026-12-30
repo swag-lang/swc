@@ -117,9 +117,9 @@ func mixesComponents(op: GlslOp)->bool
 
 impl Machine
 {
-    // Records a fault of the instruction that `lane` executes, and returns it when it is a new one,
-    // so that the caller describes it. A helper lane has no effect and reports nothing.
-    mtd report(mod: *const Module, lane: *Lane, kind: FaultKind)->maybe *Fault
+    // Records a fault of the instruction that `lane` executes, and returns it when it is a new one.
+    // A caller can supply its description as `detail`. A helper lane reports nothing.
+    mtd report(mod: *const Module, lane: *Lane, kind: FaultKind, detail: string = "")->maybe *Fault
         where ends .faults
     {
         if lane.helper
@@ -138,6 +138,7 @@ impl Machine
         fault.kind       = kind
         fault.stage      = .stage
         fault.operation  = site.name()
+        fault.detail     = detail
         fault.line       = site.line
         fault.invocation = lane.invocation
         fault.count      = 1

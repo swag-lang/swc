@@ -36,12 +36,12 @@ func findEverywhere(body: *Body, name: NameId)->Found
     let program = body.program
     let space   = runtimeScope(program)
     var found   = findName(body, name)
-    if found.symbol == 0 and found.owner == Native.Invalid and loadReflection(program)
+    if not found.isKnown() and loadReflection(program)
     {
         found = findName(body, name)
     }
 
-    if found.symbol == 0 and found.owner == Native.Invalid
+    if not found.isKnown()
     {
         found.symbol = findVisible(program, body.unit, space, name)
         if found.symbol == 0 and loadMissing(program, space, program.names.get(name))
@@ -128,7 +128,7 @@ func evaluateName(body: *Body, node: NodeId)->Operand
     }
 
     var found = findName(body, name)
-    if found.symbol == 0 and found.owner == Native.Invalid
+    if not found.isKnown()
     {
         let outside = evaluateOutside(body, node)
         if outside.kind != .Nothing
@@ -139,7 +139,7 @@ func evaluateName(body: *Body, node: NodeId)->Operand
         found = findEverywhere(body, name)
     }
 
-    if found.symbol != 0 or found.owner != Native.Invalid
+    if found.isKnown()
     {
         return foundOperand(body, found, node)
     }

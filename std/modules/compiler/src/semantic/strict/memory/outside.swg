@@ -207,6 +207,39 @@ impl MemoryChecker
     // Returns whether an instruction can run after another one, which is no part of it.
     private mtd const canFollow(first, at: u32)->bool => first < at or first < .codeSearch.loops[at]
 
+    // A prior store into reachable storage may publish an object indirectly, through a copied view or a callee.
+    private mtd hasEarlierPublication(at: u32)->bool
+    {
+        for ref store in .stores where store.at == at or .canFollow(store.at, at)
+        {
+            .graph.steps += 1
+            if store.target.region == NoValue
+            {
+                return true
+            }
+
+            let target = .graph.find(store.target.region)
+            if .outside[target] != OnlyLocal or .madeOut[target].level != OnlyLocal or .graph.regions[target].isLost
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether the region is local until an instruction that cannot run before this call.
+    private mtd const isPublishedAfter(region, at: u32)->bool
+    {
+        if .madeOut.isEmpty() or .outside[region] != OnlyLocal or .graph.regions[region].isLost
+        {
+            return false
+        }
+
+        let published = .madeOut[region]
+        return published.level != OnlyLocal and published.at > at and not .canFollow(published.at, at)
+    }
+
     // Returns who can reach a region when a call of the module runs, an object that the function stored before included.
     private mtd reachAtCall(region, at: u32)->u8
     {

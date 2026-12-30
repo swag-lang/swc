@@ -3198,7 +3198,7 @@ impl Machine
                     var ln = 0_u32
                     while ln < cnt
                     {
-                        me.checkInstruction(mod, lanes + index[ln], code[pc + 1], code + pc + 2)
+                        me.checkInstruction(mod, lanes + index[ln], code[pc + 1], pc + 2)
                         ln += 1
                     }
                 }
@@ -3216,14 +3216,16 @@ impl Machine
                 pc += 4
 
             case Ins.Typed:
-                var ln = 0_u32
+                let size = code[pc + 1]
+                let rec  = mod.typedInstruction(pc)
+                var ln   = 0_u32
                 while ln < cnt
                 {
-                    execTyped(lanes[index[ln]].mem.toSlice(), code + pc)
+                    execTyped(lanes[index[ln]].mem.toSlice(), rec)
                     ln += 1
                 }
 
-                pc += code[pc + 1]
+                pc += size
 
             case Ins.IsHelper:
                 var ln = 0_u32

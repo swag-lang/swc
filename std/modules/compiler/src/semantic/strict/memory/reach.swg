@@ -68,6 +68,7 @@ struct CodeSearch
     state:     u64     // Grows with the graph: what it was when `backs` was read, or 0
     runs:      Array!{CodeRun}
     paramWrites: Array!{ParamCodeWrite}
+    writeOnlySlots: MarkTable     // By stack slot: all uses are whole writes, or zero
     madeAt:    MarkTable     // By function: the first instruction that makes a closure of it
     lists:     HashTable!{u64, CodeFound}     // By place: what the last searches found, as long as `backs` holds
     listed:    Array!{MemoryClosure}
@@ -443,6 +444,7 @@ impl CodeSearch
         .state = 0
         .runs.clear()
         .paramWrites.clear()
+        .writeOnlySlots.clear()
         .madeAt.clear()
     }
 

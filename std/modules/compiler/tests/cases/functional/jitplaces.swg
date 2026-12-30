@@ -786,3 +786,46 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
         Swag.require(checkModule(ref module, ref b.module))
     }
 }
+
+// The index may change between the two reads. The computed address
+// still names the same byte unless an intervening store can change it.
+#test
+{
+    enum Write
+    {
+        Other
+        Same
+        Unknown
+    }
+
+    for kind in Write
+    {
+        var module: IrModule
+        module.data.resize(128)
+        var b     = IrWriter.start(ref module, "read", .I8, [.I64, .I64])
+        let first = b.op(.GlobalAddress, .I64, imm: 16)
+        let other = b.op(.GlobalAddress, .I64, imm: 96)
+        let index = b.value(.I64)
+        b.copy(index, 0)
+        let address = b.op(.Add, .I64, first, index)
+        let byte    = b.op(.Load, .I8, address)
+        let side    = b.addBlock()
+        let join    = b.addBlock()
+        b.branch(b.op(.Eq, .I8, byte, b.integer(.I8, 0)), side, join)
+        b.begin(side)
+        b.copy(index, b.integer(.I64, 1))
+        b.store(.I8, kind == .Other ? other : kind == .Same ? first : 1_u32, b.integer(.I8, 7))
+        b.jump(join)
+        b.begin(join)
+        b.ret(b.op(.Load, .I8, address))
+        Swag.require(checkModule(ref module))
+        var graph: FlowGraph
+        let f = ref module.functions[0]
+        graph.build(f)
+        graph.findLoops()
+        var reuser: PlaceReuser
+        let changed = reuser.run(f, [KeptPlace{16, 64}, {96, 8}], ref graph)
+        Swag.require(changed == (kind == .Other), Format.toString("%", kind).toString())
+        Swag.require(checkModule(ref module))
+    }
+}

@@ -22,6 +22,7 @@ struct PlaceReuser
 {
     private
     {
+        shared:    Array!{u8}     // Address loaded in its defining block (1), elsewhere (2), or both
         finder:    PlaceFinder
         keys:      Array!{PlaceKey}
         events:    Array!{PlaceEvent}
@@ -174,6 +175,20 @@ private impl PlaceReuser
         .events.clear()
         .flows.clear()
         .finder.prepare(function)
+        reset(ref .shared, function.values.count, 0)
+        for block in function.blocks
+        {
+            for at in block.first until block.first + block.count where function.code[at].op == .Load
+            {
+                let address = function.code[at].a
+                let home    = .finder.homes[address]
+                if home != NoValue and function.code[home].op == .Add
+                {
+                    .shared[address] |= home < block.first or home >= block.first + block.count ? 2 : 1
+                }
+            }
+        }
+
         reset(ref .indexed, function.values.count, 0_u64)
         reset(ref .same, function.values.count, NoValue)
         reset(ref .written, function.values.count, 0_u32)
@@ -335,6 +350,16 @@ private impl PlaceReuser
         var value  = inst.a
         var offset = inst.imm
         key.isWhole = true
+
+        // A later block cannot split the address because the index might
+        // have changed. Use the complete address at both reads.
+        if .shared[value] == 3
+        {
+            key.index  = value
+            key.offset = offset
+            return
+        }
+
         for _ in MaxSteps
         {
             let home = .finder.homes[value]

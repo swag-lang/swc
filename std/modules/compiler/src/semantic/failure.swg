@@ -512,9 +512,8 @@ private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
 
     case .Struct, .Record:
         let layout = program.types.structOf(type)
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            let field = ref program.types.fields[layout.firstField + i]
             result |= textsOf(program, field.type, offset + field.offset)
         }
 

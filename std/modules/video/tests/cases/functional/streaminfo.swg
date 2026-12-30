@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -7,7 +8,8 @@ using Core
 {
     func check(fileName, codec: string)
     {
-        var reader = expect Reader.open(videoFixturePath(fileName), pictureOnly: true)
+        let path   = videoFixturePath(fileName)
+        var reader = expect Reader.open(path.toString(), pictureOnly: true)
         Swag.require(reader.streamInfo().codecName == codec, fileName)
         Swag.require(reader.sourceSizeBytes() > 0, fileName)
     }

@@ -12,13 +12,28 @@ func requireValid(module: *const IrModule, caller = #callerlocation)
     }
 }
 
+// Improves a module as much as possible, and checks it before and after.
+func optimizeSafely(module: *IrModule, caller = #callerlocation)
+{
+    requireValid(module, caller)
+    optimizeModule(module, .Full)
+    requireValid(module, caller)
+}
+
+// Returns the graph of a function, with its loops.
+func loopsOf(function: *IrFunction)->FlowGraph
+{
+    var result: FlowGraph
+    result.build(function)
+    result.findLoops()
+    return result
+}
+
 // Returns the module that a seed gave once optimized, which must do what it did as it was written.
 func optimizedLike(source: *const IrModule, seed: u64, caller = #callerlocation)->IrModule
 {
-    requireValid(source, caller)
     var module = deref source
-    optimizeModule(ref module, .Full)
-    requireValid(ref module, caller)
+    optimizeSafely(ref module, caller)
     Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString(), caller)
     return module
 }

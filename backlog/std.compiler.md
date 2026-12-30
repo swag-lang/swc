@@ -281,6 +281,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: the pages `013_002_safety.swg`, `013_003_sanity.swg` and `013_004_borrowing.swg` of the reference each
   describe a mechanism. None says whether a use after free, a read out of bounds or a race is possible in a program
   that uses no unchecked operation, nor in which configuration.
+- Evidence: the [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg) now lists
+  a set of verified opt-in checks, the runtime guard defaults and the boundaries that need review.
+  The remaining classes in the corpus still need their guarantee and verification case.
 - Next: list the classes of faults of `tests/safety/corpus/README.md`, with what excludes each one and where.
   Publish the page once std.compiler.046 has settled the marker.
 - Done when: one page of the reference states it for each class, and a test of `tests` backs each statement.

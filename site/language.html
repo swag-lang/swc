@@ -160,6 +160,7 @@
 <li><a href="#_013_003_sanity_swg">Sanity</a></li>
 <li><a href="#_013_004_borrowing_swg">Borrowing</a></li>
 <li><a href="#_013_005_warnings_swg">Warnings</a></li>
+<li><a href="#_013_006_strict_safety_swg">Strict Safety</a></li>
 </ul>
 </li>
 <li><a href="#_014_000_compile-time_evaluation_swg">Compile-time Evaluation</a>
@@ -708,6 +709,55 @@ indent-style = spaces</span></div>
 {
     <span class="SKwd">mtd</span> <span class="SFct">value</span>()-&gt;<span class="STpe">u64</span>
     <span class="SKwd">mtd</span> <span class="SFct">reset</span>()
+}</span></div>
+<h3 id="_002_005_semicolons_swg_Lines_That_Continue">Lines That Continue</h3>
+<p>An expression goes on over the next line when the line above ends with what needs more, such as an operator, a comma, an opening delimiter or the <span class="code-inline">.</span> of a chain. It also goes on when the next line starts with a binary operator. That operator takes a blank after it: a line that starts with <span class="code-inline">-x</span>, <span class="code-inline">+x</span> or <span class="code-inline">&amp;x</span> reads as a prefix, and is reported.</p>
+<p>A <span class="code-inline">(</span> or a <span class="code-inline">[</span> that starts a line never continues the line above. Neither does a <span class="code-inline">.</span>: <span class="code-inline">.name</span> there is a member of the receiver, and starts a statement. Indented under the statement above, it would read as a chain, so it is reported.</p>
+<p>The compiler can also warn at statement indentation. Consider a <span class="code-inline">let</span> named <span class="code-inline">part</span>, initialized with <span class="code-inline">.make()</span> and followed on the next line by <span class="code-inline">.advance()</span>. It asks for an explicit receiver if <span class="code-inline">me</span> and <span class="code-inline">part</span> are non-null pointers and each has a single visible, direct <span class="code-inline">advance</span> method that takes no arguments and whose result may be ignored. The unqualified call still uses <span class="code-inline">me</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> width = <span class="SNum">10</span>
+    <span class="SKwd">let</span> total = width
+                - <span class="SNum">2</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(total == <span class="SNum">8</span>)
+
+    <span class="SKwd">let</span> sum = width +
+              total
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">18</span>)
+}
+
+<span class="SKwd">struct</span> <span class="SCst">ChainPart</span> { steps: <span class="STpe">s32</span> }
+
+<span class="SKwd">impl</span> <span class="SCst">ChainPart</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">advance</span>() { .steps += <span class="SNum">10</span> }
+}
+
+<span class="SKwd">struct</span> <span class="SCst">ChainBuilder</span>
+{
+    part: <span class="SCst">ChainPart</span>
+    steps: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">ChainBuilder</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">make</span>()-&gt;*<span class="SCst">ChainPart</span> =&gt; <span class="SKwd">ref</span> .part
+    <span class="SKwd">mtd</span> <span class="SFct">advance</span>() { .steps += <span class="SNum">1</span> }
+
+    <span class="SKwd">mtd</span> <span class="SFct">advanceBoth</span>()-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SKwd">let</span> part = .<span class="SFct">make</span>()
+        <span class="STpe">me</span>.<span class="SFct">advance</span>()
+        part.<span class="SFct">advance</span>()
+        <span class="SLgc">return</span> part.steps
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> builder: <span class="SCst">ChainBuilder</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(builder.<span class="SFct">advanceBoth</span>() == <span class="SNum">10</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(builder.steps == <span class="SNum">1</span>)
 }</span></div>
 <h3 id="_002_005_semicolons_swg_Semicolons">Semicolons</h3>
 <p>A trailing semicolon is accepted but redundant. Its useful role is to separate multiple statements written on the same line. Use that compact form sparingly because it can make control flow harder to scan.</p>
@@ -2912,7 +2962,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(slice == <span class="SStr">"tri"</span>)
 }</span></div>
 <h3 id="_004_002_slice_swg_Inclusive_and_Exclusive_Slicing">Inclusive and Exclusive Slicing</h3>
-<p>By default, the upper bound in a slice is inclusive. To exclude it, use <span class="code-inline">until</span> instead of <span class="code-inline">to</span>.</p>
+<p><span class="code-inline">until</span> excludes the upper bound. Use it when the end is a count or the start of the next slice. <span class="code-inline">to</span> includes the upper bound. An included end of <span class="code-inline">Swag.U64.Max</span> has no following boundary and causes an overflow error.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> str   = <span class="SStr">"string"</span>
@@ -3628,7 +3678,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a != b)
 }</span></div>
 <h3 id="_004_006_union_swg_Reflecting_the_Tag">Reflecting the Tag</h3>
-<p>The struct descriptor of a tagged union provides <span class="code-inline">unionInfo()</span>. It gives the enum stored at the start of the union and the tag values that select each reflected payload field. The <span class="code-inline">fieldIndex</span> of a case indexes the struct descriptor's <span class="code-inline">fields</span> slice. A field that accepts several distinct tag values appears once per value. Enum members with equal values share one case. Tag values with no payload and payload fields omitted from reflection have no case in the slice.</p>
+<p>The struct descriptor of a tagged union provides <span class="code-inline">unionInfo()</span>. It gives the enum stored at the start of the union and the tag values that select each reflected payload field. The <span class="code-inline">fieldIndex</span> of a case indexes the struct descriptor's <span class="code-inline">fields</span> slice. A field that accepts several distinct tag values appears once per value. Enum members with equal values share one case. Tag values with no payload and payload fields omitted from reflection have no case in the slice. When <span class="code-inline">Swag.TypeInfoFlags.CompleteUnionCases</span> is set, every payload field is reflected and a declared tag with no slice entry is known to have no payload.</p>
 <p>Each case stores the raw bits of the tag, zero-extended from the width of the enum's underlying type. The enum descriptor gives that type and its signedness.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -6748,7 +6798,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">opBinary</span>, <span class="code-inline">opBinaryRight</span>, <span class="code-inline">opUnary</span>, <span class="code-inline">opAssign</span> and <span class="code-inline">opIndexAssign</span> take the operator as a compile-time <span class="code-inline">Swag.Operator</span> value, so one hook covers a whole family and a misspelled member is reported instead of being a comparison that silently never matches. Each spelling has its own member: unary <span class="code-inline">-</span> arrives as <span class="code-inline">Neg</span>, binary <span class="code-inline">-</span> as <span class="code-inline">Sub</span>. <span class="code-inline">op.symbol()</span> returns the source spelling when generated code or a diagnostic needs it.</p>
 <p>Use a <span class="code-inline">where</span> clause on <span class="code-inline">op</span> to state which operators a hook handles. A failing constraint removes that specialization from overload resolution; a <span class="code-inline">#error</span> reached in the body remains a compile-time error and is reported where it occurs.</p>
 <p>A container hands out element addresses with <span class="code-inline">opIndexPtr</span>, the place-forming twin of the value-returning <span class="code-inline">opIndex</span>. The compiler selects <span class="code-inline">opIndexPtr</span> in place contexts — a member access or method call on <span class="code-inline">v[i]</span>, the address 'ref v[i]', a nested index, or an assignment when no dedicated write operator matches — and <span class="code-inline">opIndex</span> for plain value reads. Declare a <span class="code-inline">const</span> overload returning '*const T' so read-only receivers get a read-only element address. <span class="code-inline">opIndexPtr</span> is never evaluated at compile time.</p>
-<p>A container can declare mutable and <span class="code-inline">const</span> forms of <span class="code-inline">opSlice</span>. Slicing a mutable receiver prefers the mutable form when both are available. A read-only receiver selects the <span class="code-inline">const</span> form. Return a read-only slice from that form when it borrows storage owned by the receiver.</p>
+<p>A container can declare mutable and <span class="code-inline">const</span> forms of <span class="code-inline">opSlice</span>. Slicing a mutable receiver prefers the mutable form when both are available. A read-only receiver selects the <span class="code-inline">const</span> form. Return a read-only slice from that form when it borrows storage owned by the receiver. The compiler passes an included start and an exclusive end to <span class="code-inline">opSlice</span>. It passes the <span class="code-inline">until</span> endpoint directly, adds one to an explicit included <span class="code-inline">to</span> endpoint, and uses <span class="code-inline">opCount</span> when the end is omitted. Equal bounds select an empty slice.</p>
 <p>A literal suffix stays a string (<span class="code-inline">opSetLiteral</span>), because the set of suffixes is open-ended and chosen by the user rather than by the language.</p>
 <p><span class="code-inline">#[Swag.Operators]</span> asks the compiler to write <span class="code-inline">opEquals</span> and <span class="code-inline">opCompare</span> from the members, and <span class="code-inline">#[Swag.OperatorIgnore]</span> keeps one member out of them. A struct that asks for neither still receives a member-wise <span class="code-inline">opEquals</span> when one of its members compares its content rather than its bytes, so a struct and its members never disagree about equality.</p>
 <p>For <span class="code-inline">==</span>, <span class="code-inline">!=</span>, <span class="code-inline">&lt;</span>, <span class="code-inline">&lt;=</span>, <span class="code-inline">&gt;</span>, <span class="code-inline">&gt;=</span>, and <span class="code-inline">&lt;=&gt;</span>, the compiler first tries the left operand's operator. If none accepts the right operand, it tries the right operand's operator with the operands exchanged. An exchanged <span class="code-inline">opCompare</span> reverses its result: 'a &lt; b' asks whether 'b &gt; a', and 'a &lt;=&gt; b' has the opposite sign of 'b &lt;=&gt; a'.</p>
@@ -6834,10 +6884,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Element &amp; slice access</span>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
-    <span class="SCmt">// Access a value by slicing with the [low..up] notation. Returns a string or a slice.</span>
-    <span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(low, up: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
+    <span class="SCmt">// Returns a string or slice for the positions from `first` up to `end`.</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
     {
-        <span class="SKwd">discard</span> low, up
+        <span class="SKwd">discard</span> first, end
         <span class="SLgc">return</span> <span class="SStr">"true"</span>
     }
 
@@ -9999,12 +10049,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Signal]</span>
 <span class="SKwd">struct</span> <span class="SCst">AttrSignal</span>!{<span class="SCst">T</span>}
 {
+    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
     callback: <span class="SKwd">maybe</span> <span class="SCst">T</span>
 }
 
 <span class="SKwd">impl</span> <span class="SCst">AttrSignal</span>
 {
     <span class="SKwd">mtd</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(fn: <span class="SCst">T</span>)
+        <span class="SLgc">where</span> .callback keeps fn
     {
         <span class="SCmp">#assert</span>(op == .<span class="SCst">AddAssign</span>)
         .callback = fn
@@ -11899,6 +11951,27 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
     cfg.warnings.disabled = <span class="SStr">"sema_warn_unreachable_code"</span>
 }</span></div>
 <p>That module reports every warning as an error, except unreachable code, which it does not report at all.</p>
+<h3 id="_013_006_strict_safety_swg">Strict Safety</h3>
+<h3 id="_013_006_strict_safety_swg_Strict_Safety">Strict Safety</h3>
+<p>Put <span class="code-inline">#global #[Swag.StrictSafety]</span> at the start of a source file to enable strict checking for that file. The compiler checks the file in <span class="code-inline">devmode</span>, <span class="code-inline">release</span> and <span class="code-inline">release-safe</span>. It checks how a function body uses storage and synchronization against the signature clauses that tell its callers about those effects.</p>
+<p>Runtime guards still follow the build configuration. They are enabled by default in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span> and disabled by default in <span class="code-inline">release</span>. See <a href="#_013_002_safety_swg_Runtime_Safety_Checks">Runtime Safety Checks</a> for settings, assertions and value argument stability.</p>
+<h4 id="_013_006_strict_safety_swg_What_the_tests_check">What the tests check</h4>
+<table class="table-markdown">
+<thead>
+<tr><th>Check</th><th>Verification</th></tr>
+</thead>
+<tbody>
+<tr><td>A view used after the call that ends its storage is refused. Replacing an owned child allows the caller to use the new child.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.release.swg">Ended views</a>, <a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.end_before_new.swg">replacement</a></td></tr>
+<tr><td>Reading a value after moving it is refused.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.move.swg">Moved values</a></td></tr>
+<tr><td>Indexing an unbounded pointer and copying a range of unproven length require a proof or a trusted boundary.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.raw_operations.swg">Raw operations</a></td></tr>
+<tr><td>Access to guarded storage requires the corresponding lock. Two tasks that can run concurrently cannot both capture the same local by reference for writes.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/threads/threads.guarded.swg">Guarded storage</a>, <a href="https://github.com/swag-lang/swc/blob/master/tests/strict/threads/threads.two_tasks.swg">task writes</a></td></tr>
+<tr><td>A caller must establish the checked conditions of the function it calls.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/values/values.conditions.swg">Checked conditions</a></td></tr>
+<tr><td>An enabled bounds guard traps a runtime index or range outside a sized array, slice or string.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/safety/corpus/cwe125_out_of_bounds_read.swg">Bounds guard</a></td></tr>
+</tbody>
+</table>
+<h4 id="_013_006_strict_safety_swg_Where_the_checks_stop">Where the checks stop</h4>
+<p>A strict caller relies on the signature of a function defined in another file. When that file has no strict marker, the compiler does not compare the clauses with the body under the strict rules. A foreign function has no Swag body to verify. A <span class="code-inline">#[Swag.Trusted(reason)]</span> scope records a proof obligation for the reader. A <span class="code-inline">#[Swag.NeedsTrust(reason)]</span> declaration tells callers what they must establish in such a scope. Use <span class="code-inline">swc audit</span> to locate unmarked files and these trust boundaries.</p>
+<p>The <a href="https://github.com/swag-lang/swc/tree/master/tests/safety/corpus">safety corpus</a> records remaining gaps, including limits on which allocation lifetimes the compiler and instrumented runtime can follow.</p>
 <h2 id="_014_000_compile-time_evaluation_swg">Compile-time Evaluation</h2>
 <h3 id="_014_000_compile-time_evaluation_swg_Compile-Time_Execution">Compile-Time Execution</h3>
 <p>Swag reuses the language for compile-time work. Constant expressions evaluate pure computations needed by types and declarations; <span class="code-inline">#run</span> executes arbitrary compile-time code; directives select or validate source.</p>
@@ -13059,6 +13132,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Semicolons|_002_005_semicolons_swg|",
 "h|Statement Termination in Swag|_002_005_semicolons_swg_Statement_Termination_in_Swag|",
 "h|Bodyless Declarations|_002_005_semicolons_swg_Bodyless_Declarations|",
+"h|Lines That Continue|_002_005_semicolons_swg_Lines_That_Continue|",
 "h|Semicolons|_002_005_semicolons_swg_Semicolons|",
 "h|Identifiers|_002_006_identifiers_swg|",
 "h|Naming|_002_006_identifiers_swg_Naming|",
@@ -13726,6 +13800,10 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Silencing a Warning at One Site|_013_005_warnings_swg_Silencing_a_Warning_at_One_Site|",
 "h|Unreachable Code|_013_005_warnings_swg_Unreachable_Code|",
 "h|Setting the Policy for a Whole Module|_013_005_warnings_swg_Setting_the_Policy_for_a_Whole_Module|",
+"h|Strict Safety|_013_006_strict_safety_swg|",
+"h|Strict Safety|_013_006_strict_safety_swg_Strict_Safety|",
+"h|What the tests check|_013_006_strict_safety_swg_What_the_tests_check|",
+"h|Where the checks stop|_013_006_strict_safety_swg_Where_the_checks_stop|",
 "h|Compile-time Evaluation|_014_000_compile-time_evaluation_swg|",
 "h|Compile-Time Execution|_014_000_compile-time_evaluation_swg_Compile-Time_Execution|",
 "h|Constexpr|_014_001_constexpr_swg|",

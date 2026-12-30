@@ -876,3 +876,16 @@ impl Swag.IAllocator for SelectedAllocator
     text.replace("kilo", null, .UnicodeNoCase)
     Swag.require(text == "straße STRASSE elvin ")
 }
+
+#test
+{
+    let empty: String = ""
+    Swag.require(empty[to] == "")
+    Swag.require(empty[until 0] == "")
+
+    let text = String.from("abcd")
+    Swag.require(text[text.length to] == "")
+    Swag.require(text[2 until 2] == "")
+    Swag.require(text[until 2] == "ab")
+    Swag.require(text[2 to] == "cd")
+}

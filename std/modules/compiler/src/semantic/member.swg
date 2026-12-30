@@ -212,7 +212,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         body.isPair(left.type))
     {
         // An empty collection can have no address: what receives it is not proven.
-        var result = bufferOf(body, left, node)
+        var result = bufferOf(body, left)
         result.flags |= .Unproven
         return result
     }
@@ -475,9 +475,9 @@ private func declaresMember(body: *Body, type: TypeId, name: NameId)->bool
 // Returns whether a struct has a field of its own with that name.
 private func directField(program: *const Program, layout: StructLayout, name: NameId)->bool
 {
-    for i in layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        if program.types.fields[layout.firstField + i].name == name
+        if field.name == name
         {
             return true
         }

@@ -7,61 +7,75 @@ using Core, Gui, Pixel
 
 impl ViewerWindow
 {
-    // The name of the pane this one follows, or nothing.
-    mtd paneSourceName()->String
+    // The pane whose choices this one shows, or nothing. A link whose source reads a file for
+    // the moment sleeps: it shows again once the source browses.
+    mtd paneSource()->maybe *ViewerWindow
     {
         let scene = .workspace?.scene()
         if not scene or not scene.linked or not scene.links.explorer or scene.compared
         {
-            return {}
+            return null
         }
 
         let index = scene.viewIndex(me)
         if index == Swag.U64.Max
         {
-            return {}
+            return null
         }
 
-        let source = scene.sourceOf(index)
-        if source == Swag.U64.Max
+        let source = scene.drivingView(index)
+        return source == Swag.U64.Max ? null : scene.views[source].document
+    }
+
+    // The panes that could drive this one, by their cells.
+    mtd paneSourceCells()->Array!{u64}
+    {
+        var result: #returntype
+        let scene = .workspace?.scene()
+        if not scene or scene.compared
         {
-            return {}
+            return result
         }
 
-        return scene.views[source].document?.paneName() orelse String{}
+        let index = scene.viewIndex(me)
+        for cell in scene.cellCount()
+        {
+            let view = scene.viewInCell(cell)
+            if view != Swag.U64.Max and index != Swag.U64.Max and scene.canDrive(view, index)
+            {
+                result.add(cell)
+            }
+        }
+
+        return result
     }
 
     // Tells whether another pane of the tab could drive this one.
     mtd canFollowPane()->bool
     {
-        let scene = .workspace?.scene()
-        if not scene or scene.compared
+        if let workspace = .workspace where workspace.vacancy == me
         {
-            return false
+            return workspace.canLinkEmptyCell()
         }
 
-        let index = scene.viewIndex(me)
-        if index == Swag.U64.Max
-        {
-            return false
-        }
-
-        for view, i in scene.views where i != index and view.isBrowsing() and not scene.followsPane(i, index)
-        {
-            return true
-        }
-
-        return false
+        return not .paneSourceCells().isEmpty()
     }
 
     // Cuts the link of the pane, or restores it: to the pane it was last cut from, to the only
     // candidate, or to the one chosen in the menu.
     mtd togglePaneLink(anchor: *Wnd)
     {
-        let scene = .workspace?.scene()
-        if not scene
+        let workspace = .workspace
+        let scene     = workspace?.scene()
+        if not workspace or not scene
         {
             return
+        }
+
+        // An empty cell joins the tab as an empty pane, which can hold a link.
+        if workspace.vacancy == me
+        {
+            workspace.fillVacancy(me, "")
         }
 
         let index = scene.viewIndex(me)
@@ -70,41 +84,25 @@ impl ViewerWindow
             return
         }
 
-        if not .paneSourceName().isEmpty()
+        if .paneSource()
         {
-            let source = scene.sourceOf(index)
-            .cutPaneSource = scene.views[source].document
+            .cutPaneSource = scene.paneId(scene.drivingView(index))
             .sendCommand!{PaneFollowOptions}(PaneCommands.Follow, {source: 0})
             return
         }
 
-        var candidates: u32
-        var only:       u64
-        var last:       u64
-        for cell in scene.cellCount()
+        let cells = .paneSourceCells()
+        for cell in cells where scene.paneId(scene.viewInCell(cell)) == .cutPaneSource
         {
-            let view = scene.viewInCell(cell)
-            if view == Swag.U64.Max or
-               view == index or
-               not scene.views[view].isBrowsing() or
-               scene.followsPane(view, index)
-            {
-                continue
-            }
-
-            candidates += 1
-            only       = cell + 1
-            if scene.views[view].document == .cutPaneSource
-            {
-                last = cell + 1
-            }
+            .sendCommand!{PaneFollowOptions}(PaneCommands.Follow, {source: cell + 1})
+            return
         }
 
-        if last != 0 or candidates == 1
+        if cells.count == 1
         {
-            .sendCommand!{PaneFollowOptions}(PaneCommands.Follow, {source: last != 0 ? last : only})
+            .sendCommand!{PaneFollowOptions}(PaneCommands.Follow, {source: cells[0] + 1})
         }
-        else
+        else if cells.count
         {
             .showFollowMenu(anchor)
         }
@@ -114,30 +112,36 @@ impl ViewerWindow
     // struck through while it could, and nothing where no pane can drive it.
     mtd refreshPaneLinkButton(button: *IconButton)
     {
-        let source    = .paneSourceName()
-        let following = not source.isEmpty()
-        button.show(following or .canFollowPane())
-        button.toolTip     = following ? Format.toString(appStrings().scene_PaneUnlink, source) : String.from(appStrings().scene_PaneLink)
-        button.iconPainter = func|following|(button, bc, _, flags)
-        {
-            let colors = button.themeColors()
-            let ink    = flags.has(.Hot) ? colors.text : (following ? colors.softText : colors.faintText)
-            let area   = button.clientRect()
-            var icon   = button.theme().icon(.Link, PaneLinkGlyphSize)
-            let x      = Math.round(area.horzCenter() - icon.sizeX * 0.5)
-            let y      = Math.round(area.vertCenter() - icon.sizeY * 0.5)
-            icon.paint(bc.painter, x, y, ink)
-            if not following
-            {
-                bc.painter.drawLine(x, y, x + icon.sizeX, y + icon.sizeY, Pen.createSolid(ink))
-            }
-        }
-
-        button.invalidate()
+        showPaneLink(button, .paneSource(), .canFollowPane())
     }
 }
 
 const PaneLinkGlyphSize = 14.0
+
+// Brings the link glyph `button` to a pane that follows `source`, or that `available` tells could
+// follow one.
+func showPaneLink(button: *IconButton, source: maybe *ViewerWindow, available: bool)
+{
+    let following = source != null
+    button.show(following or available)
+    button.toolTip     = source ? Format.toString(appStrings().scene_PaneUnlink, source.paneName()) : String.from(appStrings().scene_PaneLink)
+    button.iconPainter = func|following|(button, bc, _, flags)
+    {
+        let colors = button.themeColors()
+        let ink    = flags.has(.Hot) ? colors.text : (following ? colors.softText : colors.faintText)
+        let area   = button.clientRect()
+        var icon   = button.theme().icon(.Link, PaneLinkGlyphSize)
+        let x      = Math.round(area.horzCenter() - icon.sizeX * 0.5)
+        let y      = Math.round(area.vertCenter() - icon.sizeY * 0.5)
+        icon.paint(bc.painter, x, y, ink)
+        if not following
+        {
+            bc.painter.drawLine(x, y, x + icon.sizeX, y + icon.sizeY, Pen.createSolid(ink))
+        }
+    }
+
+    button.invalidate()
+}
 
 // A tool of the document on the bottom line of its pane, which runs the command `id` and keeps a
 // frame while what it opens is open.

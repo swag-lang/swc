@@ -108,8 +108,7 @@ func clearedBytes(module: *const IrModule)->u64
         let source = buildClearing(seed)
         var module = source
         Swag.require(verifyModule(ref source).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         if clearedBytes(ref module) < clearedBytes(ref source)
         {
             shortened += 1

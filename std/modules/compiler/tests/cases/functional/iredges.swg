@@ -227,9 +227,7 @@ impl EdgeWriter
         b.ret(total)
         let source   = module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var splitter: EdgeSplitter
         let changed = splitter.run(function, ref graph)
         Swag.require(changed == (shape == .Swap), Format.toString("%", shape).toString())

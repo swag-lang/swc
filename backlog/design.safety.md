@@ -62,19 +62,30 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function through a call, even when another branch returns a different copy.
 - Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
+- Decided: a local nested closure can carry an apart requirement to the creator of its enclosing
+  closure when both captures preserve their exact provenance and the enclosing effect ends the same
+  place. Known aliases, missing proofs and escaping closures are still refused
+  (`memory.nested_closure_apart.swg`, `memory.nested_closure_apart_rejected.swg`).
+- Decided: when same-type pointer parameters can show the same object, an unresolved call of
+  the same closure field includes the captured effects of an earlier local closure copied there.
+  The checker leaves the target and result of the call unknown
+  (`memory.closure_two_params.swg`, `memory.closure_two_params_result.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
   value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
 - Open: an element of each of two lists is refused in `memory.two_lists.swg`. The graph gives both
-  traversals one view target at depth one because their element types match. Check the distinct
-  array roots and keep the rejection when a stored view links the lists.
+  traversals one view target at depth one because their element types match. A result declared
+  `from pages.buffer` can legally return a view stored in a page. Distinct array roots therefore
+  need an additional proof about the stored views before their targets can stay apart.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
 - Decided: an end in an object that the function made, where nothing was put since, leaves what is older than this object (`memory.new_end.swg`).
-- Open: `Memory.delete(.next)`, then `.next = copy`, is refused in a function that also gives `.next orelse me`: the checker takes both for one object
-  and asks for `ends me` (`tests/strict/open/memory.end_before_new.swg`). Expected: `ends .next` is enough.
+- Decided: when an unshifted pointer is read only by a return, the checker keeps the regions of its
+  alternatives distinct. A method can replace `.next` and return `.next orelse me` with `ends .next`
+  (`memory.end_before_new.swg`). The return still accounts for every possible source and rejects
+  ended or escaping views (`memory.returned_choice.swg`).
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
@@ -260,7 +271,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   receives, and the checker does not forget what the locals of the turn before showed. The smallest rewrite gives the turn a function. No
   function of `core`, `pixel`, the compiler, `swagvault` and `gui` is newly refused for this shape, with every source strict. A cure: forget what
   ended with a scope, once all its locals have left and all its drops have run, in the regions that can only be the inline storage of its
-  locals. What a local owned, or a local that was moved, can live longer and is left out.
+  locals. The ended slots in the fixture are exact, but the diagnostic reads a summarized region
+  shared with live slots. A reset needs provenance for each holder. What a local owned, or a local
+  that was moved, can live longer and is left out.
 - Refused though right: with every source strict, the same reading refuses five functions more, which only read such objects:
   - `readJpegLevels` of `oldjpeg.swg` in `pixel`: `me`, after the end of a `header` that only read a stream;
   - `found` of `borrowtable.swg` in the compiler: `me`, after `.only` ended lists of numbers of the same object;
@@ -830,9 +843,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 16 memory fixtures outside the normal strict suite. Ten
-  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
+  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
@@ -868,17 +881,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 50 | |
+  | `runtime` | 27 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 396 | 77 of 328 |
+  | `core` | 61 of 398 | 74 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 111 of 316 | 151 of 202 |
+  | `video` | 110 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -887,6 +900,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.
 - Order: `runtime`, `linux`, `win32` and `core`, with `net`, `truetype` and the image decoders of `pixel` beside them, then `audio`, `video` and
   `screen`. `gui` and the applications wait for `core`.
+- Evidence: the strict MPEG-TS unit splitter returns the consumed length and a bounded view of its
+  completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
+  cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
+  metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
 - Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
@@ -897,14 +914,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and generic instances. The remaining
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
+- Evidence: `Work` uses the real optional destination type for moved closures, shared with the
+  task and task-group submission paths. Its wait and destruction contracts expose the wait
+  effect to strict callers.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
   injector needs thread isolation and explicit protection for process-wide test state. Error
   transport needs an ownership mark for its drop counters, and the foreign-thread hooks still
-  need a contract for the thread that receives their context.
+  need a typed context whose lifetime is tied to joining the native thread. Marking
+  `core.testing.swg` alone reports an untyped address at the host thread creation call on both
+  targets when compiling the TLS test in its real `Test` command context.
+- Evidence: the Linux `/proc/stat` and `/proc/meminfo` parsers use bounded slices in a strict
+  source with no trusted operations. The native sampler still owns the file reads and clock
+  calls. The parser and background scheduler fixtures pass natively on Linux, and the same
+  fixtures pass semantic checks for both targets with the rebuilt compiler.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
-  return the terminator index, checked by the native numeric text tests.
+  return the terminator index, checked by the native numeric text tests. Decimal integer output
+  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
+  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -928,6 +956,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
+  to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
+  the scoped temporary allocator need the lifetime contract in design.safety.032.
+- Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
+  The existing name and filter tests exercise both operations. The regular-expression path still
+  needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps
+  the candidate text.
 - `Commands.Binding` needs a contract for callbacks that only run the closure they receive during the
   call. The decoders must establish disjoint output parts from their plans. The desktop callbacks need
   lock levels and function signatures, alongside the trusted foreign boundaries.
@@ -965,6 +1000,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
   as already ended. A local temporary and explicit provenance from the sink buffer did not remove
   the refusal. Preserve the in-place write and check both memory and file output when fixing it.
+  The planar decode fixtures in `selection` and `discard.padding` still fail when their target
+  outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
+  Clarify the contract for returning or reusing the supplied planes.
+  The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
+  code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
+  block. Give the fixture an existing bounded initialization path, or make active references a
+  bounded field before enabling the marker.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1114,15 +1156,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
 - Related: design.safety.005
 
-### design.safety.020 — A closure made in a closure cannot prove its captures apart
-
-- Problem: a closure that a closure makes can need two captured values apart. The outer closure has no clause and does not say in its turn that
-  its own captured values are, so the creation is refused with `strict_err_shared_capture`, although the function says `apart from`.
-- Evidence: `tests/strict/open/memory.nested_closure_apart.swg`. No source of the workspaces has the form.
-- Next: nothing until a source needs it.
-- Done when: that program is accepted, and the same without the clause of the function is refused.
-- Related: design.safety.004
-
 ### design.safety.024 — A list that ends can end an object with no type that it cannot own
 
 - Tags: #safety #compiler
@@ -1163,8 +1196,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.
 - Evidence, tests: `http.timeout.swg` and the cancellation callback in `client.swg` need a thread-entry
   signature that can wait. `fetchqueue.swg` needs a contract that separates its queue from the server
-  thread views. `release.github.swg` and the release cases in `client.swg` need a more precise lifetime
-  contract for parsed release objects, download cancellation and progress callbacks.
+  thread views. In `release.github.swg`, a new `Release` is refused at `findAsset` immediately
+  after parsing with `ends any Array!{Serialization.UnknownField}`. An explicit `result from nothing`
+  alone does not clear the diagnostic. The release cases in `client.swg` also need precise lifetimes
+  for download cancellation and a contract for the stored progress callback.
 - Next: decide, with the owner of the language, what a type of function says about the data behind an address that it receives (a thread entry, a
   callback of a library), then design.safety.024.
 - Done when: every file of `net` is strict.
@@ -1310,15 +1345,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
-  reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
-  memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
-  need their reference page.
+  reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
+  it stores as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
+  links selected current checks to fixtures and gives the runtime guard defaults. The per-class
+  guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
   routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
   without the annotation.
+- Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
+  dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
+  natively. Hardware-only script validation remains part of the GPU gate.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

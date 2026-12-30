@@ -87,7 +87,7 @@ private impl DeadStores
             found = [.own.of(inst.a), .own.of(inst.b)]
 
         case .Call:
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm)
+            for value, i in function.argumentsOf(inst)
             {
                 let given = .own.of(value)
                 if given != NoValue and callees.ofArgument(inst, i).isRead

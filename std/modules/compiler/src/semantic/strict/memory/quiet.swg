@@ -119,7 +119,7 @@ impl MemoryChecker
             return true
         }
 
-        for ref param in rangeOf(ref program.params, info.firstParam, info.paramCount)
+        for ref param in program.paramsOf(info)
         {
             if .hasCode(param.type) or .types.leadsToUnknown(param.type)
             {

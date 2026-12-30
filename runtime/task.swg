@@ -217,7 +217,7 @@ impl Task
     {
         .prepare(notify, priority)
         .fallibleBody = null
-        .release      = body.moveInto(cast(*func||()->T, ref .plainBody))
+        .release      = body.moveInto(ref .plainBody)
 
         let task = me
         .run = func|task|() { task.runPlainBody() }
@@ -231,7 +231,7 @@ impl Task
     {
         .prepare(notify, priority)
         .plainBody = null
-        .release   = body.moveInto(cast(*func||()->T fail, ref .fallibleBody))
+        .release   = body.moveInto(ref .fallibleBody)
 
         let task = me
         .run = func|task|() { task.runFallibleBody() }
@@ -560,7 +560,7 @@ impl TaskGroup
     {
         let child = .prepareChild()
         child.fallibleBody = null
-        child.release      = body.moveInto(cast(*func||(), ref child.body))
+        child.release      = body.moveInto(ref child.body)
         submitWork(ref child.node)
     }
 
@@ -571,7 +571,7 @@ impl TaskGroup
     {
         let child = .prepareChild()
         child.body    = null
-        child.release = body.moveInto(cast(*func||() fail, ref child.fallibleBody))
+        child.release = body.moveInto(ref child.fallibleBody)
         submitWork(ref child.node)
     }
 

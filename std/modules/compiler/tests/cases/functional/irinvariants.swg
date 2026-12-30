@@ -32,8 +32,7 @@ func countInLoops(source: *const IrModule, ops: [..] const IrOp, what: string)->
 {
     var module = deref source
     requireValid(ref module)
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     Swag.require(checkModule(ref module, source), what)
 
     var graph:  FlowGraph

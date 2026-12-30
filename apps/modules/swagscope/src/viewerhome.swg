@@ -360,7 +360,6 @@ struct ViewerHomeLayout
     sideActions: bool     // Whether the direct actions head the column of the places.
     height:      f32      // Height of the whole page, both columns.
     scrollRange: f32      // How far the page scrolls; zero when it fits the window.
-    invite:      bool     // Whether a vacant cell has room for its sentence above its two actions.
 }
 
 private enum ViewerHomeTargetKind
@@ -482,7 +481,7 @@ struct ViewerHome
     late removeButton:  *IconButton
     late resumeButton:  *PushButton
     late restartButton: *PushButton
-    late closePane:     *IconButton
+    empty:              maybe *EmptyPane     // What the home shows in an empty pane of a grid.
     late openButton:    *PushButton
     late exploreButton: *PushButton
 
@@ -550,9 +549,6 @@ impl ViewerHome
     const LineToActions      = 28.0
     const ActionInset        = 10.0
     const ActionsGap         = 8.0
-    const VacantMargin       = 12.0     // Room a vacant cell keeps around its sentence and actions.
-    const VacantGap          = 14.0     // Between the sentence of a vacant cell and its first action.
-    const VacantUnderlineGap = 3.0      // Between the sentence of a chosen empty cell and its rule.
     const TitleSize          = 22_u32
     const FontSize           = 14_u32
     const MonoSize           = 12_u32
@@ -604,14 +600,6 @@ impl ViewerHome
         {
             .tabIndex   = 2
             .sigPressed += func|home = result|(_) { home.restartRow(0) }
-            .hide()
-        }
-
-        with result.closePane = IconButton.createQuiet(result, menu: false, id: "scope.pane.close")
-        {
-            .sigPressed += func|home = result|(_) { home.window.workspace?.closeDocument(home.window) }
-            .setIcon(result.theme().icon(.WndClose, themeRowIconSize(metrics)))
-            .updateFlags(add: .IconOnly)
             .hide()
         }
 
@@ -964,59 +952,12 @@ impl ViewerHome
         .exploreButton.show()
     }
 
-    private mtd linkedExplorer()->bool
-    {
-        let workspace = .window.workspace
-        return workspace and workspace.linkedExplorerView(.window) != Swag.U64.Max
-    }
-
     // Reports whether this home is the invitation of a hole in a tiled scene: a quiet sentence
     // above the two direct actions, with no history and no folders.
     mtd isVacant()->bool
     {
         let workspace = .window.workspace
         return workspace and workspace.isTiled() and (workspace.vacancy == .window or workspace.scene()!.viewIndex(.window) != Swag.U64.Max)
-    }
-
-    private mtd vacantInvitation()->string
-    {
-        let texts = appStrings()
-        return .linkedExplorer() ? texts.home_LinkedInvite : texts.home_VacantInvite
-    }
-
-    // Returns the stroke under the sentence of a chosen empty cell: the invitation marks focus
-    // when the empty cell has no header.
-    mtd vacantUnderline(place: *const ViewerHomeLayout)->Math.Rectangle
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-    {
-        let body  = .theme().createDefaultFont(FontSize)
-        let room  = Math.max(.clientRect().width - 2 * VacantMargin, 0)
-        let line  = Painter.elideString(.vacantInvitation(), body, room, .deviceScale())
-        let width = Painter.measureString(line, body).width
-        let left  = Math.round(.clientRect().horzCenter() - width * 0.5)
-        let top   = Math.round(place.line + body.height * 0.5 + VacantUnderlineGap)
-        return Math.Rectangle{left, top, Math.round(width), .themeMetrics().wnd_BorderSize}
-    }
-
-    // Returns where the invitation of a vacant cell stands, centred in the cell. The sentence is the
-    // first to give way when the cell is small; the two actions stay stacked.
-    private mtd vacantLayout()->ViewerHomeLayout
-    {
-        var result: #returntype
-        let client  = .clientRect()
-        let metrics = .themeMetrics()
-        let body    = .theme().createDefaultFont(FontSize)
-        let height  = metrics.btnPush_Height
-        let actions = 2 * height + ActionsGap
-        let full    = body.height + VacantGap + actions
-        result.invite = client.height >= full + 2 * VacantMargin
-        let span = result.invite ? full : actions
-        let top  = Math.round(client.y + (client.height - span) * 0.5)
-        result.column  = {client.x, top, client.width, span}
-        result.line    = top + body.height * 0.5
-        result.actions = result.invite ? top + body.height + VacantGap : top
-        return result
     }
 
     // Returns where every part of the home stands, from the size of the home and how far it is
@@ -1038,7 +979,7 @@ impl ViewerHome
 
         if .isVacant()
         {
-            return .vacantLayout()
+            return {}
         }
 
         var result: #returntype
@@ -1370,15 +1311,14 @@ impl ViewerHome
             return
         }
 
-        // Hiding the cross asks for another layout and drops its press, so it only changes when the
-        // page does.
-        let place   = .layout()
-        let vacant  = .isVacant()
-        if not vacant
+        let place  = .layout()
+        let vacant = .isVacant()
+        if vacant and not .empty
         {
-            .closePane.hide()
+            .empty = EmptyPane.create(me, unwrap .window.workspace, .window)
         }
 
+        .empty?.show(vacant)
         let metrics = .themeMetrics()
         let height  = metrics.btnPush_Height
         for target, index in .rowTargets
@@ -1398,28 +1338,10 @@ impl ViewerHome
 
         if vacant
         {
-            // The actions are measured again each time, so a narrow cell never shrinks them for good.
-            .openButton.fitWidthToLabel(120)
-            .exploreButton.fitWidthToLabel(120)
-            let client = .clientRect()
-            let size   = Explorer.ControlSize
-            let x      = client.right() - Explorer.PageMargin - size
-            let top    = Math.round((Explorer.HeaderHeight - size) * 0.5)
-            let close  = x >= 0 and (.window.workspace!.vacancy != .window or .window.workspace.scene()!.canReduce())
-            // In a short cell keep the actions clear of the cross, even without an invitation.
-            let inset  = close and top + size > place.column.y ? Explorer.PageMargin + size + Explorer.ControlGap : VacantMargin
-            let room   = Math.max(client.width - 2 * inset, 0)
-            let width  = Math.min(Math.max(.openButton.position.width, .exploreButton.position.width), room)
-            let left   = Math.round(client.horzCenter() - width * 0.5)
-            .closePane.show(close)
-            if close
-            {
-                .closePane.toolTip = appStrings().scene_CloseView
-                .closePane.setPosition({x, top, size, size})
-            }
-
-            .openButton.setPosition({left, place.actions, width, height})
-            .exploreButton.setPosition({left, place.actions + height + ActionsGap, width, height})
+            .openButton.hide()
+            .exploreButton.hide()
+            .empty!.setPosition(.clientRect())
+            .empty.refresh()
             return
         }
 
@@ -1965,26 +1887,6 @@ impl ViewerHome
         painter.fillRoundRect({client.right() - 7, y, 3, thumb}, 1.5, 1.5, .themeColors().scrollBar_Box)
     }
 
-    // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it,
-    // underlined while the cell is the chosen one.
-    private mtd paintVacancy(painter: *Painter, place: *const ViewerHomeLayout)
-    {
-        if not place.invite
-        {
-            return
-        }
-
-        let body  = .theme().createDefaultFont(FontSize)
-        let room  = Math.max(.clientRect().width - 2 * VacantMargin, 0)
-        let line  = Painter.elideString(.vacantInvitation(), body, room, .deviceScale())
-        let width = Painter.measureString(line, body).width
-        painter.drawString(Math.round(.clientRect().horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, .themeColors().faintText)
-        if .window.workspace?.marksActiveCell(.window) orelse false
-        {
-            painter.fillRect(.vacantUnderline(place), activeCellOutline(me))
-        }
-    }
-
     // Paints a home without history: the mark and the invitation; the actions are children.
     private mtd paintInvitation(painter: *Painter, place: *const ViewerHomeLayout)
     {
@@ -2210,7 +2112,6 @@ impl IWnd for ViewerHome
 
         if .isVacant()
         {
-            .paintVacancy(painter, ref place)
             return
         }
 

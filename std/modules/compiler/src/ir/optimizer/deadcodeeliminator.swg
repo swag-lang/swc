@@ -67,7 +67,7 @@ impl DeadCodeEliminator
             if traitsOf(inst.op) & .ReadsList
             {
                 let first = cast(u32, .arguments.count)
-                .arguments.add(rangeOf(ref function.arguments, inst.b, inst.imm))
+                .arguments.add(function.argumentsOf(inst))
                 inst.b = first
             }
             else if inst.op == .SlotAddress

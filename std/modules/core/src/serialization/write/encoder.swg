@@ -541,6 +541,11 @@ impl Encoder
     {
         #static if T == Write.TagBin
         {
+            if TagBin.isTagBinTaggedUnion(type)
+            {
+                fail UnsupportedFormatError{"TagBin tagged unions require reflected typed or named serialization"}
+            }
+
             // A type that writes itself needs no valid schema, so it is asked before the plan is built.
             var plan = .serializer.planIfCached(type)
             if not plan or plan.hasISerialize

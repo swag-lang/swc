@@ -1,53 +1,25 @@
 using Swag
 
-// Writes `value` in decimal followed by a null terminator, and returns the terminator's address.
+// Copies the decimal text and its terminator into the caller's raw buffer.
+// Returns the address of the terminator.
 #[Discardable, Safety(.All, false)]
 func __utoa(result: [*] u8, value: u64)->[*] u8
 {
-    var cursor    = result
-    var remaining = value
-    for
-    {
-        let quotient = remaining / 10
-        deref cursor = cast(u8, '0') + cast(u8, remaining - quotient * 10)
-        cursor       += 1
-        remaining    = quotient
-        if not remaining
-        {
-            break
-        }
-    }
-
-    let terminator = cursor
-    deref terminator = 0
-
-    // The digits came out lowest first.
-    var first = result
-    var last  = terminator - 1
-    while first < last
-    {
-        let digit = deref first
-        deref first = deref last
-        deref last  = digit
-        first       += 1
-        last        -= 1
-    }
-
-    return terminator
+    var buffer: [IntegerTextCapacity] u8
+    let count = __writeUnsignedText(ref buffer, value)
+    Swag.memcpy(result, ref buffer[0], count + 1)
+    return result + count
 }
 
-// Writes `value` like [[__utoa]], with a leading minus sign when it is negative.
+// Copies the signed decimal text and its terminator into the caller's raw buffer.
+// Returns the address of the terminator.
 #[Discardable, Safety(.All, false)]
 func __itoa(result: [*] u8, value: s64)->[*] u8
 {
-    if value >= 0
-    {
-        return __utoa(result, cast(u64, value))
-    }
-
-    // Negating the bits rather than the value keeps the smallest `s64` representable.
-    deref result = '-'
-    return __utoa(result + 1, 0_u64 - #wrap cast #bit (u64, value))
+    var buffer: [IntegerTextCapacity] u8
+    let count = __writeSignedText(ref buffer, value)
+    Swag.memcpy(result, ref buffer[0], count + 1)
+    return result + count
 }
 
 #[Safety(.All, false)]
@@ -181,16 +153,16 @@ func __ftoa(result: [*] u8, value: f64)->[*] u8
 
 func __printU64(value: u64)
 {
-    var buffer: [32] u8
-    let text:   [*] u8 = ref buffer[0]
-    __printString(Swag.makeString(text, cast(u64, __utoa(text, value) - text)))
+    var buffer: [IntegerTextCapacity] u8
+    let count = __writeUnsignedText(ref buffer, value)
+    __printString(cast(string, buffer[until count]))
 }
 
 func __printS64(value: s64)
 {
-    var buffer: [32] u8
-    let text:   [*] u8 = ref buffer[0]
-    __printString(Swag.makeString(text, cast(u64, __itoa(text, value) - text)))
+    var buffer: [IntegerTextCapacity] u8
+    let count = __writeSignedText(ref buffer, value)
+    __printString(cast(string, buffer[until count]))
 }
 
 func __printF64(value: f64)

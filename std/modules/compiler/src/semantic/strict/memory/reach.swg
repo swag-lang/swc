@@ -33,11 +33,21 @@ struct CodeBack
 // Holds a place that a call receives, with the closures that it can then run.
 struct CodeRun
 {
-    at:     u32
-    given:  u32     // Its parameter, or `NoValue`
-    region: u32
-    first:  u64
-    size:   u64
+    at:          u32
+    given:       u32     // Its parameter, or `NoValue`
+    region:      u32
+    first:       u64
+    size:        u64
+    isParamCall: bool    // An unresolved call reads this closure field itself
+}
+
+// Holds a known closure copied into a field of an object that a parameter shows.
+struct ParamCodeWrite
+{
+    at:       u32
+    function: u32
+    target:   MemoryClosure
+    source:   MemoryClosure
 }
 
 // Holds what a search found.
@@ -57,6 +67,7 @@ struct CodeSearch
     next:      Array!{u32}
     state:     u64     // Grows with the graph: what it was when `backs` was read, or 0
     runs:      Array!{CodeRun}
+    paramWrites: Array!{ParamCodeWrite}
     madeAt:    MarkTable     // By function: the first instruction that makes a closure of it
     lists:     HashTable!{u64, CodeFound}     // By place: what the last searches found, as long as `backs` holds
     listed:    Array!{MemoryClosure}
@@ -303,19 +314,56 @@ impl MemoryChecker
         var ends:  Array!{u64}
         for ref run in search.runs
         {
-            let found = .closuresOf(run.region, run.first, run.size)
-            lists.add(rangeOf(ref search.listed, found.first, found.count))
+            if not run.isParamCall
+            {
+                let found = .closuresOf(run.region, run.first, run.size)
+                lists.add(rangeOf(ref search.listed, found.first, found.count))
+            }
+
             ends.add(lists.count)
         }
 
+        let writes = search.paramWrites.count
         var at: u64
         for i in search.runs.count
         {
             let run = search.runs[i]
+            if run.isParamCall
+            {
+                .runParamAliases(ref run, writes)
+            }
+
             while at < ends[i]
             {
                 .runAt(ref run, lists[at])
                 at += 1
+            }
+        }
+    }
+
+    // Two pointer parameters of the same type can show one object. Include the effects of earlier writes to this field, without
+    // identifying the code of the indirect call or using the result of a possible callee.
+    private mtd runParamAliases(run: *const CodeRun, writes: u64)
+    {
+        let start = .graph.find(run.region)
+        if not .isParameterClosure(start, run.first)
+        {
+            return
+        }
+
+        let type = .graph.regions[start].type
+        for i in writes where not .graph.isOver()
+        {
+            .graph.steps += 1
+            let written = .codeSearch.paramWrites[i]
+            let other   = .graph.find(written.target.region)
+            let origin  = .graph.find(written.source.region)
+            if other != start and .graph.regions[other].type == type and written.target.first == run.first and
+               .canFollow(written.at, run.at) and .isParameterClosure(other, run.first) and
+               .graph.regions[origin].flags == .Local and .graph.isOne(origin)
+            {
+                .current = run.at
+                .runClosure(run.at, written.function, ref written.source, NoValue)
             }
         }
     }
@@ -394,6 +442,7 @@ impl CodeSearch
     {
         .state = 0
         .runs.clear()
+        .paramWrites.clear()
         .madeAt.clear()
     }
 

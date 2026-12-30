@@ -4821,7 +4821,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_Work" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Work</span> <a class="api-item-permalink" href="#Swag_Work" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L22">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_Work" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Work</span> <a class="api-item-permalink" href="#Swag_Work" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L23">src</a></div>
 <p>The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.</p>
 <p>A <a href="#Swag_Task">Swag.Task</a> keeps the value or the error its body produces, a cancellation request and a notification. Work that reports its end on its own -- a job of a dependency graph that releases the jobs after it, a partition that writes into a buffer it was given -- needs none of them, and with <span class="code-inline">Work</span> pays only for being published, claimed and run. The body cannot fail; one that can catches its own errors and records them where its owner looks.</p>
 <p>Like a task, the unit borrows its own storage while it is in flight: it cannot be copied, and it must stay alive and at one address until it is observed finished, which <a href="#Swag_Work_wait">Swag.Work.wait</a> establishes and destroying it does too. It can be submitted again once it has finished.</p>
@@ -5283,6 +5283,8 @@ work.<span class="SFct">wait</span>()</span></div>
 <tr><td id="Swag_TypeInfoFlags_CanCopy" class="code-type">CanCopy</td><td><p>This is a struct that can be copied</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoFlags_Character" class="code-type">Character</td><td><p>This is a 32 bits character</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoFlags_CompleteUnionCases" class="code-type">CompleteUnionCases</td><td><p>Every payload of the tagged union appears in reflection</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoFlags_Const" class="code-type">Const</td><td><p>This is const</p>
 </td></tr>
@@ -6728,7 +6730,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_MovedFunc_moveInto" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">MovedFunc.moveInto</span> <a class="api-item-permalink" href="#Swag_MovedFunc_moveInto" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/movedfunc.swg#L45">src</a></div>
 <p>Moves the closure to <span class="code-inline">target</span>, and returns what releases it there, or null when nothing needs it.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">mtd</span> <span class="SFct">moveInto</span>(target: *<span class="SCst">F</span>)-&gt;<span class="SKwd">maybe</span> <span class="SKwd">func</span>(*<span class="STpe">void</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">mtd</span> <span class="SFct">moveInto</span>(target: *<span class="SKwd">maybe</span> <span class="SCst">F</span>)-&gt;<span class="SKwd">maybe</span> (<span class="SKwd">func</span>(*<span class="STpe">void</span>))</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_MovedFunc_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">MovedFunc.opDrop</span> <a class="api-item-permalink" href="#Swag_MovedFunc_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/movedfunc.swg#L26">src</a></div>
@@ -9407,22 +9409,23 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>()-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Work_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isDone</span> <a class="api-item-permalink" href="#Swag_Work_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L75">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Work_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isDone</span> <a class="api-item-permalink" href="#Swag_Work_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L77">src</a></div>
 <p>Returns whether the last submission finished.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDone</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Work_isPending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isPending</span> <a class="api-item-permalink" href="#Swag_Work_isPending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L72">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Work_isPending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.isPending</span> <a class="api-item-permalink" href="#Swag_Work_isPending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L74">src</a></div>
 <p>Returns whether the unit is submitted and not finished.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isPending</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Work_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.opDrop</span> <a class="api-item-permalink" href="#Swag_Work_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Work_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.opDrop</span> <a class="api-item-permalink" href="#Swag_Work_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L41">src</a></div>
 <p>Waits for the unit before its storage is released.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()
+    <span class="SLgc">where</span> waits</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Work_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.submit</span> <a class="api-item-permalink" href="#Swag_Work_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Work_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.submit</span> <a class="api-item-permalink" href="#Swag_Work_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L51">src</a></div>
 <p>Submits <span class="code-inline">body</span> for one execution on the pool, or on <span class="code-inline">executor</span> when one is given.</p>
 <p><span class="code-inline">Background</span> work runs at a lower thread priority and is admitted against the process budget, as for a <a href="#Swag_Task">Swag.Task</a>. The unit must not be in flight.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(body: <span class="SKwd">func</span>||(), priority = <span class="SCst"><a href="#Swag_TaskPriority">TaskPriority</a></span>.<span class="SCst"><a href="#Swag_TaskPriority_Normal">Normal</a></span>, executor: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Swag_Executor">Executor</a></span> = <span class="SKwd">null</span>)
@@ -9432,9 +9435,10 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(body: <span class="SItr">#move</span> <span class="SCst"><a href="#Swag_MovedFunc">MovedFunc</a></span>!{<span class="SKwd">func</span>||()}, priority = <span class="SCst"><a href="#Swag_TaskPriority">TaskPriority</a></span>.<span class="SCst"><a href="#Swag_TaskPriority_Normal">Normal</a></span>, executor: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Swag_Executor">Executor</a></span> = <span class="SKwd">null</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Work_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.wait</span> <a class="api-item-permalink" href="#Swag_Work_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L79">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Work_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Work.wait</span> <a class="api-item-permalink" href="#Swag_Work_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/work.swg#L81">src</a></div>
 <p>Waits until the last submission has finished; the waiting thread runs it if it is still queued. Returns at once for a unit that was never submitted.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()
+    <span class="SLgc">where</span> waits</span></div>
 </section>
 <h3 id="other-symbols">Other symbols</h3>
 <section class="api-symbol">
@@ -10215,6 +10219,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "e|Swag.TypeInfoFlags|Swag_TypeInfoFlags|Properties of a type, stored in each TypeInfo.",
 "k|Swag.TypeInfoFlags.CanCopy|Swag_TypeInfoFlags_CanCopy|This is a struct that can be copied",
 "k|Swag.TypeInfoFlags.Character|Swag_TypeInfoFlags_Character|This is a 32 bits character",
+"k|Swag.TypeInfoFlags.CompleteUnionCases|Swag_TypeInfoFlags_CompleteUnionCases|Every payload of the tagged union appears in reflection",
 "k|Swag.TypeInfoFlags.Const|Swag_TypeInfoFlags_Const|This is const",
 "k|Swag.TypeInfoFlags.CString|Swag_TypeInfoFlags_CString|This is a 'cstring'",
 "k|Swag.TypeInfoFlags.Float|Swag_TypeInfoFlags_Float|This is a native float",

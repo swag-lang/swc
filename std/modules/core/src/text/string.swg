@@ -180,11 +180,17 @@ impl String
         bytes[text.count] = 0
     }
 
-    // Returns a view of the bytes from `lower` to `upper`, both included.
-    mtd const opSlice(lower, upper: u64)->string
+    // Borrows the bytes from `first` up to `end`, excluding `end`.
+    mtd const opSlice(first, end: u64)->string
     {
-        Swag.assert(lower <= upper and lower < .length and upper < .length)
-        return .toString()[lower to upper]
+        #static if #defined(Swag.SliceEndIsExclusive)
+        {
+            return .toString()[first until end]
+        }
+        else
+        {
+            return .toString()[first to end]
+        }
     }
 
     // Compares two owned strings by their text, including inside composite values.
@@ -331,15 +337,19 @@ impl String
         where ends .buffer
         where never writes
     {
-        if not .buffer
+        if .buffer and .buffer != .inlineStorage()
         {
-            return
+            .releaseStorage()
         }
+    }
 
-        if .buffer != .inlineStorage()
-        {
-            Memory.free(.buffer, .capacity, .allocator)
-        }
+    // Kept out of the many places that drop a string: a call costs little beside the release.
+    #[Swag.NoInline]
+    private mtd releaseStorage()
+        where ends .buffer
+        where never writes
+    {
+        Memory.free(.buffer, .capacity, .allocator)
     }
 
     // Returns the byte at `index`.

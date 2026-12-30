@@ -496,9 +496,8 @@ func implementerOf(program: *const Program, type, goal: TypeId, levels: u32)->Im
         return {}
     }
 
-    for i in layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        let field = ref types.fields[layout.firstField + i]
         if not field.isUsing
         {
             continue

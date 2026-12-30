@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress, Swag
@@ -149,20 +150,20 @@ const Members: [3] Member = [
 {
     let archive = build(Members)
 
-    var payload = archive
+    var payload = build(Members)
     payload[30 + "stored.txt".count] ^= 1
     var reader = expect Zip.Reader.openMemory(payload.toSlice())
     requireFault(ref reader, 0, .Checksum)
 
-    var renamed = archive
+    var renamed = build(Members)
     renamed[30] ^= 1
-    reader      = #move expect Zip.Reader.openMemory(renamed.toSlice())
-    requireFault(ref reader, 0, .LocalName)
+    var renamedReader = expect Zip.Reader.openMemory(renamed.toSlice())
+    requireFault(ref renamedReader, 0, .LocalName)
 
-    var flagged = archive
+    var flagged = build(Members)
     flagged[6] ^= 1
-    reader     = #move expect Zip.Reader.openMemory(flagged.toSlice())
-    requireFault(ref reader, 0, .LocalMethodFlags)
+    var flaggedReader = expect Zip.Reader.openMemory(flagged.toSlice())
+    requireFault(ref flaggedReader, 0, .LocalMethodFlags)
 
     var failure: Swag.Error
     discard catch Zip.Reader.openMemory(archive[until archive.count - 1]) into failure
@@ -307,10 +308,9 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault, options: Extrac
         var reader = expect Zip.Reader.openMemory(archive.toSlice())
         expect Zip.extract(ref reader, directory)
 
-        let path = Path.combine(directory, "run")
-        var status: Linux.stat
-        Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
-        Swag.require((status.st_mode & 0x40) != 0)
+        let path   = Path.combine(directory, "run")
+        let status = expect File.nativeMetadataAt(Linux.AT_FDCWD, path.toString(), 0)
+        Swag.require((status.stx_mode & 0x40) != 0)
     }
 }
 

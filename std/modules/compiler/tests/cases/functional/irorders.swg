@@ -46,8 +46,7 @@ func hasOrder(module: *const IrModule)->bool
                     {
                         let source = buildOrder(less == .LtF ? .F64 : type, less, op, limit, isLeft, true)
                         var module = source
-                        optimizeModule(ref module, .Full)
-                        Swag.require(verifyModule(ref module).isValid())
+                        optimizeSafely(ref module)
                         Swag.require(less == .LtF or not hasOrder(ref module))
                         var plain, better: Interpreter
                         requireLoaded(ref plain, ref source)

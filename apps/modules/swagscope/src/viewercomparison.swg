@@ -810,7 +810,7 @@ impl ViewerWorkspace
         .dismissVacancy()
         scene.packCells()
         scene.compared  = not scene.compared
-        scene.linked    = scene.compared
+        scene.linked    = scene.compared or scene.links.explorer and scene.hasLinks()
         scene.layout    = .SideBySide
         scene.maximized = false
         .layoutScene()

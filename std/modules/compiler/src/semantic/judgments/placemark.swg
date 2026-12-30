@@ -221,7 +221,7 @@ func acceptsAnyBytes(types: *const TypeTable, type: TypeId)->bool
     }
 
     let layout = types.structOf(plain)
-    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    for ref field in types.fieldsOf(layout)
     {
         if field.isPrivate or field.isReadOnly or not acceptsAnyBytes(types, field.type)
         {

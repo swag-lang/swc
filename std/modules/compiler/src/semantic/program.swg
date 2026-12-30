@@ -176,7 +176,7 @@ struct Program
     guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                      // Function that tells it
     sourceRoot:      string = ""                        // Base directory for shader source names
-    parts:           maybe *const ProgramParts          // Needed unless the program is for a device
+    parts:           maybe *const ProgramParts          // Set before the sources are added
     isShaderText:    bool                               // The sources are the text of shaders alone
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
@@ -1099,12 +1099,20 @@ impl Program
         where never writes => ref .functions[index]
 
     // Returns the parameters of a function.
-    mtd const paramsOf(index: u32)->[..] const Parameter
-    {
-        let info = ref .functions[index]
-        return Swag.makeSlice(
-            cast([*] const Parameter, .params.storage() + info.firstParam), cast(u64, info.paramCount))
-    }
+    mtd const paramsOf(index: u32)->[..] const Parameter => .paramsOf(ref .functions[index])
+    mtd const paramsOf(info: *const FunctionInfo)->[..] const Parameter => rangeOf(ref .params, info.firstParam, info.paramCount)
+
+    // Returns the clauses of the signature of a function.
+    mtd const clausesOf(info: *const FunctionInfo)->[..] const Clause => rangeOf(ref .clauses, info.firstClause, info.clauseCount)
+
+    // Returns the places that a clause names after its subject.
+    mtd const placesOf(clause: *const Clause)->[..] const ClausePlace => rangeOf(ref .clausePlaces, clause.firstPlace, clause.placeCount)
+
+    // Returns the names that lead from the start of a place to its field.
+    mtd const fieldsOf(place: *const ClausePlace)->[..] const NameId => rangeOf(ref .clauseFields, place.firstField, place.fieldCount)
+
+    // Returns what a closure captures.
+    mtd const capturesOf(info: *const FunctionInfo)->[..] const ClosureCapture => rangeOf(ref .closureCaptures, info.firstCapture, info.captureCount)
 
     // Returns the name of a symbol alone, such as `area`, valid until the next name is added.
     mtd const simpleName(symbol: SymbolId)->string

@@ -196,8 +196,7 @@ private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool,
         endChecked(ref b, b.op(.LtU, .I64, value, b.integer(.I64, 4)), pass, stop, value)
         Swag.require(verifyModule(ref module).isValid())
         markConstants(ref module)
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Small ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -554,9 +553,7 @@ private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool,
         let index   = b.op(.Neg, .I64, clamped)
         let fits    = kind == .Minimum ? b.op(.LeS, .I64, upper, index) : b.op(.LtU, .I64, index, b.integer(.I64, 16))
         endChecked(ref b, fits, pass, stop, index)
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -587,9 +584,7 @@ private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool,
         let limit  = b.integer(.I32, kind == .Short ? 65025 : 65026)
         let fits   = kind == .Wraps ? b.op(.LeS, .I32, b.integer(.I32, 0), value) : b.op(.LtU, .I32, value, limit)
         endChecked(ref b, fits, pass, stop, value)
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
@@ -705,9 +700,7 @@ private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool,
         b.ret(kind == .Narrow ? b.op(extend, .I32, low) : low)
         b.begin(stop)
         b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         let fits = kind == .Signed or kind == .Unsigned
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }
@@ -827,9 +820,7 @@ private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool,
         b.ret(value)
         b.begin(stop)
         b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
-        Swag.require(verifyModule(ref module).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         let fits = kind == .Divide or kind == .Shift or kind == .Alpha or kind == .SignedWeight
         Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
     }

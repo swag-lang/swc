@@ -96,7 +96,7 @@ func paramAt(program: *Program, function, wanted: u32)->maybe *const Parameter
             return param
         }
 
-        index += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
+        index += program.types.argumentCount(param.type)
     }
 
     return null

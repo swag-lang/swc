@@ -246,7 +246,7 @@ private impl WriteReader
         var isSaid: bool
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result
         {
-            for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref place in program.placesOf(clause)
             {
                 if clause.isNew or place.root != .Param or not .isOwnedField(callee, place)
                 {
@@ -377,7 +377,7 @@ private impl WriteReader
         var isNothing: bool
         for ref clause in .signatures!.of(program.owners[target]).clauses where clause.kind == .Result
         {
-            for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root != .Nothing
+            for ref place in program.placesOf(clause) where place.root != .Nothing
             {
                 return false
             }

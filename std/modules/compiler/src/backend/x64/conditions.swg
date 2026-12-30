@@ -515,6 +515,21 @@ private impl Emitter
 
         var test = .emitCondition(inst)
 
+        // A selection between zero and one needs no constants in
+        // registers. Neither instruction disturbs a following test.
+        var yes, no: u64
+        if test.parity == .Ignored and
+           .body.constantOf(inst.a, ref yes) and
+           .body.constantOf(inst.b, ref no) and
+           ((yes == 1 and no == 0) or (yes == 0 and no == 1))
+        {
+            let target = .intTarget(inst.dst)
+            .asm.setcc(yes == 1 ? test.cond : invertTest(test).cond, target)
+            .asm.extend(false, 0, false, target, regOperand(target))
+            .storePlace(inst.dst, target)
+            return
+        }
+
         // A test that needs both flags is false when either move applies.
         var chosen = inst.a
         var other  = inst.b

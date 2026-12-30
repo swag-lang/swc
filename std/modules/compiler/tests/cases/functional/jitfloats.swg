@@ -179,6 +179,57 @@ func bitsOf(b: *IrBuilder, type: IrType, value: IrValue)
     }
 }
 
+// A strict comparison choosing one of its two operands is one min or max.
+// Combining the enclosing choice still has to preserve both zeros and NaNs.
+#test
+{
+    for type in [IrType.F32, .F64]
+    {
+        let operands = valuesOf(type)
+        for op in [IrOp.LtF, .LeF]
+        {
+            for reversed in [false, true]
+            {
+                var b: IrBuilder
+                discard b.begin("limit", type == .F64 ? .I64 : .I32, [type, type, type])
+                let result = b.value(type)
+                let yes    = b.newBlock()
+                let no     = b.newBlock()
+                let done   = b.newBlock()
+                b.branch(b.compare(.LtF, type, 0, 1), yes, no)
+                b.enter(yes)
+                b.copy(result, 1)
+                b.jump(done)
+                b.enter(no)
+                let test = b.compare(op, type, reversed ? 0_u32 : 2, reversed ? 2_u32 : 0)
+                b.copy(result, b.emit(.Select, type, type, 2, 0, test))
+                b.jump(done)
+                b.enter(done)
+                bitsOf(ref b, type, result)
+                Swag.require(verifyModule(ref b.module).isValid())
+
+                var module = b.module
+                var graph:     FlowGraph
+                var converter: IfConverter
+                let function = ref module.functions[0]
+                graph.build(function)
+                Swag.require(converter.run(function, ref graph) == (op == .LtF))
+                Swag.require(verifyModule(ref module).isValid())
+                let plain = compileVariant(ref b.module, 0)
+                let fast  = compileVariant(ref module, 0)
+                for x in operands
+                {
+                    for low in operands
+                    {
+                        let high = operands[2]
+                        Swag.require(plain.callFloat(0, x, low, high, 0) == fast.callFloat(0, x, low, high, 0))
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Checks the operations of one operand and every conversion.
 #test
 {

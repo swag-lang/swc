@@ -914,7 +914,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 68 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 512 of 564 | 359 of 407 |
+  | `compiler` | 505 of 564 | 359 of 407 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.

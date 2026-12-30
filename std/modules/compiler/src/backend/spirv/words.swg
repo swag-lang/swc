@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -38,6 +39,7 @@ impl SpirvWords
 {
     // Makes an empty module, and keeps the storage.
     mtd clear()
+        where ends .code
     {
         .lastId   = 0
         .extended = 0
@@ -178,6 +180,7 @@ impl SpirvWords
 
     // Adds an instruction without a result.
     mtd emit(op: SpvOp, operands: [..] const u32 = [])
+        where ends .code
     {
         .code.add(headOf(op, operands.count + 1))
         .code.add(operands)
@@ -185,6 +188,7 @@ impl SpirvWords
 
     // Adds an instruction that gives a value of type `type`, and returns its id.
     mtd compute(op: SpvOp, type: u32, operands: [..] const u32)->u32
+        where ends .code
     {
         let id = .newId()
         .computeAs(id, op, type, operands)
@@ -193,12 +197,14 @@ impl SpirvWords
 
     // Gives the vector of type `type` whose lanes are all `lane`.
     mtd spread(type, lane, count: u32)->u32
+        where ends .code
     {
         let lanes = [lane, lane, lane, lane]
         return .compute(.CompositeConstruct, type, lanes[0 until count])
     }
 
     mtd computeAs(id: u32, op: SpvOp, type: u32, operands: [..] const u32)
+        where ends .code
     {
         .code.add([headOf(op, operands.count + 3), type, id])
         .code.add(operands)
@@ -206,6 +212,7 @@ impl SpirvWords
 
     // Calls a function of the library.
     mtd extend(ext: SpvExt, type: u32, operands: [..] const u32)->u32
+        where ends .code
     {
         let library = .library()
         let id      = .newId()
@@ -272,9 +279,9 @@ private impl SpirvWords
         while at != 0
         {
             let known = .chained[at - 1]
-            let words = .globals.storage() + known.first
+            let words = .globals.toSlice()[known.first until]
             let start = type != 0 ? 3_u64 : 2
-            if words[0] == head and (type == 0 or words[1] == type) and areSame(words + start, operands)
+            if words[0] == head and (type == 0 or words[1] == type) and Slice.equals(words[start until start + operands.count], operands)
             {
                 return words[start - 1]
             }
@@ -297,16 +304,6 @@ private impl SpirvWords
     }
 }
 
-private func areSame(words: [*] const u32, operands: [..] const u32)->bool
-{
-    for word, i in operands where words[i] != word
-    {
-        return false
-    }
-
-    return true
-}
-
 // Returns the first word of an instruction of `count` words.
 private func headOf(op: SpvOp, count: u64)->u32 => cast(u32, count) << 16 | cast(u32, op)
 
@@ -315,6 +312,7 @@ private func textWords(text: string)->Array!{u32}
 {
     var result: #returntype
     result.resize(text.count / 4 + 1)
-    Swag.memcpy(cast(*u8, result.storage()), cast(*const u8, text), text.count)
+    let bytes = Slice.asMutableBytes(result.toSlice())
+    Slice.copy(bytes[until text.count], cast([..] const u8, text))
     return result
 }

@@ -909,16 +909,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 59 of 407 | 76 of 334 |
+  | `core` | 58 of 407 | 76 of 336 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 67 of 168 | 28 of 171 |
+  | `pixel` | 43 of 487 | 108 of 485 |
+  | `gpu` | 65 of 168 | 28 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 501 of 566 | 354 of 410 |
+  | `compiler` | 497 of 566 | 354 of 410 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
@@ -1118,8 +1118,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
   a handle or a shared owner for `Voice` and `Bus`. The outstanding source and test work is in std.audio.041.
 - Files waiting on a checker rule:
-  - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
-    is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
+  - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view.
+    `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
 - Waiting files of `core`: callback contracts in `system/commands`, disjoint output parts in
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
@@ -1128,6 +1128,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
+- `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends
+  `.stringRanges`, but the callback type of `Json.visitArray` has no such effect. Retain the
+  completed, stopped early, and duplicate-property cases while proving the callback's effects.
+- `serialization/value.selfcopy.swg` waits on an owned-copy contract. `Value.setItem` and
+  `setField` copy the supplied value before ending `.payload`, but their calls are rejected when
+  the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
+- `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
+  Prove the next borrow of the same decoder so the pending-property reset stays covered.
 - Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
   The existing name and filter tests exercise both operations. The regular-expression path still
   needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps

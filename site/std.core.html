@@ -22232,7 +22232,7 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 <span class="SKwd">struct</span> <span class="SCst">TagBin</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Serialization_Write_Xml" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Write.Xml</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L105">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Serialization_Write_Xml" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Write.Xml</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L151">src</a></div>
 <p>Writes XML whose element order matches the serialized Swag type.</p>
 <p>The document root is named <span class="code-inline">root</span>, each struct field becomes an element named after its source field, and Boolean or numeric sequences store values separated by spaces. Integer signs are ASCII. Non-finite floats use <span class="code-inline">+Inf</span>, <span class="code-inline">-Inf</span> and <span class="code-inline">NaN</span>. <a href="#Core_String">Core.String</a> values escape the five predefined XML entities, and carriage returns use a character reference so XML line-ending normalization preserves them. Unsupported value shapes fail with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>; XML 1.0 forbidden characters fail with <a href="#Core_Errors_SerializationError">Core.Errors.SerializationError</a> when the document ends.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Xml</span></span></div>
@@ -41505,7 +41505,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginElement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginElement</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginElement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L285">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginElement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginElement</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginElement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L307">src</a></div>
 <p>Opens the element named by the serialized field.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginElement</span>(val: <span class="SCst"><a href="swag.runtime.html#Swag_TypeValue">TypeValue</a></span>)
     <span class="SLgc">where</span> ends .output.firstBucket</span></div>
@@ -41517,7 +41517,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginRoot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginRoot</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginRoot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L230">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginRoot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginRoot</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginRoot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L278">src</a></div>
 <p>Writes the fixed root element around the serialized value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginRoot</span>()
     <span class="SLgc">where</span> ends .output.firstBucket</span></div>
@@ -41529,7 +41529,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginSection" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginSection</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginSection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L389">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginSection" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginSection</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginSection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L413">src</a></div>
 <p>Does nothing: XML sections use their containing field element.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginSection</span>(<span class="SKwd">_</span>: <span class="SCst"><a href="#Core_Serialization_SectionKind">SectionKind</a></span>)</span></div>
 </section>
@@ -41553,7 +41553,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginStruct</span>(<span class="SKwd">_</span>: <span class="STpe">typeinfo</span>, <span class="SKwd">_</span>: *<span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginStruct" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginStruct</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L310">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginStruct" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginStruct</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L334">src</a></div>
 <p>Returns false, so the encoder writes the struct fields in declaration order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginStruct</span>(type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>, <span class="SKwd">_</span>: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -41563,7 +41563,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginValue</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginValue</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L383">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_beginValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.beginValue</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_beginValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L407">src</a></div>
 <p>Does nothing: XML values need no opening mark.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginValue</span>()</span></div>
 </section>
@@ -41574,7 +41574,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endElement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endElement</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endElement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L303">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endElement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endElement</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endElement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L326">src</a></div>
 <p>Closes the element named by the serialized field.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endElement</span>(val: <span class="SCst"><a href="swag.runtime.html#Swag_TypeValue">TypeValue</a></span>)
     <span class="SLgc">where</span> ends .output.firstBucket</span></div>
@@ -41586,7 +41586,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endRoot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endRoot</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endRoot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L237">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endRoot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endRoot</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endRoot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L285">src</a></div>
 <p>Closes the root element and reports unsupported shapes or characters forbidden by XML 1.0.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endRoot</span>() <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends .output.firstBucket</span></div>
@@ -41598,7 +41598,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endSection" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endSection</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endSection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L392">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endSection" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endSection</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endSection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L416">src</a></div>
 <p>Does nothing: XML sections use their containing field element.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endSection</span>()</span></div>
 </section>
@@ -41608,7 +41608,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endSequence</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endSequence" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endSequence</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endSequence" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L370">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endSequence" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endSequence</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endSequence" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L394">src</a></div>
 <p>Closes the current sequence.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endSequence</span>()
     <span class="SLgc">where</span> ends .sequenceCounts
@@ -41620,7 +41620,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endStruct</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endStruct" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endStruct</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L322">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endStruct" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endStruct</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L346">src</a></div>
 <p>Closes the current struct depth used to frame scalar sequences.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endStruct</span>()</span></div>
 </section>
@@ -41630,7 +41630,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endValue</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endValue</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L386">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_endValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.endValue</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_endValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L410">src</a></div>
 <p>Does nothing: XML values need no closing mark.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">endValue</span>()</span></div>
 </section>
@@ -41640,7 +41640,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isTextual</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_isTextual" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.isTextual</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_isTextual" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L125">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_isTextual" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.isTextual</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_isTextual" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L173">src</a></div>
 <p>Returns true, because XML is a textual format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isTextual</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -41657,7 +41657,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stackTags</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_startWrite" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.startWrite</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_startWrite" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L209">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_startWrite" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.startWrite</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_startWrite" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L257">src</a></div>
 <p>Starts writing a document to <span class="code-inline">buf</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">startWrite</span>(buf: *<span class="SCst"><a href="#Core_ConcatBuffer">ConcatBuffer</a></span>)
     <span class="SLgc">where</span> .output keeps buf
@@ -41670,7 +41670,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">toNextSequenceElement</span>(<span class="SKwd">_</span>: *<span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_typeCrcOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.typeCrcOf</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_typeCrcOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L128">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_typeCrcOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.typeCrcOf</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_typeCrcOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L176">src</a></div>
 <p>Returns the runtime CRC written when a value contains type information.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">typeCrcOf</span>(type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
@@ -41680,7 +41680,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">version</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_writeNative" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.writeNative</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_writeNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L399">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Serialization_Write_Xml_writeNative" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xml.writeNative</span> <a class="api-item-permalink" href="#Core_Serialization_Write_Xml_writeNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/serialization/write/xml.swg#L423">src</a></div>
 <p>Writes a Boolean, number, or string as XML text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> writeNative!{<span class="SCst">NT</span>}(value: <span class="SCst">NT</span>)
     <span class="SLgc">where</span> ends .output.firstBucket</span></div>

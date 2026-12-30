@@ -86,12 +86,17 @@ impl Rasterizer
 {
     // Prepares the rasterizer for a draw over `attachments`.
     mtd begin(state: *const RasterState, attachments: *const Attachments, runner: IFragmentRunner) fail
-        where .merger.depth keeps attachments
+        where .merger.depth keeps attachments.depth
+        where .merger.colors keeps attachments.colors
         where .runner keeps runner
     {
         .state  = deref state
         .runner = runner
-        .merger.bind(state, attachments)
+        .merger.bind(state, attachments.colorCount, attachments.depth)
+        for i in attachments.colorCount
+        {
+            .merger.bindColor(i, unwrap attachments.colors[i], state)
+        }
 
         var width  = 0_u32
         var height = 0_u32

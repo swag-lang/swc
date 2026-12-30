@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -34,7 +35,9 @@ struct ValueNeeds
     private
     {
         reads:       Array!{u32}     // Number of times that the code reads each value
+        #[Swag.View]
         function:    maybe *IrFunction
+        #[Swag.View]
         definitions: maybe *Definitions
         hasChanged:  bool
     }
@@ -45,6 +48,11 @@ impl ValueNeeds
     mtd build(module: *const IrModule, shader: *const IrShader, function: *IrFunction, definitions: *Definitions)
         where .function keeps function
         where .definitions keeps definitions
+        where ends .forms
+        where ends .slots
+        where ends .isBoolean
+        where ends .sameness
+        where ends .reads
     {
         .function    = function
         .definitions = definitions

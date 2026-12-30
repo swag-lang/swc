@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Serialization
 #global namespace Write
 #global public
@@ -93,6 +94,51 @@ private func xmlCanWriteItems(elementType: typeinfo)->bool
            xmlCanWrite(elementType)
 }
 
+// Stages a complete tag before writing it. A common short name fits on the stack.
+private struct XmlTag
+{
+    inlineBytes: [64] u8
+    extraBytes:  Array!{u8}
+    length:      u64
+}
+
+private impl XmlTag
+{
+    func encode(name: string, closing: bool)->XmlTag
+    {
+        var result: #returntype
+        let prefix    = closing ? 2_u64 : 1_u64
+        let end       = prefix + name.count
+        result.length = end + 1
+        var bytes: [..] u8
+        if result.length <= result.inlineBytes.count
+        {
+            bytes = result.inlineBytes[until result.length]
+        }
+        else
+        {
+            result.extraBytes.resize(result.length)
+            bytes = result.extraBytes.toSlice()
+        }
+
+        bytes[0] = '<'
+        if closing
+        {
+            bytes[1] = '/'
+        }
+
+        Slice.copy(bytes[prefix until end], cast([..] const u8, name))
+        bytes[end] = '>'
+        return result
+    }
+
+    mtd const toSlice()->[..] const u8
+        where result from me
+    {
+        return .length <= .inlineBytes.count ? .inlineBytes[until .length] : .extraBytes.toSlice()
+    }
+}
+
 // Writes XML whose element order matches the serialized Swag type.
 //
 // The document root is named `root`, each struct field becomes an element named after its
@@ -106,6 +152,7 @@ struct Xml
 {
     internal
     {
+        #[Swag.View]
         output:               maybe *ConcatBuffer
         sequenceCounts:       Array!{u64}
         sequenceStructDepths: Array!{u64}
@@ -119,7 +166,8 @@ struct Xml
 
 impl Xml
 {
-    internal mtd getOutput()->*ConcatBuffer => unwrap .output
+    internal mtd getOutput()->*ConcatBuffer
+        where result from .output => unwrap .output
 
     // Returns true, because XML is a textual format.
     mtd isTextual()->bool => true
@@ -255,32 +303,6 @@ impl Xml
         }
     }
 
-    private mtd writeTag(name: string, closing: bool)
-    {
-        const TagSize = 64
-        let output = .getOutput()
-        let prefix = closing ? 2_u64 : 1_u64
-        if name.count > TagSize - prefix - 1
-        {
-            output.addBytes(closing ? "</" : "<")
-            output.addBytes(name)
-            output.addNative('>'_u8)
-            return
-        }
-
-        var tag: [TagSize] u8
-        tag[0] = '<'
-        if closing
-        {
-            tag[1] = '/'
-        }
-
-        let end = prefix + name.count
-        Slice.copy(tag[prefix until end], cast([..] const u8, name))
-        tag[end] = '>'
-        output.addBytes(tag[until end + 1], contiguous: false)
-    }
-
     // Opens the element named by the serialized field.
     mtd beginElement(val: TypeValue)
         where ends .output.firstBucket
@@ -296,14 +318,16 @@ impl Xml
             .invalidElementName = true
         }
 
-        .writeTag(name, closing: false)
+        let tag = XmlTag.encode(name, closing: false)
+        .getOutput().addBytes(tag.toSlice(), contiguous: false)
     }
 
     // Closes the element named by the serialized field.
     mtd endElement(val: TypeValue)
         where ends .output.firstBucket
     {
-        .writeTag(val.name orelse "", closing: true)
+        let tag = XmlTag.encode(val.name orelse "", closing: true)
+        .getOutput().addBytes(tag.toSlice(), contiguous: false)
     }
 
     // Returns false, so the encoder writes the struct fields in declaration order.

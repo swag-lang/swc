@@ -221,11 +221,11 @@ using Core, Core.Math, Pixel, Pdf
     Swag.require(encodingRune(.Standard, 0x27) == '’')
     Swag.require(encodingRune(.Standard, 0xE1) == 'Æ')
 
-    Swag.require(glyphNameRune("eacute") == 'é')
-    Swag.require(glyphNameRune("Euro") == '€')
-    Swag.require(glyphNameRune("uni2713") == '✓')
-    Swag.require(glyphNameRune("u01FF") == 'ǿ')
-    Swag.require(glyphNameRune("not-a-glyph") == 0)
+    Swag.require(TrueType.glyphNameRune("eacute") == 'é')
+    Swag.require(TrueType.glyphNameRune("Euro") == '€')
+    Swag.require(TrueType.glyphNameRune("uni2713") == '✓')
+    Swag.require(TrueType.glyphNameRune("u01FF") == 'ǿ')
+    Swag.require(TrueType.glyphNameRune("not-a-glyph") == 0)
 }
 
 // `Td`, `TD`, `T*`, and `TL` move the line matrix through it, so a rotated text matrix

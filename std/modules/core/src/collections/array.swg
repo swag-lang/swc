@@ -381,6 +381,9 @@ impl Array
     }
 
     // Drops every element and releases the buffer, whose address stays in the array.
+    //
+    // Kept out of the many places that drop an array: a call costs little beside the release.
+    #[Swag.NoInline]
     private mtd releaseStorage()
         where ends .buffer
         where drops T
@@ -656,12 +659,17 @@ impl Array
     }
 
     // Returns the place after the last element, once there is room for it.
+    //
+    // An array that grows by one element often gets others: the first buffer has room for a few of them,
+    // unless they are large.
+    #[Swag.NoInline]
     private mtd appendSlot()->*T
         where result from .buffer
         where ends .buffer
         where drops T
     {
-        .grow(.count + 1)
+        const FirstCapacity = #sizeof(T) <= 256 ? 4_u64 : 1_u64
+        .grow(Math.max(.count + 1, FirstCapacity))
         let place = ref .slots()[.count]
         Slice.initSlot(place)
         return place

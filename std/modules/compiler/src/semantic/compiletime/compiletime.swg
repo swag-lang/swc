@@ -725,7 +725,8 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
 
         memory.release()
-        return program.parts!.runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
+        let runNative = unwrap program.parts!.runNative
+        return runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
     }
 
     if not result.isFinished() and image.isPart and image.isAbsent

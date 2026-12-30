@@ -85,14 +85,17 @@ struct GposPairLookup
 // tables an OpenType file would state them in.
 struct ProgramHeader
 {
-    fontName:   String
-    unitsPerEm: u16 = 1000
-    xMin:       s16
-    yMin:       s16
-    xMax:       s16
-    yMax:       s16
-    italic:     bool
-    bold:       bool
+    fontName:           String
+    unitsPerEm:         u16 = 1000
+    xMin:               s16
+    yMin:               s16
+    xMax:               s16
+    yMax:               s16
+    italicAngle:        s32      // Signed 16.16 degrees.
+    bold:               bool
+    isFixedPitch:       bool
+    underlinePosition:  s16      // Top of the underline, as a `post` table states it.
+    underlineThickness: s16
 }
 
 impl ProgramHeader
@@ -111,6 +114,31 @@ impl ProgramHeader
         {
             .unitsPerEm = cast(u16, unitsPerEm)
         }
+    }
+
+    // Gives the em square to a program that states no box, or an empty one: its height is the height of a line.
+    mtd setDefaultBounds()
+    {
+        .xMin = 0
+        .yMin = 0
+        .xMax = cast(s16, .unitsPerEm)
+        .yMax = cast(s16, .unitsPerEm)
+    }
+
+    mtd setItalicAngle(degrees: f64)
+    {
+        .italicAngle = cast(s32, Math.round(Math.clamp(degrees, -360.0, 360.0) * 65536.0))
+    }
+
+    // Underline that PostScript gives to a program that states none.
+    mtd const defaultUnderlinePlace()->f64 => -(cast(f64, .unitsPerEm) / 10)
+    mtd const defaultUnderlineWidth()->f64 => cast(f64, .unitsPerEm) / 20
+
+    // A PostScript program places the center of the line, and a `post` table its top.
+    mtd setUnderline(center, thickness: f64)
+    {
+        .underlinePosition  = clampToS16(center + thickness / 2)
+        .underlineThickness = clampToS16(thickness)
     }
 }
 
@@ -204,6 +232,14 @@ public impl Face
 
         let index = Math.min(glyphIndex, cast(u32, .numLongMetrics - 1))
         return Math.readBigEndian!{u16}(.horizontalMetrics.of(.fontBytes()), cast(u64, index) * 4)
+    }
+
+    // Reads the bearing `hmtx` states. Entries past the long metrics hold nothing else.
+    internal mtd const glyphLeftSideBearing(glyphIndex: u32)->s16
+    {
+        let long  = cast(u64, .numLongMetrics)
+        let entry = glyphIndex < long ? cast(u64, glyphIndex) * 4 + 2 : long * 4 + (glyphIndex - long) * 2
+        return Math.readBigEndian!{s16}(.horizontalMetrics.of(.fontBytes()), entry)
     }
 
     // Reads a validated pair of offsets for a glyph whose index the caller has checked.

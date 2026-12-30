@@ -503,6 +503,26 @@ func appendGlyph(face: *Face, glyphIndex: u32, xPpem, yPpem: u16, depth: u32 = 0
     }
 }
 
+// Moves a loaded `glyf` outline so that it starts at the left side bearing `hmtx` states.
+//
+// The design can be drawn elsewhere: the origin of the glyph is where the bearing puts it, not
+// the zero of the coordinates.
+private func applyLeftSideBearing(face: *Face, glyphIndex: u32) fail
+{
+    if face.work.points.isEmpty()
+    {
+        return
+    }
+
+    // The points come from this record, so its header was read already.
+    let header = face.glyphOutlines.of(face.fontBytes())[face.glyphByteRange(glyphIndex).start to]
+    let shift  = cast(s32, face.glyphLeftSideBearing(glyphIndex)) - peekS16(header, 2)
+    if shift
+    {
+        translateGlyphPoints(face.work.points.toSlice(), try face.pointScaleX.apply(shift), 0)
+    }
+}
+
 // Runs the charstring of a PostScript glyph into the face's reusable point arrays.
 func appendCharstringGlyph(face: *Face, glyphIndex: u32, xPpem, yPpem: u32) fail
     where ends face.work
@@ -541,6 +561,7 @@ func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
     if face.outlineSource == .Glyf
     {
         try appendGlyph(face, glyphIndex, xPpem, yPpem)
+        try applyLeftSideBearing(face, glyphIndex)
     }
     else
     {

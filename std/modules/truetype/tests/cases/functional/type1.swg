@@ -5,12 +5,13 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
                              hexEncoded: bool = false,
                              rdSeparator: string = " ",
                              firstNotDefByte: u8 = 139,
-                             bounds: string = "[0 0 1000 1000]")->Array!{u8}
+                             bounds: string = "[0 0 1000 1000]",
+                             glyphName: string = "A")->Array!{u8}
 {
     const HeaderPrefix               = "%!PS-AdobeFont-1.0: Fixture 1.0\n/FontName /Fixture\n/FontMatrix [0.001 0 0 0.001 0 0]\n/FontBBox"
     const HeaderSuffix               = "\n/Encoding StandardEncoding\neexec\n"
     const ClearPrivatePrefix: string = "/lenIV -1 def\n/CharStrings 2 dict dup begin\n/.notdef 4 RD"
-    const ClearBetweenGlyphs: string = " ND\n/A 4 RD"
+    const ClearBetweenGlyphs: string = " ND\n/"
     const ClearPrivateSuffix: string = " ND\nend\n"
     var notDefCharstring: [4] u8 = [139, 139, 13, 14]
     const ACharstring: [4] u8 = [139, 189, 13, 14]
@@ -21,6 +22,8 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
     plain.add(cast([..] const u8, rdSeparator))
     plain.add(notDefCharstring)
     plain.add(cast([..] const u8, ClearBetweenGlyphs))
+    plain.add(cast([..] const u8, glyphName))
+    plain.add(cast([..] const u8, " 4 RD"))
     plain.add(cast([..] const u8, rdSeparator))
     plain.add(ACharstring)
     plain.add(cast([..] const u8, ClearPrivateSuffix))
@@ -293,4 +296,39 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
     font.charstrings[1] = {offset: 0, length: cast(u32, long.count)}
     font.codeBytes      = #move long
     requireError(try runType1Charstring(ref font, 1, ref builder))
+}
+
+// The name of a glyph gives its character, even when no code of the built-in encoding selects it.
+#test
+{
+    const BinaryPrefix: [4] u8 = [0x80, 0x81, 0x82, 0x83]
+    const Named: [5] struct { name: string, value: rune } = [
+        {"Eacute", 'É'}, {"afii10017", 'А'}, {"mu", 'µ'}, {"mu", 'μ'}, {"space", 0xA0}]
+    for named in Named
+    {
+        let bytes = buildBinaryType1Fixture(BinaryPrefix, glyphName: named.name)
+        let face  = expect Face.load(bytes.toSlice())
+        defer face.destroy()
+        Swag.require(face.glyphIndex(named.value) == 1)
+        Swag.require(face.glyphIndex('A') == 0)
+    }
+}
+
+// The header of the program states its pitch, its slant and its underline. A box of zeros states nothing.
+#test
+{
+    const BinaryPrefix: [4] u8 = [0x80, 0x81, 0x82, 0x83]
+    const Info = "{0 0 0 0} readonly def\n/ItalicAngle -9.5 def\n/isFixedPitch true def\n/UnderlinePosition -100 def\n/UnderlineThickness 40 def"
+    let bytes = buildBinaryType1Fixture(BinaryPrefix, bounds: Info)
+    let face  = expect Face.load(bytes.toSlice())
+    defer face.destroy()
+    Swag.require(face.isFixedPitch and face.isItalic() and face.italicAngle == -622592)
+    Swag.require(face.underlinePosition == -80 and face.underlineThickness == 40)
+    Swag.require(face.ascender == 1000 and face.descender == 0 and face.height == 1000)
+
+    let plainBytes = buildBinaryType1Fixture(BinaryPrefix)
+    let plain      = expect Face.load(plainBytes.toSlice())
+    defer plain.destroy()
+    Swag.require(not plain.isFixedPitch and not plain.isItalic())
+    Swag.require(plain.underlinePosition == -75 and plain.underlineThickness == 50)
 }

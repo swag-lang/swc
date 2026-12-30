@@ -318,6 +318,13 @@ private impl SceneReader
             if .mapStack.count == 1
             {
                 .lighting.extendedExposure = extendedExposure(.mounts.game, package.version != 0)
+                catch
+                {
+                    .result.report.partition = try PartitionSettings.read(ref package)
+                } as error
+                {
+                    .result.report.add(path, .Sublevel, .Unavailable, Errors.message(error))
+                }
             }
             else
             {

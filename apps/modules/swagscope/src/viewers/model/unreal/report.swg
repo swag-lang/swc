@@ -43,6 +43,7 @@ struct ImportReport
     levels:             u32
     instances:          u32
     externalActors:     u64
+    partition:          PartitionSettings
     inlineVertices:     u64
     streamedVertices:   u64
     inlineTextureBytes: u64

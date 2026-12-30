@@ -1549,6 +1549,11 @@ window samples the scene texture directly. Headless callers can request CPU read
     projected boxes under a pixel along both axes at 632 × 246, and 16,362 possible
     occlusions. The CPU proof rejected none. A primitive with no GPU seed now chooses
     a classic level by screen error. This fallback cannot replace spatial aggregation.
+  - Swag Scope's Unreal report now reads the root WorldPartition export and follows
+    RuntimeHash to its spatial grids. ElectricDreams_Env explicitly sets bEnableStreaming
+    false. Its MainGrid has 256 m cells, 768 m loading range and a null HLODLayer.
+    No WorldPartitionHLOD actor reference was found in the external actor packages.
+    Applying that inactive range as a cutoff would remove scenery without replacement.
   - Prioritize spatial selection before individual instance processing. Keep a compact
     index of static placements outside RenderWorld. Traverse from coarse cells by
     projected error and screen coverage. Give the camera neighborhood priority, mount

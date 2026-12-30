@@ -35,17 +35,17 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>13,6 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:84.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 63 fois</div><div class="bad">Le concurrent gagne 12 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>14,7 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:85.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 64 fois</div><div class="bad">Le concurrent gagne 11 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>6,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:77.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 58 fois</div><div class="bad">Release-safe gagne 17 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>7,3 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:78.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 59 fois</div><div class="bad">Release-safe gagne 16 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>8,1 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>8,4 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:66.66667%"></i></div>
 <div class="line score"><div class="ok">Release-safe gagne 50 fois</div><div class="bad">Le concurrent gagne 25 fois</div></div>
 </article>
@@ -127,10 +127,10 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>varint</td><td><b class="ok">229,707</b></td><td>278,817</td><td>GCC O2</td><td>303,237</td></tr>
 <tr><td>vm</td><td><b class="ok">351,956</b></td><td>534,367</td><td>Clang O2</td><td>597,403</td></tr>
 <tr><td>words</td><td><b class="ok">356,921</b></td><td>385,038</td><td>Clang O3 v3</td><td>377,309</td></tr>
-<tr><td>wrap</td><td>114,120</td><td><b class="ok">98,230</b></td><td>Clang O3 v3</td><td>105,266</td></tr>
+<tr><td>wrap</td><td><b class="ok">95,026</b></td><td>109,209</td><td>Clang O3 v3</td><td>119,292</td></tr>
 <tr><td>yuv</td><td><b class="ok">68,100</b></td><td>70,701</td><td>Clang O3 v3</td><td>126,118</td></tr>
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35), 21 pour btree (f2b728cdd3), 21 pour poker (846494f2f9), 21 pour bigint (7f7941806d), 21 pour reduce (6c56477eef), 52 pour suffix (eb7d96e9b6) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35), 21 pour btree (f2b728cdd3), 21 pour poker (846494f2f9), 21 pour bigint (7f7941806d), 21 pour reduce (6c56477eef), 52 pour suffix (eb7d96e9b6), 21 pour wrap (c44541d0c6) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

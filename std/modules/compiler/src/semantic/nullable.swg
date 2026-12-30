@@ -144,6 +144,16 @@ func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)->Operand
         builder.begin(present)
     }
 
+    if isFallbackExit(body.tree().kindOf(other))
+    {
+        joinAbsences(body, tests, absent, after)
+        restoreFacts(body, ref facts)
+        forgetChanged(body, inner)
+        lowerAbsentExit(body, other, absent, after)
+        value.type = type
+        return value
+    }
+
     var result: Operand = newResult(body, type)
     let slot = cast(u32, builder.target.slots.count)
     var kept = value
@@ -274,6 +284,12 @@ func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Operand
     let tree  = body.tree()
     let left  = tree.child(node, Slot.NullCoalescingExpr.Left)
     let right = tree.child(node, Slot.NullCoalescingExpr.Right)
+    let exits = isFallbackExit(tree.kindOf(right))
+    if exits and body.function == NoValue
+    {
+        return body.reject(.SemaErrOrelseExitOutsideBody, right)
+    }
+
     if tree.kindOf(left) == .OptionalChainExpr
     {
         return evaluateChain(body, left, right, expected)
@@ -289,6 +305,11 @@ func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Operand
     if value.type == Native.Null or not TypeTable.acceptsMaybe(types.kindOf(value.type))
     {
         return body.reject(.SemaErrOrelseNotNullableType, tree.child(node, Slot.NullCoalescingExpr.Left), {"type", body.program.typeName(value.type)})
+    }
+
+    if exits
+    {
+        return evaluateFallbackExit(body, left, right, value)
     }
 
     if not types.allowsNull(value.type) and
@@ -380,6 +401,61 @@ func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Operand
     var output = result
     output.type = named
     return output
+}
+
+// The right side leaves the current flow instead of supplying a replacement value.
+func isFallbackExit(kind: AstKind)->bool
+{
+    switch kind
+    {
+    case .ReturnStmt, .BreakStmt, .ScopedBreakStmt, .ContinueStmt, .FailExpr: return true
+    default: return false
+    }
+}
+
+// Leaves through the ordinary statement path, which runs the defers for that exit.
+private func lowerAbsentExit(body: *Body, node: NodeId, absent, present: u32)
+{
+    let facts   = saveFacts(body)
+    let builder = ref body.builder
+    builder.begin(absent)
+    lowerStatement(body, node)
+    if not builder.isDead
+    {
+        // An ill-typed exit may fail to issue its jump.
+        builder.trap(.Unreachable)
+    }
+
+    restoreFacts(body, ref facts)
+    builder.begin(present)
+}
+
+private func evaluateFallbackExit(body: *Body, left, right: NodeId, value: Operand)->Operand
+{
+    let types   = ref body.program.types
+    let builder = ref body.builder
+    let absent  = builder.addBlock()
+    let present = builder.addBlock()
+    var held    = body.detach(value)
+    if value.kind == .Constant
+    {
+        builder.jump(value.bits == 0 ? absent : present)
+    }
+    else if value.kind == .Data or value.kind == .Function or not types.allowsNull(value.type) or value.flags & .Checked
+    {
+        builder.jump(present)
+    }
+    else
+    {
+        builder.branch(body.scalar(testNonZero(body, held)), present, absent)
+    }
+
+    lowerAbsentExit(body, right, absent, present)
+    addFact(body, left)
+    let strict = types.get(value.type).strict
+    let isOpen = strict != 0 and types.allowsNull(body.program.symbols[strict].type)
+    held.type = types.withoutFlags(isOpen ? types.plainOf(value.type) : value.type, .Maybe)
+    return held
 }
 
 // Returns the type of `value orelse other`, where `type` is the one of the value that is there.

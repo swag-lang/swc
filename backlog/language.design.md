@@ -556,20 +556,21 @@ propose language declarations where they can express facts that the compiler can
   placeholders do not match its arguments is refused.
 - Related: std.core.037
 
-### language.design.101 — Leave at once when a value fails its test
+### language.design.101 — Leave on a user-defined unsuccessful result
 
 - Tags: #feature #design #language
-- Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
-  [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `convert` then `item.isError()` in
-  [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
-  only covers `fail`.
-- Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as
-  `Operand` states its own failed value.
-- Decisions: how a type declares that value, how the exit names the rejected one, and whether `continue` and
-  `break` are accepted too.
-- Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
-- Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
-- Related: language.design.094.
+- Evidence: `orelse return`, `break`, `continue` and `fail` leave when a nullable
+  value is absent or a `catch` handles a failure. The compiler still binds,
+  tests and propagates unsuccessful values of its own types, as with `next.isError()`
+  in [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `item.isError()`
+  in [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg).
+- Decisions: whether types can declare their own success test and how the exit
+  can name the rejected value without initializing the success binding.
+- Next: use the API and lifetime rules of `Operand` to try the proposed form on
+  representative propagation sites, including ones that return the rejected value.
+- Done when: user-defined tests are supported with the same evaluation and cleanup
+  guarantees as nullable `orelse`, or the explicit test is kept on stated grounds.
+- Related: language.design.105.
 
 ### language.design.105 — Declare the absent value of an index type
 

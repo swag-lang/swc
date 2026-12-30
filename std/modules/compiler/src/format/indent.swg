@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -38,6 +39,7 @@ private struct Anchor
 // Indents the lines from top to bottom.
 private struct Indenter
 {
+    #[Swag.View]
     model:    *Model
     blocks:   Array!{OpenBlock}
     brackets: Array!{OpenBracket}
@@ -56,6 +58,7 @@ private struct Indenter
 
 // Gives each line the indent of its place in the source.
 func arrangeIndents(model: *Model)
+    where ends model.hangingLines
     where ends model.lineStarts
 {
     if model.options.indentStyle == .Preserve

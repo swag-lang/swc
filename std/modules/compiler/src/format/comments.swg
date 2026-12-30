@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core

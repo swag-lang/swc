@@ -634,8 +634,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   0.5 s and placing the actors 0.7 s. Placing spends about 0.3 s on 368 materials and 0.17 s
   opening 1,148 packages. Cold, opening the small actor packages
   takes over 2 s. After the import, the scene summary takes 0.05 s, the extraction of the world
-  0.25 s, and the upload 0.3 s of processor time beside it. The time to the first displayed frame
-  has not been measured since these changes. In the displayed scene the process holds about 10 GB, and
+  0.25 s, and the upload 0.3 s of processor time beside it. In Swag Scope,
+  the first frame is displayed 4.3 to 4.7 s after the viewer opens from a warm file cache. With the
+  files of the map evicted, seven openings took 4.6 to 15.9 s, 6.3 s in the median, on a laptop
+  shared with other work. About 0.3 s of it separates the import from the upload, 0.25 s is the
+  upload and 0.9 to 1.6 s the first frame, which costs about as much as the next ones. In the
+  displayed scene the process holds about 10 GB, and
   half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
   frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The UE5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
@@ -644,13 +648,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
-- Next: time the first displayed frame, warm and cold, by stage. Then show the persistent level and
-  its lighting before the actors are placed, and replace it once by the complete scene. A cache of
+- Next: decide what a first partial scene shows before every actor is placed, since each replacement
+  costs another extraction, upload and frame, about 1.5 s. A cache of
   mesh descriptions, keyed by path, size and modification time, would spare most of the 10 s of
   processor time that a warm import still uses. Opening the materials and textures ahead, as the
   meshes are, would mostly help a cold import. Reading the instance transforms ahead does not:
-  the time moves from placing to waiting. Cook a mesh larger than the budget in parts, then run a scaled actor and texture corpus,
-  starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
+  the time moves from placing to waiting. Cook a mesh larger than the budget in parts, then run a
+  scaled actor and texture corpus, starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
   first useful scene, cook publication and texture residency separately. Cancel during decode and
   cook, then reopen.
 - Done when: limits give named partial results or located refusals with no broken scene references,

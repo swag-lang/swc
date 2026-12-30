@@ -13,7 +13,13 @@ enum Form
     Quoted
     Plain
     Trap
+    Fast
+    Fallback
+    LengthTrap
+    LiveIndex
     Write
+    GuardWrite
+    WrongLength
     Side
     Aliased
     Modified
@@ -27,7 +33,13 @@ enum Form
 func makeScan(module: *IrModule, form: Form)
 {
     module.data.resize(32)
-    let prefix = form == .Prefix or form == .Only or form == .Twice
+    let guarded = form == .Fast or
+                  form == .Fallback or
+                  form == .LengthTrap or
+                  form == .LiveIndex or
+                  form == .WrongLength or
+                  form == .GuardWrite
+    let prefix = guarded or form == .Prefix or form == .Only or form == .Twice
     module.data[1] = form == .Empty ? 0 : prefix ? 45 : 50
     module.data[2] = form == .Twice ? 45 : form == .Only ? 0 : 55
     module.data[3] = 51
@@ -46,6 +58,7 @@ func makeScan(module: *IrModule, form: Form)
     let sign   = b.integer(.I8, 45)
     let factor = b.integer(.I64, form == .Hash ? 33 : 10)
     let bias   = b.integer(.I64, -48)
+    let limit  = b.integer(.I64, form == .Fallback ? 2 : 4)
     let cursor = b.value(.I64)
     let data   = b.value(.I64)
     let index  = b.value(.I64)
@@ -58,10 +71,13 @@ func makeScan(module: *IrModule, form: Form)
     let check  = pair ? b.addBlock() : NoValue
     let scan   = b.addBlock()
     let end    = b.addBlock()
+    let copy   = guarded ? b.addBlock() : NoValue
     let pre    = b.addBlock()
+    let choose = guarded ? b.addBlock() : NoValue
+    let slow   = guarded ? b.addBlock() : NoValue
     let fold   = b.addBlock()
     let done   = b.addBlock()
-    let trap   = form == .Trap ? b.addBlock() : NoValue
+    let trap   = guarded or form == .Trap ? b.addBlock() : NoValue
     let size   = b.value(.I64)
     b.jump(init)
     b.begin(init)
@@ -106,7 +122,18 @@ func makeScan(module: *IrModule, form: Form)
     let next = b.op(.Load, .I8, cursor)
     b.branch(b.op(.Ne, .I8, next, stop), scan, end)
     b.begin(end)
-    b.emit({op: .Sub, type: .I64, dst: size, a: cursor, b: start})
+    if guarded
+    {
+        let span = b.op(.Sub, .I64, cursor, start)
+        b.branch(b.op(form == .LengthTrap ? .Ne : .LtS, .I64, span, zero), trap, copy)
+        b.begin(copy)
+        b.copy(size, form == .WrongLength ? zero : span)
+    }
+    else
+    {
+        b.emit({op: .Sub, type: .I64, dst: size, a: cursor, b: start})
+    }
+
     if form == .Write
     {
         b.store(.I8, data, sign)
@@ -124,12 +151,27 @@ func makeScan(module: *IrModule, form: Form)
     {
         let skip = b.op(.Eq, .I8, b.op(.Load, .I8, data), sign)
         b.emit({op: .ExtendU, type: .I64, dst: index, a: skip})
-        b.branch(b.op(.LtU, .I64, index, size), fold, done)
+        b.branch(b.op(.LtU, .I64, index, size), guarded ? choose : fold, done)
     }
     else
     {
         b.copy(index, zero)
         b.branch(b.op(.Ne, .I64, size, zero), fold, done)
+    }
+
+    if guarded
+    {
+        b.begin(choose)
+        if form == .GuardWrite
+        {
+            b.store(.I8, data, stop)
+        }
+
+        b.branch(b.op(.LtU, .I64, size, limit), fold, slow)
+        b.begin(slow)
+        b.copy(sum, one)
+        b.copy(index, zero)
+        b.jump(trap)
     }
 
     b.begin(fold)
@@ -149,13 +191,18 @@ func makeScan(module: *IrModule, form: Form)
     }
     else
     {
-        b.ret(form == .Escape ? index : sum)
+        b.ret(form == .Escape or form == .LiveIndex ? index : sum)
+        if guarded
+        {
+            b.begin(trap)
+            b.trap(.Overflow)
+        }
     }
 }
 
 #test
 {
-    for form in [Form.Number, .Empty, .Prefix, .Only, .Twice, .Hash, .Plain, .Quoted, .Trap, .Write, .Side, .Aliased, .Modified, .Escape, .Offset, .Wrong, .Seed, .Step]
+    for form in [Form.Number, .Empty, .Prefix, .Only, .Twice, .Hash, .Plain, .Quoted, .Trap, .Fast, .Fallback, .LengthTrap, .LiveIndex, .Write, .WrongLength, .GuardWrite, .Side, .Aliased, .Modified, .Escape, .Offset, .Wrong, .Seed, .Step]
     {
         var module: IrModule
         makeScan(ref module, form)
@@ -177,7 +224,7 @@ func makeScan(module: *IrModule, form: Form)
         Swag.require(after.isValid(), after.message.toString())
         let a = runOnce(ref old, 0, [])
         let b = runOnce(ref module, 0, [])
-        if form == .Trap
+        if form == .Trap or form == .Fallback or form == .LengthTrap
         {
             Swag.require(a.status == .Trapped and
                          b.status == .Trapped and

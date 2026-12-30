@@ -1682,6 +1682,9 @@ private impl Vectorizer
             let sum  = .binaryOp(.AddF, inst.type, a, half)
             return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: roundCodeOf(inst.type), a: sum, imm: roundModeOf(.TruncF)}))
 
+        case .FloatToFloat:
+            return .convertLoad(inst, at, .F32)
+
         case .IntToFloatS, .IntToFloatU:
             return .classifyIntToFloat(inst, at)
 
@@ -1979,6 +1982,37 @@ private impl Vectorizer
         return total
     }
 
+    // The conversion to doubles takes exactly half a vector from memory.
+    mtd convertLoad(inst: *const Inst, at: u32, from: IrType)->bool
+    {
+        if inst.type != .F64 or .fields != 1 or .body().values[inst.a].uses != 1
+        {
+            return false
+        }
+
+        let load = .body().onlyDef(inst.a)
+        if not load or load.op != .Load or load.type != from
+        {
+            return false
+        }
+
+        let fact = .factOf(inst.a, at)
+        if fact.kind != .Vector
+        {
+            return false
+        }
+
+        let op = ref .body().vectorOps[fact.index]
+        return op.shape == .Load and
+               op.from == from and
+               op.type == from and
+               not op.isRead and
+               op.c == NoValue and
+               .setField(fact.field) and
+               .extendLoad(fact.index, .F64, false) and
+               .setVector(inst.dst, fact.index)
+    }
+
     // Converts integers of at most 32 bits to floats.
     mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
     {
@@ -1991,6 +2025,11 @@ private impl Vectorizer
         if from == .I64
         {
             return false
+        }
+
+        if inst.op == .IntToFloatS and from == .I32 and .convertLoad(inst, at, .I32)
+        {
+            return true
         }
 
         let isSigned = inst.op == .IntToFloatS

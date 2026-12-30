@@ -142,6 +142,54 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A conversion that consumes a load can take the four singles directly from memory.
+// It must leave the single-precision input intact when a second operation reads it.
+#test
+{
+    var input: [68] f32
+    for i in 68_u32
+    {
+        input[i] = cast(f32, i) * 0.125 - 2
+    }
+
+    input[0] = cast #bit(f32, 0x8000_0000_u32)
+    input[1] = cast #bit(f32, 1_u32)
+    input[2] = cast #bit(f32, 0x7F7F_FFFF_u32)
+    input[3] = cast #bit(f32, 0xFF80_0000_u32)
+    input[4] = cast #bit(f32, 0x7FC0_1234_u32)
+    for reuse in [false, true]
+    {
+        var module: IrModule
+        buildLoop(ref module, 4, func|reuse|(b, offset)
+        {
+            let input = b.op(.Load, .F32, b.op(.Add, .I64, 1, offset))
+            let into  = b.op(.Add, .I64, 0, b.op(.Add, .I64, offset, offset))
+            let wide  = b.op(.FloatToFloat, .F64, input)
+            b.store(.F64, into, wide)
+            if reuse
+            {
+                b.store(.F32, b.op(.Add, .I64, 2, offset), input)
+            }
+        })
+
+        Swag.require(reuse or isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in [1_u64, 4, 7, 8, 15, 16, 33, 67]
+        {
+            var out:  [68] f64
+            var copy: [68] f32
+            cast(Loop, program.address(0))(ref out, ref input, ref copy, count)
+            for i in count
+            {
+                Swag.require(cast #bit(u64, out[i]) == cast #bit(u64, cast(f64, input[i])))
+                Swag.require(not reuse or cast #bit(u32, copy[i]) == cast #bit(u32, input[i]))
+            }
+
+            Swag.require(out[count] == 0 and copy[count] == 0)
+        }
+    }
+}
+
 // Every signed or unsigned input of up to 32 bits has an exact double, including
 // the two values on each side of the bit where the sign changes.
 #test

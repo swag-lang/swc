@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #import("gpu", location: "swag@std")
 
 using Core, Gpu

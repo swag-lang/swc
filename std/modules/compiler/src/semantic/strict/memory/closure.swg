@@ -100,9 +100,17 @@ impl MemoryChecker
             if shift == 0 and target.first != AnyOffset and .graph.isKnownCode(from)
             {
                 // Two closures in one place keep their own code: only the place has both.
+                let holder = .graph.find(target.region)
+                let origin = .graph.find(source.region)
+                let isParamCopy = .graph.regions[origin].flags == .Local and .graph.isOne(origin) and
+                                  .isParameterClosure(holder, target.first)
                 for function in .functionsOf(from)
                 {
                     .setCode(target.region, target.first, function)
+                    if isParamCopy and .program!.functions[function].paramCount == 0
+                    {
+                        .codeSearch.paramWrites.add({at, function, {holder, target.first}, {origin, source.first}})
+                    }
                 }
 
                 continue
@@ -164,6 +172,11 @@ impl MemoryChecker
         .findClosures(start, first, 8, ref found)
         if found.isEmpty()
         {
+            if .isParameterClosure(start, first)
+            {
+                .codeSearch.runs.add({at, NoValue, start, first, 8, isParamCall: true})
+            }
+
             .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureCaptureSize + 8})
             return false
         }
@@ -199,6 +212,21 @@ impl MemoryChecker
         }
 
         return isKnown
+    }
+
+    // Returns whether the code at this offset belongs to the exact object that a pointer parameter shows.
+    private mtd const isParameterClosure(region: u32, first: u64)->bool
+    {
+        let item = ref .graph.regions[region]
+        let info = unwrap .info
+        if item.flags != .Param or item.root >= info.paramCount or not .graph.isOne(region) or
+           item.isLost or first == AnyOffset or first >= .types.sizeOf(item.type) or not .isInClosure(region, first)
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        return program.types.storageKind(program.params[info.firstParam + item.root].type) == .Pointer
     }
 
     // Tells which closure does the last events.

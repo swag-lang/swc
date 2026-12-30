@@ -35,9 +35,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>3,7 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:65.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 49 fois</div><div class="bad">Le concurrent gagne 26 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>4,0 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:66.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 50 fois</div><div class="bad">Le concurrent gagne 25 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,8 %</b> de temps en moins</span></div>
@@ -54,7 +54,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <thead>
 <tr><th>Programme</th><th>Release</th><th>Release-safe</th><th>Meilleur concurrent</th><th>Temps concurrent</th></tr></thead>
 <tbody>
-<tr><td>adpcm</td><td>193,772</td><td>202,939</td><td>Clang O2</td><td><b class="ok">192,908</b></td></tr>
+<tr><td>adpcm</td><td><b class="ok">186,270</b></td><td>224,807</td><td>Clang O3 v3</td><td>195,281</td></tr>
 <tr><td>aes</td><td>291,946</td><td>276,591</td><td>GCC O2</td><td><b class="ok">273,465</b></td></tr>
 <tr><td>base64</td><td><b class="ok">183,896</b></td><td>185,262</td><td>Clang O3 v3</td><td>257,540</td></tr>
 <tr><td>bigint</td><td>168,891</td><td>163,368</td><td>Clang O2</td><td><b class="ok">161,579</b></td></tr>
@@ -122,7 +122,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>suffix</td><td>133,898</td><td>146,233</td><td>Clang O2</td><td><b class="ok">127,524</b></td></tr>
 <tr><td>treap</td><td>279,815</td><td><b class="ok">272,650</b></td><td>GCC O2</td><td>313,902</td></tr>
 <tr><td>trialdiv</td><td>211,714</td><td>217,223</td><td>Clang O2</td><td><b class="ok">210,975</b></td></tr>
-<tr><td>trie</td><td>226,657</td><td>258,068</td><td>GCC O2</td><td><b class="ok">203,260</b></td></tr>
+<tr><td>trie</td><td>212,962</td><td>258,259</td><td>Clang O3 v3</td><td><b class="ok">202,293</b></td></tr>
 <tr><td>utf8</td><td>58,670</td><td><b class="ok">56,956</b></td><td>GCC O3 v3</td><td>57,302</td></tr>
 <tr><td>varint</td><td><b class="ok">327,561</b></td><td>398,671</td><td>Rust</td><td>340,046</td></tr>
 <tr><td>vm</td><td>491,301</td><td><b class="ok">489,755</b></td><td>Clang O3 v3</td><td>553,132</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 6bebbed165, 5 mesures après échauffement. Wrap sur 0562765165, 9 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 6bebbed165, 5 mesures après échauffement. <code>wrap</code> sur 0562765165, <code>trie</code> sur 80911c2fac et <code>adpcm</code> sur 8e86b17980, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

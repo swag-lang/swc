@@ -66,6 +66,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   closure when both captures preserve their exact provenance and the enclosing effect ends the same
   place. Known aliases, missing proofs and escaping closures are still refused
   (`memory.nested_closure_apart.swg`, `memory.nested_closure_apart_rejected.swg`).
+- Decided: when same-type pointer parameters can show the same object, an unresolved call of
+  the same closure field includes the captured effects of an earlier local closure copied there.
+  The checker leaves the target and result of the call unknown
+  (`memory.closure_two_params.swg`, `memory.closure_two_params_result.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
@@ -839,9 +843,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 14 memory fixtures outside the normal strict suite. Eight
-  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
+  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
@@ -1341,7 +1345,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
@@ -1352,6 +1356,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
   routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
   without the annotation.
+- Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
+  dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
+  natively. Hardware-only script validation remains part of the GPU gate.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

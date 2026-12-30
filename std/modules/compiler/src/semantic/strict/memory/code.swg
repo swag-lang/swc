@@ -141,6 +141,7 @@ impl MemoryChecker
         let program  = unwrap .program
         var nextTake = 0_u64
         .codeSearch.runs.clear()
+        .codeSearch.paramWrites.clear()
         for ref inst, i in code.code where not .graph.isOver()
         {
             let at = cast(u32, i)

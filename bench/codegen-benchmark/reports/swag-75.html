@@ -36,8 +36,8 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>6,6 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:76.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 57 fois</div><div class="bad">Le concurrent gagne 18 fois</div></div>
+<div class="bar"><i style="width:77.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 58 fois</div><div class="bad">Le concurrent gagne 17 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,1 %</b> de temps en moins</span></div>
@@ -45,9 +45,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <div class="line score"><div class="ok">Release gagne 63 fois</div><div class="bad">Release-safe gagne 12 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>2,9 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:61.33333%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 46 fois</div><div class="bad">Le concurrent gagne 29 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>3,0 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:62.66667%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 47 fois</div><div class="bad">Le concurrent gagne 28 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -113,7 +113,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>reversi</td><td><b class="ok">84,779</b></td><td>90,609</td><td>GCC O3 v3</td><td>105,104</td></tr>
 <tr><td>saxpy</td><td><b class="ok">42,722</b></td><td>44,066</td><td>Clang O3 v3</td><td>209,157</td></tr>
 <tr><td>sha256</td><td><b class="ok">256,256</b></td><td>277,859</td><td>GCC O3 v3</td><td>292,754</td></tr>
-<tr><td>sieve</td><td>782,883</td><td>707,968</td><td>GCC O2</td><td><b class="ok">702,771</b></td></tr>
+<tr><td>sieve</td><td>670,667</td><td><b class="ok">656,768</b></td><td>GCC O2</td><td>709,154</td></tr>
 <tr><td>skin</td><td><b class="ok">57,632</b></td><td>61,485</td><td>GCC O2</td><td>77,233</td></tr>
 <tr><td>sparse</td><td>154,439</td><td>175,696</td><td>GCC O3 v3</td><td><b class="ok">146,764</b></td></tr>
 <tr><td>spectral</td><td><b class="ok">267,471</b></td><td>273,410</td><td>Clang O3 v3</td><td>478,241</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master f5a1f02a51, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures chacun pour VM (c258f5bc0f), Matmul et MatmulS (dc15bc597e). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master f5a1f02a51, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures chacun pour VM (c258f5bc0f), Matmul et MatmulS (dc15bc597e). Sieve a été remesuré sur master 095507eccc, avec 9 mesures après échauffement. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

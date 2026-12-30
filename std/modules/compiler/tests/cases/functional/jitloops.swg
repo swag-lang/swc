@@ -1073,3 +1073,64 @@ private func isVectorized(module: *const IrModule)->bool
         Swag.require(body.blocks[i].predecessors == count)
     }
 }
+
+// Three neighboring reads need only one test of the distance to the output.
+// Compare against scalar execution on both sides of each vector boundary.
+#test
+{
+    for reverse in [false, true]
+    {
+        var module: IrModule
+        buildLoop(ref module, reverse ? -1 : 1, func(b, offset)
+        {
+            let from = b.op(.Add, .I64, 1, offset)
+            let high = b.op(.Load, .I8, from, imm: 2)
+            let low  = b.op(.Load, .I8, from)
+            let mid  = b.op(.Load, .I8, from, imm: 1)
+            b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Add, .I8, b.op(.Add, .I8, high, low), mid))
+        })
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count == 1)
+        var checks: u32
+        for block in body.blocks
+        {
+            let last = body.insts[block.end - 1]
+            if last.op == .Branch and body.insts[block.end - 2].op == .LeU
+            {
+                checks += 1
+            }
+        }
+
+        Swag.require(checks == 1, Format.toString("% checks", checks).toString())
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(Loop, program.address(0))
+        for count in [31_u64, 32, 63, 64, 65, 129]
+        {
+            for start in 76
+            {
+                var found, wanted: [208] u8
+                for i in wanted.count
+                {
+                    wanted[i] = cast(u8, i)
+                    found[i]  = wanted[i]
+                }
+
+                let base = reverse ? 72_u64 : 4
+                for j in count
+                {
+                    let i = reverse ? count - 1 - j : j
+                    wanted[start + i] = wanted[i + base + 2] + #wrap wanted[i + base] + #wrap wanted[i + base + 1]
+                }
+
+                let last = reverse ? count - 1 : 0
+                run(ref found[start + last], ref found[base + last], ref found, count)
+                for i in wanted.count
+                {
+                    Swag.require(found[i] == wanted[i])
+                }
+            }
+        }
+    }
+}

@@ -56,7 +56,7 @@ private impl Vectorizer
         {
             for i in k
             {
-                let a = .accesses[i]
+                var a = .accesses[i]
                 let b = .accesses[k]
                 if .relationOf(ref a, ref b, width, rounds) != .Unknown
                 {
@@ -65,10 +65,23 @@ private impl Vectorizer
 
                 if .haveSameStep(a.group, b.group) and .isOrdered(ref a, ref b)
                 {
-                    let bytes    = cast(u64, width * .groups[a.group].step)
+                    let bytes = cast(u64, width * .groups[a.group].step)
+                    var extra = 0_u64
+                    if checks > 1 and not a.isStore and b.isStore
+                    {
+                        let range = .loadRange(i, k, width, rounds)
+                        if range.skip
+                        {
+                            continue
+                        }
+
+                        a.disp = range.start
+                        extra  = range.extra
+                    }
+
                     let distance = .distanceTo(b, a)
                     let shifted  = .binary(.Add, .I64, distance, constant(.I64, Swag.U64.Max))
-                    if not .require(.LeU, .I64, constant(.I64, bytes - 1), shifted)
+                    if not .require(.LeU, .I64, constant(.I64, bytes - 1 + extra), shifted)
                     {
                         return false
                     }
@@ -81,6 +94,34 @@ private impl Vectorizer
         }
 
         return true
+    }
+
+    // A load forbids stores from one byte ahead to just short of one vector step. When these intervals touch,
+    // test their union once, starting at the first address in the direction of the loop.
+    mtd loadRange(i, k: u64, width: u32, rounds: Known)->struct {start: s64, extra: u64, skip: bool}
+    {
+        let load  = ref .accesses[i]
+        let store = ref .accesses[k]
+        var low   = load.disp
+        var high  = low
+        var first = i
+        for ref other, j in .accesses[0 until k] where other.group == load.group and not other.isStore and j != i
+        {
+            if .isOrdered(other, store) and .relationOf(other, store, width, rounds) == .Unknown
+            {
+                low   = Math.min(low, other.disp)
+                high  = Math.max(high, other.disp)
+                first = Math.min(first, j)
+            }
+        }
+
+        let span = cast #bit(u64, high - #wrap low)
+        if span >= width * .groups[load.group].step
+        {
+            return {load.disp, 0, false}
+        }
+
+        return {.way < 0 ? high : low, span, first != i}
     }
 
     // Does the same with fewer tests: each one compares all that two groups can touch.

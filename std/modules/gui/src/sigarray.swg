@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -38,13 +39,20 @@ impl SigArray
 {
     // Registers a callback through the `+=` operator.
     mtd opAssign!{op: Swag.Operator}(fn: T)
+        where .callbacks keeps fn
+        where ends .callbacks.buffer
     {
         #assert(op == .AddAssign)
         .add(fn)
     }
 
     // Registers a callback at the end of the invocation order.
+    //
+    // The signal keeps the callback until it is cleared or released. Any resources the callback
+    // borrows must remain alive while it is registered.
     mtd add(fn: T)
+        where .callbacks keeps fn
+        where ends .callbacks.buffer
     {
         .callbacks.add(fn)
     }
@@ -73,9 +81,10 @@ impl SigArray
 
     // Removes every callback and restores the enabled state.
     mtd clear()
+        where ends me
+        where drops T
     {
-        Swag.drop(me, 1)
-        Swag.init(me, 1)
+        deref me = {}
     }
 
     // Invokes all registered callbacks in registration order unless disabled.

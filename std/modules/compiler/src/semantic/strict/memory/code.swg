@@ -546,6 +546,12 @@ impl MemoryChecker
             return false
         }
 
+        // A span without a representable end cannot identify one exact place.
+        if size > Swag.U64.Max - first
+        {
+            return true
+        }
+
         let type  = .graph.regions[.graph.find(region)].type
         let start = .types.sharedPlace(type, first)
         if start.end != 0

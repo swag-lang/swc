@@ -3,6 +3,7 @@
 //! Not supported: The rank of such a picture, which only the index of everything before it tells.
 //! Role: This file finds the place of a time in the file and indexes a small part around it.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -38,6 +39,7 @@ private struct ClockNode
 // The picture found for a time.
 struct NearbyPicture
 {
+    #[Swag.View]
     part:     maybe *StreamIndex     // The part around it, which decodes it.
     rank:     u64     // In that part.
     position: u64     // A packet shortly before it in the file.
@@ -50,6 +52,7 @@ struct NearbyPicture
 struct NearbyIndex
 {
     nodes:  Array!{ClockNode}     // In the order of the file. The first one belongs to the index, the last one to the end.
+    #[Swag.Owns]
     part:   maybe *StreamIndex
     end:    u64     // Where the part ends in the file.
     origin: s64     // From the timeline of the part to that of the reader.
@@ -57,9 +60,16 @@ struct NearbyIndex
 
 impl NearbyIndex
 {
-    mtd opDrop() { .releasePart() }
+    mtd opDrop()
+        where ends .part
+        where drops StreamIndex
+    {
+        .releasePart()
+    }
 
     private mtd releasePart()
+        where ends .part
+        where drops StreamIndex
     {
         if .part
         {
@@ -72,7 +82,10 @@ impl NearbyIndex
     // `duration` is what the reader states for the whole stream.
     mtd find(source: *ByteSource, index: *const StreamIndex, wanted, duration: s64, cancel: maybe *u32)->NearbyPicture fail
         where ends .nodes
-        where ends any StreamIndex
+        where ends .part
+        where drops StreamIndex
+        where result from .part
+        where waits
     {
         try .placeEnds(source, index, duration)
         if not .covers(wanted, source.size())

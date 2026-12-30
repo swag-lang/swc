@@ -7,7 +7,7 @@ using Core.Errors
 // Why a TAR archive cannot be read.
 enum Fault
 {
-    Number             // A header number is not octal, or exceeds 64 bits.
+    Number             // A header number is malformed, negative, or exceeds 64 bits.
     Checksum           // A header checksum does not match.
     Path               // A path is not valid UTF-8.
     Extended           // An extended header is malformed or too large.
@@ -52,7 +52,7 @@ private func faultMessage(fault: Fault)->string
 {
     switch fault
     {
-    case .Number:         return "TAR header contains an invalid or unsupported octal number"
+    case .Number:         return "TAR header contains an invalid or unsupported number"
     case .Checksum:       return "TAR header checksum does not match"
     case .Path:           return "TAR path is not valid UTF-8"
     case .Extended:       return "TAR extended header is invalid or exceeds the supported limit"
@@ -62,6 +62,13 @@ private func faultMessage(fault: Fault)->string
     case .LinkPayload:    return "a TAR link declares a file payload"
     }
 }
+
+// Types that GNU gives to a header whose payload is the path or the link target of the next member.
+private const LongNameType = cast(u8, 'L')
+private const LongLinkType = cast(u8, 'K')
+
+private const SparseType     = cast(u8, 'S')
+private const ContiguousType = cast(u8, '7')     // An ordinary file on nearly every system.
 
 const BlockSize        = 512_u64
 const MaxLinkBytes     = 32 * 1024_u64       // Largest accepted link target.
@@ -93,7 +100,8 @@ struct Entry
     }
 }
 
-// Walks the members of a TAR archive held in memory: ustar, Version 7 and POSIX PAX records.
+// Walks the members of a TAR archive held in memory: Version 7, ustar, POSIX PAX records, and the long names
+// and large numbers of GNU. Sparse files, whose payload leaves holes out, are not supported.
 //
 // The reader borrows the archive bytes. Payloads are not copied: read `bytes[entry.dataOffset]`
 // for `entry.size` bytes. Compressed archives are decompressed by the caller.
@@ -106,8 +114,10 @@ struct Entry
 //     Console.println(entry.path, " ", entry.size)
 // }
 //
-// if not reader.isTerminated() do
+// if not reader.isTerminated()
+// {
 //     Console.println("truncated archive")
+// }
 // ```
 struct Reader
 {
@@ -131,6 +141,7 @@ private struct Overrides
     hasSize:     bool
     modified:    Time.DateTime
     hasModified: bool
+    isSparse:    bool     // The payload starts with a map of the holes that it leaves out.
 }
 
 impl Overrides
@@ -162,6 +173,8 @@ impl Overrides
             .size    = found.size
             .hasSize = true
         }
+
+        .isSparse = .isSparse or found.isSparse
     }
 }
 
@@ -207,36 +220,29 @@ impl Reader
                 fail TarError.from(.Checksum)
             }
 
-            let type = header[156]
-            if type != 0 and
-               type != '0' and
-               type != '1' and
-               type != '2' and
-               type != '5' and
-               type != 'x' and
-               type != 'g'
-            {
-                fail TarError.from(.Type, type)
-            }
-
-            let headerSize = try octal(header[124 until 136])
+            let headerSize = try number(header[124 until 136])
             let dataAt     = .at + BlockSize
             let padded     = try paddedSize(headerSize, fileSize - dataAt)
 
-            if type == 'x' or type == 'g'
+            let type = header[156]
+            switch type
             {
+            case 'x', 'g', LongNameType, LongLinkType:
                 if headerSize > MaxExtendedBytes
                 {
                     fail TarError.from(.Extended)
                 }
 
-                try .applyExtended(.bytes[dataAt until dataAt + headerSize], type == 'g')
+                try .applyExtended(.bytes[dataAt until dataAt + headerSize], type)
                 .at = dataAt + padded
-                continue
-            }
 
-            deref entry = try .readMember(headerSize)
-            return true
+            case 0, '0', '1', '2', '5', ContiguousType:
+                deref entry = try .readMember(headerSize)
+                return true
+
+            default:
+                fail TarError.from(.Type, type)
+            }
         }
 
         return false
@@ -260,19 +266,23 @@ impl Reader
             }
         }
 
-        if not Utf8.isValid(path.toSlice())
+        // A name that another header replaces can be cut inside a character.
+        if .pending.hasPath
+        {
+            path = .pending.path.toString()
+        }
+        else if .archive.hasPath
+        {
+            path = .archive.path.toString()
+        }
+        else if not Utf8.isValid(path.toSlice())
         {
             fail TarError.from(.Path)
         }
 
-        if .archive.hasPath
+        if .pending.isSparse
         {
-            path = .archive.path.toString()
-        }
-
-        if .pending.hasPath
-        {
-            path = .pending.path.toString()
+            fail TarError.from(.Type, SparseType)
         }
 
         let type   = header[156]
@@ -323,13 +333,19 @@ impl Reader
         return entry
     }
 
-    // Applies one extended header: to the next member, or to all the following ones.
-    private mtd applyExtended(bytes: [..] const u8, isGlobal: bool) fail
+    // Applies one header of `type` that describes others: the next member, or all the following ones.
+    private mtd applyExtended(bytes: [..] const u8, type: u8) fail
         where ends .archive
         where ends .pending
     {
+        if type == LongNameType or type == LongLinkType
+        {
+            .pending.take(try parseLongName(bytes, isLink: type == LongLinkType))
+            return
+        }
+
         var found = try parseExtended(bytes)
-        if isGlobal
+        if type == 'g'
         {
             .archive.take(#move found)
         }
@@ -419,7 +435,32 @@ private func hasValidChecksum(header: [..] const u8)->bool fail
     return expected == actual
 }
 
-// Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
+// Reads a TAR number, whose digits are octal. The highest bit of the first byte tells the numbers that GNU
+// stores as a big-endian integer because they have too many digits.
+private func number(bytes: [..] const u8)->u64 fail
+{
+    if not (bytes[0] & BinaryNumber)
+    {
+        return try octal(bytes)
+    }
+
+    var result = cast(u64, bytes[0] & ~BinaryNumber)
+    for byte in bytes[1 to]
+    {
+        if result >> 56
+        {
+            fail TarError.from(.Number)
+        }
+
+        result = (result << 8) | byte
+    }
+
+    return result
+}
+
+private const BinaryNumber = 0x80_u8
+
+// Reads an octal number, and rejects any other digit.
 private func octal(bytes: [..] const u8)->u64 fail
 {
     var result = 0_u64
@@ -494,9 +535,16 @@ private func readMode(bytes: [..] const u8, entry: *Entry)
     }
 }
 
-// Reads the octal second count of a header. An empty or malformed field gives the zero date.
+// Reads the second count of a header. An empty or malformed field gives the zero date.
 private func headerTime(bytes: [..] const u8)->Time.DateTime
 {
+    if bytes[0] & BinaryNumber
+    {
+        // The last eight bytes hold any time of the calendar, with its sign.
+        let seconds = Math.readBigEndian!{s64}(bytes, bytes.count - #sizeof(s64))
+        return dateTime(Math.magnitude(seconds), 0, seconds < 0)
+    }
+
     let digits = cast([..] const u8, Latin1.trim(field(bytes)))
     if not digits.count
     {
@@ -551,6 +599,23 @@ private func dateTime(seconds, milliseconds: u64, isNegative = false)->Time.Date
     let distance = seconds * Time.TicksPerSecond + milliseconds * Time.TicksPerMillisecond
     let ticks    = isNegative ? epoch.ticks - distance : epoch.ticks + distance
     return Time.Timestamp.fromTicks(ticks).toDateTime().toLocal()
+}
+
+// Reads the payload of a GNU header, a path or a link target that ends at its first zero byte.
+private func parseLongName(bytes: [..] const u8, isLink: bool)->Overrides fail
+{
+    let name = field(bytes)
+    if isLink and name.count > MaxLinkBytes
+    {
+        fail TarError.from(.LinkLimit)
+    }
+
+    if not Utf8.isValid(name)
+    {
+        fail TarError.from(isLink ? .Extended : .Path)
+    }
+
+    return isLink ? {linkPath: name, hasLinkPath: true} : {path: name, hasPath: true}
 }
 
 // Reads bounded POSIX PAX records, and notes modification times that supersede the header.
@@ -636,6 +701,10 @@ private func parseExtended(bytes: [..] const u8)->Overrides fail
         {
             result.modified    = extendedTime(value)
             result.hasModified = true
+        }
+        else if Utf8.startsWith(key, "GNU.sparse.")
+        {
+            result.isSparse = true
         }
 
         at = end

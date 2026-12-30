@@ -132,6 +132,26 @@
     requireFormat(Source, Expected, Style)
 }
 
+// Comment reflow keeps the complete custom format markers.
+#test
+{
+    const Source = """
+        // formatter stop preserving the contents inside this region
+        const X = 1
+        // formatter resume with normal formatting after this region
+        const Y = 2
+
+        """
+    const Style = """
+        format-off-comment = formatter stop
+        format-on-comment = formatter resume
+        comment-reflow = reflow
+        column-limit = 22
+
+        """
+    requireUnchanged(Source, Style)
+}
+
 // The \r\n immediately after "// swc-format off" is already in the disabled
 // region (state flips after emitting the comment), so it passes through raw.
 // The \r\n after "// swc-format on" is back in enabled mode and is rewritten.

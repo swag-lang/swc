@@ -207,6 +207,20 @@ private struct StreamInfo
     headerPacketsOnAudioPage: u32
 }
 
+private impl StreamInfo
+{
+    mtd const encoding()->SoundFileEncoding
+    {
+        switch .kind
+        {
+        case .Vorbis: return .Vorbis
+        case .Opus:   return .Opus
+        case .Flac:   return .Flac
+        default:      unreachable
+        }
+    }
+}
+
 // Reads the identification packet at the start of a first page's body.
 private func identify(body: [..] const u8)->StreamInfo fail
 {
@@ -728,10 +742,53 @@ func flacSetup(config: [..] const u8)->struct {streamInfo: [..] const u8, serial
 // One run of pages being merged into a packet of the index.
 private struct Run
 {
-    start:  u64 = Swag.U64.Max
-    bytes:  u64
-    frames: u64      // Opus: frames the packets starting in the run play.
-    open:   bool     // Opus: a packet continues from the previous page.
+    start:   u64 = Swag.U64.Max
+    bytes:   u64
+    frames:  u64      // Frames the packets completed in the run play, when they are measured.
+    pending: u64      // Frames of the packet that is still open.
+    open:    bool     // A packet continues from the previous page.
+}
+
+private impl Run
+{
+    // Adds the packets of one page after its first `headers` ones.
+    mtd measure(probe: *PacketDurationProbe, body: [..] const u8, page: *const PageHeader, headers: u32) fail
+        where ends probe.vorbis
+    {
+        var at      = 0_u64
+        var skipped = 0_u32
+        for index in page.segments
+        {
+            let size = cast(u64, page.lacing[index])
+
+            // The first segment of a packet holds its whole header. An empty packet plays nothing.
+            if not .open and skipped == headers and size
+            {
+                .pending = try probe.frames(body[at until at + size])
+            }
+
+            .open = size == 255
+            at    += size
+            if .open
+            {
+                continue
+            }
+
+            if skipped < headers
+            {
+                skipped += 1
+                continue
+            }
+
+            if .frames > Swag.U64.Max - .pending
+            {
+                fail OverflowError{"Ogg run sample count overflows"}
+            }
+
+            .frames  += .pending
+            .pending = 0
+        }
+    }
 }
 
 // The last page of a run on which a packet ends.
@@ -746,11 +803,15 @@ private struct RunEnd
 //
 // A run ends on a page that completes at least one packet and whose successor starts a fresh
 // packet, so a codec handed one run never needs a byte from the run before it. The first run and
-// the last one are trimmed by the granule positions as the formats require. A stream that is cut
-// ends its last run with a packet that no page completes; the codecs leave it out. The walk stops
-// at the next link of a chained file.
-private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
+// the last one are trimmed by the granule positions as the formats require. The first granule
+// position may count sound that is not in the file, as in a recording that joins a broadcast, so
+// the first run never lasts longer than its packets. A stream that is cut ends its last run with a
+// packet that no page completes; the codecs leave it out. The walk stops at the next link of a
+// chained file.
+private func indexRuns(walker: *Walker, info: *const StreamInfo, config: [..] const u8)->u64 fail
 {
+    var probe: PacketDurationProbe
+    try probe.initialize(info.encoding(), config)
     var packets:   Array!{SoundPacket}
     var run:       Run
     var runEnd:    RunEnd
@@ -803,41 +864,10 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 
         run.bytes += pageBytes
 
-        if info.kind == .Opus
+        if firstRun or info.kind == .Opus
         {
-            let body = try walker.body(ref header)
-            var at   = 0_u64
-            var headersToSkip = header.sequence == info.firstAudioSequence ? info.headerPacketsOnAudioPage : 0_u32
-            for index in header.segments
-            {
-                let size = cast(u64, header.lacing[index])
-                if not run.open
-                {
-                    if not headersToSkip
-                    {
-                        let frames = Opus.packetFrames(body[at until at + size])
-                        if not frames
-                        {
-                            fail InvalidFormatError{"Opus packet has an invalid table of contents"}
-                        }
-
-                        if run.frames > Swag.U64.Max - frames
-                        {
-                            fail OverflowError{"Ogg Opus run sample count overflows"}
-                        }
-
-                        run.frames += frames
-                    }
-                }
-
-                if size < 255 and headersToSkip
-                {
-                    headersToSkip -= 1
-                }
-
-                run.open = size == 255
-                at       += size
-            }
+            let headers = header.sequence == info.firstAudioSequence ? info.headerPacketsOnAudioPage : 0_u32
+            try run.measure(ref probe, walker.body(ref header), ref header, headers)
         }
 
         // Keep the verified lookahead for the next iteration. What follows the last page belongs to
@@ -861,22 +891,14 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
                 fail InvalidFormatError{"Ogg granule position runs backwards"}
             }
 
-            var frames: u64
-            if info.kind != .Opus
+            var frames = granule - previous
+            if firstRun or (last and info.kind == .Opus)
             {
-                frames = granule - previous
+                frames = Math.min(frames, runEnd.frames)
             }
-            else
+            else if info.kind == .Opus
             {
                 frames = runEnd.frames
-                if firstRun
-                {
-                    frames = Math.min(frames, granule)
-                }
-                else if last
-                {
-                    frames = Math.min(frames, granule - previous)
-                }
             }
 
             if frames or last
@@ -1005,15 +1027,16 @@ private func readLink(walker: *Walker, info: *StreamInfo, config: *Array!{u8})->
     let headerEnd = try skipHeaders(walker, info)
     walker.offset = headerEnd.audioStart
     walker.packets.clear()
-    let frames = try indexRuns(walker, info)
+    config.resize(headerEnd.configEnd - start)
+    try walker.source.seek(start)
+    try walker.source.readExact(config.toSlice())
+
+    let frames = try indexRuns(walker, info, config.toSlice())
     if walker.packets.isEmpty()
     {
         fail InvalidFormatError{"Ogg stream carries no sound page"}
     }
 
-    config.resize(headerEnd.configEnd - start)
-    try walker.source.seek(start)
-    try walker.source.readExact(config.toSlice())
     return frames
 }
 
@@ -1086,16 +1109,7 @@ func openFile(path: string)->SoundFile fail
         info.speakerMask = catch readFlacQuadSpeakerMask(config.toSlice(), info.serial) orelse 0
     }
 
-    var encoding: SoundFileEncoding
-    switch info.kind
-    {
-    case .Vorbis: encoding = .Vorbis
-    case .Opus:   encoding = .Opus
-    case .Flac:   encoding = .Flac
-    default:      unreachable
-    }
-
-    var result = SoundFile.openPacketStream(path, encoding, info.sampleRate, info.channels, total, packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
+    var result = SoundFile.openPacketStream(path, info.encoding(), info.sampleRate, info.channels, total, packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
     result.incomplete = incomplete or walker.isCut
     if links.count > 1
     {

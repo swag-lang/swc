@@ -208,6 +208,39 @@ using Swag
     Swag.require(cs.cardinalPlural(1.5) == .Many)
 }
 
+// Every profile writes amounts and dates in its own language.
+#test
+{
+    struct Case
+    {
+        name:   string
+        amount: string
+        short:  string
+        long:   string
+    }
+
+    let cases: [..] const Case = [
+        {"fr-FR", "-1\u202F234\u202F567,50 €",  "29/02/2024", "jeudi 29 février 2024"},
+        {"de-DE", "-1.234.567,50 €",            "29.02.2024", "Donnerstag, 29. Februar 2024"},
+        {"tr-TR", "-₺1.234.567,50",             "29.02.2024", "29 Şubat 2024 Perşembe"},
+        {"hi-IN", "-₹12,34,567.50",             "29/02/2024", "गुरुवार, 29 फ़रवरी 2024"},
+        {"ru-RU", "-1\u00A0234\u00A0567,50 ₽",  "29.02.2024", "четверг, 29 февраля 2024 г."},
+        {"pl-PL", "-1\u00A0234\u00A0567,50 zł", "29.02.2024", "czwartek, 29 lutego 2024"},
+        {"cs-CZ", "-1\u00A0234\u00A0567,50 Kč", "29.02.2024", "čtvrtek 29. února 2024"},
+        {"sv-SE", "-1\u00A0234\u00A0567,50 kr", "2024-02-29", "torsdag 29 februari 2024"},
+        {"ja-JP", "-¥1,234,568",                "2024/02/29", "2024年2月29日木曜日"},
+        {"ar-EG", "-1,234,567.50 ج.م.",         "29/02/2024", "الخميس، 29 فبراير 2024"}]
+
+    let value = Time.DateTime{2024, 2, 29, 13, 5, 9, 0}
+    for ref item in cases
+    {
+        let culture = Globalization.CultureInfo.fromName(item.name)
+        Swag.require(culture.currencyFormat.format(-1_234_567.5, culture.numberFormat) == item.amount, item.name)
+        Swag.require(culture.dateTimeFormat.formatDate(value) == item.short, item.name)
+        Swag.require(culture.dateTimeFormat.formatDate(value, long: true) == item.long, item.name)
+    }
+}
+
 #test
 {
     let de = Globalization.CultureInfo.fromName("de-DE")

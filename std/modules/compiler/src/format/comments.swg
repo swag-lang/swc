@@ -5,9 +5,11 @@
 using Core
 
 // Normalizes the `//` comments and flows their text again when asked.
-func arrangeComments(model: *Model)
+func arrangeComments(model: *Model, off, on: string)
     where ends model.lineStarts
     where ends model.text
+    where model.text apart from off
+    where model.text apart from on
 {
     let options       = ref model.options
     let fixPrefix     = options.spaceAfterLineCommentPrefix == .Yes or options.commentReflow != .Preserve
@@ -18,7 +20,7 @@ func arrangeComments(model: *Model)
         {
             if fixPrefix
             {
-                addSpaceAfterPrefix(model, i)
+                addSpaceAfterPrefix(model, i, off, on)
             }
 
             if fixSeparators
@@ -30,7 +32,7 @@ func arrangeComments(model: *Model)
 
     if options.commentReflow == .Reflow and options.columnLimit != 0
     {
-        reflowComments(model)
+        reflowComments(model, off, on)
     }
 }
 
@@ -59,20 +61,21 @@ private func separatorOf(text: string)->u8
 }
 
 // Returns whether a comment turns the formatter on or off.
-private func isMarker(model: *const Model, text: string)->bool
+private func isMarker(text, off, on: string)->bool
 {
-    let off = model.options.formatOffComment
-    let on  = model.options.formatOnComment
     return (off.count != 0 and Utf8.contains(text, off)) or (on.count != 0 and Utf8.contains(text, on))
 }
 
-private func addSpaceAfterPrefix(model: *Model, piece: u32)
+private func addSpaceAfterPrefix(model: *Model, piece: u32, off, on: string)
+    where ends model.text
+    where model.text apart from off
+    where model.text apart from on
 {
     let text = model.textOf(piece)
     let c    = text.count > 2 ? text[2] : ' '_u8
 
     // The other prefixes are these of documentation, banners and directives.
-    if c == ' ' or c == '\t' or c == '/' or c == '!' or isSeparatorByte(c) or isMarker(model, text)
+    if c == ' ' or c == '\t' or c == '/' or c == '!' or isSeparatorByte(c) or isMarker(text, off, on)
     {
         return
     }
@@ -105,7 +108,11 @@ private func resizeSeparator(model: *Model, piece: u32)
 }
 
 // Flows the text of each run of `// ` lines again to fit the column limit.
-private func reflowComments(model: *Model)
+private func reflowComments(model: *Model, off, on: string)
+    where ends model.lineStarts
+    where ends model.text
+    where model.text apart from off
+    where model.text apart from on
 {
     var run:   Array!{u32}
     var lines: Array!{TextSpan}
@@ -119,7 +126,7 @@ private func reflowComments(model: *Model)
                       model.canEditGap(line) and
                       Utf8.startsWith(text, "// ") and
                       separatorOf(text) == 0 and
-                      not isMarker(model, text)
+                      not isMarker(text, off, on)
         if not isText or (run.count != 0 and model.breaksBefore(line) > 1)
         {
             // The line that ends a run is in none, even when it is text.

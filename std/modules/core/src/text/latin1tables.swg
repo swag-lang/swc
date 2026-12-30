@@ -12,21 +12,22 @@
 #[Swag.EnumFlags]
 enum CharAttribute
 {
-    Zero = 0                            // No flags are enabled.
-    Control                             // Control character.
-    Punctuation                         // Punctuation character.
-    BinDigit                            // Binary digit, '0' or '1'.
-    HexDigit                            // Hexadecimal digit.
-    Digit                               // Digit, including the Latin-1 superscripts and fractions.
-    Symbol                              // Symbol, such as a currency or mathematical sign.
-    Spacing                             // White space.
-    Upper                               // Upper-case letter.
-    Lower                               // Lower-case letter.
-    Printable                           // Printable character.
-    LowerUtf8                           // After a 0xC3 lead byte, a UTF-8 continuation byte that encodes a lower-case letter.
-    UpperUtf8                           // After a 0xC3 lead byte, a UTF-8 continuation byte that encodes an upper-case letter.
-    Graphical = Printable | Spacing     // Printable character or white space.
-    Letter    = Lower | Upper           // Letter of either case.
+    Zero = 0                                // No flags are enabled.
+    Control                                 // Control character.
+    Punctuation                             // Punctuation character.
+    BinDigit                                // Binary digit, '0' or '1'.
+    HexDigit                                // Hexadecimal digit.
+    Digit                                   // Digit, including the Latin-1 superscripts and fractions.
+    Symbol                                  // Symbol, such as a currency or mathematical sign.
+    Spacing                                 // White space.
+    Upper                                   // Upper-case letter.
+    Lower                                   // Lower-case letter.
+    Printable                               // Printable character.
+    LowerUtf8                               // After a 0xC3 lead byte, a UTF-8 continuation byte that encodes a lower-case letter.
+    UpperUtf8                               // After a 0xC3 lead byte, a UTF-8 continuation byte that encodes an upper-case letter.
+    Uncased                                 // Letter without a case: the ordinal indicators U+00AA and U+00BA.
+    Graphical = Printable | Spacing         // Printable character or white space.
+    Letter    = Lower | Upper | Uncased     // Letter, of either case or of none.
 }
 
 // The [[Core.Latin1.CharAttribute]] flags of each Latin-1 byte.
@@ -164,7 +165,7 @@ const CharProperties: [256] CharAttribute = [
     Control | UpperUtf8,                         // '\u0082'
     Control | UpperUtf8,                         // '\u0083'
     Control | UpperUtf8,                         // '\u0084'
-    Spacing | UpperUtf8,                         // '\u0085'
+    Spacing | Control | UpperUtf8,               // '\u0085'
     Control | UpperUtf8,                         // '\u0086'
     Control | UpperUtf8,                         // '\u0087'
     Control | UpperUtf8,                         // '\u0088'
@@ -201,7 +202,7 @@ const CharProperties: [256] CharAttribute = [
     Punctuation | Printable | LowerUtf8,         // '§'
     Symbol | Printable | LowerUtf8,              // '¨'
     Symbol | Printable | LowerUtf8,              // '©'
-    Letter | Printable | LowerUtf8,              // 'ª'
+    Uncased | Printable | LowerUtf8,             // 'ª'
     Punctuation | Printable | LowerUtf8,         // '«'
     Symbol | Printable | LowerUtf8,              // '¬'
     LowerUtf8,                                   // '\u00ad'
@@ -217,7 +218,7 @@ const CharProperties: [256] CharAttribute = [
     Punctuation | Printable,                     // '·'
     Symbol | Printable | LowerUtf8,              // '¸'
     Digit | Printable | LowerUtf8,               // '¹'
-    Letter | Printable | LowerUtf8,              // 'º'
+    Uncased | Printable | LowerUtf8,             // 'º'
     Punctuation | Printable | LowerUtf8,         // '»'
     Digit | Printable | LowerUtf8,               // '¼'
     Digit | Printable | LowerUtf8,               // '½'

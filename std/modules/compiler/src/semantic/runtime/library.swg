@@ -171,13 +171,7 @@ func loadReflection(program: *Program)->bool
     library.isMerging = true
     discard addLibrary(program, "attributes.swg", cast(string, AttributeSource), RootSymbol)
     library.isMerging = false
-    if program.isFlushing
-    {
-        // The statement that is being applied can need the methods of these types.
-        collectBlocks(program, first)
-    }
-
-    flushPostponed(program)
+    finishLibrary(program, first)
     let type = libraryType(program, "TypeInfo")
     library.infoType       = type
     program.types.infoType = type
@@ -266,13 +260,7 @@ func loadReversed(program: *Program)->bool
     defer leaveDeclaration(program, outer)
     let first = program.postponed.count
     discard addLibrary(program, "iteration.swg", cast(string, IterationSource), runtimeScope(program))
-    if program.isFlushing
-    {
-        // The statement that is being applied can need the methods of these types.
-        collectBlocks(program, first)
-    }
-
-    flushPostponed(program)
+    finishLibrary(program, first)
     return true
 }
 
@@ -367,6 +355,13 @@ func callMath(body: *Body, name: string, type: TypeId, values: [..] const Operan
     return body.unsupported(node, "this mathematical function")
 }
 
+// Calls a function with values of the types of its parameters.
+func callFunction(body: *Body, index: u32, values: [..] const Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+}
+
 // Calls a function of the compiler that works on a range of bytes, with values of the types of its parameters.
 func callMemory(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
@@ -376,9 +371,7 @@ func callMemory(body: *Body, name: string, values: [..] const Operand, node: Nod
 // Calls a function of a source of the compiler, which is read the first time in a scope of its own.
 func callText(body: *Body, space: *SymbolId, title, text, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
-    let program = body.program
-    let index   = textFunction(program, space, title, text, name)
-    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+    return callFunction(body, textFunction(body.program, space, title, text, name), values, node)
 }
 
 // Finds a function of a source of the compiler, which is read the first time in a scope of its own.

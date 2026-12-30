@@ -739,16 +739,9 @@ private impl Combiner
     // Tells whether the address read at `since` still gives the same thing: nothing writes the memory, nor what it is made of.
     mtd isReadable(address: *const Address, since: u32)->bool
     {
-        for i in since + 1 until .at
-        {
-            let other = ref .body().insts[i]
-            if traits(other.op) & .Writes or other.flags & .Vector
-            {
-                return false
-            }
-        }
-
-        return .isSame(address.index, since) and (address.kind != .Value or .isSame(address.base, since))
+        return not .body().hasWrite(since + 1, .at) and
+               .isSame(address.index, since) and
+               (address.kind != .Value or .isSame(address.base, since))
     }
 
     // Loads the `width` bits from bit `shift` on of the integer that `inst` reads, when nothing else needs the other ones.

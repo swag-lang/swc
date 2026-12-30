@@ -823,23 +823,33 @@ private func named(body: *Body, node: NodeId, name: NameId)->bool
     return tree.kindOf(node) == .Identifier and body.program.nameOf(body.unit, tree.node(node).token) == name
 }
 
-private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
+// Replaces a literal that has a suffix by the one before the suffix. Returns false when the suffix is not `type`.
+private func dropSuffix(body: *Body, literal: *NodeId, type: TokenKind)->bool
 {
-    let tree    = body.tree()
-    var literal = node
-    if tree.kindOf(node) == .SuffixLiteral
+    let tree = body.tree()
+    let node = deref literal
+    if tree.kindOf(node) != .SuffixLiteral
     {
-        let type = tree.child(node, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32
-        {
-            return false
-        }
-
-        literal = tree.child(node, Slot.SuffixLiteral.Literal)
+        return true
     }
 
+    let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
+    if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != type
+    {
+        return false
+    }
+
+    deref literal = tree.child(node, Slot.SuffixLiteral.Literal)
+    return true
+}
+
+private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
+{
+    var literal = node
     var number: WideInteger
-    if not kernelInteger(body, literal, ref number) or not number.fits(.U32)
+    if not dropSuffix(body, ref literal, .TypeU32) or
+       not kernelInteger(body, literal, ref number) or
+       not number.fits(.U32)
     {
         return false
     }
@@ -863,19 +873,8 @@ private func signedLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
     let tree = body.tree()
     let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus and tree.node(node).modifiers == 0
     var literal = negative ? insideParens(tree, tree.child(node, Slot.UnaryExpr.Value)) : node
-    if tree.kindOf(literal) == .SuffixLiteral
-    {
-        let type = tree.child(literal, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeS32
-        {
-            return false
-        }
-
-        literal = tree.child(literal, Slot.SuffixLiteral.Literal)
-    }
-
     var number: WideInteger
-    if not kernelInteger(body, literal, ref number)
+    if not dropSuffix(body, ref literal, .TypeS32) or not kernelInteger(body, literal, ref number)
     {
         return false
     }
@@ -1302,19 +1301,9 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 {
     let tree = body.tree()
     var number = node
-    if tree.kindOf(node) == .SuffixLiteral
-    {
-        let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
-        if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != .TypeF32
-        {
-            return false
-        }
-
-        number = tree.child(node, Slot.SuffixLiteral.Literal)
-    }
-
     var value: f64
-    if tree.kindOf(number) != .FloatLiteral or
+    if not dropSuffix(body, ref number, .TypeF32) or
+       tree.kindOf(number) != .FloatLiteral or
        not parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
     {
         return false

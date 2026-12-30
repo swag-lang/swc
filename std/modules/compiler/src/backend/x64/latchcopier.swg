@@ -58,6 +58,7 @@ impl LatchCopier
 
             if .copied.isEmpty()
             {
+                countEntries(body)
                 .copied.resize(body.blocks.count)
                 .copied.fill(NoValue)
                 .isMoved.clear()
@@ -65,7 +66,7 @@ impl LatchCopier
             }
 
             .copied[header] = i
-            .isMoved[i]     = countEarlyEnds(body, header, i) == countEntries(body, i)
+            .isMoved[i]     = countEarlyEnds(body, header, i) == body.blocks[i].predecessors
         }
 
         if not .copied.isEmpty()
@@ -103,7 +104,7 @@ private impl LatchCopier
         {
             if .copied[i] != NoValue
             {
-                .writeCopy(body, .copied[i], i)
+                .writeCopy(body, .copied[i])
             }
 
             if not .isMoved[i]
@@ -124,6 +125,7 @@ private impl LatchCopier
 
         swap(ref body.insts, ref .insts)
         swap(ref body.blocks, ref .blocks)
+        countEntries(body)
         for ref inst, i in body.insts where inst.op != .Nop and inst.dst != NoValue and not body.values[inst.dst].lastDef
         {
             body.values[inst.dst].lastDef = cast(u32, i) + 1
@@ -162,24 +164,19 @@ private impl LatchCopier
         last.a = .targetOf(body, index, last.a)
     }
 
-    // Writes the copy of block `latch` before block `header`.
-    mtd writeCopy(body: *Body, latch, header: u32)
+    // Writes the copy of block `latch` before the loop.
+    mtd writeCopy(body: *Body, latch: u32)
     {
         let info  = body.blocks[latch]
         let first = cast(u32, .insts.count)
         .append(body, info)
-        let block = .blocks.backPtr()
-        let last  = .insts.backPtr()
+        let last = .insts.backPtr()
         last.a = .newIndex[last.a]
         last.b = .newIndex[last.b]
-        block.predecessors = countEarlyEnds(body, header, latch)
         if .isMoved[latch]
         {
             return
         }
-
-        body.blocks[latch].predecessors  -= block.predecessors
-        body.blocks[header].predecessors += 1
 
         .reads.clear()
         collectReads(body, info.first, info.end, ref .reads)
@@ -330,22 +327,33 @@ private func countEarlyEnds(body: *const Body, header, latch: u32)->u32
     return count
 }
 
-// Returns the number of blocks and of tables that lead to `target`.
-private func countEntries(body: *const Body, target: u32)->u32
+// Counts the edges of the current graph. Earlier passes can replace branches with tables, and copying a latch adds
+// an edge to the exit as well as one to the header.
+private func countEntries(body: *Body)
 {
-    var count = 0_u32
+    for ref block in body.blocks
+    {
+        block.predecessors = 0
+    }
+
     for ref block in body.blocks
     {
         let last = ref body.insts[block.end - 1]
-        count += (last.op == .Jump or last.op == .Branch) and (last.a == target or (last.op == .Branch and last.b == target)) ? 1 : 0
+        if last.op == .Jump or last.op == .Branch
+        {
+            body.blocks[last.a].predecessors += 1
+        }
+
+        if last.op == .Branch
+        {
+            body.blocks[last.b].predecessors += 1
+        }
     }
 
-    for entry in body.tableEntries
+    for target in body.tableEntries
     {
-        count += entry == target ? 1 : 0
+        body.blocks[target].predecessors += 1
     }
-
-    return count
 }
 
 // Adds to `reads` the values that the instructions from `first` until `end` read, but for the arguments of the calls.

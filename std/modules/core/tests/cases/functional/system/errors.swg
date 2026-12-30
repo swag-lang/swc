@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -70,12 +71,21 @@ func failDeep() fail
 {
     // Native callbacks can build an error message before their first 'fail' initializes storage.
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
     context.allocator        = previous.allocator
     context.defaultAllocator = previous.defaultAllocator
     context.runtimeFlags     = previous.runtimeFlags
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
     defer context.errorAllocator.release()
 
     Swag.require(Errors.mkString(null) == null)
@@ -97,14 +107,26 @@ func failDeep() fail
     defer allocator.release()
 
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    #[Swag.Trusted("The allocator is a local of this test, declared before the context that shows it")]
+    {
+        context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    }
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(256, context.allocator)
     defer context.errorAllocator.release()
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
 
     let baseline = allocator.stats().countAlloc
     var copied: maybe string
@@ -116,7 +138,10 @@ func failDeep() fail
     let valid = copied == "dynamic error message"
     context.errorAllocator.release()
     let afterRelease = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+    {
+        Swag.setContext(previous)
+    }
 
     Swag.require(valid)
     Swag.require(afterRelease == baseline)
@@ -132,14 +157,23 @@ func failCopiedMessage(text: string) fail
 #test
 {
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
     context.allocator        = previous.allocator
     context.defaultAllocator = previous.defaultAllocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(16, unwrap context.allocator)
     defer context.errorAllocator.release()
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
 
     let pending = Errors.mkString("a pending message survives an unrelated handled failure")
     catch failWithoutBase()
@@ -203,12 +237,24 @@ func consumeThreadMessages(_: *const Threading.Thread)
     allocator.configure(false, false, false, false, false)
     defer allocator.release()
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    #[Swag.Trusted("The allocator is a local of this test, declared before the context that shows it")]
+    {
+        context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    }
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
     defer context.errorAllocator.release()
 
     let baseline = allocator.stats().countAlloc
@@ -222,7 +268,10 @@ func consumeThreadMessages(_: *const Threading.Thread)
     }
 
     let afterThread = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+    {
+        Swag.setContext(previous)
+    }
     Swag.require(copiedThreadMessagesValid.isRaised())
     Swag.require(afterThread == baseline)
 }
@@ -234,7 +283,11 @@ struct OwnedThreadError
 
 func publishOwnedThreadError(thread: *const Threading.Thread)
 {
-    let state = cast(*OwnedThreadError, unwrap thread.userParam)
+    var state: *OwnedThreadError
+    #[Swag.Trusted("The thread was started with the address of an OwnedThreadError, which the test keeps until it waits for the thread")]
+    {
+        state = cast(*OwnedThreadError, unwrap thread.userParam)
+    }
 
     // The text is allocated in the producer's root storage, before its catch frame begins.
     let message = Errors.mkString("the public error owner retains text beyond producer exit")
@@ -260,12 +313,24 @@ func publishOwnedThreadError(thread: *const Threading.Thread)
     allocator.configure(false, false, false, false, false)
     defer allocator.release()
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    #[Swag.Trusted("The allocator is a local of this test, declared before the context that shows it")]
+    {
+        context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
+    }
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
     defer context.releaseErrorStorage()
 
     let baseline = allocator.stats().countAlloc

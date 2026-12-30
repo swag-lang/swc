@@ -1,14 +1,20 @@
+#global #[Swag.StrictSafety]
 #global private
 
 struct ContextProbe
 {
+    #[Swag.View]
     late parent: *Swag.Context
     isolated:    bool
 }
 
 func probeContext(thread: *const Threading.Thread)
 {
-    let probe   = cast(*ContextProbe, unwrap thread.userParam)
+    var probe: *ContextProbe
+    #[Swag.Trusted("The thread was started with the address of this type, which the test keeps until it waits for the thread")]
+    {
+        probe = cast(*ContextProbe, unwrap thread.userParam)
+    }
     let context = Swag.getContext()
     probe.isolated = context != probe.parent and
                      context.errorAllocator.block == null and
@@ -55,7 +61,11 @@ func forwardTwice(value: u64)->u64 fail => try forwardOnce(try forwardOnce(value
 
 func probeErrors(thread: *const Threading.Thread)
 {
-    let probe   = cast(*ErrorProbe, unwrap thread.userParam)
+    var probe: *ErrorProbe
+    #[Swag.Trusted("The thread was started with the address of this type, which the test keeps until it waits for the thread")]
+    {
+        probe = cast(*ErrorProbe, unwrap thread.userParam)
+    }
     var correct = true
     for i in 20_000_u64
     {
@@ -96,17 +106,29 @@ func probeErrors(thread: *const Threading.Thread)
 #test
 {
     let previous = Swag.getContext()
-    defer Swag.setContext(previous)
+    defer
+    {
+        #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+        {
+            Swag.setContext(previous)
+        }
+    }
     var context: Swag.Context
     context.allocator        = previous.allocator
     context.defaultAllocator = previous.defaultAllocator
     context.runtimeFlags     = previous.runtimeFlags
     defer context.releaseErrorStorage()
 
-    Swag.setContext(context)
+    #[Swag.Trusted("The context is a local of this test, and the defer above restores the previous one before it goes away")]
+    {
+        Swag.setContext(context)
+    }
     Swag.require((catch forwardTwice(1) orelse 7) == 7)
     Swag.require((catch forwardTwice(5) orelse 7) == 3)
-    Swag.setContext(previous)
+    #[Swag.Trusted("The previous context is the one of the thread, which lasts as long as the thread")]
+    {
+        Swag.setContext(previous)
+    }
 
     context.hasError = 1
     Swag.require(assume forwardTwice(9) == 7)
@@ -116,7 +138,10 @@ func probeErrors(thread: *const Threading.Thread)
 func probeAllocator(thread: *const Threading.Thread)
 {
     let context = Swag.getContext()
-    deref cast(*bool, unwrap thread.userParam) = context.allocator == context.defaultAllocator
+    #[Swag.Trusted("The thread was started with the address of this type, which the test keeps until it waits for the thread")]
+    {
+        deref cast(*bool, unwrap thread.userParam) = context.allocator == context.defaultAllocator
+    }
 }
 
 // A thread can last longer than the block that starts it, so that it does not take the allocator of this block.
@@ -124,10 +149,13 @@ func probeAllocator(thread: *const Threading.Thread)
 {
     var isRight: bool
     var thread:  Threading.Thread
-    Memory.withTemporaryAllocator()
+    #[Swag.Trusted("The temporary allocator belongs to the thread and outlives the block")]
     {
-        expect thread.init(ref probeAllocator, ref isRight)
-        expect thread.start()
+        Memory.withTemporaryAllocator()
+        {
+            expect thread.init(ref probeAllocator, ref isRight)
+            expect thread.start()
+        }
     }
 
     Memory.releaseTemporaryAllocations()

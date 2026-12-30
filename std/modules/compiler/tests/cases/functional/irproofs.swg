@@ -654,3 +654,20 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         }
     }
 }
+
+// A digit below the base can overflow only at the last fitting product.
+#test
+{
+    const Digit = "func run(x: u64, d: u8)->u64\n{\nif d > 9 { return 0 }\nreturn x * 10 + d\n}"
+    let program = optimized(Digit, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .LeU) == 1, printFunction(ref program.module, program.run).toString())
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 9)) }", Digit), "18446744073709551609")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10, 5)) }", Digit), "18446744073709551615")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10, 6)) }", Digit), .Overflow, 4, 15)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 + 1, 0)) }", Digit), .Overflow, 4, 10)
+
+    // Without a bound on d, even an earlier product can overflow on addition.
+    const Any = "func run(x: u64, d: u8)->u64 => x * 10 + d"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 16)) }", Any), .Overflow, 1, 40)
+}

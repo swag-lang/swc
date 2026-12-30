@@ -303,30 +303,31 @@ impl GuardProver
         }
 
         // The proofs above read the code where it was.
-        if hasLong
-        {
-            .computeLong(function)
-            .hasDivided = true
-        }
-
         for pass in .passes
         {
             let last = function.terminatorOf(pass.block)
             deref last = {op: .Jump, dst: NoValue, a: pass.target, b: NoValue, position: last.position}
         }
 
-        // The names still describe the instructions only when their positions stayed the same.
+        // Match checks before computeLong moves their instructions. When indices
+        // change, only combine digits whose extension is still in place.
         var changed = false
-        if isTested and not .hasDivided
+        if isTested
         {
             .indexReads.clear()
             for block in graph.order
             {
-                if .combineOverflows(function, graph, block)
+                if .combineOverflows(function, graph, block, hasLong or .hasDivided)
                 {
                     changed = true
                 }
             }
+        }
+
+        if hasLong
+        {
+            .computeLong(function)
+            .hasDivided = true
         }
 
         return changed or .passes.count != 0 or .hasDivided
@@ -334,12 +335,15 @@ impl GuardProver
 
     // For x * k + c, the last x whose product fits may be the first whose sum does not.
     // Test that single boundary once and distinguish the two trap sites only on failure.
-    mtd combineOverflows(function: *IrFunction, graph: *FlowGraph, block: u32)->bool
+    mtd combineOverflows(function: *IrFunction, graph: *FlowGraph, block: u32, onlyDigits: bool)->bool
     {
         let range = function.blocks[block]
         let end   = range.first + range.count - 1
         let first = function.code[end]
-        if first.op != .Branch or range.count < 2 or function.blocks[first.a].count != 1 or not isStop(function, first.a)
+        if first.op != .Branch or
+           range.count < 2 or
+           function.blocks[first.a].count != 1 or
+           not isStop(function, first.a)
         {
             return false
         }
@@ -353,7 +357,8 @@ impl GuardProver
             return false
         }
 
-        if compare.type == .I32 and
+        if not onlyDigits and
+           compare.type == .I32 and
            range.count >= 3 and
            function.code[function.blocks[first.b].first].op == .ExtendU and
            (function.blocks[first.b].count == 3 or function.blocks[first.b].count == 4)
@@ -363,14 +368,22 @@ impl GuardProver
 
         // The product, optional constant and sum must be the only work before the carry test.
         let next = function.blocks[first.b]
-        if next.count != 4 and (next.count != 5 or .code[next.first + 1].op != .Const)
+        if compare.type == .I64 and (next.count == 3 or (next.count == 5 and .code[next.first + 1].op == .ExtendU))
+        {
+            return .combineDigit(function, graph, block, end, first, compare)
+        }
+
+        if onlyDigits or next.count != 4 and (next.count != 5 or .code[next.first + 1].op != .Const)
         {
             return false
         }
 
         let last   = next.first + next.count - 1
         let second = function.code[last]
-        if second.op != .Branch or function.blocks[second.a].count != 1 or not isStop(function, second.a) or graph.predecessorsOf(first.b).count != 1
+        if second.op != .Branch or
+           function.blocks[second.a].count != 1 or
+           not isStop(function, second.a) or
+           graph.predecessorsOf(first.b).count != 1
         {
             return false
         }
@@ -420,6 +433,104 @@ impl GuardProver
         which.dst = truth
         function.code.add(which)
         function.code.add(IrInst{op: .Branch, dst: truth, a: first.a, b: second.a, position: first.position})
+        return true
+    }
+
+    // For x * base + digit, only the last fitting product can carry a
+    // digit below the base. Keep both error positions on the cold path.
+    mtd combineDigit(f: *IrFunction, graph: *FlowGraph, block, end: u32, first, compare: IrInst)->bool
+    {
+        let next    = f.blocks[first.b]
+        var at      = next.first + 1
+        let product = .code[next.first]
+        if product.op != .Mul or
+           product.type != compare.type or
+           product.a != .code[end - 1].b or
+           graph.predecessorsOf(first.b).count != 1
+        {
+            return false
+        }
+
+        // A proven subtraction guard may still separate the product and digit.
+        if next.count == 3 and f.code[at].op == .LtU and f.code[at + 1].op == .Jump
+        {
+            let tail = f.code[at + 1].a
+            if graph.predecessorsOf(tail).count != 1 or f.blocks[tail].count != 4
+            {
+                return false
+            }
+
+            at = f.blocks[tail].first
+        }
+        else if next.count != 5
+        {
+            return false
+        }
+
+        let wide   = .code[at]
+        let sum    = .code[at + 1]
+        let carry  = .code[at + 2]
+        let branch = f.code[at + 3]
+        if wide.op != .ExtendU or
+           f.code[at].op != .ExtendU or
+           wide.type != compare.type or
+           sum.op != .Add or
+           sum.type != compare.type or
+           sum.a != product.dst or
+           sum.b != wide.dst or
+           carry.op != .LtU or
+           carry.a != sum.dst or
+           carry.b != product.dst or
+           branch.op != .Branch or
+           .code[at + 3].dst != carry.dst or
+           f.blocks[branch.a].count != 1 or
+           not isStop(f, branch.a)
+        {
+            return false
+        }
+
+        let digit = f.code[at].a
+        let defs  = unwrap .definitions
+        if defs.isVariable[digit] or
+           digit == compare.dst or
+           (defs.at[digit] != NoValue and not graph.dominates(defs.block[digit], block))
+        {
+            return false
+        }
+
+        let base  = .constantOf(product.b)
+        let limit = .constantOf(.code[end - 1].a)
+        let most  = maskOf(compare.type)
+        if not base.isKnown or base.bits < 2 or not limit.isKnown or most / base.bits != limit.bits
+        {
+            return false
+        }
+
+        .beginProof(MaxSteps)
+        let upper = .rangeOf(wide.a, false, false, {block}, MaxRange)
+        let rest  = most % base.bits
+        if upper.high != 0 or upper.low >= base.bits or upper.low <= rest
+        {
+            return false
+        }
+
+        let cold     = f.addBlock()
+        let boundary = f.addBlock()
+        let type     = f.values[digit]
+        let max      = f.addValue(type)
+        let bad      = f.addValue(.I8)
+        f.code[end - 1].op = .LeU
+        f.code[end].a      = cold
+        f.code[at + 3]     = {op: .Jump, dst: NoValue, a: branch.b, position: branch.position}
+
+        // Restore the original comparison result on the equality edge as well.
+        f.blocks[cold] = {cast(u32, f.code.count), 2}
+        f.code.add(compare)
+        f.code.add(IrInst{op: .Branch, dst: compare.dst, a: first.a, b: boundary, position: first.position})
+        f.blocks[boundary] = {cast(u32, f.code.count), 3}
+        f.code.add(IrInst{op: .Const, type: type, dst: max, imm: rest, position: branch.position})
+        f.code.add(IrInst{op: .LtU, type: type, dst: bad, a: max, b: digit, position: branch.position})
+        f.code.add(IrInst{op: .Branch, dst: bad, a: branch.a, b: first.b, position: branch.position})
         return true
     }
 

@@ -1145,6 +1145,13 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if not .mover.isForDevice and .sweeps.repeatPrefix(function, ref .graph, .plan!.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumberLoops(module, function)
+        }
+
         if .checked.run(function, ref .graph, .plan!.places.toSlice())
         {
             .renumberLoops(module, function)

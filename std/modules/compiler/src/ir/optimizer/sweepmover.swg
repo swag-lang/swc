@@ -37,6 +37,39 @@ private struct SweepPlace
 
 impl SweepMover
 {
+    // Before vectorizing checked loops, look for a guarded sweep whose
+    // inputs can only change in a short prefix between two turns.
+    mtd repeatPrefix(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace)->bool
+    {
+        if places.count == 0 or f.isStrictFloat or f.blocks.count < 6
+        {
+            return false
+        }
+
+        for t in 4 until cast(u32, f.blocks.count)
+        {
+            let outer = f.terminatorOf(t)
+            if outer.op != .Branch or
+               outer.a == 0 or
+               outer.a > t - 3 or
+               (outer.b >= outer.a and outer.b <= t)
+            {
+                continue
+            }
+
+            let latch = f.terminatorOf(t - 1)
+            if latch.op == .Branch and
+               latch.a == outer.a + 1 and
+               latch.b == t and
+               .sample(f, graph, places, outer.a, t)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     mtd run(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace)->bool
     {
         if places.count == 0 or function.blocks.count < 4 or function.isStrictFloat
@@ -61,7 +94,7 @@ impl SweepMover
                 return true
             }
 
-            if last.a == tail - 2 and last.a != 0 and .sample(function, graph, places, last.a)
+            if last.a == tail - 2 and last.a != 0 and .sample(function, graph, places, last.a, tail)
             {
                 return true
             }
@@ -228,7 +261,10 @@ private impl SweepMover
 private func sweepPlace(function: *IrFunction, defs: *const Definitions, places: [..] const KeptPlace, block: u32, sweep: RowCounter, inst: *const IrInst)->u32
 {
     let address = defs.instructionOf(function, inst.a)
-    if inst.imm != 0 or address == null or address.op != .Add or defs.block[inst.a] != block
+    if inst.imm != 0 or
+       address == null or
+       address.op != .Add or
+       (defs.block[inst.a] < sweep.block or defs.block[inst.a] > block)
     {
         return NoValue
     }
@@ -247,7 +283,7 @@ private func sweepPlace(function: *IrFunction, defs: *const Definitions, places:
         if offset == null or
            offset.op != .Shl or
            offset.a != sweep.value or
-           defs.block[address.b] != block
+           (defs.block[address.b] < sweep.block or defs.block[address.b] > block)
         {
             return NoValue
         }
@@ -274,35 +310,53 @@ private func sweepPlace(function: *IrFunction, defs: *const Definitions, places:
 // Retain the last element on every turn to reproduce all loop exit values.
 private impl SweepMover
 {
-    mtd sample(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, h: u32)->bool
+    mtd sample(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, h, t: u32)->bool
     {
-        let start = f.terminatorOf(h - 1)
-        let setup = f.terminatorOf(h)
-        let end   = f.terminatorOf(h + 1)
-        let body  = f.blocks[h + 1]
+        let start   = f.terminatorOf(h - 1)
+        let setup   = f.terminatorOf(h)
+        let end     = f.terminatorOf(t - 1)
+        let body    = f.blocks[t - 1]
+        let guarded = t != h + 2
         if start.op != .Jump or
            start.a != h or
            setup.op != .Jump or
            setup.a != h + 1 or
            end.op != .Branch or
            end.a != h + 1 or
-           end.b != h + 2 or
+           end.b != t or
            body.count > 32
         {
             return false
         }
 
+        for i in h + 1 until t - 1
+        {
+            let last = f.terminatorOf(i)
+            if last.op != .Branch or
+               last.b != i + 1 or
+               f.blocks[last.a].count != 1 or
+               not isStop(f, last.a)
+            {
+                return false
+            }
+        }
+
         graph.build(f)
         if graph.predecessorsOf(h).count != 2 or
            graph.predecessorsOf(h + 1).count != 2 or
-           graph.predecessorsOf(h + 2).count != 1
+           graph.predecessorsOf(t).count != 1
+        {
+            return false
+        }
+
+        for i in h + 2 until t where graph.predecessorsOf(i).count != 1
         {
             return false
         }
 
         graph.forgetValues()
         let defs = graph.describeValues(f)
-        let tail = f.blocks[h + 2]
+        let tail = f.blocks[t]
         if tail.count < 3
         {
             return false
@@ -310,12 +364,19 @@ private impl SweepMover
 
         let type = f.code[tail.first + tail.count - 2].type
         var sweep, turns: RowCounter
-        if not sweep.find(f, defs, h + 1, h + 1) or
+        if not sweep.find(f, defs, h + 1, t - 1) or
            sweep.limit < 256 or
            sweep.step <= body.first or
            (type != .I64 and type != .I32) or
-           not turns.find(f, defs, h, h + 2, type: type) or
+           not turns.find(f, defs, h, t, type: type) or
            turns.limit < 2
+        {
+            return false
+        }
+
+        // Selecting the next index can cost a vectorized first pass.
+        // Leave short repetitions to the checked loop vectorizer.
+        if guarded and turns.limit < 32
         {
             return false
         }
@@ -334,42 +395,72 @@ private impl SweepMover
             return false
         }
 
-        let output = sweepPlace(f, defs, places, h + 1, sweep, store)
+        let output = sweepPlace(f, defs, places, t - 1, sweep, store)
         if output == NoValue
         {
             return false
         }
 
+        var stride = 8_u64
+
         // Every skipped calculation is total, with no recurrence besides
         // the cursor. The only write is to an array disjoint from all inputs.
-        for at in body.first until sweep.step - 1
+        for i in h + 1 until t
         {
-            let inst = ref f.code[at]
-            if inst.op == .Load
+            let block = f.blocks[i]
+            let stop  = i == t - 1 ? sweep.step - 1 : block.first + block.count - 1
+            for at in block.first until stop
             {
-                let input = sweepPlace(f, defs, places, h + 1, sweep, inst)
-                if not isInteger(inst.type) or input == NoValue or input == output
+                let inst = ref f.code[at]
+                if inst.op == .Load
+                {
+                    stride = Math.min(stride, cast(u64, sizeOf(inst.type)))
+                    let input = sweepPlace(f, defs, places, i, sweep, inst)
+                    if not isInteger(inst.type) or input == NoValue or input == output
+                    {
+                        return false
+                    }
+                }
+                else if not isTotalInteger(inst) and not (guarded and isIntegerLess(inst.op))
+                {
+                    return false
+                }
+
+                if defs.isVariable[inst.dst]
                 {
                     return false
                 }
             }
-            else if not isTotalInteger(inst)
-            {
-                return false
-            }
 
-            if defs.isVariable[inst.dst]
+            // Only the element index may vary. Each guard must test
+            // an expression of this element and invariant values.
+            if guarded
             {
-                return false
+                for at in block.first until stop + 1
+                {
+                    visitReads(f, ref f.code[at])
+                    {
+                        if deref operand != sweep.value and defs.isVariable[deref operand]
+                        {
+                            return false
+                        }
+                    }
+                }
             }
         }
 
         let setupBlock = f.blocks[h]
+        if guarded and setupBlock.count != 2
+        {
+            return false
+        }
+
         for at in setupBlock.first until setupBlock.first + setupBlock.count - 1 where not isTotalInteger(ref f.code[at])
         {
             return false
         }
 
+        var prefix = 1_u64
         .samples.clear()
         let bytes = cast(u64, sizeOf(store.type))
         for at in tail.first until turns.step
@@ -399,6 +490,22 @@ private impl SweepMover
                 return false
             }
 
+            if guarded
+            {
+                if inst.op == .Store
+                {
+                    // Cover every byte possibly changed, regardless of which
+                    // input array is written.
+                    prefix = Math.max(prefix, inst.imm + sizeOf(inst.type))
+                    if place == output or prefix > 64
+                    {
+                        return false
+                    }
+                }
+
+                continue
+            }
+
             if place == output
             {
                 let index = inst.imm / bytes
@@ -422,9 +529,44 @@ private impl SweepMover
             }
         }
 
+        if guarded
+        {
+            // The read of element i starts at least i * stride bytes
+            // from its base, even with inputs of different widths.
+            let elements = (prefix + stride - 1) / stride
+            if elements * 16 > sweep.limit
+            {
+                return false
+            }
+
+            .emitPrefix(f, t, sweep, turns, elements)
+            return true
+        }
+
         .samples.add(sweep.limit - 1)
         .emitSamples(f, h, sweep, turns)
         return true
+    }
+
+    // The first complete sweep has checked the suffix. Repeat the
+    // possibly changed prefix in order, preserving all traps. The last
+    // element reproduces every value available when leaving the loop.
+    mtd emitPrefix(f: *IrFunction, t: u32, sweep, turns: RowCounter, prefix: u64)
+    {
+        let test = f.code[f.blocks[t].first + f.blocks[t].count - 2]
+        let pos  = test.position
+        let gate = f.addBlock()
+        f.terminatorOf(t - 1).a = gate
+        f.beginBlock(gate)
+        let zero    = f.constant(ref f.code, test.type, 0, pos)
+        let first   = f.compute(ref f.code, IrInst{op: .Eq, type: test.type, a: turns.value, b: zero, position: pos})
+        let length  = f.constant(ref f.code, .I64, prefix, pos)
+        let changed = f.compute(ref f.code, IrInst{op: .LtU, type: .I64, a: sweep.value, b: length, position: pos})
+        let keep    = f.compute(ref f.code, IrInst{op: .Or, type: .I8, a: first, b: changed, position: pos})
+        let last    = f.constant(ref f.code, .I64, sweep.limit - 1, pos)
+        f.code.add(IrInst{op: .Select, dst: sweep.value, type: .I64, a: sweep.value, b: last, imm: keep, position: pos})
+        f.code.add(IrInst{op: .Jump, dst: NoValue, a: sweep.block, position: pos})
+        f.blocks[gate].count = cast(u32, f.code.count) - f.blocks[gate].first
     }
 
     mtd emitSamples(f: *IrFunction, h: u32, sweep, turns: RowCounter)

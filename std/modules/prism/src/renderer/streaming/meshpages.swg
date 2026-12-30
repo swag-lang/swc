@@ -1287,7 +1287,7 @@ private impl Renderer
 
         // A planned root may still be reading or transferring. It cannot
         // cover a detail page until its last sibling has been published.
-        if cluster.group != dag.root() and not dag.isGroupResident(dag.root())
+        if cluster.group >= dag.groups.count or (cluster.group != dag.root() and not dag.isGroupResident(dag.root()))
         {
             return
         }

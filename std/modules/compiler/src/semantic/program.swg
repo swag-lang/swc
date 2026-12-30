@@ -641,10 +641,10 @@ impl Program
     }
 
     // Returns the name of a type as the source would write it.
-    mtd const typeName(type: TypeId)->String
+    mtd const typeName(type: TypeId, inReturnType = false)->String
     {
         var result: String
-        .types.appendName(ref result, type, ref .names)
+        .types.appendName(ref result, type, ref .names, inReturnType: inReturnType)
         return result
     }
 

@@ -3,7 +3,7 @@
 namespace InlineRegressionBug12
 {
     #[Swag.Inline]
-    func getInc()->func||()->s32
+    func getInc()->(func||()->s32)
     {
         let x = 10
 

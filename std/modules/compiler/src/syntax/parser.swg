@@ -126,6 +126,7 @@ private struct SyntaxParser
     headerDepth: Depth = NoDepth     // Where a `{` opens the body of a control statement
     withDepth:    Depth = NoDepth     // Where a `{` opens the statement of a with header
     captureStop: Depth = NoDepth     // Where a `|` can close a capture list
+    resultDepth: Depth = NoDepth     // Where a function type needs parentheses in a return type
     list:        OpenList
 
     lastStatement:   NodeId                // Previous statement of the list being read
@@ -338,6 +339,10 @@ private impl SyntaxParser
         case .ParserErrReturnTypeNeedsArrow:
             .diagnostics.edit(length, length == 0 ? "-> " : "->")
 
+        case .ParserErrReturnFunctionNeedsParentheses:
+            .diagnostics.edit(0, "(")
+            .closeReturnedFunction(start + length)
+
         case .ParserErrSpacedPostfix where start != .items[token].start:
             .diagnostics.edit(length, "")
 
@@ -384,6 +389,25 @@ private impl SyntaxParser
         {
             .place(.ParserNoteListStartsHere, .list.first - 1, {list: list})
         }
+    }
+
+    // A group of nested return types can end at one byte. Keep those closers in one source edit.
+    mtd closeReturnedFunction(end: u32)
+    {
+        let items = ref .diagnostics.items
+        var close = DiagnosticEdit{end, 0, ")"}
+        if items.count > 1
+        {
+            let previous = ref items[items.count - 2]
+            if previous.id == .ParserErrReturnFunctionNeedsParentheses and
+               previous.edits.count == 2 and previous.edits[1].start == end
+            {
+                close = previous.edits.popBack()
+                close.text.append(")")
+            }
+        }
+
+        items.backPtr().edits.add(#move close)
     }
 
     // Returns the name of the list that `token` is in, or nothing when the source around the token shows it.
@@ -2632,7 +2656,7 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseCallableResult() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -2659,6 +2683,15 @@ private impl SyntaxParser
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Types
+
+    // The result type shares the signature's delimiters until it opens its own.
+    mtd parseCallableResult()->NodeId
+    {
+        let previous = .resultDepth
+        .resultDepth = .depth
+        defer .resultDepth = previous
+        return .parseWrittenType()
+    }
 
     // A type in a declaration cannot take an initializer glued after it.
     mtd parseWrittenType()->NodeId
@@ -2970,9 +3003,10 @@ private impl SyntaxParser
 
     mtd parseLambdaType()->NodeId
     {
-        let isMethod = .kind == .KwdMtd
-        let token    = .consume()
-        var flags    = isMethod ? NodeFlag.FuncMethod : 0_u8
+        let needsParentheses = .sameDepth(ref .resultDepth)
+        let isMethod         = .kind == .KwdMtd
+        let token            = .consume()
+        var flags            = isMethod ? NodeFlag.FuncMethod : 0_u8
         if .accept(.SymPipePipe)
         {
             flags |= NodeFlag.FuncClosure
@@ -2984,10 +3018,18 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaTypeParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseCallableResult() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
+        }
+
+        if needsParentheses
+        {
+            let last  = .index - 1
+            let start = .items[token].start
+            let end   = .items[last].start + .tokens.lengthOf(last)
+            .errorAt(.ParserErrReturnFunctionNeedsParentheses, token, start, end - start, {})
         }
 
         return .add(.LambdaType, token, params, returnType, flags)
@@ -3695,7 +3737,7 @@ private impl SyntaxParser
     {
         if .accept(.SymMinusGreater)
         {
-            return .parseWrittenType()
+            return .parseCallableResult()
         }
 
         if .startsLine()

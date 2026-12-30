@@ -96,7 +96,7 @@ func calledHereToo()
     task.wait()     // swc-expected-error {{strict_err_lock_order}}
 }
 
-func asAValue()->func()
+func asAValue()->(func())
 {
     return ref counts     // swc-expected-error {{strict_err_missing_clause}}
 }

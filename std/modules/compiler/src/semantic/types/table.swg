@@ -840,7 +840,8 @@ impl TypeTable
         return record.kind == .Pointer and record.element == .infoType and .infoType != Native.Invalid
     }
 
-    mtd const appendName(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program = null)
+    mtd const appendName(text: *String, type: TypeId, names: *const NameTable,
+                         owner: maybe *const Program = null, inReturnType = false)
     {
         let record = .get(type)
         if record.flags & .Maybe
@@ -860,7 +861,7 @@ impl TypeTable
             text.append(record.element == Native.Void ? "#code" : "#code->")
             if record.element != Native.Void
             {
-                .appendName(text, record.element, names, owner)
+                .appendName(text, record.element, names, owner, inReturnType)
             }
 
             return
@@ -883,7 +884,7 @@ impl TypeTable
         case .Variadic:
             if not (record.flags & .Open)
             {
-                .appendName(text, record.element, names, owner)
+                .appendName(text, record.element, names, owner, inReturnType)
             }
 
             text.append("...")
@@ -901,7 +902,7 @@ impl TypeTable
             let next     = .get(element)
             let isNested = next.kind == .Array and next.strict == 0 and not (next.flags & .Simd)
             text.append(record.flags & .Const ? " const " : isNested ? "" : " ")
-            .appendName(text, element, names, owner)
+            .appendName(text, element, names, owner, inReturnType)
             return
 
         case .Struct:
@@ -922,7 +923,9 @@ impl TypeTable
             return
 
         case .Function, .Closure:
+            text.append(inReturnType ? "(" : "")
             .appendFunction(text, type, names, owner)
+            text.append(inReturnType ? ")" : "")
             return
 
         case .Any:
@@ -955,7 +958,7 @@ impl TypeTable
                          inner.kind == .Slice or
                          inner.kind == .Array)
         text.append(isWrapped ? "(" : "")
-        .appendName(text, record.element, names, owner)
+        .appendName(text, record.element, names, owner, inReturnType and not isWrapped)
         text.append(isWrapped ? ")" : "")
     }
 
@@ -1050,7 +1053,7 @@ impl TypeTable
         if record.element != Native.Void
         {
             text.append("->")
-            .appendName(text, record.element, names, owner)
+            .appendName(text, record.element, names, owner, inReturnType: true)
         }
 
         text.append(record.flags & .Fail ? " fail" : "")

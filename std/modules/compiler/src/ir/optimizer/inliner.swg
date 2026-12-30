@@ -455,18 +455,35 @@ private impl Inliner
     }
 
     // Returns the code that can replace a call of function `index` to function `target`, or null.
-    mtd codeOf(module: *IrModule, index, target: u32, calls, links: *const CallOrder, copies: *CycleCopies)->maybe *IrFunction
+    mtd codeOf(module: *IrModule, index, target: u32, calls, links: *const CallOrder, copies: *CycleCopies, depth: s32)->maybe *IrFunction
     {
         // Another thread can be changing a function that calls this one back, one that is kept, which nothing waits
         // for, or one that the code of a copy calls. This must be known before anything reads their code.
         let isSameCycle = links.cycleOf[target] == links.cycleOf[index]
         if target == index or
-           calls.callsItself[target] or
            module.functions[target].isKept or
            .isCopied and
            isSameCycle
         {
             return null
+        }
+
+        // An outer call can share arguments with the surrounding loops. Copy only its first
+        // level, once the callee's cycle has finished. Its own calls stay in place.
+        if calls.callsItself[target]
+        {
+            if depth < 2 or .isCopied or isSameCycle or calls.isRecursive[index]
+            {
+                return null
+            }
+
+            let callee = ref module.functions[target]
+            if callee.paramCount < 2 or
+               callee.paramCount > KeptRegisters or
+               callee.code.count > MinGrowthBudget
+            {
+                return null
+            }
         }
 
         return calls.isRecursive[target] and isSameCycle ? copies.copyOf(target) : ref module.functions[target]
@@ -483,7 +500,7 @@ private impl Inliner
             for at in block.first until block.first + block.count where function.code[at].op == .Call
             {
                 let target  = function.code[at].a
-                let callee  = .codeOf(module, index, target, calls, links, copies)
+                let callee  = .codeOf(module, index, target, calls, links, copies, depth)
                 let callers = .isCopied ? NoValue : calls.callers[target]
                 if not callee or callee.isInlined or callee.isLocal and callers == 1
                 {
@@ -492,7 +509,7 @@ private impl Inliner
 
                 let size = callee.code.count
                 if not isShort(callee, depth > 0) and
-                   size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index]) and
+                   (calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])) and
                    sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index])
                 {
                     wanted[shareOf(depth)] += size
@@ -530,9 +547,11 @@ private impl Inliner
             {
                 // Keep the search for the first differing byte until an inline wrapper reaches
                 // its caller. The caller may only test the result against zero.
-                let isDeferred  = function.isInlined and function.returnType == .I32 and function.code[at].detail == ByteOrderCall
-                let target      = function.code[at].a
-                let code        = isDeferred ? null : .codeOf(module, index, target, calls, links, copies)
+                let isDeferred = function.isInlined and
+                                 function.returnType == .I32 and
+                                 function.code[at].detail == ByteOrderCall
+                let target = function.code[at].a
+                let code   = isDeferred ? null : .codeOf(module, index, target, calls, links, copies, depth)
                 if not code
                 {
                     .chosen.add(code)
@@ -546,7 +565,7 @@ private impl Inliner
                 // Nothing tells how many times a call that comes from a copy is in the program.
                 let callers = .isCopied ? NoValue : calls.callers[target]
                 let isPair  = callee.isLocal and callers == 2
-                let isFit   = size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
+                let isFit   = calls.callsItself[target] or size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
                 var chosen  = sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
                               (isFit or
                                (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
@@ -992,7 +1011,7 @@ func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)
     }
 
     let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
-    let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
+    let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MinGrowthBudget)
     let size    = Math.min(callee.code.count, limit + 1)
     return (size << 6) |
            (isCalledTwice and callee.isLocal ? 4_u64 : 0) |

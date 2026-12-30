@@ -210,7 +210,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`). A call that takes the object by `#move`, keeps it
   or returns it is such a somebody (`memory.shared_given.swg`): until 2026-12-26, `Own.create` or a function that returns what it receives lost
   the two views. This gives no new error in `core`, `swagvault` and the compiler.
-- Refused though right: a union that owns something and gets another case (`tests/strict/open/memory.union_owner.swg`).
 - Evidence: a variable that has the address of another variable when a call ends the content of a list keeps a good address, though it can have
   an address of the list at another time (`memory.address_replaced.swg`). This changes no error of `core`, `swagvault` and `gui`.
 - Refused though right: a view of an object made here, taken before a call that ends what a global shows, when the global receives this object
@@ -508,9 +507,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `Swag.splitAt(values, position)` gives two sides that are apart (`threads.split_at.swg`), which two slices with bounds that are not
   constants are not. When the cut runs again in a loop, both sides have to come from its last run, by variables that are written once. The
   tasks of a group can only have the sides of a cut that runs once.
-- Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
-  `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
-  still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.
 - Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
   lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
 - Evidence: `waitUntil` looks again after 1 to 8 milliseconds, and nothing wakes it. 100 threads that wait for 10 seconds take 0.7 seconds of
@@ -825,9 +821,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` still has 21 fixtures outside the normal strict suite. There are 20 for
-  memory and one for threads, including two memory cases that depend on unfinished arena and pin rules.
-  The support module still differs from real `core` in the clause used by `threads.list_borrows.swg`.
+- Evidence: `tests/strict/open` still has 19 memory fixtures outside the normal strict suite. Two
+  depend on unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.

@@ -899,7 +899,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 161 | 28 of 169 |
+  | `gpu` | 71 of 162 | 28 of 170 |
   | `video` | 105 of 316 | 139 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 551 | 350 of 396 |
@@ -910,9 +910,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   for the fields read and written by address.
   The formatter entry still reports retained model views across reparsing and an ended
   view when tokenizing the returned text.
+- Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
+  and compiler lists remain inputs to the services initialized during `open`. The new
+  fixture reads all ten settings after those host views end. The device and Prism
+  pipeline-cache cases pass on native Linux and in Windows semantic checks.
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
   contracts of the `open` family. Checking the close body reports the device identity
-  view after deletion, and strict callers cannot prove that the open result is owned.
+  view after deletion. Stating ownership of the headless result removes 40 escaping-view
+  reports on each target in the close-contract probe. The Linux probe still ends a concrete
+  device view across `IDevice.createHeap`, whose signature ends the receiver.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.

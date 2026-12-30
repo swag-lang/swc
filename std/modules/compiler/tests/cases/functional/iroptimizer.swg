@@ -963,3 +963,51 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
         Swag.require(module.functions[1].code.count > 2)
     }
 }
+
+// A selection above a loop takes a constant value if the loop has a single guarded entry.
+#test
+{
+    for hasOtherEntry in [false, true]
+    {
+        var module:     IrModule
+        var signatures: Signatures
+        var optimizer:  Optimizer
+        var b       = IrWriter.start(ref module, "guardedMask", .I64, [.I64, .I8])
+        let loop    = b.addBlock()
+        let other   = b.addBlock()
+        let done    = b.addBlock()
+        let zero    = b.integer(.I64, 0)
+        let mask    = b.op(.Select, .I64, zero, b.integer(.I64, -1), imm: 1)
+        let counter = b.value(.I64)
+        let result  = b.value(.I64)
+        b.copy(counter, zero)
+        b.branch(1, loop, other)
+        b.begin(other)
+        if hasOtherEntry
+        {
+            b.jump(loop)
+        }
+        else
+        {
+            b.ret(0)
+        }
+
+        b.begin(loop)
+        let kept = b.op(.And, .I64, 0, mask)
+        b.copy(result, b.op(.Add, .I64, kept, counter))
+        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 4)), loop, done)
+        b.begin(done)
+        b.ret(result)
+
+        optimizer.graph.build(b.function())
+        optimizer.webs.definitions.build(b.function(), ref optimizer.graph)
+        signatures.start(ref module)
+        optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions, ref signatures, learnsGuardedMasks: true)
+        optimizer.deadCode.run(ref module, b.function())
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .And) == (hasOtherEntry ? 1 : 0))
+        Swag.require(runOnce(ref module, 0, [73_u64, 1]).value == 3)
+        Swag.require(runOnce(ref module, 0, [73_u64, 0]).value == (hasOtherEntry ? 76 : 73))
+    }
+}

@@ -95,6 +95,7 @@ private struct StoreGroup
 private const MaxPackOps      = 48_u64      // Operations of one pack
 private const MaxPackAccesses = 96_u64      // Lanes that it reads and writes
 private const MaxPackRegion   = 192_u32     // Instructions that it moves over
+private const MaxByteRegion   = 384_u32     // A byte store can pack full-width work before it
 private const MaxPackDepth    = 14_u32
 private const MaxRecentStores = 24_u64
 
@@ -1316,7 +1317,9 @@ private impl Packer
             from = Math.min(from, access.at)
         }
 
-        if .place - from > MaxPackRegion or not .areStoresApart()
+        let first = .instAt(.groups[0].insts[0] + 1)
+        let limit = first.type == .I8 ? MaxByteRegion : MaxPackRegion
+        if .place - from > limit or not .areStoresApart()
         {
             return false
         }

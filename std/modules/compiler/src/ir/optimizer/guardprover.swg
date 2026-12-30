@@ -2317,8 +2317,12 @@ private impl GuardProver
                    .proveByRange(question, moment)
 
         case .RemU:
-            return not isLeast and
-                   (.proveOperand(question, def.b, false, {1, 0}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth))
+            if isLeast
+            {
+                return isSigned and .proveByRange(question, moment)
+            }
+
+            return .proveOperand(question, def.b, false, {1, 0}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth)
 
         case .ShrS, .DivS, .RemS:
 
@@ -2836,6 +2840,21 @@ private impl GuardProver
         switch def.op
         {
         case .Truncate:
+            if isSigned and .assumed.count == 0
+            {
+                let value = .beforeCopy(def.a)
+                let sum   = .definitionOf(value)
+                if sum and
+                   sum.op == .Add and
+                   sum.a != NoValue and
+                   .names[sum.a].input != NoValue and
+                   .sumBound(sum.a, true, false, value).isAtMost(most) and
+                   least.isAtMost(.sumBound(sum.a, true, true, value))
+                {
+                    return true
+                }
+            }
+
             return .prove(Question{def.a, NoValue, isSigned, false, false, most}, moment, depth) and
                    (not isSigned or .prove(Question{def.a, NoValue, true, false, true, least}, moment, depth))
 
@@ -4276,10 +4295,74 @@ private impl GuardProver
         return true
     }
 
+    // Recognize x / 2^k after lowering the correction for negative x.
+    mtd feedbackShift(value, quotient: u32)->u32
+    {
+        let shift = .definitionOf(quotient)
+        if not shift or shift.op != .ShrS
+        {
+            return 0
+        }
+
+        let width  = sizeOf(shift.type) * 8
+        let bits   = .constantOf(shift.b)
+        let biased = .definitionOf(shift.a)
+        if not bits.isKnown or
+           bits.bits == 0 or
+           bits.bits >= width or
+           not biased or
+           biased.op != .Add or
+           biased.a != value
+        {
+            return 0
+        }
+
+        let correction = .definitionOf(biased.b)
+        if not correction or
+           correction.op != .ShrU or
+           .constantOf(correction.b).bits != width - bits.bits
+        {
+            return 0
+        }
+
+        let sign = .definitionOf(correction.a)
+        return sign and sign.op == .ShrS and sign.a == value and .constantOf(sign.b).bits == width - 1 ? cast(u32, bits.bits) : 0
+    }
+
+    // From zero, x += sample - x / d stays in [-m*d, m*d] when |sample| <= m.
+    // The function x - trunc(x / d) is nondecreasing. At both ends it
+    // leaves exactly m units for the sample.
+    mtd feedbackBound(value, change: u32, moment: Moment, isLeast: bool)->Wide
+    {
+        let limit = limitOf(.names[value].type, true, isLeast)
+        let delta = .definitionOf(change)
+        if not delta or delta.op != .Sub
+        {
+            return limit
+        }
+
+        let shift = .feedbackShift(value, delta.b)
+        if shift == 0
+        {
+            return limit
+        }
+
+        let lower     = .rangeOf(delta.a, true, true, moment, MaxRange)
+        let upper     = .rangeOf(delta.a, true, false, moment, MaxRange)
+        let magnitude = nearest(lower.negated(), upper, true)
+        if magnitude.high != 0 or magnitude.low > (maskOf(delta.type) >> 1) >> shift
+        {
+            return limit
+        }
+
+        let bound = Wide{magnitude.low << shift, 0}
+        return isLeast ? bound.negated() : bound
+    }
+
     // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
-    mtd sumBound(value: u32, isSigned, isLeast: bool)->Wide
+    mtd sumBound(value: u32, isSigned, isLeast: bool, result = NoValue)->Wide
     {
         let name  = .names[value]
         let limit = limitOf(name.type, isSigned, isLeast)
@@ -4309,6 +4392,25 @@ private impl GuardProver
 
         .findsSum = true
         defer .findsSum = false
+        if isSigned and
+           initial.isKnown and
+           initial.bits == 0 and
+           update == input and
+           sum.a == value and
+           (result == NoValue or result == update)
+        {
+            let bound = .feedbackBound(value, sum.b, Moment{.names[update].block}, isLeast)
+            if not isSame(bound, limit)
+            {
+                return bound
+            }
+        }
+
+        if result != NoValue
+        {
+            return limit
+        }
+
         var divisor = NoValue
         var count   = .backEdges(name.block, latch, back, ref divisor)
         if count == Swag.U64.Max

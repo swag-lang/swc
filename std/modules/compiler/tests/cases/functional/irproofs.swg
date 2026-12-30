@@ -283,6 +283,16 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wide, .Overflow, 3, 21)
 }
 
+// Removing one sixteenth of the level keeps samples up to 2047 in a signed word.
+// One more unit can take the level to 32768.
+#test
+{
+    requireStops("func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4095) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }", 0)
+    let extra = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4096) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4095)) }"
+    requireStops(extra, 1)
+    expectTrap(extra, .Overflow, 5, 11)
+}
+
 // A product of 64 bits is tested on its high half, or on the number that a constant multiplies.
 #test
 {

@@ -3541,7 +3541,8 @@ impl Renderer
             return
         }
 
-        let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        let poolLimit   = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        let castersFull = last.gatedSeeds >= seedLimit or last.casterPoolWords >= poolLimit
         func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
         if last.seedsFull
@@ -3603,10 +3604,12 @@ impl Renderer
                     }
                 }
 
-                culling.classicCasters  += feedback.classic
-                culling.overflowCasters += feedback.overflow
-                if feedback.overflow
+                // Casters that lack only seeds or values, both at their limit, keep the classic
+                // level they drew: their pages drawn again would find the same room.
+                culling.classicCasters += feedback.classic
+                if feedback.overflow and (feedback.run > caster.room or not castersFull)
                 {
+                    culling.overflowCasters += feedback.overflow
                     discard .shadows.virtual.fallbackCasters.add(caster.primitive)
                 }
 

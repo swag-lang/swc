@@ -784,6 +784,18 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.readSeedFeedback(ref seeded, short, [])
     Swag.require(renderer.viewState.gpuCulling.overflows == 1 and not renderer.shadows.virtual.redrawAll)
 
+    // Nor are the pages of a caster drawn again, unless its buckets lacked room, which can grow.
+    let virtual = ref renderer.shadows.virtual
+    renderer.shadows.castersShort = false
+    seeded.casters.add({primitive: 5, room: 2, camera: false})
+    renderer.readSeedFeedback(ref seeded, short, [3, 7, 1, 0, 0, 0, 0])
+    Swag.require(not virtual.fallbackCasters.contains(5) and not virtual.redrawAll and not renderer.shadows.castersShort)
+    renderer.readSeedFeedback(ref seeded, short, [3, 7, 4, 0, 0, 0, 0])
+    Swag.require(virtual.fallbackCasters.contains(5) and renderer.shadows.castersShort)
+
+    virtual.redrawAll = false
+    renderer.viewState.gpuCulling.overflows = 1
+    seeded.casters.clear()
     seeded.gatedSeeds = seeds / 2
     renderer.readSeedFeedback(ref seeded, short, [])
     Swag.require(renderer.viewState.gpuCulling.overflows == 2 and renderer.shadows.virtual.redrawAll)

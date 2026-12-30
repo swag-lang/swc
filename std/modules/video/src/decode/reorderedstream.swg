@@ -513,10 +513,10 @@ internal impl IPictureDecoder for ReorderedStream
         where ends me
         where ends source.window
         where ends target
-        where source.window apart from me
-        where me apart from source
         where lends target
         where target apart from me
+        where source.window apart from me
+        where me apart from source
     {
         let at = try .nextDisplaySlot(source)
         .queue.pictures[at].view().convertToRgb(target)

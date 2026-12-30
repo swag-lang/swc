@@ -1583,6 +1583,19 @@ window samples the scene texture directly. Headless callers can request CPU read
     run still had 500 of 726 visible meshes missing at 21.9 s. The memory guard stopped
     it at 22.8 s. Retrying stalled cluster cuts as one group reduced only two of the
     sixteen measured attempts over 1,000 triangles. Discarded that experiment.
+  - Local UE 5.9 editor, build 61469031, RTX 4050, same umap opened directly.
+    World Partition initialized in 75 s. MapCheck reported zero errors and warnings.
+    Engine initialization took 251.32 s. The editor logged 20 over-budget asset
+    compilation messages. Our external memory watchdog terminated it at 253.3 s with
+    10,094 MiB private commit and 195 MiB available system RAM. No verified viewport
+    or frame rate. This was not an editor crash.
+  - Rejected a one-instance HLOD per Morton subtree. The displacement bound at a
+    pixel retained all 1,705,672 eligible live placements. At 32 pixels it would
+    still need 880,197. Preserve multiple surfaces in distant aggregate geometry.
+    Single-sample Vulkan now rejects spatial nodes that miss every sample before
+    generating GPU lists and cluster seeds. A fixed run at 40.6 s had 156 M G-buffer
+    inputs, 169 ms frame time, 384 of 684 visible meshes missing. A traced placement
+    pass alone reached 620 ms. Different coverage still prevents a controlled speedup claim.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

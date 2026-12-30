@@ -31,12 +31,20 @@ func resolveEnum(program: *Program, index: u32)
     while use != 0
     {
         let item = program.attributeUses[use - 1]
-        isFlags = isFlags or item.known == 0 and adoptUse(program, use - 1) and program.names.get(program.attributeUses[use - 1].known) == "EnumFlags"
+        if item.known == 0 and adoptUse(program, use - 1)
+        {
+            isFlags = isFlags or program.names.get(program.attributeUses[use - 1].known) == "EnumFlags"
+        }
         use     = item.previous
     }
 
     program.types.enums[index].isFlags = isFlags
-    let layout     = deref ref program.types.enums[index]
+    let layout = deref ref program.types.enums[index]
+    if let extensible = findUse(program, symbol.attributes.uses, "Extensible") where layout.isFlags or layout.isOpen
+    {
+        program.report(extensible.unit, .SemaErrExtensibleEnumNeedsClosedValues, extensible.item)
+    }
+
     let tree       = program.treeOf(symbol.unit)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)

@@ -195,6 +195,11 @@ Use `default` for all remaining values, or `default: break` when ignoring them i
 Flags enums, `#[Swag.Incomplete]` enums and dynamic type switches can have unmatched values.
 Write an explicit fallback when their callers need every path to produce a result.
 
+Use `#[Swag.Extensible]` on a closed enum whose module may add cases. Inside its
+module, an exhaustive switch can handle the current cases by name. A runtime or
+compile-time switch in another module needs a `default` to handle cases unmatched
+by its other arms. The usual closed-enum rules apply to casts and serialization.
+
 `switch #complete` forbids `default` and asserts that some case matches. On an enum it needs
 cases for every declared value. On other operands it asserts coverage in the presence of the
 `.Switch` runtime guard. `#static switch #complete` likewise checks declared enum coverage and

@@ -489,23 +489,6 @@ propose language declarations where they can express facts that the compiler can
   allocation sites, or the experiment shows the existing rules already give that.
 - Related: language.design.070.
 
-### language.design.075 — Preserve exhaustive matching when a public enum can grow
-
-- Tags: #feature #design #api #language
-- Evidence: a closed enum allows an exhaustive switch; `#[Swag.Incomplete]` permits unmatched
-  values in both the defining module and its consumers. The semantic check has no declaration
-  option that preserves exhaustive switches at the definition and requires a fallback only for
-  callers. Public format and presentation enums such as `Pixel.ImageFrameKind` and
-  `Gui.PageLabelStyle` expose this choice. [Rust provides this boundary through
-  `#[non_exhaustive]`](https://doc.rust-lang.org/reference/attributes/type_system.html#the-non_exhaustive-attribute).
-- Next: prototype an explicitly extensible public enum in a two-module test. Define how consumer
-  switches receive a fallback obligation and preserve the declaration’s meaning through public
-  API export, without widening the set of valid raw values.
-- Done when: adding a case requires the defining module to cover it, unchanged consumers with
-  an explicit fallback still compile, and serialization rejects invalid values under the same
-  closed-enum rules as before.
-- Related: language.design.015, language.design.054, std.compiler.067.
-
 ### language.design.076 — Give digit separators and literal suffixes distinct marks
 
 - Tags: #design #language #compiler

@@ -208,6 +208,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"FullInit", .Function, .Flag, .FullInit},
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
+        {"Extensible", .Enum, .None},
         {"Optimize", .Function | .File | .Block, .Switch},
         {"StrictFloat", .Function | .File | .Block, .Flag, .StrictFloat},
         {"Warning", .All, .Warning},

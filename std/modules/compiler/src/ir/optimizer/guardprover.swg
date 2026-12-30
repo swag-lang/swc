@@ -354,6 +354,24 @@ impl GuardProver
             return .checkedChoice(function, graph, end, first)
         }
 
+        // A negative signed index exceeds the limit after either extension.
+        // On the continuing edge both extensions produce the same address.
+        // Leave counters in their signed form for the loop proofs.
+        if compare.op == .LeU and compare.type == .I64 and compare.dst == first.dst and
+           range.count >= 3 and isIndex(function, ref function.code[end - 2]) and
+           compare.b == function.code[end - 2].dst and isIndexStop(function, first.a) and
+           not .definitions!.isVariable[compare.b] and
+           not .definitions!.isVariable[function.code[end - 2].a]
+        {
+            .beginProof(MaxSteps)
+            let count = .rangeOf(.code[end - 1].a, false, false, {block}, MaxRange)
+            if count.high == 0 and count.low <= 0x8000_0000
+            {
+                function.code[end - 2].op = .ExtendU
+                return true
+            }
+        }
+
         // For x * k + c, the last x whose product fits may be the first whose sum does not.
         // Test that single boundary once and distinguish the two trap sites only on failure.
         if function.blocks[first.a].count != 1 or
@@ -958,9 +976,12 @@ private impl GuardProver
                 let inst = ref function.code[at]
                 let name = .code[at].a
                 let def  = .definitionOf(name)
+                // A store of the sum already needs it at 32 bits. Extend that result for the index
+                // instead of repeating the addition at 64 bits.
                 if def and
                    def.op == .Add and
                    not .definitions!.isVariable[inst.a] and
+                   not (.code[first].op == .Store and .code[first].b == name) and
                    .constantOf(def.b).isKnown and
                    .isExact(name, true, {block}, MaxDepth)
                 {

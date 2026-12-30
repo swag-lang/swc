@@ -1045,3 +1045,31 @@ private func isVectorized(module: *const IrModule)->bool
         }
     }
 }
+
+// Earlier rewrites can leave the latch with fewer recorded predecessors than the turns that now stop early.
+#test
+{
+    var body: X64.Body
+    body.values.resize(2)
+    body.insts.add({op: .Jump, form: .Table, dst: NoValue, a: 1, c: 0})
+    body.tableEntries.add(3)
+    body.insts.add({op: .Branch, dst: NoValue, a: 2, b: 3, c: 1})
+    body.insts.add({op: .Jump, dst: NoValue, a: 3})
+    body.insts.add({op: .Branch, dst: NoValue, a: 1, b: 4, c: 1})
+    body.insts.add({op: .Return, dst: NoValue, a: NoValue})
+    for i in cast(u32, body.insts.count)
+    {
+        body.blocks.add({first: i, end: i + 1})
+    }
+
+    var copier: X64.LatchCopier
+    copier.run(ref body)
+
+    // The early turn takes the copy. The table and the rest of the loop still reach the original latch.
+    Swag.require(body.blocks.count == 6)
+    Swag.require(body.insts[2].b == 1 and body.tableEntries[0] == 4)
+    for count, i in [0_u32, 1, 3, 1, 2, 2]
+    {
+        Swag.require(body.blocks[i].predecessors == count)
+    }
+}

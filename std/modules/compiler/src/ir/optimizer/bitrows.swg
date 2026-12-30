@@ -23,6 +23,7 @@ private struct BitRow
     lanes:   [4] u32
     op:      IrOp
     a, b:    u32
+    uses:    u32
     result:  u32
     counts:  u64
     isSmall: bool
@@ -218,8 +219,10 @@ private impl BitRows
             return NoValue
         }
 
-        .cost += 1
-        .work += 4
+        .rows[left].uses  += 1
+        .rows[right].uses += 1
+        .cost             += 1
+        .work             += 4
         .rows.add(BitRow{lanes: lanes, op: op, a: left, b: right})
         return cast(u32, .rows.count - 1)
     }
@@ -286,6 +289,62 @@ private impl BitRows
         return result
     }
 
+    // Four consecutive applications of mask op (input shifted by k)
+    // can shift the input by 4k while the mask is being assembled.
+    // The logical shifts distribute over all three bit operations.
+    // Unlike scalar shifts, packed shifts by 64 or more produce zero.
+    mtd collapse(f: *IrFunction, pos: u32, row: *const BitRow)->u32
+    {
+        if row.op != .Xor and row.op != .Or and row.op != .And
+        {
+            return NoValue
+        }
+
+        let left     = .rows[row.a].op
+        let reversed = left != .Shl and left != .ShrU
+        let shift    = .rows[reversed ? row.b : row.a]
+        let kept     = reversed ? row.a : row.b
+        if (shift.op != .Shl and shift.op != .ShrU) or shift.uses != 1
+        {
+            return NoValue
+        }
+
+        var source = shift.a
+        for _ in 3
+        {
+            let previous = .rows[source]
+            if previous.op != row.op or
+               (previous.b != kept and previous.a != kept) or
+               previous.uses != 1
+            {
+                return NoValue
+            }
+
+            let step = .rows[previous.b == kept ? previous.a : previous.b]
+            if step.op != shift.op or step.b != shift.b or step.uses != 1
+            {
+                return NoValue
+            }
+
+            source = step.a
+        }
+
+        let by      = packedDetail(operation(shift.op), .I64, true)
+        let combine = packedDetail(operation(row.op), .I64, true)
+        let add     = packedDetail(.Add, .I64, true)
+        var mask    = .rows[kept].result
+        var count   = .rows[shift.b].result
+        for _ in 2
+        {
+            let next = .emit(f, pos, by, mask, count)
+            mask  = .emit(f, pos, combine, mask, next)
+            count = .emit(f, pos, add, count, count)
+        }
+
+        let shifted = .emit(f, pos, by, .rows[source].result, count)
+        return .emit(f, pos, combine, mask, shifted)
+    }
+
     mtd replace(f: *IrFunction, at, last: u32)
     {
         var root = f.code[at]
@@ -314,7 +373,11 @@ private impl BitRows
             }
             else
             {
-                row.result = .emit(f, pos, packedDetail(operation(row.op), .I64, true), .rows[row.a].result, .rows[row.b].result)
+                row.result = .collapse(f, pos, row)
+                if row.result == NoValue
+                {
+                    row.result = .emit(f, pos, packedDetail(operation(row.op), .I64, true), .rows[row.a].result, .rows[row.b].result)
+                }
             }
         }
 

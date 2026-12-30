@@ -198,6 +198,7 @@ internal struct Optimizer
     safeLoops: LoopGuardMover
     domains:   DomainGuard
     checked:   CheckedRows
+    appends:   CheckedAppend
     copies:    CopyCoalescer
     chains:    ChainShortener
     bitRows:   BitRows
@@ -409,6 +410,14 @@ internal impl Optimizer
 
             .graph.build(function)
             .graph.findLoops()
+            if .appends.run(function, ref .graph, .plan.places.toSlice())
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .graph.build(function)
+                .graph.findLoops()
+            }
+
             let isPacked = .lanes.run(function, .plan.places.toSlice(), ref .graph)
             if .ends.run(function, .plan.places.toSlice()) or isPacked
             {

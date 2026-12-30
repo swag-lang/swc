@@ -3,7 +3,7 @@
 using Core
 
 // Four independent shift counts, including the greatest and the two ends of a byte.
-func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false)
+func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false, changeMask = false)
 {
     discard b.begin("reduce", .I64, [.I64, .I64, .I64, .I64])
     var result = NoValue
@@ -18,9 +18,10 @@ func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false)
             kept = a
         }
 
-        for _ in 4
+        for j in 4
         {
-            a = b.binary(.Xor, .I64, 2, b.binary(.Shl, .I64, a, step))
+            let mask = changeMask and j == 2 ? 0_u32 : 2
+            a = b.binary(.Xor, .I64, b.binary(.Shl, .I64, a, step), mask)
             c = b.binary(.And, .I64, 3, b.binary(.ShrU, .I64, c, step))
         }
 
@@ -29,6 +30,17 @@ func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false)
     }
 
     b.ret(.I64, extra ? b.binary(.Sub, .I64, result, kept) : result)
+}
+
+func shiftsIn(f: *IrFunction, op: IrVector)->u32
+{
+    var n: u32
+    for inst in f.code where inst.op == .Packed and vectorOpOf(inst.detail) == op
+    {
+        n += 1
+    }
+
+    return n
 }
 
 // Include the conventions where all vector registers spill.
@@ -47,6 +59,10 @@ func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false)
         dead.run(ref b.module, function)
         dead.compact(function)
         Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+
+        // The first shift, two shifts to build a mask and one by four strides.
+        Swag.require(shiftsIn(function, .ShiftEachLeft) == 4)
+        Swag.require(shiftsIn(function, .ShiftEachU) == 4)
         for v in VariantCount
         {
             let packed = compileVariant(ref b.module, v)
@@ -73,4 +89,19 @@ func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false)
         var packer: BitRows
         Swag.require(not packer.run(ref b.module.functions[0]))
     }
+}
+
+// A change of mask interrupts one recurrence but leaves the other intact.
+#test
+{
+    var b: IrBuilder
+    makeRows(ref b, .Or, changeMask: true)
+    var packer: BitRows
+    var dead:   DeadCodeEliminator
+    let function = ref b.module.functions[0]
+    Swag.require(packer.run(function))
+    dead.run(ref b.module, function)
+    dead.compact(function)
+    Swag.require(shiftsIn(function, .ShiftEachLeft) == 5)
+    Swag.require(shiftsIn(function, .ShiftEachU) == 4)
 }

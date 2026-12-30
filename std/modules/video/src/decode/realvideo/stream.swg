@@ -268,9 +268,9 @@ internal impl IPictureDecoder for Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
         where ends me
         where ends source.window
-        where me apart from source
-        where source.window apart from me
         where ends target
+        where source.window apart from me
+        where me apart from source
     {
         if .nextRank >= .sampleAtRank.count
         {
@@ -326,13 +326,27 @@ internal impl IPictureDecoder for Stream
         }
     }
 
-    mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+        where ends me
+        where ends source.window
+        where ends target
+        where lends target
+        where target apart from me
+        where source.window apart from me
+        where me apart from source
+    {
+        try decodeThroughPlanes(me, source, target)
+    }
 
     mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends source.window
         where ends target.alpha
         where ends target.chromaB
         where ends target.chromaR
         where ends target.luma
+        where source.window apart from me
+        where me apart from source
     {
         try decodeWidened(me, source, target)
     }

@@ -862,7 +862,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 113 of 316 | 154 of 202 |
-  | `gui` | 211 of 281 | 334 of 359 |
+  | `gui` | 210 of 281 | 334 of 359 |
   | `compiler` | 539 of 540 | 387 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -953,6 +953,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  `shortcuts.swg` needs a contract for the IDs and window targets that `effectiveShortcuts` borrows
+  from the default bindings. Model the views held by the application before mutating its shortcut
+  arrays, so views of its renderer and animator stay valid.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
   and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries

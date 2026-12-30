@@ -152,11 +152,10 @@ func countChecked(module: *const IrModule)->u32
         writer.write()
         let source = module
         requireValid(ref module)
-        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
+        requireRight(ref module, seed)
         tests   += writer.tests
         checked += countChecked(ref module)
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireOptimized(ref module, ref source, seed)
     }
 
     Swag.require(checked > tests / 2, Format.toString("% of %", checked, tests).toString())

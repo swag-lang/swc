@@ -243,7 +243,7 @@ impl EarlyWriter
             cuts[seed / seeds] += cast(u32, module.functions.count - count)
             module.functions.add(#move main)
             requireValid(ref module)
-            Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+            requireAlike(ref module, source, seed)
         }
 
         Swag.require(cuts[0] > seeds / 3 and cuts[1] > seeds / 8, Format.toString("% % of %", cuts[0], cuts[1], seeds).toString())

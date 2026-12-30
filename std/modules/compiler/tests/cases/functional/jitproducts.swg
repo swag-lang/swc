@@ -113,9 +113,8 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
         discard addProducts(ref module, ref dice)
         let source = module
         requireValid(ref module)
-        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireRight(ref module, seed)
+        requireOptimized(ref module, ref source, seed)
     }
 }
 

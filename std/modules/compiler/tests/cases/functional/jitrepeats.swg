@@ -94,9 +94,8 @@ func addComparisons(module: *IrModule, dice: *IrDice, count: u32)
         addComparisons(ref module, ref dice, 3 + dice.below(12))
         requireValid(ref module)
         let source = module
-        optimizeModule(ref module)
-        Swag.require(checkModule(ref source), Format.toString("seed %", seed).toString())
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireRight(ref source, seed)
+        requireOptimized(ref module, ref source, seed)
     }
 }
 

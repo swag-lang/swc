@@ -38,6 +38,7 @@ private struct ZeroTrim
 private struct LoopFill
 {
     first, end: s64
+    covered:    u64     // Whole units of earlier, disjoint rows
 }
 
 private const UnitBytes = 8_u64
@@ -198,7 +199,7 @@ private impl ZeroTrimmer
         var fill: LoopFill
         if i == end - 1 and function.code[i].op == .Jump
         {
-            fill = .fillOf(function, function.code[i].a, block, place)
+            fill = .fillOf(function, function.code[i].a, block, place, units)
             if fill.first <= 0 and fill.end >= cast(s64, zero.imm)
             {
                 .trims.add({at, 0, 0})
@@ -213,7 +214,7 @@ private impl ZeroTrimmer
 
         if fill.end > fill.first
         {
-            covered |= unitsBetween(fill.first, fill.end, units)
+            covered |= fill.covered | unitsBetween(fill.first, fill.end, units)
         }
 
         let all  = Swag.U64.Max >> (MaxUnits - units)
@@ -285,7 +286,7 @@ private impl ZeroTrimmer
 
     // Returns the bytes that the loop at `header` writes after `before`, which goes there. All its turns write the next
     // element, and none reads the variable at `place`.
-    mtd fillOf(function: *IrFunction, header: u32, before: *const IrBlock, place: SlotPlace)->LoopFill
+    mtd fillOf(function: *IrFunction, header: u32, before: *const IrBlock, place: SlotPlace, units: u64)->LoopFill
     {
         const MaxTurns = 1_u64 << 20
 
@@ -306,7 +307,15 @@ private impl ZeroTrimmer
             return LoopFill{}
         }
 
-        let sum   = .instOf(function, test.a, block.first, end)
+        // The loop can update the index in place and compare that same value.
+        let direct = .definitions!.isVariable[test.a]
+        let update = direct ? .lastWrite(function, test.a, block.first, end) : NoValue
+        if direct and (update == NoValue or function.code[update].a != test.a or update >= .definitions.at[last.dst])
+        {
+            return LoopFill{}
+        }
+
+        let sum   = direct ? ref function.code[update] : .instOf(function, test.a, block.first, end)
         let limit = .constantOf(function, test.b)
         if sum == null or sum.op != .Add or .constantOf(function, sum.b) != 1 or limit > MaxTurns
         {
@@ -318,8 +327,8 @@ private impl ZeroTrimmer
         let next  = .lastWrite(function, index, block.first, end)
         if from == NoValue or
            next == NoValue or
-           function.code[next].op != .Copy or
-           function.code[next].a != test.a
+           not direct and
+           (function.code[next].op != .Copy or function.code[next].a != test.a)
         {
             return LoopFill{}
         }
@@ -366,7 +375,24 @@ private impl ZeroTrimmer
                 }
 
                 let start = base.offset + #wrap cast #bit (s64, inst.imm) - #wrap place.offset
-                fill = LoopFill{start + #wrap cast(s64, first) * step, start + #wrap cast(s64, limit - 1) * step + #wrap size}
+                let part  = LoopFill{start + #wrap cast(s64, first) * step, start + #wrap cast(s64, limit - 1) * step + #wrap size}
+                if part.end <= part.first
+                {
+                    continue
+                }
+
+                // An unrolled loop can fill several adjacent rows with the same counter.
+                if fill.end > fill.first and part.first <= fill.end and part.end >= fill.first
+                {
+                    fill.first = Swag.min(fill.first, part.first)
+                    fill.end   = Swag.max(fill.end, part.end)
+                }
+                else
+                {
+                    fill.covered |= unitsBetween(fill.first, fill.end, units)
+                    fill.first   = part.first
+                    fill.end     = part.end
+                }
             }
         }
 

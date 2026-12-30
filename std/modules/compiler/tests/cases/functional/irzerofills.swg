@@ -184,3 +184,84 @@ private func trimZeros(module: *IrModule)->bool
         }
     }
 }
+
+// The final loop can update its counter in place, writing several rows at once.
+// A gap, an early read or a counter that skips a cell still needs a clearing.
+#test
+{
+    enum Rows
+    {
+        Adjacent
+        Reverse
+        Gap
+        EarlyRead
+        EarlyStep
+        SecondStep
+        LateStep
+    }
+
+    for kind in Rows
+    {
+        var source: IrModule
+        var b    = IrWriter.start(ref source, "rows", .I64, [.I64, .I64, .I64, .I64])
+        let slot = b.slot(80, 8)
+        let base = b.op(.SlotAddress, .I64, slot)
+        for i in 10_u64
+        {
+            b.store(.I64, base, 0, i * 8)
+        }
+
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let end   = b.integer(.I64, 4)
+        let index = b.value(.I64)
+        let loop  = b.addBlock()
+        let done  = b.addBlock()
+        let step  = IrInst{op: .Add, type: .I64, dst: index, a: index, b: one}
+        b.emit({op: .MemZero, dst: NoValue, a: base, b: NoValue, imm: 64})
+        b.copy(index, zero)
+        b.jump(loop)
+        b.begin(loop)
+        if kind == .EarlyStep or kind == .SecondStep
+        {
+            b.emit(step)
+        }
+
+        let address = b.op(.Add, .I64, base, b.op(.Shl, .I64, index, b.integer(.I64, 3)))
+        let value   = kind == .EarlyRead ? b.op(.Load, .I64, address) : 1_u32
+        b.store(.I64, address, value, kind == .Reverse ? 32_u64 : 0)
+        b.store(.I64, address, 2, kind == .Reverse ? 0_u64 : kind == .Gap ? 40 : 32)
+        if kind != .EarlyStep and kind != .LateStep
+        {
+            b.emit(step)
+        }
+
+        let test = b.op(.LtU, .I64, index, end)
+        if kind == .LateStep
+        {
+            b.emit(step)
+        }
+
+        b.branch(test, loop, done)
+        b.begin(done)
+        var hash = 3_u32
+        for i in 10_u64
+        {
+            hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, base, imm: i * 8))
+        }
+
+        b.ret(hash)
+        Swag.require(verifyModule(ref source).isValid())
+        var module = source
+        discard trimZeros(ref module)
+        var left = 0_u64
+        for ref inst in module.functions[0].code where inst.op == .MemZero
+        {
+            left += inst.imm
+        }
+
+        Swag.require(left == (kind <= .Reverse ? 0_u64 : kind == .Gap ? 8 : 64))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(checkModule(ref module, ref source))
+    }
+}

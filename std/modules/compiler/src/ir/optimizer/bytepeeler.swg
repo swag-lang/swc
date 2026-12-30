@@ -49,11 +49,12 @@ impl BytePeeler
 
             if entry != NoValue and .starts(function, graph, entry)
             {
-                let word = .readWord(function, graph, entry, places)
+                let word   = .readWord(function, graph, entry, places)
+                let finish = word.capacity == 0 ? ByteEnd{} : .directEnd(function, graph, entry, word)
                 .peel(function, entry)
                 if word.capacity != 0
                 {
-                    .wordPath(function, entry, word)
+                    .wordPath(function, entry, word, finish)
                 }
 
                 return true
@@ -225,6 +226,13 @@ private struct ByteWord
 {
     base, cursor, total, byte, exit: u32
     capacity: u64
+}
+
+private struct ByteEnd
+{
+    block, drop: u32
+    result: u32 = NoValue
+    skipsFirst: bool
 }
 
 private impl BytePeeler
@@ -420,14 +428,141 @@ private impl BytePeeler
         return false
     }
 
+    // Recognize a final byte that only contributes to the result. The word
+    // path can then provide that whole result and resume after the last OR.
+    mtd directEnd(f: *IrFunction, graph: *FlowGraph, entry: u32, shape: ByteWord)->ByteEnd
+    {
+        let defs  = graph.describeValues(f)
+        let exit  = f.blocks[shape.exit]
+        if exit.count < 4
+        {
+            return {}
+        }
+
+        let octet = f.code[exit.first]
+        let width = f.code[exit.first + 1]
+        if octet.op != .ExtendU or octet.type != .I64 or octet.a != shape.byte or
+           width.op != .ExtendU or width.type != .I64 or width.a != .distance
+        {
+            return {}
+        }
+
+        var block = shape.exit
+        var at    = exit.first + 2
+        let checked = .count == 3
+        if checked
+        {
+            let branch = f.terminatorOf(block)
+            if exit.count != 4 or branch.op != .Branch or
+               not guardStops(f, defs, at, width.dst, 64, branch.b, .BadShift) or
+               graph.predecessorsOf(branch.b).count != 1
+            {
+                return {}
+            }
+
+            block = branch.b
+            at    = f.blocks[block].first
+        }
+
+        let tail = f.blocks[block]
+        if tail.first + tail.count <= at + 3
+        {
+            return {}
+        }
+
+        let amount = f.code[at]
+        let part   = f.code[at + 1]
+        let result = f.code[at + 2]
+        if amount.op != .And or amount.type != .I64 or amount.a != width.dst or defs.numberOf(f, amount.b, 0) != 63 or
+           part.op != .Shl or part.type != .I64 or part.a != octet.dst or part.b != amount.dst or
+           result.op != .Or or result.type != .I64 or result.a != shape.total or result.b != part.dst or
+           defs.isVariable[octet.dst] or defs.isVariable[width.dst] or
+           defs.isVariable[amount.dst] or defs.isVariable[part.dst] or defs.isVariable[result.dst]
+        {
+            return {}
+        }
+
+        var reads: Array!{u32}
+        countReads(f, ref reads)
+        let guard = checked ? f.code[exit.first + 2].dst : NoValue
+        if reads[octet.dst] != 1 or reads[width.dst] != (checked ? 2 : 1) or
+           reads[amount.dst] != 1 or reads[part.dst] != 1 or
+           (guard != NoValue and (defs.isVariable[guard] or reads[guard] != 1))
+        {
+            return {}
+        }
+
+        let drop = at + 3 - tail.first
+        if .stateEscapes(f, graph, entry, shape, block, drop)
+        {
+            return {}
+        }
+
+        let first = f.blocks[entry]
+        let address = f.code[first.first + first.count - 4].dst
+        let test = f.code[first.first + first.count - 2].dst
+        let skips = not defs.isVariable[address] and reads[address] == 1 and
+                    not defs.isVariable[test] and reads[test] == 1
+        return {block, drop, result.dst, skips}
+    }
+
+    mtd stateEscapes(f: *IrFunction, graph: *FlowGraph, entry: u32, shape: ByteWord, final, drop: u32)->bool
+    {
+        for block in graph.order where not .onPath(block)
+        {
+            if block == shape.exit and block != final
+            {
+                continue
+            }
+
+            let part = f.blocks[block]
+            let from = block == final ? part.first + drop : part.first
+            let sign = block == entry ? part.first + part.count - 2 : NoValue
+            for i in from until part.first + part.count where i != sign
+            {
+                var escapes = false
+                visitReads(f, ref f.code[i])
+                {
+                    let value = deref operand
+                    escapes = escapes or value == shape.byte or value == shape.total or value == .distance
+                }
+
+                if escapes
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    mtd splitWordBlock(f: *IrFunction, index, drop: u32)->u32
+    {
+        let block = f.blocks[index]
+        let at    = block.first + drop
+        let pos   = f.code[at].position
+        let suffix = f.addBlock()
+        f.code.insertAt(at, [IrInst{op: .Jump, dst: NoValue, a: suffix, position: pos}])
+        for ref other, i in f.blocks where i != index and other.first >= at
+        {
+            other.first += 1
+        }
+
+        f.blocks[index].count = drop + 1
+        f.blocks[suffix] = {at + 1, block.count - drop}
+        return suffix
+    }
+
     // The fast path reads a full word only inside the original byte object.
     // When all eight bytes continue, the original checked scan still runs.
-    mtd wordPath(f: *IrFunction, entry: u32, shape: ByteWord)
+    mtd wordPath(f: *IrFunction, entry: u32, shape: ByteWord, finish: ByteEnd)
     {
+        let target    = finish.result == NoValue ? shape.exit : .splitWordBlock(f, finish.block, finish.drop)
         let gate      = f.addBlock()
         let fetch     = f.addBlock()
         let consume   = f.addBlock()
-        let previous  = f.terminatorOf(entry).a
+        let previous  = finish.skipsFirst ? .splitWordBlock(f, entry, f.blocks[entry].count - 4) : f.terminatorOf(entry).a
         let position  = f.terminatorOf(entry).position
         f.terminatorOf(entry).a = gate
         f.beginBlock(gate)
@@ -452,9 +587,10 @@ private impl BytePeeler
         let end      = maskWord(f, bit, 56, position)
         let three    = f.constant(ref f.code, .I64, 3, position)
         let count    = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: end, b: three, position: position})
-        let last     = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: word, b: end, position: position})
         let one      = f.constant(ref f.code, .I64, 1, position)
-        let boundary = f.compute(ref f.code, IrInst{op: .Shl, type: .I64, a: one, b: end, position: position})
+        let seed     = finish.result == NoValue ? one : f.constant(ref f.code, .I64, 2, position)
+        let shift    = finish.result == NoValue ? end : bit
+        let boundary = f.compute(ref f.code, IrInst{op: .Shl, type: .I64, a: seed, b: shift, position: position})
         let before   = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: boundary, b: one, position: position})
         var payload  = f.compute(ref f.code, IrInst{op: .And, type: .I64, a: word, b: before, position: position})
         // The load is little-endian. Close the gaps between seven-bit groups
@@ -470,12 +606,18 @@ private impl BytePeeler
             payload = f.compute(ref f.code, IrInst{op: .Or, type: .I64, a: low, b: moved, position: position})
         }
 
-        let distance = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: end, b: count, position: position})
-        f.code.add(IrInst{op: .Truncate, type: .I8, dst: shape.byte, a: last, position: position})
-        f.code.add(IrInst{op: .Truncate, type: .I32, dst: .distance, a: distance, position: position})
-        f.code.add(IrInst{op: .Or, type: .I64, dst: shape.total, a: shape.total, b: payload, position: position})
+        if finish.result == NoValue
+        {
+            let last     = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: word, b: end, position: position})
+            let distance = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: end, b: count, position: position})
+            f.code.add(IrInst{op: .Truncate, type: .I8, dst: shape.byte, a: last, position: position})
+            f.code.add(IrInst{op: .Truncate, type: .I32, dst: .distance, a: distance, position: position})
+        }
+
+        let total = finish.result == NoValue ? shape.total : finish.result
+        f.code.add(IrInst{op: .Or, type: .I64, dst: total, a: shape.total, b: payload, position: position})
         f.code.add(IrInst{op: .Add, type: .I64, dst: shape.cursor, a: shape.cursor, b: count, position: position})
-        f.code.add(IrInst{op: .Jump, dst: NoValue, a: shape.exit, position: position})
+        f.code.add(IrInst{op: .Jump, dst: NoValue, a: target, position: position})
         f.blocks[consume].count = cast(u32, f.code.count) - f.blocks[consume].first
     }
 

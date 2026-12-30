@@ -1134,3 +1134,67 @@ private func isVectorized(module: *const IrModule)->bool
         }
     }
 }
+
+// A scan in front of a loop can leave its counter unchanged or advance it.
+#test
+{
+    for moves in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "scan", .Void, [.I64, .I64, .I64, .I64])
+        let scan  = b.addBlock()
+        let loop  = b.addBlock()
+        let other = b.addBlock()
+        let done  = b.addBlock()
+        let index = b.value(.I64)
+        let count = b.value(.I64)
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let limit = b.integer(.I64, 64)
+        b.copy(index, zero)
+        b.copy(count, zero)
+        b.branch(b.op(.Eq, .I64, 3, zero), other, scan)
+        b.begin(scan)
+        if moves
+        {
+            b.copy(index, b.op(.Add, .I64, index, one))
+        }
+
+        b.copy(count, b.op(.Add, .I64, count, one))
+        b.branch(b.op(.LtU, .I64, count, 3), scan, loop)
+        b.begin(loop)
+        let address = b.op(.Add, .I64, 0, index)
+        b.store(.I8, address, b.op(.Add, .I8, b.op(.Load, .I8, address), b.integer(.I8, 1)))
+        b.copy(index, b.op(.Add, .I64, index, one))
+        b.branch(b.op(.LtU, .I64, index, limit), loop, done)
+        b.begin(other)
+        b.copy(index, one)
+        b.jump(done)
+        b.begin(done)
+        b.store(.I8, 0, b.op(.Truncate, .I8, index), 64)
+        b.emit({op: .Return, dst: NoValue})
+        Swag.require(verifyModule(ref module).isValid())
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count == 1)
+        var branches: u32
+        for inst in body.insts where inst.op == .Branch
+        {
+            branches += 1
+        }
+
+        Swag.require(moves or branches == 2, Format.toString("% branches", branches).toString())
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(Loop, program.address(0))
+        for n in 64_u64
+        {
+            var bytes: [65] u8
+            run(ref bytes, ref bytes, ref bytes, n)
+            Swag.require(bytes[64] == (n == 0 ? 1 : 64))
+            for i in 64
+            {
+                Swag.require(bytes[i] == (n != 0 and (not moves or i >= n) ? 1 : 0))
+            }
+        }
+    }
+}

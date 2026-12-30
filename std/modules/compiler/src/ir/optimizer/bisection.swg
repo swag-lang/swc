@@ -14,6 +14,13 @@ impl Bisection
         for h in 1 until count
         {
             let end = f.terminatorOf(h)
+            if h >= 3 and end.op == .Branch and end.a == h - 2 and .checked(f, graph, h - 2)
+            {
+                graph.forgetValues()
+                changed = true
+                continue
+            }
+
             if end.op != .Branch or
                end.a != h or
                end.b == h or
@@ -87,12 +94,19 @@ private impl Bisection
             return false
         }
 
+        return .kernel(f, defs, h, f.blocks[h].first + 1, add)
+    }
+
+    mtd kernel(f: *IrFunction, defs: *const Definitions, h, start: u32, add: IrInst)->bool
+    {
+        let low  = add.a
+        let high = add.b
         let body = f.blocks[h]
         let last = add.type == .I32 ? 31_u64 : 63_u64
-        let mask = f.code[body.first + 1]
-        let sign = f.code[body.first + 2]
-        let bias = f.code[body.first + 3]
-        let mid  = f.code[body.first + 4]
+        let mask = f.code[start]
+        let sign = f.code[start + 1]
+        let bias = f.code[start + 2]
+        let mid  = f.code[start + 3]
         if mask.op != .ShrS or
            mask.a != add.dst or
            mask.b != sign.b or
@@ -178,5 +192,141 @@ private impl Bisection
         // Use the original sum without the bias. Any live copy of
         // an intermediate result keeps its original definition.
         f.code[body.first + 4].a = add.dst
+    }
+}
+
+// Two guards can also separate the midpoint from the update. Test the
+// current endpoints at entry, and leave the original guards in place
+// for negative, unordered or oversized intervals.
+private impl Bisection
+{
+    mtd checked(f: *IrFunction, graph: *FlowGraph, h: u32)->bool
+    {
+        let entry  = f.terminatorOf(h - 1)
+        let first  = f.terminatorOf(h)
+        let second = f.terminatorOf(h + 1)
+        let tail   = f.terminatorOf(h + 2)
+        if entry.op != .Branch or
+           entry.a != h or
+           entry.b != tail.b or
+           first.op != .Branch or
+           first.b != h + 1 or
+           second.op != .Branch or
+           second.b != h + 2 or
+           f.terminatorOf(first.a).op != .Trap or
+           f.terminatorOf(second.a).op != .Trap or
+           f.blocks[h].count != 6 or
+           f.blocks[h + 1].count != 7 or
+           f.blocks[h + 2].count < 5 or
+           f.blocks[h + 2].count > 20
+        {
+            return false
+        }
+
+        let i        = f.blocks[h].first
+        let add      = f.code[i]
+        let x        = f.code[i + 1]
+        let y        = f.code[i + 2]
+        let both     = f.code[i + 3]
+        let negative = f.code[i + 4]
+        if add.op != .Add or
+           add.type != .I32 or
+           add.a == add.b or
+           x.op != .Xor or
+           x.a != add.a or
+           x.b != add.dst or
+           y.op != .Xor or
+           y.a != add.b or
+           y.b != add.dst or
+           both.op != .And or
+           both.a != x.dst or
+           both.b != y.dst or
+           negative.op != .LtS or
+           negative.a != both.dst or
+           negative.dst != first.dst
+        {
+            return false
+        }
+
+        let j      = f.blocks[h + 1].first
+        let extend = f.code[j + 4]
+        let out    = f.code[j + 5]
+        if (extend.op != .ExtendU and extend.op != .ExtendS) or
+           extend.type != .I64 or
+           extend.a != f.code[j + 3].dst or
+           out.op != .LeU or
+           out.b != extend.dst or
+           out.dst != second.dst
+        {
+            return false
+        }
+
+        graph.build(f)
+        let defs  = graph.describeValues(f)
+        let limit = defs.numberOf(f, out.a, 0)
+        if limit == 0 or
+           limit > 1 << 30 or
+           defs.numberOf(f, negative.b, 1) != 0 or
+           not .kernel(f, defs, h + 2, j, add)
+        {
+            return false
+        }
+
+        for block in h until h + 3
+        {
+            for p in graph.predecessorsOf(block)
+            {
+                if p != block - 1 and (block != h or p != h + 2)
+                {
+                    return false
+                }
+            }
+
+            if block != h + 2
+            {
+                let b = f.blocks[block]
+                for k in b.first until b.first + b.count - 1
+                {
+                    let inst = ref f.code[k]
+                    if inst.dst == add.a or inst.dst == add.b or defs.writes[inst.dst] != 1
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        let gate = f.addBlock()
+        let fast = f.addBlock()
+        let pos  = add.position
+        f.terminatorOf(h - 1).a = gate
+        f.beginBlock(gate)
+        let bound  = f.constant(ref f.code, .I32, limit, pos)
+        let sorted = f.compute(ref f.code, IrInst{op: .LtU, type: .I32, a: add.a, b: add.b, position: pos})
+        let small  = f.compute(ref f.code, IrInst{op: .LeU, type: .I32, a: add.b, b: bound, position: pos})
+        let inside = f.compute(ref f.code, IrInst{op: .And, type: .I8, a: sorted, b: small, position: pos})
+        f.code.add(IrInst{op: .Branch, dst: inside, a: fast, b: h, position: pos})
+        f.blocks[gate].count = cast(u32, f.code.count) - f.blocks[gate].first
+        f.beginBlock(fast)
+        for block in h until h + 3
+        {
+            let b = f.blocks[block]
+            for k in b.first until b.first + b.count - 1
+            {
+                var inst = f.code[k]
+                if k == j + 3
+                {
+                    inst.a = add.dst
+                }
+
+                f.code.add(inst)
+            }
+        }
+
+        var next = deref f.terminatorOf(h + 2)
+        next.a = fast
+        f.code.add(next)
+        f.blocks[fast].count = cast(u32, f.code.count) - f.blocks[fast].first
+        return true
     }
 }

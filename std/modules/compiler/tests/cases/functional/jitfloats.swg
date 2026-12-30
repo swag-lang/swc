@@ -565,15 +565,15 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
     var b: IrBuilder
     for from in [IrType.F32, .F64]
     {
-        for into in [IrType.I8, .I16]
+        for into in [IrType.I8, .I16, .I32]
         {
             for signed in [false, true]
             {
                 for tighter in [false, true]
                 {
-                    discard b.begin("checkedCast", .I32, [from])
-                    let bits   = into == .I8 ? 8_u32 : 16
-                    let power  = cast(f64, 1_u32 << (signed ? bits - 1 : bits))
+                    discard b.begin("checkedCast", .I64, [from])
+                    let bits   = cast(u32, sizeOf(into)) * 8
+                    let power  = cast(f64, 1_u64 << (signed ? bits - 1 : bits))
                     let lower  = signed ? -power - 1 : -1_f64
                     let upper  = tighter ? power - 1 : power
                     let least  = b.constant(.F64, cast #bit (u64, lower))
@@ -588,9 +588,9 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
                     b.branch(b.compare(.Eq, .I8, inside, zero), stop, pass)
                     b.enter(pass)
                     let word = b.emit(signed ? .FloatToIntS : .FloatToIntU, into, into, 0)
-                    b.ret(.I32, b.emit(.ExtendU, .I32, .I32, word))
+                    b.ret(.I64, b.emit(.ExtendU, .I64, .I64, word))
                     b.enter(stop)
-                    b.ret(.I32, b.constant(.I32, 0xFFFF_FFFF))
+                    b.ret(.I64, b.constant(.I64, Swag.U64.Max))
                 }
             }
         }
@@ -603,7 +603,7 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
         {
             let from     = function.values[0]
             var operands = valuesOf(from)
-            for limit in [-32769.0_f64, -129.0, -1.0, 128.0, 256.0, 32768.0, 65536.0]
+            for limit in [-32769.0_f64, -129.0, -1.0, 128.0, 256.0, 32768.0, 65536.0, -2147483649.0, 2147483648.0, 4294967296.0]
             {
                 for offset in [-0.5_f64, 0.0, 0.5]
                 {
@@ -618,7 +618,7 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
                 let index       = cast(u32, i)
                 let wanted      = interpreter.run(index, [x])
                 let result      = variant.callFloat(index, x, 0, 0, 0)
-                Swag.require(clip(.I32, result) == clip(.I32, wanted))
+                Swag.require(result == wanted)
             }
         }
     }

@@ -1027,6 +1027,40 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(cut.output() == output and device.bufferDescs.count == created)
 }
 
+// The instance pass can retest classic levels without retaining a full cluster history.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var phases: [2] ClusterCutBucket = [{draws: {capacity: 2}, instanced: true}, {draws: {capacity: 2}, instanced: true}]
+    Swag.require(phases[0].entryWords() == 2)
+    phases[0].cameraInstances = true
+    phases[1].cameraInstances = true
+    Swag.require(phases[0].entryWords() == 1)
+    let occlusion = ClusterOcclusion{occludes: true, lateClassic: true, buckets: 1, width: 64, height: 64}
+    let primitives: [1] Shading.CutPrimitive = [{}]
+    let seeding = ClusterSeeding{primitives: primitives, slots: 2, slotWords: 120, visibilityLimit: 160, tests: 250}
+    expect cut.prepare(gpu, ref tables, 0, [], phases, occlusion, seeding)
+    Swag.require(cut.constants.occlusion != 0 and not cut.hides and not cut.constants.testCapacity)
+    let frame = cast(*const Shading.CutFrame, cut.frames[0].viewData.buffer + cut.constants.frameTable)
+    Swag.require(frame.seedSlot == 0 and frame.lateClassic == 1)
+    Swag.require(phases[0].commands != phases[1].commands and phases[0].slots != phases[1].slots)
+    Swag.require(cut.visibilityCapacity <= seeding.visibilityLimit)
+}
+
+// A slot may keep the first primitive but lack room for the second one's group bits.
+#test
+{
+    Swag.require(GpuClusterCut.keepsHistory(0, 32, 32, 5))
+    Swag.require(GpuClusterCut.keepsHistory(5, 33, 32, 11))
+    Swag.require(not GpuClusterCut.keepsHistory(5, 33, 33, 11))
+    Swag.require(not GpuClusterCut.keepsHistory(Swag.U32.Max, 1, 1, Swag.U32.Max))
+}
+
 // The chunk counts used by the camera follow page publication, relocation and retirement.
 #test
 {

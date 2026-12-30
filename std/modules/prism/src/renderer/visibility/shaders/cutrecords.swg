@@ -13,7 +13,7 @@ struct CutFrame
     eye:           [3] f32
     isPerspective: u32
     direction:     [3] f32     // Of view, without a perspective.
-    unused:        u32
+    lateClassic:   u32     // Bucket offset of late classic draws, or zero.
     toClip:        [16] f32     // Rows of the transform from world to clip.
     lodEye:        [3] f32      // Eye that the views of the hierarchies measure from,
     pixels:        f32          // pixels that one unit covers at a distance of one,

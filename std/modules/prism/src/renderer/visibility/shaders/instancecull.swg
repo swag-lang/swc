@@ -19,7 +19,8 @@
 //
 // A primitive whose bucket is `Seed` is cut on the GPU ([[CutSeed]]): each instance that the frustum keeps appends a seed, and raises
 // the dispatch that resolves the views of the cut to cover it. The cut then tests its clusters against the pyramid itself, so the
-// first phase seeds each instance of the frustum, and the second one none. The seeds of the gated views have the room that the frames
+// first phase seeds each instance except previously hidden gated instances with a second G-buffer list.
+// Those that reappear draw a resident level until the next cut. The seeds of the gated views have the room that the frames
 // before asked for. An instance that finds none selects a resident level by projected error.
 //
 // With the tree of [[Prism.InstanceTree]], each dispatch tests the children of the nodes that the one before kept, one workgroup for
@@ -411,7 +412,7 @@ private impl InstanceCullPush
         // the cache of the shadows.
         const Unseeded = 9_u32
         let waiting = view != 0 and seeding.mesh == CutNone
-        if not waiting
+        if not waiting and .phase != .Second
         {
             discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
         }
@@ -421,6 +422,11 @@ private impl InstanceCullPush
             // Mark the primitive even when its draw does not fit, so that the CPU drops only the pages that it covers.
             discard Swag.Shader.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
             discard Swag.Shader.atomicOr(ref output[Unseeded], 0x80000000)
+        }
+
+        if .phase == .Second
+        {
+            bucket += frame.lateClassic
         }
 
         let target = recordAt!{CutBucket}(cut, frame.buckets + (bucket + level) * 4)
@@ -447,7 +453,10 @@ private impl InstanceCullPush
         }
 
         output[target.slots + draw] = slot
-        output[target.slots + target.capacity + draw] = cast #bit (u32, offset)
+        if view != 0
+        {
+            output[target.slots + target.capacity + draw] = cast #bit (u32, offset)
+        }
     }
 
     // Gives an instance to the cut, and raises the dispatch that resolves the views to cover it.
@@ -524,7 +533,7 @@ private impl InstanceCullPush
         for primitive in first until end
         {
             let bucket = input[lists + blocks + primitive * 2 + mirrored]
-            if bucket == CutNone or (bucket == Seed ? .phase == .Second : not isDrawn)
+            if bucket == CutNone or (bucket != Seed and not isDrawn)
             {
                 continue
             }
@@ -543,7 +552,7 @@ private impl InstanceCullPush
                     continue
                 }
 
-                if hasDemand
+                if hasDemand and (bucket != Seed or not isLate)
                 {
                     .measure(primitive, model, box)
                 }
@@ -556,6 +565,27 @@ private impl InstanceCullPush
 
             if bucket == Seed
             {
+                if not isShadow and (not isDrawn or isLate)
+                {
+                    let cut = bufferAt!{u32}(.cutTable)
+                    let frame = recordAt!{CutFrame}(cut, .cutFrame)
+                    let seeding = recordAt!{CutPrimitive}(cut, frame.primitives + primitive * cast(u32, #sizeof(CutPrimitive) / 4))
+                    if frame.lateClassic and seeding.gates[1] != CutNone and seeding.classic[mirrored] != CutNone
+                    {
+                        if isLate
+                        {
+                            .appendClassic(slot, primitive, mirrored, 0)
+                        }
+
+                        continue
+                    }
+
+                    if isLate
+                    {
+                        continue
+                    }
+                }
+
                 .appendSeed(slot, primitive, mirrored, isShadow ? view + 1 : 0)
                 continue
             }

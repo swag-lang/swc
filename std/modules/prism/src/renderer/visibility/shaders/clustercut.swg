@@ -539,7 +539,7 @@ private impl ClusterCutPush
     //
     // A draw reads its instance slot at its first instance: its place, or `named` when it has one. A draw of a second list names the place
     // of the same cluster in the first list. `offset` is how far its caster moves away from the light.
-    mtd const appendDraw(bucketIndex, indices, first, vertex, slot: u32, named = CutNone, offset = 0.0_f32)->u32
+    mtd const appendDraw(bucketIndex, indices, first, vertex, slot: u32, named = CutNone, offset = 0.0_f32, writeOffset = true)->u32
     {
         let outputs = .outputs.items()
         let bucket  = recordAt!{CutBucket}(bufferAt!{u32}(.views), .bucketTable + bucketIndex * 4)
@@ -566,7 +566,10 @@ private impl ClusterCutPush
         }
 
         outputs[bucket.slots + draw] = slot
-        outputs[bucket.slots + bucket.capacity + draw] = cast #bit (u32, offset)
+        if writeOffset
+        {
+            outputs[bucket.slots + bucket.capacity + draw] = cast #bit (u32, offset)
+        }
 
         // The first draw of each run of 32 adds a workgroup of the task stage.
         if draw % 32 == 0
@@ -705,7 +708,7 @@ private impl ClusterCutPush
     {
         view.tables = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
         view.hides  = .occlusion & HidesGroups != 0 and
-                      view.index >= .viewCount and
+                      view.visibility != CutNone and view.index >= .viewCount and
                       view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw and
                       (view.gate == CutNone or view.tables.bounds != CutNone)
     }
@@ -870,7 +873,7 @@ private impl ClusterCutPush
             view.error      = frame.error
             view.flags      = hasRoom ? CutView.Resident | (hasDraws ? CutView.Draw : CutView.Measure) | seeding.flags : IsClassic
             view.bucket     = hasDraws ? bucket : 0
-            view.visibility = .occlusion != 0 ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : 0
+            view.visibility = .occlusion != 0 and seeding.visibility != CutNone ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : CutNone
         }
         else
         {
@@ -1588,7 +1591,7 @@ private impl ClusterCutPush
 
         // The visibility is that of the frame before when its words name the same instance and mesh.
         let visibility = .visibility.items()
-        let occludes   = .occlusion != 0 and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
+        let occludes   = .occlusion != 0 and view.visibility != CutNone and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
         let isKnown    = occludes and .hasHistory(ref view)
         let resolved   = .resolvedOf(view.index)
         let isRoot     = group == view.tables.groupCount - 1
@@ -1741,7 +1744,7 @@ private impl ClusterCutPush
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
         if entry == CutNone or
-           .occlusion == 0 or
+           .occlusion == 0 or view.visibility == CutNone or
            view.flags & (CutView.Draw | CutView.Shadow) != CutView.Draw
         {
             return
@@ -1838,7 +1841,7 @@ private impl ClusterCutPush
         record.choice = prefetches ? ChosePrefetch : ChoseClassic
         let classic = .levelOf(record.gate, level)
         let offset  = isCaster ? classic.error * record.scale : 0.0_f32
-        discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset)
+        discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset, writeOffset: isCaster)
 
         // What it drew is streamed as the draws of the CPU ask: the texels of its measure and its level.
         discard Swag.Shader.atomicAdd(ref feedback.classic, 1)

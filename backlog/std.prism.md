@@ -1661,6 +1661,20 @@ window samples the scene texture directly. Headless callers can request CPU read
     still reads the description arrays, can smear attributes at seams and only
     retries full geometry on reactivation. Replace with adaptive range reads,
     preserve seams and allow live recovery before closing this item.
+  - Propagate loader cancellation through Unreal range reads and mesh decoding.
+    A fixed-view trace still spent 775 ms stopping the preview mesh loader.
+  - The full scene lost both occlusion phases because history used the largest
+    cluster bitset stride across all slots. At 1,717,762 slots and 1,122 words
+    each, the request exceeded 7 GiB against 370 MiB. Keep instance occlusion
+    in the G-buffer when this happens. Retest previously hidden gated instances
+    against current depth, draw newly exposed ones at a resident level and
+    resume normal cuts next frame. Camera lists omit the shadow offset array.
+    After 54 s, median G-buffer time including the second phase went from
+    22.3 to 12.2 ms and triangles from 30.1 to 19.2 million. Median GPU time
+    went from 40.6 to 30.9 ms but frame time from 94.1 to 96.1 ms. Residency
+    differed (about 30 meshes still absent versus 19). The guard stopped the
+    repeat at 61 s with 652 MiB free. A previous transition still exceeded
+    240 million triangles. Keep tracking CPU time and residency separately.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

@@ -212,7 +212,7 @@ struct CullBucket
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
     level:            u32 = NoLevel                     // Entry of `Renderer.meshLevels` when this bucket draws a classic level.
-    seededClassic:    bool                              // Seeded instances drawn by one instanced command, in the first phase alone.
+    seededClassic:    bool                              // Seeded instances drawn by one instanced command per phase.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -1182,7 +1182,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 continue
             }
 
-            if second and bucket.seededClassic
+            if second and bucket.seededClassic and (pass != .GBuffer or not bucket.secondArguments)
             {
                 continue
             }
@@ -1224,7 +1224,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 
             // The classic level of the camera's seeded instances that draw it: one instanced draw of
             // its indices, whose instances are places in the slots of the bucket. They draw in the
-            // first phase of occlusion alone.
+            // first phase and, in the G-buffer, again for newly exposed instances.
             let gpu = ref renderer.primitives[bucket.primitive]
             if bucket.seededClassic
             {
@@ -1236,11 +1236,11 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 }
 
                 commands.setIndexBuffer(level.indices, .U32)
-                constants.draw           = bucket.position
+                constants.draw           = second ? bucket.secondPosition : bucket.position
                 constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
                 commands.setPushConstants(constants)
-                commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), 1)
+                commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
                 continue
             }
 

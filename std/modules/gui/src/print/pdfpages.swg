@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Print
 
@@ -13,9 +14,12 @@ struct PdfPages
 impl IPageSource for PdfPages
 {
     mtd impl pageCount()->u64 => .reader.pageCount()
-    mtd impl pageSize(index: u64)->Math.Point fail => try .reader.pageSize(index)
+    mtd impl pageSize(index: u64)->Math.Point fail
+        where ends any Pdf.Reader.parser => try .reader.pageSize(index)
 
     mtd impl renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
+        where ends any Pdf.Reader.parser
+        where waits
     {
         var page = try .reader.loadPage(index)
         try checkCancelled()

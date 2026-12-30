@@ -863,7 +863,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 113 of 316 | 152 of 202 |
-  | `gui` | 210 of 281 | 335 of 360 |
+  | `gui` | 209 of 281 | 336 of 361 |
   | `compiler` | 539 of 540 | 365 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -957,6 +957,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `shortcuts.swg` needs a contract for the IDs and window targets that `effectiveShortcuts` borrows
   from the default bindings. Model the views held by the application before mutating its shortcut
   arrays, so views of its renderer and animator stay valid.
+  `print/document.swg` still needs contracts for font views in shaped runs, the painter
+  and its render target, and writes to the HTML layout cache.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
   and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries

@@ -267,3 +267,18 @@ using Swag, Core
     send(header, .Released, .Right, goal)
     Swag.require(pointed == 1)
 }
+
+// Emptying the header while a column is pressed gives the mouse back.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(600, 80)
+    let header = Header.create(ref host.root, {0, 0, 600, 28})
+    header.addColumn("Name", 200)
+    var evt = MouseEvent{kind: .Pressed, button: .Left}
+    evt.surfacePos = header.localToSurface(Math.Point{30, 10})
+    header.sendEvent(ref evt)
+    Swag.require(host.app.mouseCapture() == cast(*Wnd, header))
+    header.clearColumns()
+    Swag.require(host.app.mouseCapture() == null)
+}

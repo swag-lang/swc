@@ -225,3 +225,38 @@ func sliderHeadlessReset()
     host.keyPress(Input.Key.Left)
     Swag.require(Math.abs(slider.value() - 5) < 0.01)
 }
+
+// A range that is not a whole number of steps shows no mark past its end.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(280, 80)
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
+    slider.setBounds(0, 100, 3)
+    let plain = host.render(slider)
+    slider.flags.add(.ShowSteps)
+    let marked = host.render(slider)
+
+    // The last mark is at 99, and the next would stand at 102, four pixels after the end of the track.
+    for y in cast(s32, plain.height)
+    {
+        for x in 236 until 240
+        {
+            Swag.require(plain.pixelColor(x, y) == marked.pixelColor(x, y))
+        }
+    }
+
+    Swag.require(plain.pixelColor(231, 35) != marked.pixelColor(231, 35))
+}
+
+// A slider squeezed below the size of its marker still answers a press.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(280, 80)
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
+    slider.setValue(0.5)
+    slider.setPosition({20, 20, slider.themeMetrics().slider_BoxSize, 30})
+    host.clickWnd(slider)
+    Swag.require(slider.value() >= 0 and slider.value() <= 1)
+}

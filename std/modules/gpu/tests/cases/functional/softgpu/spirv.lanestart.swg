@@ -1,9 +1,10 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.SoftGpuTests
 
 using Swag, Core
 
 // Runs `lanestart.comp` in `module` and returns its four outputs.
-func runLaneStart(module: *Gpu.SoftGpu.Spirv.Module, at: s32, value: u32)->[4] u32
+private func runLaneStart(module: *Gpu.SoftGpu.Spirv.Module, at: s32, value: u32)->[4] u32
 {
     var binds = TestBindings{}
     discard binds.addBuffer(0, 0, 0, [cast #bit (u32, at), value])
@@ -37,39 +38,75 @@ func runLaneStart(module: *Gpu.SoftGpu.Spirv.Module, at: s32, value: u32)->[4] u
 // A derivative that a lane does not reach reads the same value after any other quad.
 #test
 {
-    func derivatives(module: *Gpu.SoftGpu.Spirv.Module, x: [4] f32)->[4] f32
+    const inputs: [3, 4] f32 = [[10, 20, 40, 80], [0, 1, 0, 1], [0, 1, 0, 1]]
+    var quads: [3] Gpu.SoftGpu.Spirv.FragmentQuad
+    var used  = loadModule("faults-frag.spv")
+    var fresh = loadModule("faults-frag.spv")
+    var values: [2, 4] f32
+    for i in 3
     {
         var binds = TestBindings{}
         binds.setPush([0_u32])
-        var quad: Gpu.SoftGpu.Spirv.FragmentQuad
+        let quad = ref quads[i]
         for l in 4
         {
-            quad.inputs[l].varyings[0] = bits(x[l])
+            quad.inputs[l].varyings[0] = bits(inputs[i, l])
         }
 
-        module.runFragmentQuad(unwrap module.entry("main"), ref binds, ref quad)
-        return [colorF(ref quad.outputs[0], 0, 0), colorF(ref quad.outputs[1], 0, 0), colorF(ref quad.outputs[2], 0, 0), colorF(ref quad.outputs[3], 0, 0)]
+        if i < 2
+        {
+            used.runFragmentQuad(unwrap used.entry("main"), ref binds, quad)
+        }
+        else
+        {
+            fresh.runFragmentQuad(unwrap fresh.entry("main"), ref binds, quad)
+        }
+
+        if i != 0
+        {
+            for l in 4
+            {
+                values[i - 1, l] = colorF(ref quad.outputs[l], 0, 0)
+            }
+        }
     }
 
-    var used  = loadModule("faults-frag.spv")
-    var fresh = loadModule("faults-frag.spv")
-    discard derivatives(ref used, [10, 20, 40, 80])
-    Swag.require(derivatives(ref used, [0, 1, 0, 1]) == derivatives(ref fresh, [0, 1, 0, 1]))
+    for l in 4
+    {
+        Swag.require(values[0, l] == values[1, l])
+    }
+}
+
+// Packs the twelve words of each ray in the buffer layout of `rayquery.comp`.
+private func rayInput(rays: [..] const TestRay)->Array!{u32}
+{
+    var result: Array!{u32}
+    result.reserve(rays.count * 12)
+    for ref ray in rays
+    {
+        let words = [bits(ray.origin[0]), bits(ray.origin[1]), bits(ray.origin[2]), bits(ray.tMin),
+                     bits(ray.direction[0]), bits(ray.direction[1]), bits(ray.direction[2]), bits(ray.tMax),
+                     ray.flags, ray.mask, ray.policy, bits(ray.generated)]
+        result.add(words)
+    }
+
+    return result
 }
 
 // Runs `rayquery.comp` in `module` over `rays` and returns its results.
-func runRays(module: *Gpu.SoftGpu.Spirv.Module, scene: *const Gpu.SoftGpu.Ray.TopLevel, rays: [..] const TestRay)->Array!{u32}
+private func runRays(module: *Gpu.SoftGpu.Spirv.Module, scene: *const Gpu.SoftGpu.Ray.TopLevel, rays: [..] const TestRay)->Array!{u32}
 {
     let count = cast(u32, rays.count)
     var binds = TestBindings{scene: scene}
-    discard binds.addBuffer(0, 0, 0, Swag.makeSlice(cast([*] const u32, rays.buffer), rays.count * 12))
+    let input = rayInput(rays)
+    discard binds.addBuffer(0, 0, 0, input.toSlice())
     let out = binds.addZeroBuffer(0, 1, 0, count * RayWords)
     module.runCompute(unwrap module.entry("main"), ref binds, [(count + 3) / 4, 1, 1])
     return binds.words(out, count * RayWords)
 }
 
 // Builds a scene of one opaque triangle at z = 0.
-func buildTriangle(level: *Gpu.SoftGpu.Ray.BottomLevel, top: *Gpu.SoftGpu.Ray.TopLevel)
+private func buildTriangle(level: *Gpu.SoftGpu.Ray.BottomLevel, top: *Gpu.SoftGpu.Ray.TopLevel)
 {
     level.addGeometry(true)
     level.addTriangle([0, 0, 0], [4, 0, 0], [0, 4, 0])
@@ -100,7 +137,7 @@ func buildTriangle(level: *Gpu.SoftGpu.Ray.BottomLevel, top: *Gpu.SoftGpu.Ray.To
 }
 
 // Runs `lanestart-rayquery.comp` in `module` and returns its four outputs.
-func runQueryIndex(module: *Gpu.SoftGpu.Spirv.Module, scene: *const Gpu.SoftGpu.Ray.TopLevel, at: s32, starts, value: u32)->[4] u32
+private func runQueryIndex(module: *Gpu.SoftGpu.Spirv.Module, scene: *const Gpu.SoftGpu.Ray.TopLevel, at: s32, starts, value: u32)->[4] u32
 {
     var binds = TestBindings{scene: scene}
     discard binds.addBuffer(0, 0, 0, [cast #bit (u32, at), starts, value])
@@ -140,7 +177,7 @@ func runQueryIndex(module: *Gpu.SoftGpu.Spirv.Module, scene: *const Gpu.SoftGpu.
 }
 
 // Runs `name`, which writes `outputWords` words from `input`, in `module`.
-func runGroups(module: *Gpu.SoftGpu.Spirv.Module, input: [..] const u32, outputWords, groups: u32)->Array!{u32}
+private func runGroups(module: *Gpu.SoftGpu.Spirv.Module, input: [..] const u32, outputWords, groups: u32)->Array!{u32}
 {
     var binds = TestBindings{}
     discard binds.addBuffer(0, 0, 0, input)

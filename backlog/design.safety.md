@@ -929,7 +929,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 103 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 490 | 98 of 487 |
-  | `gpu` | 65 of 170 | 26 of 173 |
+  | `gpu` | 64 of 171 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 491 of 569 | 353 of 415 |
@@ -1055,6 +1055,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   blanket safety overrides now cover only numeric checks, preserving extreme-value behavior.
   A query borrows its scene. Restarting a query with no scene still does not let the checker
   prove that the old scene can be released before the query is used again.
+- Evidence: the SoftGpu uncompressed texel codec and its byte helpers are strict. Texture
+  operations use bounded texels and the four public raw adapters keep their signatures. The
+  RGBA8 and RGBA32F paired measurements preserved checksums and had at most 3.3 percent
+  slowdown among the measured write, fetch and linear-sampling cases.
 - Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the

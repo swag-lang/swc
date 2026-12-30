@@ -928,7 +928,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 488 | 98 of 487 |
+  | `pixel` | 43 of 490 | 98 of 487 |
   | `gpu` | 65 of 170 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
@@ -965,6 +965,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.
+- Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
+  38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
+  The frame scheduler still packs eleven disjoint rectangle views in a shape the checker
+  cannot follow. Capturing the views separately exceeds the 64-byte closure capacity.
 - Evidence: all three Pixel CPU resolve fixtures are strict and keep the same target across
   the optimized and general passes. Render-target pool fixtures still need an ownership
   transfer for the descriptor returned by acquisition and handed back at release.

@@ -25,7 +25,7 @@ impl StringRunes
 {
     // Visits each decoded rune with its zero-based character index and UTF-8 byte offset.
     #[Macro, Swag.CalleeReturn]
-    mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: Utf8.RuneIndex, byteIndex: Utf8.ByteOffset))
         when not ptr
     {
         Utf8.visitRunes(.bytes, stmt)

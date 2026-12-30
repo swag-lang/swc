@@ -544,10 +544,10 @@ public impl RichEditCtrl
                 var byteStart = 0_u64
                 if not pass and lineIndex == origin.lineIndex
                 {
-                    let converted = Utf8.byteIndex(utf8.toSlice(), origin.charPosInLine)
+                    let converted = Utf8.byteIndex(utf8.toSlice(), cast(Utf8.RuneIndex, origin.charPosInLine))
                     if converted.success
                     {
-                        byteStart = converted.index
+                        byteStart = cast(u64, converted.index)
                     }
                 }
 

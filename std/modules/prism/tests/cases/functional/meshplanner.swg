@@ -12,6 +12,7 @@ using Core
     let streaming = MeshStreaming.create(null, false, ref scheduler)
     defer MeshStreaming.close(streaming)
     let planner = unwrap streaming.planner
+    planner.frameMeshes = 256
     streaming.meshes.resize(1024)
 
     func activate(streaming: *MeshStreaming, index: u32)
@@ -69,6 +70,113 @@ enum ClassicPolicyEdit
     DeviceBudget
     ViewTolerance
     ShadowTolerance
+}
+
+// A slow frame stretches the time slices of streaming, which are shares of the target frame.
+#test
+{
+    Swag.require(StreamingFrameBudget.paceOf(0, 16) == 1 and StreamingFrameBudget.paceOf(8, 16) == 1)
+    Swag.require(StreamingFrameBudget.paceOf(160, 16) == 10)
+    Swag.require(StreamingFrameBudget.paceOf(1e9, 16) == StreamingFrameBudget.MaxPace)
+    Swag.require(StreamingFrameBudget.paceOf(Swag.F64.Inf, 16) == 1)
+
+    var streaming: MeshStreaming
+    Swag.require(streaming.slice(750) == 750)
+    streaming.pace = 10
+    Swag.require(streaming.slice(750) == 7_500)
+}
+
+// Before the root of a hierarchy is resident, every instance of its primitive asks for the root
+// and nothing else, unless the coarsest classic level is already within the error.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let streaming = MeshStreaming.create(null, false)
+    renderer.meshStreaming = streaming
+    defer
+    {
+        renderer.meshStreaming = null
+        MeshStreaming.close(streaming)
+    }
+
+    var pack: Streaming.Pack.Source
+    renderer.materials.resize(1)
+    renderer.primitives.resize(1)
+    streaming.levelError = 1
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.stage    = .Levels
+    mesh.priority = 1
+    mesh.pack     = ref pack
+    defer mesh.pack = null
+    mesh.levels.add(StreamedMeshLevel{bytes: 8, error: 0.5})
+    mesh.clusters.groups.add({childCount: 1})
+    mesh.clusters.groups.add({firstChild: 1, childCount: 2, poolBytes: 64})
+    mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 0})
+    mesh.clusters.clusters.add({source: 0, group: 1})
+    mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 1})
+
+    let item: DrawItem
+    streaming.resetClusterDemand()
+    Swag.require(not renderer.demandClusterRoot(item, 0, 1) and streaming.clusterDemand.isEmpty())
+    for _ in 3
+    {
+        Swag.require(renderer.demandClusterRoot(item, 0, 4))
+    }
+
+    Swag.require(streaming.clusterDemand.count == 2)
+    Swag.require(streaming.clusterDemand[0].cluster == 1 and streaming.clusterDemand[1].cluster == 2)
+
+    let dag = ref mesh.clusters
+    Swag.require(not dag.hasResidentChild(1) and not dag.isGroupResident(1))
+    dag.clusters[1].resident = true
+    Swag.require(dag.hasResidentChild(1) and not dag.isGroupResident(1))
+    mesh.clustersFailed = true
+    Swag.require(not renderer.demandClusterRoot(item, 0, 4))
+}
+
+// The roots of the visible hierarchies keep their room beside finer levels that would fill the
+// budget, which never gives them more than half of it.
+#test
+{
+    let levels = [MeshPlanLevel{bytes: 60}, {bytes: 10, error: 1}]
+    var meshes = [MeshPlanEntry{levels: levels, count: 2, stage: .Levels, seen: true, proxy: 1, resident: 1, scale: 4, coverage: 0.25, priority: 1},
+                  {levels: levels, count: 2, stage: .Levels, seen: true, proxy: 1, resident: 1, scale: 4, coverage: 0.25, priority: 1}]
+    var planner: MeshPlanScratch
+    let active = [0_u32, 1]
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 0)
+    Swag.require(meshes[0].target == 0 and meshes[1].target == 0)
+
+    meshes[1].rootBytes = 30
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
+    Swag.require(meshes[0].target == 0 and meshes[1].target == 1)
+
+    meshes[1].rootBytes = 1_000
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 160, 0, 1, 1) == 80)
+
+    // A hierarchy out of view asks for nothing, and one that needs no finer level leaves it free.
+    meshes[1].seen = false
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
+}
+
+// The device budget moves at almost every frame of a large load. A plan serves the budgets near
+// its own, and hands on only the free bytes they keep.
+#test
+{
+    let made = MeshPlanPolicy{1_100, 100, 1, 1}
+    Swag.require(made.serves(made) and made.remaining(400, made) == 400)
+    Swag.require(made.serves({1_000, 100, 1, 1}) and made.remaining(400, {1_000, 100, 1, 1}) == 300)
+    Swag.require(made.serves({1_200, 100, 1, 1}) and made.remaining(400, {1_200, 100, 1, 1}) == 400)
+    Swag.require(made.remaining(50, {1_000, 100, 1, 1}) == 0)
+
+    // Geometry drawn whole moves with the budget and leaves the detail as it was.
+    Swag.require(made.serves({5_000, 4_000, 1, 1}) and made.remaining(400, {5_000, 4_000, 1, 1}) == 400)
+
+    Swag.require(not made.serves({800, 100, 1, 1}) and not made.serves({1_400, 100, 1, 1}))
+    Swag.require(not made.serves({0, 0, 1, 1}))
+    Swag.require(not made.serves({1_100, 100, 2, 1}) and not made.serves({1_100, 100, 1, 2}))
 }
 
 // A change between publication batches makes the rest of the eviction plan obsolete.
@@ -133,6 +241,7 @@ enum ClassicPolicyEdit
         Swag.require(not renderer.prepareMeshUploads(streaming, false))
         planner.work.wait()
         Swag.require(planner.entries.count == Meshes and planner.entries[Meshes - 1].target == 1)
+        planner.frameMeshes = 128
         Swag.require(not renderer.prepareMeshUploads(streaming, false))
         Swag.require(planner.output == 128 and streaming.meshes[127].resident == 1 and streaming.meshes[128].resident == 0)
         Swag.require(streaming.clusterBudget == 17)
@@ -144,6 +253,7 @@ enum ClassicPolicyEdit
         case .ShadowTolerance:  streaming.shadowError = 1
         }
         Swag.require(not renderer.meshBudgetPending)
+        planner.frameMeshes = 256
         let before = renderer.meshLevelBytes
         let published = renderer.prepareMeshUploads(streaming, false)
         Console.printf("classic policy: % change, mesh bytes % to %, old allowance published %\n",
@@ -153,6 +263,7 @@ enum ClassicPolicyEdit
         Swag.require(streaming.meshes[128].resident == 0 and streaming.meshes[129].resident == 0)
 
         planner.work.wait()
+        planner.frameMeshes = 128
         Swag.require(not renderer.prepareMeshUploads(streaming, false))
         Swag.require(renderer.prepareMeshUploads(streaming, false))
         Swag.require(planner.appliedPolicy.matches(MeshPlanPolicy.capture(streaming, renderer.meshPlanBudget())))

@@ -891,7 +891,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 55 | |
+  | `runtime` | 26 of 56 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 401 | 75 of 332 |
@@ -900,10 +900,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 165 | 28 of 170 |
-  | `video` | 102 of 318 | 138 of 205 |
+  | `gpu` | 72 of 166 | 28 of 170 |
+  | `video` | 101 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 516 of 559 | 356 of 402 |
+  | `compiler` | 515 of 559 | 356 of 402 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -922,9 +922,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
   the previous output intact until the final render. The reuse fixture borrows the
   format markers from that output and verifies they still freeze the rewritten source.
-- Waiting in the compiler formatter: the option fields read and written by address
-  still need typed reflection. The public entry needs a checked output borrow
-  contract that permits reading markers from the previous output before replacing it.
+- Evidence: the formatter reads and writes its configuration through typed field references.
+  The field order is checked against the declared options at compile time. Enum cases are
+  copied from compiler metadata at compile time, and `Options.load` states that it borrows
+  the option text. The complete styles round-trip, and the dumped configuration and formatted
+  corpus keep the same bytes.
+- Waiting in the compiler formatter: the public entry needs a checked output borrow contract
+  that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
@@ -941,6 +945,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Their contracts describe retained stores, the loader and observer, waits and storage ended
   by replacing a startup report or closing the device. The concrete heap lookup borrows from
   its own table. The original slot cases still exercise `IDevice.createHeap` on both targets.
+- Evidence: the Vulkan flight log copies submission labels into a bounded local buffer before
+  replacing the entry text. It keeps the ring's capacity and truncation rules. Linux tests
+  exercise wrap, truncation and the mocked loss report. The stack copy adds work per Vulkan
+  queue submission. The native archive and loss-report locking remain in `deviceloss.swg`.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
@@ -993,6 +1001,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
+- Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
+  value. The host still opens the native mapping during borrow-registry bootstrap. The
+  guarded Windows executable calls no borrow guard while forming the name, including
+  through its hidden result pointer. The original host guard setting remains required.
 - Evidence: the embedded runtime string equality entry is strict. It compares the counted inputs
   before entering the existing byte kernels. The native fixture takes its address and calls it
   through that function value, covering the embedded declaration alongside intrinsic calls.
@@ -1080,8 +1092,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
   including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
   RGB paths are byte-identical to their unmarked baseline. The compact color planner also
-  checks its palette copies and chroma block access through slices, with the same six
-  outputs. The still encoder is the last unmarked AVIF encoding source.
+  checks its palette copies and chroma block access through slices. All eight AVIF encoder
+  sources are strict. The still writer reads bounded blocks and selects one of its existing
+  partition models by index. Seven files keep the same bitstreams, including compact RGB
+  with interior and edge partitions.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

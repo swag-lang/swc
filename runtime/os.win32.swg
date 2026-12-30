@@ -391,22 +391,7 @@ func __hostConditionWait(condition: *__Win32RT.CONDITION_VARIABLE, lock: *__Win3
 #[Swag.Safety(.ValueBorrow, false)]
 func __hostProcessStorage(key: u32, size: u32)->maybe *void
 {
-    // "Local\Swag.Rt.<pid>.<key>", built without any allocation or string formatting.
-    const Prefix = "Local\\Swag.Rt."
-    var name: [64] __Win32RT.WCHAR
-    var length = 0_u64
-
-    for c in Prefix
-    {
-        name[length] = cast(__Win32RT.WCHAR, c)
-        length       += 1
-    }
-
-    __hostAppendHex(ref name, ref length, __Win32RT.GetCurrentProcessId())
-    name[length] = cast(__Win32RT.WCHAR, 46)     // '.'
-    length       += 1
-    __hostAppendHex(ref name, ref length, key)
-    name[length] = 0
+    let name = __windowsProcessStorageName(__Win32RT.GetCurrentProcessId(), key)
 
     let mapping = __Win32RT.CreateFileMappingW(__Win32RT.INVALID_HANDLE, null, __Win32RT.PAGE_READWRITE_MAP, 0, size, ref name[0])
     if not mapping
@@ -447,27 +432,6 @@ func __hostProcessSingleton(key: u32, candidate: *void)->*void
     let slot     = cast(*u64, view)
     let previous = Swag.atomicCompareExchange(slot, 0, cast(u64, candidate))
     return previous == 0 ? candidate : cast(*void, previous)
-}
-
-#[Swag.Safety(.ValueBorrow, false)]
-private func __hostAppendHex(name: *[64] __Win32RT.WCHAR, length: *u64, value: u32)
-{
-    const Digits = "0123456789abcdef"
-    var shift = 28_s32
-    var seen  = false
-
-    while shift >= 0
-    {
-        let digit = (value >> cast(u32, shift)) & 0xF
-        if digit != 0 or seen or shift == 0
-        {
-            seen         = true
-            (deref name)[deref length] = cast(__Win32RT.WCHAR, Digits[digit])
-            deref length += 1
-        }
-
-        shift -= 4
-    }
 }
 
 func __hostPageReserve(size: u64)->maybe [*] u8 => cast(maybe [*] u8, __Win32RT.VirtualAlloc(null, size, __Win32RT.MEM_RESERVE, __Win32RT.PAGE_READWRITE))

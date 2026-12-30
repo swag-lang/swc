@@ -7,7 +7,7 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler. The files of Linux, those of Windows and those of the test command come last.
-private const RuntimeNames: [41] string = [
+private const RuntimeNames: [42] string = [
     "atomic.swg",
     "bootstrapallocator.swg",
     "commandline.swg",
@@ -22,6 +22,7 @@ private const RuntimeNames: [41] string = [
     "panictext.swg",
     "parallel.swg",
     "print.swg",
+    "processstorage.swg",
     "procpressure.swg",
     "scratchallocator.swg",
     "stringcompare.swg",
@@ -50,10 +51,10 @@ private const RuntimeNames: [41] string = [
     "error.testing.swg",
     "print.testing.swg"]
 
-private const FirstLinux  = 26_u64
-private const Windows     = 32_u64
-private const FirstCommon = 33_u64     // Those of the allocator, whose code follows the one of the system
-private const FirstTest   = 36_u64
+private const FirstLinux  = 27_u64
+private const Windows     = 33_u64
+private const FirstCommon = 34_u64     // Those of the allocator, whose code follows the one of the system
+private const FirstTest   = 37_u64
 
 private const RuntimeSources: [RuntimeNames.count] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/atomic.swg")),
@@ -70,6 +71,7 @@ private const RuntimeSources: [RuntimeNames.count] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/panictext.swg")),
     #run codeOf(#include("../../../../../../runtime/parallel.swg")),
     #run codeOf(#include("../../../../../../runtime/print.swg")),
+    #run codeOf(#include("../../../../../../runtime/processstorage.swg")),
     #run codeOf(#include("../../../../../../runtime/procpressure.swg")),
     #run codeOf(#include("../../../../../../runtime/scratchallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/stringcompare.swg")),

@@ -527,7 +527,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent, expired)
     Swag.require(planner.entries.isEmpty())
     expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
-    Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.pending(meshes.clusterRevision))
+    Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.pending(meshes.clusterActivity))
 
     // Late feedback changes the old cut before it is frozen. A new frame then asks
     // for a different page. Neither change may produce a mixture of the two cuts.
@@ -561,7 +561,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     meshes.wantCluster(0, 0, 8)
     meshes.wantCluster(0, 0, 9)
     expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
-    Swag.require(planner.captureSerial == serial and not planner.pending(meshes.clusterRevision))
+    Swag.require(planner.captureSerial == serial and not planner.pending(meshes.clusterActivity))
 
     meshes.resetClusterDemand()
     meshes.wantCluster(0, 0, 10)

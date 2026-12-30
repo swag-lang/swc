@@ -51,6 +51,58 @@ impl ViewerScene
         return false
     }
 
+    // Tells whether `source` can drive `index`: a pane that browses drives a listing or a reader.
+    // A tree shows its own folders and follows nothing.
+    mtd const canDrive(source, index: u64)->bool
+    {
+        return source != index and
+               .views[source].isBrowsing() and
+               not .views[index].showsTree() and
+               not .followsPane(source, index)
+    }
+
+    // Returns the view whose choices `index` shows now, or `Swag.U64.Max`. A source leads one
+    // listing and one reader: the first of each kind that follows it.
+    mtd const drivingView(index: u64)->u64
+    {
+        let source = .sourceOf(index)
+        if source == Swag.U64.Max or not .canDrive(source, index)
+        {
+            return Swag.U64.Max
+        }
+
+        let rival = .followerOf(source, .views[index].isBrowsing())
+        return rival == index ? source : Swag.U64.Max
+    }
+
+    // Returns the listing, or else the reader, that `source` leads, or `Swag.U64.Max`.
+    mtd const followerOf(source: u64, listing: bool)->u64
+    {
+        for view, index in .views where .sourceOf(index) == source and
+                                        not view.showsTree() and
+                                        view.isBrowsing() == listing
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Links `index` to `source` in place of the pane of the same kind it led.
+    mtd followInstead(index, source: u64)->bool
+    {
+        if source != Swag.U64.Max
+        {
+            let rival = .followerOf(source, .views[index].isBrowsing())
+            if rival != Swag.U64.Max and rival != index and .canDrive(source, index)
+            {
+                .views[rival].follows = 0
+            }
+        }
+
+        return .follow(index, source)
+    }
+
     // Links `index` to `source`; `Swag.U64.Max` cuts its link. A link that would make a pane
     // follow itself is refused.
     mtd follow(index, source: u64)->bool
@@ -79,6 +131,9 @@ impl ViewerScene
 
         return false
     }
+
+    // Tells whether the links between the panes are in use, whatever else the tab links.
+    mtd const keepsPaneLinks()->bool => .linked and .links.explorer and .hasLinks()
 
     mtd cutLinks()
     {
@@ -117,7 +172,7 @@ impl ViewerScene
                 continue
             }
 
-            if last != Swag.U64.Max
+            if last != Swag.U64.Max and not .views[index].showsTree()
             {
                 discard .follow(index, last)
             }
@@ -130,9 +185,16 @@ impl ViewerScene
             return
         }
 
-        for view, index in .views where not view.isBrowsing()
+        // One reader shows what is chosen there: the nearest one down the row.
+        let first = .cellOf(last)
+        for distance in 1 until .cellCount()
         {
-            discard .follow(index, last)
+            let index = .viewInCell((first + distance) % .cellCount())
+            if index != Swag.U64.Max and not .views[index].isBrowsing()
+            {
+                discard .follow(index, last)
+                return
+            }
         }
     }
 }
@@ -776,6 +838,23 @@ impl ViewerWorkspace
             {
                 return cell
             }
+        }
+
+        return Swag.U64.Max
+    }
+
+    // The Explorer that would have opened its next file in the empty `cell`, or `Swag.U64.Max`: a
+    // file the reader puts there keeps the place it holds for that Explorer.
+    mtd emptyCellSource(scene: *const ViewerScene, cell: u64, path: string)->u64
+    {
+        if not scene.linked or not scene.links.explorer or scene.compared
+        {
+            return Swag.U64.Max
+        }
+
+        for view, index in scene.views where view.isBrowsing() and .explorerContentCell(scene, index) == cell
+        {
+            return Directory.exists(path) ? Swag.U64.Max : index
         }
 
         return Swag.U64.Max

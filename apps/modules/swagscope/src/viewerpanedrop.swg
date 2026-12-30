@@ -392,8 +392,6 @@ impl ViewerWorkspace
             return true
         }
 
-        // Dropping onto a following pane cuts its link: the reader chose for this pane.
-        discard scene.follow(view, Swag.U64.Max)
         let document = unwrap scene.views[view].document
         let folder   = Directory.exists(path)
         let form     = document.paneForm()

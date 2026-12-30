@@ -1136,7 +1136,6 @@ impl ViewerWindow
         .searchBar.show(available and .searchShown and not .traceSearchNavigation() and not .isExploring())
         .updateDocumentInsets()
         .documentHost.applyLayout()
-        .currentActions?.show()
         .layoutSearchBar()
         .restartSearch(keepPosition: keepPosition)
         if not available and searchHadFocus

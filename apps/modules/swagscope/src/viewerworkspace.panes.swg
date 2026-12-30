@@ -262,13 +262,19 @@ impl ViewerWorkspace
         // The tree drives the listing; in every other pair the browsing pane already there leads.
         let sourceBrowsing = source.isExploring()
         let added = unwrap scene.views[index].document
-        if form == .Tree and sourceBrowsing and not (unwrap source.explorer).treeMode
+        if form == .Tree
         {
-            discard scene.follow(at, index)
+            if not scene.views[at].showsTree()
+            {
+                discard scene.followInstead(at, index)
+            }
         }
         else if sourceBrowsing
         {
-            discard scene.follow(index, at)
+            if scene.followerOf(at, form == .Folder) == Swag.U64.Max
+            {
+                discard scene.follow(index, at)
+            }
         }
         else if added.isExploring()
         {
@@ -345,13 +351,13 @@ impl ViewerWorkspace
         if number
         {
             source = number <= scene.cellCount() ? scene.viewInCell(number - 1) : Swag.U64.Max
-            if source == Swag.U64.Max or not scene.views[source].isBrowsing()
+            if source == Swag.U64.Max or not scene.canDrive(source, index)
             {
                 return false
             }
         }
 
-        if not scene.follow(index, source)
+        if not scene.followInstead(index, source)
         {
             return false
         }

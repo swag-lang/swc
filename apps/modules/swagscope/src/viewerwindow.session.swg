@@ -777,6 +777,14 @@ impl ViewerWindow
         .currentView?.hide()
     }
 
+    // Shows what the viewer adds to the line of readings. Lay the line out after it: a tool shown
+    // later would stand at its left edge until the next change.
+    private mtd showLineTools(shown: bool)
+    {
+        .currentActions?.show(shown)
+        .currentInfo?.show(shown)
+    }
+
     // Makes the windows of `session` the presentation of the window.
     //
     // Showing them is left to the caller: a staged transition keeps them behind the outgoing
@@ -991,7 +999,7 @@ impl ViewerWindow
             .viewerFocusTarget()?.setFocus()
         }
 
-        .currentInfo?.show()
+        .showLineTools(true)
         .currentCommands?.show()
         .workspace?.updateMediaViewport(me)
         .updateViewerBar()
@@ -1211,7 +1219,7 @@ impl ViewerWindow
         session.releaseReadingPresentation()
         .adoptSession(session)
         .currentView!.show()
-        .currentInfo?.show()
+        .showLineTools(true)
         .currentCommands?.show()
         .updateViewerBar()
         .activeChoiceIndex = index
@@ -1385,7 +1393,9 @@ impl ViewerWindow
 
             .hideCurrentSession()
             .adoptSession(ref next)
-            .currentInfo?.show()
+
+            // While the file loads, its tools have no place on the line yet.
+            .showLineTools(not .openingRequest)
             .updateViewerBar()
         }
 

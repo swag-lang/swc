@@ -443,3 +443,72 @@ private func buildTest(module: *IrModule, operand: Operand)
         }
     }
 }
+
+// The only call of a turn is skipped on zero. Each copy needs its own argument list
+// when the counter and the accumulated value acquire new names.
+#test
+{
+    for limit in [17_u32, 32, 33]
+    {
+        for skip in [false, true]
+        {
+            var module: IrModule
+            var fold = IrWriter.start(ref module, "fold", .I64, [.I64, .I64, .I64])
+            fold.ret(fold.addTo(fold.addTo(0, 1), 2))
+            var b     = IrWriter.start(ref module, "visit", .I64, [.I64])
+            let index = b.value(.I64)
+            let sum   = b.value(.I64)
+            let loop  = b.addBlock()
+            let next  = b.addBlock()
+            let step  = b.addBlock()
+            let done  = b.addBlock()
+            let zero  = b.integer(.I64, 0)
+            let count = b.integer(.I64, limit)
+            b.copy(index, zero)
+            b.copy(sum, zero)
+            b.jump(loop)
+            b.begin(loop)
+            let item = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
+            b.branch(b.op(skip ? .Ne : .Eq, .I8, item, b.integer(.I8, 0)), next, step)
+            b.begin(next)
+            let wide = b.op(.ExtendU, .I64, item)
+            b.copy(sum, b.call(.Call, .I64, fold.index, [sum, wide, index]))
+            b.jump(step)
+            b.begin(step)
+            b.nextTurn(index, count, loop, done)
+            b.ret(sum)
+            Swag.require(verifyModule(ref module).isValid())
+            let source   = module
+            let function = ref module.functions[1]
+            var graph: FlowGraph
+            graph.build(function)
+            graph.findLoops()
+            var unroller: LoopUnroller
+            let changed = unroller.run(function, ref graph)
+            Swag.require(changed == (skip and limit <= 32))
+            Swag.require(verifyModule(ref module).isValid())
+            var calls = 0_u32
+            for ref inst in function.code where inst.op == .Call
+            {
+                Swag.require(inst.b == calls * 3)
+                calls += 1
+            }
+
+            Swag.require(calls == (changed ? limit : 1))
+            var cells: [5] u64
+            for i in cells.count
+            {
+                cells[i] = 0xFE00_0001_0020_0004_u64 << i
+            }
+
+            let args   = [cast(u64, ref cells[0])]
+            let wanted = runOver(ref source, 1, cells, args)
+            Swag.require(runOver(ref module, 1, cells, args) == wanted)
+            let program = expect JitProgram.compile(ref module)
+            #[Swag.CallingConvention(.C)]
+            alias Visit = func(*u64)->u64
+            let call = cast(Visit, program.address(1))
+            Swag.require(call(ref cells[0]) == wanted)
+        }
+    }
+}

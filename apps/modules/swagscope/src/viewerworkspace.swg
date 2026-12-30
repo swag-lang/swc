@@ -62,6 +62,16 @@ impl SceneView
         return .treeMode or not .explorerState.path.isEmpty() or not .explorerHistory.entries.isEmpty()
     }
 
+    mtd const showsTree()->bool
+    {
+        if .document
+        {
+            return .document.isExploring() and .document.explorer!.treeMode
+        }
+
+        return .treeMode
+    }
+
     mtd const sessionExplorer()->maybe *Explorer
     {
         let document = .document
@@ -529,7 +539,7 @@ struct ViewerWorkspace
     dragSource:          maybe *ViewerWindow     // The pane the running drag left from.
     vacancy:             maybe *ViewerWindow
     vacantCell:          u64
-    emptyCrosses:        [16] maybe *IconButton
+    emptyPanes:          [16] maybe *EmptyPane
     readingLinksBusy:    bool
 }
 
@@ -923,9 +933,6 @@ impl ViewerWorkspace
 
         view.path = path
         .resetViewContent(scene, index)
-
-        // Opening something directly in a pane ends what it was following.
-        view.follows = 0
         document.queueFile(path)
         if not select
         {
@@ -1006,7 +1013,7 @@ impl ViewerWorkspace
 
         scene.maximized = false
         scene.compared  = false
-        scene.linked    = false
+        scene.linked    = scene.keepsPaneLinks()
         ViewerWorkspace.attachDocument(me, ref scene.views[index], remember: true)
         .showScene()
     }
@@ -1344,8 +1351,14 @@ impl ViewerWorkspace
             return
         }
 
-        let scene = unwrap .scene()
+        let scene  = unwrap .scene()
+        let source = path.count ? .emptyCellSource(scene, .vacantCell, path) : Swag.U64.Max
         scene.views.add({path: String.from(path), document: document, cellPlusOne: .vacantCell + 1})
+        if source != Swag.U64.Max
+        {
+            discard scene.follow(scene.views.count - 1, source)
+        }
+
         scene.active = scene.views.count - 1
         .vacancy     = null
         .layoutScene()
@@ -1856,7 +1869,7 @@ impl ViewerWorkspace
             .rowDividers[index]!.place(.dividerRect(columns: false, track: index + 1))
         }
 
-        .layoutEmptyCrosses()
+        .layoutEmptyPanes()
         .switchBackdrop?.setPosition(area, computeLayout: false)
         .refreshComparison()
         if .pointerKnown
@@ -1913,7 +1926,7 @@ impl ViewerWorkspace
         }
     }
 
-    private mtd reduceEmptyCells()
+    mtd reduceEmptyCells()
     {
         let scene = .scene()
         if scene and scene.canReduce()
@@ -1927,13 +1940,13 @@ impl ViewerWorkspace
         }
     }
 
-    // Unselected holes have no ViewerWindow. Offer the same cross without borrowing
-    // a document or changing the active cell on mouse down.
-    private mtd layoutEmptyCrosses()
+    // Unselected holes have no ViewerWindow. They show the same empty pane as the chosen one,
+    // which borrows a document only once the reader acts on it.
+    private mtd layoutEmptyPanes()
     {
         let scene   = .scene()
-        let visible = scene and .isTiled() and scene.canReduce() and not .comparisonVisible()
-        for slot, cell in .emptyCrosses
+        let visible = scene and .isTiled() and not .comparisonVisible()
+        for slot, cell in .emptyPanes
         {
             if not scene or
                not visible or
@@ -1945,21 +1958,29 @@ impl ViewerWorkspace
                 continue
             }
 
-            let area = .gridPaneRect(scene, cell)
-            let size = Explorer.ControlSize
-            if not slot
-            {
-                let button = IconButton.createQuiet(me, menu: false, id: "scope.pane.close")
-                button.sigPressed   += func|workspace = me|(_) { workspace.reduceEmptyCells() }
-                .emptyCrosses[cell] = button
-            }
-
-            let cross = unwrap .emptyCrosses[cell]
-            cross.setIcon(.theme().icon(.WndClose, themeRowIconSize(.themeMetrics())))
-            cross.toolTip = appStrings().scene_CloseView
-            cross.setPosition({area.right() - Explorer.PageMargin - size, area.y + Math.round((Explorer.HeaderHeight - size) * 0.5), size, size})
-            cross.show(area.width >= size + Explorer.PageMargin and area.height >= Explorer.HeaderHeight)
+            let pane = slot orelse EmptyPane.create(me, me, null, cell)
+            .emptyPanes[cell] = pane
+            pane.setPosition(.gridPaneRect(scene, cell))
+            pane.refresh()
+            pane.show()
         }
+    }
+
+    // Tells whether a pane that browses could drive a cell that holds nothing yet.
+    mtd canLinkEmptyCell()->bool
+    {
+        let scene = .scene()
+        if not scene or scene.compared or scene.views.count >= MaxViews
+        {
+            return false
+        }
+
+        for view in scene.views where view.isBrowsing()
+        {
+            return true
+        }
+
+        return false
     }
 
     private mtd refreshTabs()
@@ -2070,12 +2091,24 @@ impl ViewerWorkspace
             return true
         }
 
+        // A cell nobody chose becomes the chosen one; its buttons act on their own.
+        for pane, cell in .emptyPanes where pane and pane.isLocallyVisible() and (pane == child or pane.isOwnerOf(child))
+        {
+            if child is Button
+            {
+                return false
+            }
+
+            .focusVacancy(cell)
+            return true
+        }
+
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
 
             // A cross closes its pane without first making it the one the keys act on.
-            if child == document.paneBar.close or child == document.home.closePane or document.explorer != null and child == document.explorer.closeButton
+            if child == document.paneBar.close or child == cast(maybe *Wnd, document.home.empty?.closePane) or document.explorer != null and child == document.explorer.closeButton
             {
                 return false
             }

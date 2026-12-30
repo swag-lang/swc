@@ -257,6 +257,11 @@ impl ViewerWindow
         }
 
         .refreshPaneLinkButton(unwrap .readingLine.link)
+        if .home != null and .home.isLocallyVisible()
+        {
+            .home.empty?.refresh()
+        }
+
         .refreshReadingTools()
         .explorer?.layoutFoot()
     }

@@ -369,7 +369,7 @@ cmd_ZoomOut Zoom arrière
 cmd_ZoomReset Taille réelle
 cmd_ZoomMenu Zoom…
 home_Invite Déposez un fichier ou un dossier pour le regarder
-home_VacantInvite Choisissez ce que cette cellule affiche
+home_VacantInvite Déposez un fichier ou un dossier ici
 home_LinkedInvite Double-cliquez dans l’explorateur ou déposez un fichier ici
 home_Continue Reprendre
 home_LastOpened Dernier ouvert

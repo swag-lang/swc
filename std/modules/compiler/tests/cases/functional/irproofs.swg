@@ -1656,3 +1656,53 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 22, 41)
     expectTrap(Format.toString("%\n#main { Swag.print(run()) }", below), .Overflow, 22, 41)
 }
+
+// A prefix of nonnegative increments gives a bounded nonnegative difference.
+// A prefix that can overflow must still stop before writing the failed turn.
+#test
+{
+    const Prefix = """
+        const Count = 128
+        const Step = %
+        var sizes: [Count] s32
+        var ends:  [Count + 1] s32
+        func run()->s64
+        {
+            for i in Count
+            {
+                sizes[i] = Step + cast(s32, i & 3)
+                if i & 7 == 7
+                {
+                    sizes[i] = -sizes[i]
+                }
+            }
+
+            var total = 0_s64
+            ends[0] = 0
+            for i in 1 to Count
+            {
+                ends[i] = ends[i - 1] + Swag.abs(sizes[i - 1]) + 1
+                var j = i
+                while j > 0
+                {
+                    j -= 1
+                    let empty = 95 - (ends[i] - ends[j])
+                    if empty < 0
+                    {
+                        break
+                    }
+
+                    total = total + #wrap (empty * empty)
+                }
+            }
+
+            return total
+        }
+        """
+
+    let small = Format.toString(Prefix, 4)
+    let large = Format.toString(Prefix, 1000000000)
+    requireStops(small, 1)
+    expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "4945222")
+    expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 20, 31)
+}

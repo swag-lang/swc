@@ -296,7 +296,7 @@ private impl LoopGuardMover
 
     mtd constant(function: *IrFunction, type: IrType, bits: u64, position: u32)->u32
     {
-        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, a: NoValue, b: NoValue, position: position, imm: bits & maskOf(type)})
+        return function.constant(ref .code, type, bits & maskOf(type), position)
     }
 
     // Returns the value that holds a name before the loop. A constant can be written in the loop itself.

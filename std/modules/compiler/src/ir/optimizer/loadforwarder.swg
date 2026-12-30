@@ -561,7 +561,7 @@ private impl LoadForwarder
 
             if part.factor != 1
             {
-                let factor = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: part.factor})
+                let factor = function.constant(ref .code, .I64, part.factor, position)
                 term = function.compute(ref .code, IrInst{.Mul, .I64, NoValue, term, factor, position})
             }
 
@@ -570,7 +570,7 @@ private impl LoadForwarder
 
         if sum == NoValue
         {
-            sum = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position})
+            sum = function.constant(ref .code, .I64, 0, position)
         }
 
         .code.add(IrInst{.Load, it.start.type, it.value, sum, NoValue, position, imm: it.start.offset})

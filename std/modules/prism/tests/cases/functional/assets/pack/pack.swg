@@ -48,13 +48,13 @@ func testPack()->TestPack
     result.ranges.add(testBytes(5, 11, false))
 
     var writer = Streaming.Pack.Writer.create(producer: 7, key: 0x1234)
-    var levels: Array!{[..] const u8}
+    var levels: Array!{#type [..] const u8}
     for level in result.levels
     {
         levels.add(level.toSlice())
     }
 
-    var ranges: Array!{[..] const u8}
+    var ranges: Array!{#type [..] const u8}
     for range in result.ranges
     {
         ranges.add(range.toSlice())
@@ -648,7 +648,7 @@ impl Streaming.ISource for PackSpanSource
 {
     var writer = Streaming.Pack.Writer.create(7, 42)
     var data   = testBytes(8192, 17, false)
-    var parts:    Array!{[..] const u8}
+    var parts:    Array!{#type [..] const u8}
     var original: Array!{u8}
     for index in 17_u32
     {

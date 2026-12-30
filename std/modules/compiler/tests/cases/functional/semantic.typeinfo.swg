@@ -105,7 +105,7 @@ using Core
                 switch value {
                 case s32: return "s32"
                 case string: return "string"
-                case [2] s32: return "array"
+                case #type [2] s32: return "array"
                 default: return "other"
                 }
             }
@@ -425,7 +425,7 @@ using Core
             {
             let info = cast(*const Swag.TypeInfoStruct, #typeof(Empty))
             Swag.print(#sizeof(Empty), size!{Empty}(), info.sizeof, #alignof(Empty), " ")
-            Swag.print(#sizeof(Holder), #offsetof(Holder.b), #sizeof([3] Empty), " ")
+            Swag.print(#sizeof(Holder), #offsetof(Holder.b), #sizeof(#type [3] Empty), " ")
             Swag.print(#sizeof(Middle), #offsetof(Middle.b), #offsetof(Middle.c), " ", #sizeof(Lent), #sizeof(Generic!{u32}))
             }
             """

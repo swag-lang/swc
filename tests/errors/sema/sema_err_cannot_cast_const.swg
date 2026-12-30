@@ -57,7 +57,7 @@ impl ICannotCastConst for CannotCastConstBox {}
 {
     var data:  [2] u8        = [1, 2]
     let bytes: [..] const u8 = cast([..] const u8, data)
-    let boxed                = Swag.makeAny(ref bytes, [..] const u8)
+    let boxed                = Swag.makeAny(ref bytes, #type [..] const u8)
     let mutable              = assume cast([..] u8, boxed)     // swc-expected-error {{sema_err_cannot_cast_const}}
 }
 

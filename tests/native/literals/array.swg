@@ -66,6 +66,14 @@ const I: [2] s32 = [1, cast(s32, 2.2)]
     Swag.require(M[0][1] == 2)
 }
 
+#test
+{
+    func next(value: s32)->s32 => [value, value + 1][1]
+
+    Swag.require(next(41) == 42)
+    Swag.require([[1, 2], [3, 4]][1][0] == 3)
+}
+
 const AB:  [2] u32 = [1, 2]
 const AB1: [?] u32 = [1, 2]
 #assert(#typeof(AB1) == #type [2] u32)

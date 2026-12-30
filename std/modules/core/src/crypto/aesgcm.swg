@@ -299,7 +299,7 @@ private func aesGcmGhashWideBlocks(accumulator, key: U64x2, source: [..] const u
     while wideOffset < source.count
     {
         Slice.storeAt(product, 0, wideAccumulator)
-        Swag.vecCarrylessProductSum16(ref product, Slice.viewAt!{[AesGcmWideGhashBytes] u8}(source, wideOffset), ref factors, Reverse)
+        Swag.vecCarrylessProductSum16(ref product, Slice.viewAt!{#type [AesGcmWideGhashBytes] u8}(source, wideOffset), ref factors, Reverse)
         wideAccumulator = aesGcmGhashReduce(Slice.loadAt!{U64x2}(product), Slice.loadAt!{U64x2}(product, 2))
         wideOffset      += AesGcmWideGhashBytes
     }
@@ -337,19 +337,19 @@ private func aesGcmGhashGroupedWideBlocks(accumulator, key: U64x2, source: [..] 
 
     // Each input block is weighted by its distance from the end of the group.
     aesGcmGhashPrepareWideFactors(ref factors, key)
-    let firstFactors    = Slice.viewAt!{[32] u64}(factors)
-    let lastFactors     = Slice.viewAt!{[32] u64}(factors, 32)
+    let firstFactors    = Slice.viewAt!{#type [32] u64}(factors)
+    let lastFactors     = Slice.viewAt!{#type [32] u64}(factors, 32)
     var wideAccumulator = accumulator
     var wideOffset      = 0_u64
     while wideOffset + GroupedBytes <= source.count
     {
         // Evaluate the independent blocks first and reduce both products together.
         Slice.storeAt(second, 0, Zero)
-        Swag.vecCarrylessProductSum16(ref second, Slice.viewAt!{[AesGcmWideGhashBytes] u8}(source, wideOffset + AesGcmWideGhashBytes), lastFactors, Reverse)
+        Swag.vecCarrylessProductSum16(ref second, Slice.viewAt!{#type [AesGcmWideGhashBytes] u8}(source, wideOffset + AesGcmWideGhashBytes), lastFactors, Reverse)
         let secondLow  = Slice.loadAt!{U64x2}(second)
         let secondHigh = Slice.loadAt!{U64x2}(second, 2)
         Slice.storeAt(first, 0, wideAccumulator)
-        Swag.vecCarrylessProductSum16(ref first, Slice.viewAt!{[AesGcmWideGhashBytes] u8}(source, wideOffset), firstFactors, Reverse)
+        Swag.vecCarrylessProductSum16(ref first, Slice.viewAt!{#type [AesGcmWideGhashBytes] u8}(source, wideOffset), firstFactors, Reverse)
         wideAccumulator = aesGcmGhashReduce(Slice.loadAt!{U64x2}(first) ^ secondLow, Slice.loadAt!{U64x2}(first, 2) ^ secondHigh)
         wideOffset      += GroupedBytes
     }
@@ -357,7 +357,7 @@ private func aesGcmGhashGroupedWideBlocks(accumulator, key: U64x2, source: [..] 
     if wideOffset < source.count
     {
         Slice.storeAt(first, 0, wideAccumulator)
-        Swag.vecCarrylessProductSum16(ref first, Slice.viewAt!{[AesGcmWideGhashBytes] u8}(source, wideOffset), lastFactors, Reverse)
+        Swag.vecCarrylessProductSum16(ref first, Slice.viewAt!{#type [AesGcmWideGhashBytes] u8}(source, wideOffset), lastFactors, Reverse)
         wideAccumulator = aesGcmGhashReduce(Slice.loadAt!{U64x2}(first), Slice.loadAt!{U64x2}(first, 2))
     }
 

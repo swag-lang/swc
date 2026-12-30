@@ -36,7 +36,7 @@ struct Mixed
 #assert(not Slice.isPlainValue(Shown))
 #assert(not Slice.isPlainValue(string))
 #assert(not Slice.isPlainValue(any))
-#assert(not Slice.isPlainValue([..] u8))
+#assert(not Slice.isPlainValue(#type [..] u8))
 #assert(not Slice.isPlainValue(#type func()))
 
 #test

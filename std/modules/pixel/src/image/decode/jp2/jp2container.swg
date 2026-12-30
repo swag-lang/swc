@@ -924,7 +924,7 @@ private func readPointTransform(segment: [..] const u8, stream: *Stream, fallbac
 }
 
 // Joins the packed packet headers of a header, whose segments start with their position.
-private func joinPacketHeaders(segments: *Array!{[..] const u8})->Array!{u8} fail
+private func joinPacketHeaders(segments: *Array!{#type [..] const u8})->Array!{u8} fail
 {
     var result: #returntype
     segments.sort(func(a, b) => a[0] <=> b[0])
@@ -941,7 +941,7 @@ private func joinPacketHeaders(segments: *Array!{[..] const u8})->Array!{u8} fai
     return result
 }
 
-private func addPacketHeaders(segments: *Array!{[..] const u8}, segment: [..] const u8) fail
+private func addPacketHeaders(segments: *Array!{#type [..] const u8}, segment: [..] const u8) fail
 {
     if not segment.count
     {
@@ -956,7 +956,7 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
 {
     let count = result.geometry.count
     var markers:       ParameterMarkers
-    var packetHeaders: Array!{[..] const u8}
+    var packetHeaders: Array!{#type [..] const u8}
     for _ in count
     {
         result.transformOf.add(NoTransform)
@@ -1301,7 +1301,7 @@ internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
 
     var tile   = Cursor{try input.take(size - 12)}
     var result = TilePart{index: index, number: part, total: total}
-    var packetHeaders: Array!{[..] const u8}
+    var packetHeaders: Array!{#type [..] const u8}
     for
     {
         let marker = try tile.marker()

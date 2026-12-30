@@ -12,7 +12,7 @@ struct Printed
     write:     maybe Output = null     // Where the text goes, a line at a time, or null to keep it in `text`
     arguments: String                  // Those of the program, each one followed by a zero
     running:   u64                     // Address of the [[Compiler.JitProgram]] whose code runs, or zero
-    memory:    Array!{[..] u8}         // Given to the allocator of the program
+    memory:    Array!{#type [..] u8}         // Given to the allocator of the program
     panic:     ProgramStop             // Panic that stopped the program
     isTesting: bool                    // A test runs, which a check that does not hold leaves running
     checks:    Array!{ProgramStop}     // Those that did not hold in this test

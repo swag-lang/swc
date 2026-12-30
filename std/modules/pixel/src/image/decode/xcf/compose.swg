@@ -2267,7 +2267,7 @@ private func paintLayer!{SINGLE: bool, T}(bytes: [..] const u8, layout: *const L
 // Counts the bytes of a projection of `count` pixels in `workBytes`, and returns them.
 private func chargeProjection(count: u64, options: DecodeOptions, workBytes: *u64)->u64 fail
 {
-    let bytes = count * #sizeof([4] f32)
+    let bytes = count * #sizeof(#type [4] f32)
     let limit = options.maxDecodedBytes ? options.maxDecodedBytes : Swag.U64.Max
     if bytes > limit - deref workBytes
     {
@@ -2279,7 +2279,7 @@ private func chargeProjection(count: u64, options: DecodeOptions, workBytes: *u6
 }
 
 // Returns `count` cleared pixels of `storage`.
-private func clearedPixels(storage: *Array!{[4] f32}, count: u64)->[..] [4] f32
+private func clearedPixels(storage: *Array!{#type [4] f32}, count: u64)->[..] [4] f32
     where result from storage
     where ends storage
 {
@@ -2294,7 +2294,7 @@ private func floatPixels(bytes: [..] u8)->[..] [4] f32
 {
     #[Swag.Trusted("The slice has the bytes of each pixel, and any bytes make valid numbers")]
     {
-        return Swag.makeSlice(cast([*] [4] f32, bytes.buffer), bytes.count / #sizeof([4] f32))
+        return Swag.makeSlice(cast([*] [4] f32, bytes.buffer), bytes.count / #sizeof(#type [4] f32))
     }
 }
 
@@ -2432,7 +2432,7 @@ private func paintGroup(bytes: [..] const u8, layout: *const Layout, layers: [..
 
     var group:   Canvas = {width: cast(u64, endX - left), height: cast(u64, endY - top), x: left, y: top}
     let allocation      = try chargeProjection(group.width * group.height, options, workBytes)
-    var storage: Array!{[4] f32}
+    var storage: Array!{#type [4] f32}
     group.pixels = clearedPixels(ref storage, group.width * group.height)
     defer deref workBytes -= allocation
     if passThrough
@@ -2646,7 +2646,7 @@ private func paintFloatingMask(bytes: [..] const u8, layout: *const Layout, targ
 
     var coverage: Canvas = {width: cast(u64, right - left), height: cast(u64, bottom - top), x: left, y: top}
     let allocation       = try chargeProjection(coverage.width * coverage.height, options, workBytes)
-    var storage:  Array!{[4] f32}
+    var storage:  Array!{#type [4] f32}
     coverage.pixels = clearedPixels(ref storage, coverage.width * coverage.height)
     defer deref workBytes -= allocation
     var mask: Layer = {width: target.width, height: target.height, x: target.x, y: target.y, kind: 2, mode: 28, linearMask: true}
@@ -2858,7 +2858,7 @@ private func paintPackedLayerPair(bytes: [..] const u8, layout: *const Layout, t
     }
 
     // The opaque full-frame base is represented exactly by the packed output.
-    let table = Memory.new!{[65536] u8}()
+    let table = Memory.new!{#type [65536] u8}()
     defer Memory.delete(table)
     let opacity      = top.opacity
     let paint: Paint = {
@@ -2959,7 +2959,7 @@ internal func render(bytes: [..] const u8, layout: *const Layout, layers: [..] c
 
     var workBytes: u64
     discard try chargeProjection(canvas.width * canvas.height, options, ref workBytes)
-    var storage: Array!{[4] f32}
+    var storage: Array!{#type [4] f32}
     if layout.outputFormat() == .RGBAF32
     {
         Slice.clear(result.pixels.toSlice())

@@ -63,7 +63,7 @@ alias MkanyStrictTypeInfo = typeinfo
 {
     var arr: [6] s32 = [1, 2, 3, 4, 5, 6]
     let ptr          = cast(*[6] s32, ref arr)
-    let a:   any     = Swag.makeAny(ptr, [6] s32)
+    let a:   any     = Swag.makeAny(ptr, #type [6] s32)
     let p            = cast(*[6] s32, a.buffer)
     let value        = deref p
     var acc: s32     = 0
@@ -187,13 +187,13 @@ func mkanyCastStringToBytesFromAny(value: any)->u64
 {
     var buffer: [4] s32  = [3, 6, 9, 12]
     var values: [..] s32 = buffer
-    let boxed:  any      = Swag.makeAny(ref values, [..] s32)
+    let boxed:  any      = Swag.makeAny(ref values, #type [..] s32)
     let ptr              = cast(*[..] s32, boxed.buffer)
 
     values[1] = 77
     values    = buffer[1 to 3]
 
-    Swag.require(Swag.kindOf(boxed) == [..] s32)
+    Swag.require(Swag.kindOf(boxed) == #type [..] s32)
     Swag.require((deref ptr).count == 3)
     Swag.require((deref ptr)[0] == 77)
     Swag.require((deref ptr)[2] == 12)
@@ -279,7 +279,7 @@ func mkanyCastStringToBytesFromAny(value: any)->u64
 {
     var storage: [3] u8        = [3_u8, 5_u8, 8_u8]
     let bytes:   [..] const u8 = cast([..] const u8, storage)
-    let boxed                  = Swag.makeAny(ref bytes, [..] const u8)
+    let boxed                  = Swag.makeAny(ref bytes, #type [..] const u8)
     let view                   = assume cast([..] const u8, boxed)
 
     Swag.require(view.count == 3)

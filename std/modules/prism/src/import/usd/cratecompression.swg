@@ -82,7 +82,7 @@ func crateDecompress(source: [..] const u8, maxBytes: u64, padding: u64 = 0)->Ar
         fail invalidError("USD crate compressed block is empty")
     }
 
-    var blocks: Array!{[..] const u8}
+    var blocks: Array!{#type [..] const u8}
     var sizes:  Array!{u64}
     var total = 0_u64
     if source[0] == 0

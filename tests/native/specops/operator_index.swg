@@ -215,13 +215,13 @@ func readRuntimeWideIndexedSlot(values: [128] bool, slot: RuntimeWideIndexedSlot
 #test
 {
     const reordered: [ReorderedRuntimeIndexedSlot] s32 = [10, 20, 30]
-    #assert(#typeof(reordered) == [ReorderedRuntimeIndexedSlot] s32)
+    #assert(#typeof(reordered) == #type [ReorderedRuntimeIndexedSlot] s32)
     Swag.require(reordered[ReorderedRuntimeIndexedSlot.First] == 10)
     Swag.require(reordered[ReorderedRuntimeIndexedSlot.Second] == 20)
     Swag.require(reordered[ReorderedRuntimeIndexedSlot.Third] == 30)
 
     const singleton: [SingletonRuntimeIndexedSlot] s32 = [42]
-    #assert(#typeof(singleton) == [SingletonRuntimeIndexedSlot] s32)
+    #assert(#typeof(singleton) == #type [SingletonRuntimeIndexedSlot] s32)
     Swag.require(singleton[SingletonRuntimeIndexedSlot.Only] == 42)
 }
 
@@ -245,7 +245,7 @@ func readRuntimeWideIndexedSlot(values: [128] bool, slot: RuntimeWideIndexedSlot
     Swag.require(values[RuntimeIndexedSlot.Third, RuntimeIndexedColumn.Right] == 42)
 
     let row = values[RuntimeIndexedSlot.Third]
-    #assert(#typeof(row) == [RuntimeIndexedColumn] s32)
+    #assert(#typeof(row) == #type [RuntimeIndexedColumn] s32)
     Swag.require(row[RuntimeIndexedColumn.Right] == 42)
 }
 

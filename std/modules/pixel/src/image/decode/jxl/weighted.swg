@@ -159,7 +159,7 @@ func weightOf(error, balance: u32)->u32
 // The predictor of samples beyond 20 bits. Its values do not fit in the lanes of [[WeightedRows]].
 internal struct WideWeightedRows
 {
-    individual: Array!{[4] u32}     // Rounded error of each predictor, with the errors of its next neighbor added.
+    individual: Array!{#type [4] u32}     // Rounded error of each predictor, with the errors of its next neighbor added.
     combined:   Array!{s32}
     candidates: [4] s64
     guess:      s64

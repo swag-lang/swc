@@ -774,7 +774,7 @@ internal impl Renderer
         let details   = graph.importTexture("water surface detail", .water.details.texture, .ShaderRead)
         let FFT       = WaterSpectrum.supported(.device.features())
         var grids:    [WaterGridCount] GraphResource
-        var fields:   HashTable!{u64, [2] GraphResource}
+        var fields:   HashTable!{u64, #type [2] GraphResource}
         var immersed: maybe *WaterPass
         for ref pass in deref water
         {

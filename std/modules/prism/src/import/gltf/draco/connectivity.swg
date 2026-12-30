@@ -790,7 +790,7 @@ impl Decoder
         }
 
         // The attribute vertex of every corner, one array per attribute.
-        var attributeTables: Array!{[*] const u32}
+        var attributeTables: Array!{#type [*] const u32}
         for data in .attributeData
         {
             attributeTables.add(data.table.cornerToVertex.storage())

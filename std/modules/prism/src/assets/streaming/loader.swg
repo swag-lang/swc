@@ -411,7 +411,7 @@ struct DecodeContext
         output:     Array!{u8}             // The data delivered; empty until the function fills it.
     }
 
-    dependencies: Array!{[..] const u8}
+    dependencies: Array!{#type [..] const u8}
     loader:       maybe *Loader
     internal sourceChanged: bool     // A replacement can serve its own reader only.
     internal sourceReadInvalid: bool // A retained source changed and must be read again.

@@ -30,7 +30,7 @@ private func convertLabSamples!{T}(samples: [..] u8, count: u64, channels: u32, 
     for index in count
     {
         let at    = index * channels * #sizeof(T)
-        let pixel = Slice.loadAt!{[3] T}(samples, at)
+        let pixel = Slice.loadAt!{#type [3] T}(samples, at)
         let light = Icc.labToLinearSrgb(cast(f32, pixel[0]) * scales[0] - origins[0],
                                         cast(f32, pixel[1]) * scales[1] - origins[1],
                                         cast(f32, pixel[2]) * scales[2] - origins[2])

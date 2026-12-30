@@ -286,7 +286,7 @@ internal func convertCmykRow!{T}(source: [..] const u8, target: [..] u8, pixels:
     const Size = cast(u64, #sizeof(T))
     for x in pixels
     {
-        let inks  = Slice.loadAt!{[4] T}(source, x * samples * Size)
+        let inks  = Slice.loadAt!{#type [4] T}(source, x * samples * Size)
         let light = fullScale - cast(u32, inks[3])
         var color: [3] T
         for channel in 3

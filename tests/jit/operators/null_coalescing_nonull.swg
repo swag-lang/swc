@@ -45,8 +45,8 @@ func jitOrelseNonNullBranches()->bool
     let selectedSliceFallback          = nullSlice orelse fallbackSlice
     let selectedSlicePrimary           = presentSlice orelse fallbackSlice
 
-    #assert(#typeof(selectedSliceFallback) == [..] u32)
-    #assert(#typeof(selectedSlicePrimary) == [..] u32)
+    #assert(#typeof(selectedSliceFallback) == #type [..] u32)
+    #assert(#typeof(selectedSlicePrimary) == #type [..] u32)
     if selectedSliceFallback.count != 2 or
        selectedSliceFallback[0] != 41 or
        selectedSliceFallback[1] != 42

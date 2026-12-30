@@ -34,7 +34,7 @@ struct GuardedVector!{T, Count: s32}
 #test
 {
     let values: GuardedVector!{s32, 3} = {values: [1, 2, 3]}
-    Swag.require(#typeof(values.values) == [3] s32)
+    Swag.require(#typeof(values.values) == #type [3] s32)
     Swag.require(values.values[0] == 1)
     Swag.require(values.values[2] == 3)
 }

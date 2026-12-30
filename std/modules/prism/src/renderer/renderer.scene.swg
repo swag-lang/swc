@@ -22,7 +22,7 @@ private struct SceneGeometry
     meshFirst:   Array!{u32}
     meshBoxes:   Array!{Bounds}
     eagerMeshes: Array!{StreamedMesh}
-    texelScales: Array!{[4] f32}
+    texelScales: Array!{#type [4] f32}
     bytes:       u64
 }
 

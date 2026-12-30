@@ -1691,9 +1691,9 @@
     let source =
         """
             #main { let c = [1_u8, 200_u16]
-             #assert(#typeof(c) == [2] u16)
+             #assert(#typeof(c) == #type [2] u16)
              let d = [1_u8, 200_s8]
-             #assert(#typeof(d) == [2] s16) }
+             #assert(#typeof(d) == #type [2] s16) }
             """
     let expected =
         """3:17 sema_err_literal_overflow: literal '200' overflows type 's8'"""

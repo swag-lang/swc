@@ -662,7 +662,7 @@ enum VariadicKind: u16
         {
             return false
         }
-        if Swag.kindOf(values[0]) != [4] s32
+        if Swag.kindOf(values[0]) != #type [4] s32
         {
             return false
         }

@@ -506,7 +506,7 @@ private struct PacketReader
     reduction:  u32
     lengthMode: LengthMode
     pending:    Array!{Contribution}
-    nextLayer:  Array!{[33] u32}     // By component and resolution, for progression changes.
+    nextLayer:  Array!{#type [33] u32}     // By component and resolution, for progression changes.
 }
 
 private impl PacketReader

@@ -151,7 +151,7 @@ internal func verifyComputeTimingDevice(device: *VulkanDevice) fail
 
     try batch.transform(timedResident, source, target)
     let failed = output
-    requireError(try batch.observeBuffer(outputBuffer, #sizeof([5] u32), Slice.asMutableBytes(output[until 1])), Errors.BadParameterError)
+    requireError(try batch.observeBuffer(outputBuffer, #sizeof(#type [5] u32), Slice.asMutableBytes(output[until 1])), Errors.BadParameterError)
     Swag.require(Slice.equals(output, failed) and not batch.timer.pool.isValid() and not batch.ticket.isValid())
     Swag.require(liveTimingPools(device) == baseline)
     Swag.require(recorded.stage == .Submission and recorded.submissions == 0 and recorded.waits == 0)

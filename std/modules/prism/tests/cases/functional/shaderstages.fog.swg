@@ -385,7 +385,7 @@ struct FogRun
             trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
         }
 
-        trial.run!{[3] u32}({compute: Stage, name: "test.fogProbes"}, [0, 0, 0], func(push, tables)
+        trial.run!{#type [3] u32}({compute: Stage, name: "test.fogProbes"}, [0, 0, 0], func(push, tables)
         {
             deref push = [tables[0], tables[1], tables[2]]
         })

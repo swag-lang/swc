@@ -114,16 +114,16 @@ internal func verifyCommandTraceDevice(device: IDevice) fail
     Swag.require(Slice.equals(result, [21_u32, 22, 23, 24, 25]))
     Swag.require(trace.dispatches == 0 and trace.barriers == 2 and trace.copies == 1 and trace.submissions == 1 and trace.waits == 1)
     Swag.require(trace.transitions[0].change.before == .AnyRead and trace.transitions[0].change.after == .CopySource)
-    Swag.require(trace.bufferCopies[0].sourceOffset == 0 and trace.bufferCopies[0].bytes == #sizeof([5] u32))
+    Swag.require(trace.bufferCopies[0].sourceOffset == 0 and trace.bufferCopies[0].bytes == #sizeof(#type [5] u32))
 
     // Reject a submitted list whose final copy goes outside the source. Keep its recorded
     // ranges for diagnosis, and release the pending list so a new recording can reuse the storage.
     try batch.transform(tracedMap, source, target)
-    requireError(try batch.observeBuffer(targetHandle, #sizeof([5] u32), Slice.asMutableBytes(result[until 1])), Errors.BadParameterError)
+    requireError(try batch.observeBuffer(targetHandle, #sizeof(#type [5] u32), Slice.asMutableBytes(result[until 1])), Errors.BadParameterError)
     Swag.require(Slice.equals(result, [21_u32, 22, 23, 24, 25]))
     Swag.require(trace.stage == .Submission and trace.submissions == 0 and trace.waits == 0)
     Swag.require(trace.bufferCopies.count == 1 and trace.bufferCopies[0].source == targetHandle)
-    Swag.require(trace.bufferCopies[0].sourceOffset == #sizeof([5] u32) and trace.bufferCopies[0].bytes == #sizeof(u32))
+    Swag.require(trace.bufferCopies[0].sourceOffset == #sizeof(#type [5] u32) and trace.bufferCopies[0].bytes == #sizeof(u32))
     Swag.require(not batch.ticket.isValid() and batch.commands.isEmpty())
 
     try batch.transform(tracedMap, source, target)
@@ -177,7 +177,7 @@ internal func verifyCommandTraceDevice(device: IDevice) fail
     Swag.require(trace.commands.bufferCopies.count == 1 and trace.commands.omittedCopies == 0)
     let copy = trace.commands.bufferCopies[0]
     Swag.require(copy.source == trace.commands.transitions[1].change.buffer and copy.destination.isValid())
-    Swag.require(copy.sourceOffset == 0 and copy.destinationOffset == 0 and copy.bytes == #sizeof([2] u32))
+    Swag.require(copy.sourceOffset == 0 and copy.destinationOffset == 0 and copy.bytes == #sizeof(#type [2] u32))
     Swag.require(copy.commandIndex == trace.commands.transitions[1].commandIndex + 1)
     assertTraceKernel(ref trace.commands.kernels[0], Swag.Shader.of(tracedSyncMap))
 

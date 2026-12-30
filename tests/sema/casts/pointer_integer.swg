@@ -14,7 +14,7 @@ func semaTest002()
 {
     const P = cast([*]u8, 0xABCD_u64)
     const V = cast(u64, P)
-    #assert(#typeof(P) == [*]u8)
+    #assert(#typeof(P) == #type [*]u8)
     #assert(#typeof(V) == u64)
     #assert(V == 0xABCD_u64)
     #assert(P == cast([*]u8, V))

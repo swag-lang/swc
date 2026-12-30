@@ -401,7 +401,7 @@ private func preparePackedInput!{Input, Output}(image: *const Image, depth: Comp
     for i in image.byteCount / (3 * #sizeof(Input))
     {
         let at    = i * 3
-        let input = Slice.loadAt!{[3] Input}(source, at * #sizeof(Input))
+        let input = Slice.loadAt!{#type [3] Input}(source, at * #sizeof(Input))
         let blue  = cast(u32, input[blueFirst ? 0 : 2])
         let green = cast(u32, input[1])
         let red   = cast(u32, input[blueFirst ? 2 : 0])
@@ -470,7 +470,7 @@ private func prepareRgbeInput(image: *const Image)->Image
     for index in image.byteCount / 12
     {
         let at      = index * 6
-        let input   = Slice.loadAt!{[3] f32}(source, index * 12)
+        let input   = Slice.loadAt!{#type [3] f32}(source, index * 12)
         let red     = input[0] > 0 ? input[0] : 0_f32
         let green   = input[1] > 0 ? input[1] : 0_f32
         let blue    = input[2] > 0 ? input[2] : 0_f32
@@ -540,7 +540,7 @@ private func inputSample!{Channel}(value: Channel)->s64
 #[Swag.Inline]
 private func readColor!{Channel}(line: [..] const u8, at: u64, blueFirst: bool)->[3]s64
 {
-    let source = Slice.loadAt!{[3] Channel}(line, at)
+    let source = Slice.loadAt!{#type [3] Channel}(line, at)
     let red    = inputSample!{Channel}(source[blueFirst ? 2 : 0])
     let green  = inputSample!{Channel}(source[1])
     let blue   = inputSample!{Channel}(source[blueFirst ? 0 : 2])
@@ -879,7 +879,7 @@ private func loadBlock(plane: [..] const s64, at, stride: u64)->[16]s64
     var result: #returntype
     for row in 4_u32
     {
-        Slice.storeAt(result, row * 4, Slice.loadAt!{[4] s64}(plane, at + row * stride))
+        Slice.storeAt(result, row * 4, Slice.loadAt!{#type [4] s64}(plane, at + row * stride))
     }
 
     return result
@@ -890,7 +890,7 @@ private func storeBlock(plane: [..] s64, at, stride: u64, block: *const ([16]s64
 {
     for row in 4_u32
     {
-        Slice.storeAt(plane, at + row * stride, Slice.loadAt!{[4] s64}(deref block, row * 4))
+        Slice.storeAt(plane, at + row * stride, Slice.loadAt!{#type [4] s64}(deref block, row * 4))
     }
 }
 
@@ -1108,7 +1108,7 @@ private struct TileWriter
     low:                        LowContext
     high:                       HighContext
     previous:                   Array!{LowMacroblock}
-    masks:                      Array!{[16]u32}
+    masks:                      Array!{#type [16]u32}
     edge:                       LowMacroblock
     diagonal:                   LowMacroblock
     prefiltered:                PrefilteredTile

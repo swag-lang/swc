@@ -10,7 +10,7 @@ struct RuntimeReport
     exitCode:   s32
     writeCount: u32     // Number of writes that the interpreter received
     readCount:  u32     // Number of reads of its arguments
-    memory:     Array!{[..] u8}     // What it asked the system for
+    memory:     Array!{#type [..] u8}     // What it asked the system for
 }
 
 // Parses sources and keeps them as long as a program needs them.

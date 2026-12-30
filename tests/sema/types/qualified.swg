@@ -20,7 +20,7 @@ var D1: maybe [..] const s32
 var D2: maybe [*] const s32
 var D3: [2] const s32
 
-#assert(#typeof(D3) == [2] const s32)
+#assert(#typeof(D3) == #type [2] const s32)
 #assert(#fullnameof(#type const QualifiedStrictPtr) == "*const s32")
 #assert(#fullnameof(#type const QualifiedStrictSlice) == "[..] const s32")
 

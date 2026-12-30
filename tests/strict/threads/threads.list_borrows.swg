@@ -5,7 +5,7 @@ using Core
 // An Array owns its slice elements and keeps what they borrow. Two tasks cannot write the same
 // elements through the Array and through a separate slice.
 
-func firstOf(parts: *Array!{[..] u32})
+func firstOf(parts: *Array!{#type [..] u32})
 {
     if parts.count != 0
     {
@@ -21,7 +21,7 @@ func byList() fail
 {
     var values: [4] u32
     var part = values[0 until 4]
-    var parts: Array!{[..] u32}
+    var parts: Array!{#type [..] u32}
     parts.add(part)
     var group: Swag.TaskGroup
     group.spawn(func|#move parts|() { firstOf(ref parts) })

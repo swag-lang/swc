@@ -552,23 +552,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
-### language.design.078 — Read an array type without scanning to its closing bracket
-
-- Tags: #bug #design #language #compiler
-- Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
-  closing `]`, then guesses from the next token of the same line (`isArrayType` in
-  `std/modules/compiler/src/syntax/parser.swg`). The guess can be wrong: `[n] (4)` and `[n] * 3`
-  report `expected a type here`, which hides the real error. The same tokens on two lines are a value,
-  so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
-- Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
-  `#type`, as `#type [3] s32` already does. Places that only accept a type do not change.
-- Evidence: an array literal cannot be indexed: after `let a = [10, 20][1]`, the parser reports
-  `expected a type here` on the next line.
-- Next: count the array types in expressions with the syntax tree, mostly in `#sizeof(...)`, casts and
-  generic arguments, and list the ones where the grammar already expects a type and needs no mark.
-- Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
-  is wrong with it.
-
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
@@ -636,7 +619,6 @@ propose language declarations where they can express facts that the compiler can
   destructuring into existing places.
 - Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
 - Done when: these two scans are gone.
-- Related: language.design.078.
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 

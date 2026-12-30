@@ -1634,7 +1634,7 @@ internal func validPrefixLength(buffer: [..] const u8)->u64
     var p = 0_u64
     while buffer.count - p >= AsciiBatchSize
     {
-        let blocks = Slice.loadAt!{[4] WideBlock}(buffer, p)
+        let blocks = Slice.loadAt!{#type [4] WideBlock}(buffer, p)
         if Swag.vecMask(blocks[0] | blocks[1] | blocks[2] | blocks[3])
         {
             break

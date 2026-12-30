@@ -19,7 +19,7 @@ struct KeptCode
     state:   u64                       // Changes with what makes the code of the same function another one: the compiler and its options
     places:  Array!{KeptPlace}         // Where the values of the data are, by offset
     sources: Array!{KeptSource}        // Those of the module, in the order of their positions
-    texts:   Array!{[..] const u8}     // Their content
+    texts:   Array!{#type [..] const u8}     // Their content
 
     private
     {
@@ -559,7 +559,7 @@ private impl KeptCode
         .isRead = false
         .writing.spawn(func|me|()
         {
-            var parts: Array!{[..] const u8}
+            var parts: Array!{#type [..] const u8}
             parts.add(me.head.toSlice())
             for ref list in me.bodies
             {

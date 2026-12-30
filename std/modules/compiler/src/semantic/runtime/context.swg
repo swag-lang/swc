@@ -831,7 +831,7 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
 // Holds what an evaluation at compile time asked the compiler for.
 struct CompilerMemory
 {
-    blocks:   Array!{[..] u8}              // Memory of its allocator
+    blocks:   Array!{#type [..] u8}              // Memory of its allocator
     pages:    Array!{ExecutableMemory}     // Memory that it asked to Windows
     slots:    Array!{u64}                  // What it keeps for each thread, in Windows
     size:     u64                          // Their size

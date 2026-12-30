@@ -68,7 +68,7 @@ internal func verifyResidentObservePair(device: IDevice) fail
     {
         Swag.require(result.x == values[at] * 2 and result.y == at)
     }
-    assertPairedCopies(ref trace, #sizeof([3] u32), #sizeof([3] U32x2))
+    assertPairedCopies(ref trace, #sizeof(#type [3] u32), #sizeof(#type [3] U32x2))
     Swag.require(trace.dispatches == 2 and trace.transitions.count == 6 and trace.barriers == 6)
     Swag.require(trace.bufferCopies[0].source == leftHandle and trace.bufferCopies[1].source == rightHandle)
     Swag.require(trace.transitions[2].change.before == .ShaderWrite and trace.transitions[2].change.after == .CopySource)
@@ -87,9 +87,9 @@ internal func verifyResidentObservePair(device: IDevice) fail
         Swag.require(result.x == (values[at] + 7) * 2 and result.y == at)
     }
     Swag.require(second[0].x == 99 and second[0].y == 99 and second[4].x == 99 and second[4].y == 99)
-    assertPairedCopies(ref trace, 3, #sizeof([3] U32x2))
+    assertPairedCopies(ref trace, 3, #sizeof(#type [3] U32x2))
     Swag.require(trace.dispatches == 1 and trace.barriers == 5 and trace.transitions[1].change.before == .AnyRead)
-    Swag.require(snapshot.bufferCopies[1].destinationOffset == #sizeof([3] u32))
+    Swag.require(snapshot.bufferCopies[1].destinationOffset == #sizeof(#type [3] u32))
 }
 
 #test

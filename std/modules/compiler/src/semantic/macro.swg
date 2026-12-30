@@ -199,16 +199,23 @@ func openView(body: *Body, resume: u64, parent: u32)
 // ------------------------------------------------------------------------------------------------
 // Code
 
-// Returns whether a parameter receives code, whose type is known in its own source.
-func isCodeParam(program: *const Program, unit: u32, param: *const Parameter)->bool
+// Returns the type that a parameter of a type of function has after its name, or `node` when it has none.
+func unnamedType(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
-    let tree = program.treeOf(unit)
-    var item = param.typeNode
+    var item = node
     while tree.kindOf(item) == .NamedType
     {
         item = tree.slot(item, 0)
     }
 
+    return item
+}
+
+// Returns whether a parameter receives code, whose type is known in its own source.
+func isCodeParam(program: *const Program, unit: u32, param: *const Parameter)->bool
+{
+    let tree = program.treeOf(unit)
+    let item = unnamedType(tree, param.typeNode)
     return tree.kindOf(item) == .CodeType
 }
 
@@ -279,12 +286,7 @@ func typeCode(body: *Body, code: Operand, param: *const Parameter)->Operand
 private func paramsOfCode(body: *Body, code: *const CodeValue)->[..] const u32
 {
     let tree = body.tree()
-    var item = code.signature
-    while tree.kindOf(item) == .NamedType
-    {
-        item = tree.slot(item, 0)
-    }
-
+    let item = unnamedType(tree, code.signature)
     return tree.childList(item, Slot.CodeType.Params)
 }
 

@@ -148,19 +148,7 @@ private impl StoreSinker
             return false
         }
 
-        for i in cast(u32, graph.loops.count)
-        {
-            if .sizes[i] > MaxSize
-            {
-                graph.closeAround(ref .isClosed, i)
-            }
-
-            let parent = graph.loops[i].parent
-            if parent != NoValue
-            {
-                .sizes[parent] += .sizes[i]
-            }
-        }
+        graph.closeLong(ref .isClosed, .sizes.toSlice(), MaxSize)
 
         .finder.prepare(function)
         for ref access in .accesses
@@ -223,10 +211,7 @@ private impl StoreSinker
     {
         for i in first until .sunk.count
         {
-            let other = ref .sunk[i].place
-            if other.object == place.object and
-               other.number == place.number and
-               other.offset == place.offset
+            if .sunk[i].place.isAt(place)
             {
                 return true
             }
@@ -323,9 +308,7 @@ private impl StoreSinker
             for ref other in .accesses where other.isStore and other.place.isFixed
             {
                 isWritten = isWritten or
-                            other.place.object == store.place.object and
-                            other.place.number == store.place.number and
-                            other.place.offset == store.place.offset and
+                            other.place.isAt(ref store.place) and
                             graph.isInLoop(other.block, loop) and
                             graph.dominates(other.block, block)
             }
@@ -350,11 +333,7 @@ private impl StoreSinker
         {
             for ref access in .accesses where access.isStore and graph.isInLoop(access.block, it.loop)
             {
-                let place = ref access.place
-                if place.isFixed and
-                   place.object == it.place.object and
-                   place.number == it.place.number and
-                   place.offset == it.place.offset
+                if access.place.isFixed and access.place.isAt(ref it.place)
                 {
                     .change[access.at] = cast(u32, i)
                 }

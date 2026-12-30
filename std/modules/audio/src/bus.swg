@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors, Swag
 
 // Groups voices in a controllable submix.
@@ -10,6 +12,7 @@ public struct Bus
     public readonly
     {
         channelCount: u32            // Number of channels mixed by this bus.
+        #[Swag.View]
         parent:       maybe *Bus     // Parent bus, or `null` for the mastering output.
     }
 
@@ -22,9 +25,17 @@ public struct Bus
 
 impl Bus
 {
-    mtd destroyNative()
+    mtd initRouting(channelCount: u32, parent: maybe *Bus)
+        where .parent keeps parent
     {
-        g_Driver.backend!.destroyBus(me)
+        .channelCount = channelCount
+        .parent       = parent
+    }
+
+    mtd destroyNative()
+        where ends .handle
+    {
+        g_Driver.backend!.destroyBus(unwrap .handle, .allocationAllocator)
         .handle = null
     }
 }
@@ -39,34 +50,8 @@ public impl Bus
     // must outlive this bus. Success returns a non-null pointer.
     func create(channelCount: u32, parent: maybe *Bus = null)->*Bus fail
         where g_Driver keeps parent
-    {
-        if not g_Driver.isCreated
-        {
-            fail BadParameterError{"audio engine is not created"}
-        }
-
-        if channelCount == 0
-        {
-            fail BadParameterError{"bus channel count must be greater than zero"}
-        }
-
-        if parent and not parent.handle
-        {
-            fail BadParameterError{"parent bus is not valid"}
-        }
-
-        let allocator = g_Driver.allocationAllocator
-        let bus       = Memory.new!{Bus}(allocator)
-        bus.allocationAllocator = allocator
-        defer #fail Memory.delete(bus, allocator)
-        try g_Driver.backend!.createBus(bus, channelCount, parent)
-        bus.channelCount = channelCount
-        bus.parent       = parent
-
-        Sync.scopedLock(ref g_Driver.mutexBuses)
-        g_Driver.buses.add(bus)
-        return bus
-    }
+        where result keeps parent
+        where ends g_Driver.buses.buffer => try g_Driver.createBus(channelCount, parent)
 
     // Destroys the native submix and frees this bus immediately.
     //
@@ -74,6 +59,7 @@ public impl Bus
     // is invalid after this method returns.
     mtd destroy()
         where ends me
+        where ends g_Driver.buses.buffer
         where drops Bus
     {
         .destroyNative()

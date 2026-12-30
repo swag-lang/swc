@@ -296,7 +296,7 @@ internal impl IBackend for XAudio2Backend
         bus.handle = cast(maybe *void, handle)
     }
 
-    mtd impl destroyBus(bus: *Bus) { destroyHandle(unwrap bus.handle) }
+    mtd impl destroyBus(handle: *void, _: Swag.IAllocator) { destroyHandle(handle) }
 
     private func destroyHandle(handle: *void)
     {

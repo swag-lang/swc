@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // The instructions of AVX-512 on the registers of 16 and 32 bytes. Only what a program asks for after it
 // tested the processor uses them.
 impl Assembler

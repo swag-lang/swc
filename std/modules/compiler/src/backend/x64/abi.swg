@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Names a calling convention.
 enum AbiKind: u8
 {

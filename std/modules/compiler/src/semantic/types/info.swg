@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Holds the descriptions of the types that the program can look at while it runs.
 //

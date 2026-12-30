@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Core.Math
+using Core
 
 // Holds what the operations on a `#simd` type need to know about it.
 //

@@ -2,8 +2,6 @@
 #global internal
 #global namespace Faults
 
-using Core
-
 #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
 {
     private func AddVectoredExceptionHandler(isFirst: u32, handler: *const void)->maybe *void

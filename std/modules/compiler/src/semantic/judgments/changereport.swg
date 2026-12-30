@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Holds a view that is read after a call that received the address of what it shows, and released it.
 struct EndedView
 {

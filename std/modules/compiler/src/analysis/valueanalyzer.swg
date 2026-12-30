@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Names what is known of a value.
 enum ValueKind: u8

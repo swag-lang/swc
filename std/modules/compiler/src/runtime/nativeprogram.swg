@@ -390,6 +390,13 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     return result
 }
 
+// Deletes the code that [[Compiler.ProgramOptions.keptPath]] keeps for the next build, with its pieces.
+internal func deleteKeptCode(path: string)
+{
+    discard catch File.delete(path)
+    discard catch File.delete(X64.KeptPieces.pathNextTo(path))
+}
+
 // A local function has no indirect callers. Every reachable call must
 // have its own proof that the destination stays private.
 private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [..] const u32, writers: [..] const Semantic.PrivateWriter)

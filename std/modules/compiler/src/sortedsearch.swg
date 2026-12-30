@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Returns how many elements of `items` the expression `isFirst` holds for, which must be its first ones. The expression
 // names an element `it`.
 #[Swag.Mixin]

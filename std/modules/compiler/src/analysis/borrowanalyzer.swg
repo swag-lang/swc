@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Holds a view that outlives what it shows.
 struct BorrowFinding

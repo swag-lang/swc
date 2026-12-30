@@ -1,7 +1,5 @@
 #global public
 
-using Core
-
 // Names every kind of syntax node.
 //
 // The slots each kind fills are named by the namespaces of [[Compiler.Slot]].

@@ -1,8 +1,6 @@
 #global internal
 #global namespace Formatting
 
-using Core
-
 // Sets the blanks between the pieces of each line.
 func arrangeSpaces(model: *Model)
 {

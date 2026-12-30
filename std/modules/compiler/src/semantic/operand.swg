@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // States where the value of an expression is.
 enum OperandKind: u8
 {

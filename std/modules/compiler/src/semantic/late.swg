@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // The storage of a `late` field or variable starts with a null address, which its type does not accept.
 //
 // Its place has the type `maybe T` and the flag [[Compiler.Semantic.OperandFlags.Late]] while an

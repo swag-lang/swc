@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Chooses between the arms of `?:`, and finds the type that both have.
 

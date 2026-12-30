@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Keeps the optimized code of a module in a file, for the functions that are the same the next time.
 //

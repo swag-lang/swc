@@ -1,7 +1,5 @@
 #global public
 
-using Core
-
 // Names the operations of [[Compiler.IrOp.Vector]].
 //
 // `t`, `a` and `b` are the vectors in memory at the operands of the instruction. They have 16 or 32

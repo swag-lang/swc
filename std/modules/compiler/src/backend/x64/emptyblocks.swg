@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Leaves out the blocks that only jump to another one.
 //
 // Many blocks only hold copies between values that have the same place once the registers are known. A branch then

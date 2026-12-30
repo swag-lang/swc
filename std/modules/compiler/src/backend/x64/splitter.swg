@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Marks a loop where some spilled values live in registers. It holds the blocks from `first` to `last`.
 struct LoopRegion
 {

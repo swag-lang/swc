@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Integer and float registers of the System V convention, then the stack words a call can use.
 private const IntegerRegisters = 6
 private const FloatRegisters   = 8

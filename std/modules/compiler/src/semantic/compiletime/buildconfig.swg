@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 const BuildSource: [..] const u8 = #include("../../../../../../runtime/build.swg")
 

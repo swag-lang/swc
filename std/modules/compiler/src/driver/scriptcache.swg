@@ -534,7 +534,7 @@ impl CacheReader
     mtd readImage(image: *ScriptImage)
     {
         let code = ref image.code
-        code.layout     = .value!{X64.Layout}()
+        code.layout     = .value!{#typeof(code.layout)}()
         code.stackSize  = .value!{u64}()
         code.first      = .value!{u32}()
         code.end        = .value!{u32}()

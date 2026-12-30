@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Changes an integer in memory with one instruction instead of three.
 //
 // ```text

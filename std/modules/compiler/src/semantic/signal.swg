@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Returns the type of the object that holds the signal a function is called on, or `Invalid` when the function
 // is not one of a struct with `Swag.Signal`.

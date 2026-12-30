@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Evaluates the words of the compiler, such as `#offsetof`, `#defined` and `#stringof`.
 

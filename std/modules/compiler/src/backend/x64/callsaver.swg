@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Marks a value that lives in a register that the calls destroy, and has a copy on the stack.
 struct CallSaved
 {

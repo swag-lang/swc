@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Converts a value, or a type, to the one that a description names.
 //
 // The result is an `any` that still refers to the value, or a description. Only the runtime knows how the types of

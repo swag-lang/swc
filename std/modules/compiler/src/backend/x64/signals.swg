@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 impl Emitter
 {
     // Leaves a program whose own handler of a fault has stopped it, on Linux. Returns the place that takes the address of

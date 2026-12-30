@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Compiled code runs on the thread of the host that calls it, which the [[Context]] keeps. The
 // program can also give the address of a function to the system, which calls it on another thread. Such a
 // call has an entry of its own in the context, and no limit for its stack.

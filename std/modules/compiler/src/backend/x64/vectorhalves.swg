@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Reads arrays at the half of an index that grows by one, such as the colors of a picture that two pixels share.
 //
 // Two iterations read each element. A vector then takes half as many elements, and each one fills two lanes, when the first

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Swag
+using Core
 
 // Makes the blocks of a function that end in the same way share their last instructions.
 //

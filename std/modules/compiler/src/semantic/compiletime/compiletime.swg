@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Instructions that one evaluation at compile time can run.
 private const StepLimit = 700_000_000_s64

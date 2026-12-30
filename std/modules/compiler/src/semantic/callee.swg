@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Finds what the name of a call stands for: a function, a method, or a value that holds a function.
 
 // Resolves `left.name` in front of an argument list.

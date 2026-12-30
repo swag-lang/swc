@@ -22,6 +22,7 @@ struct GuardProver
         data:        [..] const u8        = []
         places:      [..] const KeptPlace = []
         written:     Array!{WrittenTable}
+        matrices:    Array!{MatrixProof}
         slotBounds:  Array!{SlotBound}
         writes:      Array!{TableWrite}
         missedWrite: bool
@@ -86,6 +87,28 @@ private struct WrittenTable
     source: u32 = NoValue
     words:  [TableWords] u64
     filled: u32     // Block containing the final store
+}
+
+// Every word lies between zero and half the signed maximum after `exit`.
+// A failed proof is kept with no exit, so the writes are checked only once.
+private struct MatrixProof
+{
+    place: u32
+    exit:  u32
+}
+
+private struct MatrixLoop
+{
+    count: u64
+    exit:  u32
+}
+
+private struct MatrixAddress
+{
+    place:   u32 = NoValue
+    offsets: [2] u32
+    indices: [2] u32
+    scales:  [2] u64
 }
 
 private struct RecordField
@@ -894,6 +917,7 @@ impl GuardProver
         where ends .names
     {
         .written.clear()
+        .matrices.clear()
         .slotBounds.clear()
         .writes.clear()
         .missedWrite = false
@@ -3963,7 +3987,8 @@ private impl GuardProver
 
             return .fitsSum(def, false, isSigned, moment) or
                    .fitsWithRange(def.a, def.b, isSigned, moment, depth) or
-                   .fitsWithRange(def.b, def.a, isSigned, moment, depth)
+                   .fitsWithRange(def.b, def.a, isSigned, moment, depth) or
+                   isSigned and .matrixSum(def)
 
         case .Sub:
 
@@ -4467,6 +4492,325 @@ private impl GuardProver
         return false
     }
 
+    // Decreasing updates preserve a positive interval when their inputs both
+    // come from the same complete matrix and the sum of its upper bounds fits.
+    mtd matrixSum(sum: *const IrInst)->bool
+    {
+        if sum.type != .I32 or .loop != NoValue or .assumed.count != 0 or .active.count != 0 or
+           .readsOffset or .places.count == 0 or .code.count > MaxTableCode
+        {
+            return false
+        }
+
+        let first  = .definitionOf(.beforeCopy(sum.a))
+        let second = .definitionOf(.beforeCopy(sum.b))
+        if not first or not second or first.op != .Load or second.op != .Load
+        {
+            return false
+        }
+
+        let left  = .matrixAddress(first)
+        let right = .matrixAddress(second)
+        if left.place == NoValue or left.place != right.place
+        {
+            return false
+        }
+
+        .readsOffset = true
+        defer .readsOffset = false
+        var exit = NoValue
+        for ref matrix in .matrices where matrix.place == left.place
+        {
+            exit = matrix.exit
+            return exit != NoValue and .matrixRead(left, .names[first.dst].block, exit) and
+                                        .matrixRead(right, .names[second.dst].block, exit)
+        }
+
+        if .matrices.count >= MaxTables or not .findTableWrites()
+        {
+            return false
+        }
+
+        let oldSteps   = .steps
+        let oldEntries = .entries
+        .steps = 8 * MaxSteps
+        exit = .readMatrix(left.place)
+        let holds = exit != NoValue and .matrixRead(left, .names[first.dst].block, exit) and
+                                       .matrixRead(right, .names[second.dst].block, exit)
+        .steps = oldSteps
+        .entries = oldEntries
+        .matrices.add(MatrixProof{left.place, exit})
+        return holds
+    }
+
+    mtd matrixAddress(inst: *const IrInst)->MatrixAddress
+    {
+        if inst.type != .I32 or inst.imm != 0
+        {
+            return {}
+        }
+
+        let address = .definitionOf(inst.a)
+        if not address or address.op != .Add or address.type != .I64
+        {
+            return {}
+        }
+
+        let row = .definitionOf(address.a)
+        if not row or row.op != .Add or row.type != .I64
+        {
+            return {}
+        }
+
+        let base = .definitionOf(row.a)
+        if not base or base.op != .GlobalAddress or base.detail != 0 or base.a == WholeData
+        {
+            return {}
+        }
+
+        let id = KeptCode.findPlace(.places, base.imm)
+        if id == NoValue or .places[id].offset != base.imm or .places[id].size < 65
+        {
+            return {}
+        }
+
+        var result = MatrixAddress{place: id, offsets: [row.b, address.b]}
+        for value, i in result.offsets
+        {
+            let step = .definitionOf(value)
+            if not step or step.type != .I64 or (step.op != .Shl and step.op != .Mul)
+            {
+                return {}
+            }
+
+            let amount = .constantOf(step.b)
+            if not amount.isKnown or (step.op == .Shl and amount.bits >= 63)
+            {
+                return {}
+            }
+
+            let scale = step.op == .Shl ? 1_u64 << cast(u32, amount.bits) : amount.bits
+            if scale == 0 or scale & 3 != 0
+            {
+                return {}
+            }
+
+            result.indices[i] = .beforeCopy(step.a)
+            result.scales[i]  = scale
+            let extend = .definitionOf(result.indices[i])
+            if extend and (extend.op == .ExtendS or extend.op == .ExtendU)
+            {
+                result.indices[i] = .beforeCopy(extend.a)
+            }
+        }
+
+        return result
+    }
+
+    mtd matrixRead(address: MatrixAddress, block, exit: u32)->bool
+    {
+        let last = .function!.terminatorOf(block).op
+        if last == .Trap or last == .Return or not .graph!.dominates(exit, block)
+        {
+            return false
+        }
+
+        let first = .rangeOf(address.offsets[0], false, false, {block}, MaxRange)
+        let next  = .rangeOf(address.offsets[1], false, false, {block}, MaxRange)
+        let end   = first.plus(next)
+        return end.high == 0 and end.low <= .places[address.place].size - 5
+    }
+
+    // A unit-stride loop with a single successful exit visits every index.
+    // The store or the completed inner loop must precede every latch.
+    mtd matrixLoop(counter, required: u32)->MatrixLoop
+    {
+        let index = .names[counter]
+        if index.input == NoValue
+        {
+            return {}
+        }
+
+        let graph = unwrap .graph
+        let home  = index.block
+        let loop  = graph.loopOf[home]
+        let paths = graph.predecessorsOf(home)
+        if loop == NoValue or graph.loops[loop].header != home or paths.count != 2 or
+           graph.isInLoop(paths[0], loop) == graph.isInLoop(paths[1], loop)
+        {
+            return {}
+        }
+
+        let back  = graph.isInLoop(paths[0], loop) ? 0_u32 : 1
+        let latch = paths[back]
+        let seed  = .constantOf(.beforeCopy(.inputs[index.input + 1 - back]))
+        let next  = .beforeCopy(.inputs[index.input + back])
+        let step  = .definitionOf(next)
+        let program = unwrap .function
+        let jump    = program.terminatorOf(latch)
+        let tail    = program.blocks[latch]
+        let test    = .definitionOf(.code[tail.first + tail.count - 1].dst)
+        if not seed.isKnown or seed.bits != 0 or not step or step.op != .Add or step.a != counter or
+           not graph.isInLoop(required, loop) or not graph.dominates(required, latch) or
+           jump.op != .Branch or jump.a != home or
+           graph.isInLoop(jump.b, loop) or graph.predecessorsOf(jump.b).count != 1 or
+           not test or (test.op != .LtS and test.op != .LtU) or test.a != next
+        {
+            return {}
+        }
+
+        let one   = .constantOf(step.b)
+        let bound = .constantOf(test.b)
+        if not one.isKnown or one.bits != 1 or not bound.isKnown or bound.bits == 0 or bound.bits > Swag.S32.Max
+        {
+            return {}
+        }
+
+        for block in graph.order where graph.isInLoop(block, loop)
+        {
+            let last = program.terminatorOf(block)
+            let edges = successorsOf(last)
+            for at in [edges.first, edges.second] where at != NoValue and not graph.isInLoop(at, loop)
+            {
+                if (block != latch or at != jump.b) and not isStop(.function, at)
+                {
+                    return {}
+                }
+            }
+        }
+
+        return {bound.bits, jump.b}
+    }
+
+    // A chain of choices may join other choices before reaching the store.
+    mtd matrixInitial(name, block, depth: u32)->bool
+    {
+        if depth == 0 or .steps == 0
+        {
+            return false
+        }
+
+        .steps -= 1
+        let value = .beforeCopy(name)
+        let from  = .names[value]
+        if from.input != NoValue
+        {
+            for pred, i in .graph!.predecessorsOf(from.block)
+            {
+                let other = .inputs[from.input + i]
+                if other == NoValue or .graph.dominates(from.block, pred) or not .matrixInitial(other, pred, depth - 1)
+                {
+                    return false
+                }
+            }
+
+            return true
+        }
+
+        let low  = .rangeOf(value, true, true, {block}, MaxRange)
+        let high = .rangeOf(value, true, false, {block}, MaxRange)
+        return not low.isNegative() and high.isAtMost(Wide.of(Swag.S32.Max / 2))
+    }
+
+    // Two complete loops cover every word, with no gaps between the rows.
+    // Later writes must preserve the bound even when the input rows overlap.
+    mtd readMatrix(place: u32)->u32
+    {
+        .graph!.findLoops()
+        var exit = NoValue
+        for ref write in .writes where write.target.object == .Variable and write.target.number == place
+        {
+            let store   = ref .code[write.at]
+            let address = .matrixAddress(store)
+            if store.op != .Store or address.place != place
+            {
+                return NoValue
+            }
+
+            if exit != NoValue
+            {
+                if not .decreasesMatrix(store, address, write.block, exit)
+                {
+                    return NoValue
+                }
+
+                continue
+            }
+
+            if address.scales[1] != 4
+            {
+                return NoValue
+            }
+
+            let inner = .matrixLoop(address.indices[1], write.block)
+            if inner.count == 0 or inner.count * 4 != address.scales[0]
+            {
+                return NoValue
+            }
+
+            let outer = .matrixLoop(address.indices[0], inner.exit)
+            if outer.count == 0 or (.places[place].size - 1) / address.scales[0] != outer.count or
+               (.places[place].size - 1) % address.scales[0] != 0
+            {
+                return NoValue
+            }
+
+            if not .matrixInitial(store.b, write.block, MaxDepth)
+            {
+                return NoValue
+            }
+
+            exit = outer.exit
+        }
+
+        return exit
+    }
+
+    // Both summands are already in the interval. The sum fits and is
+    // nonnegative. Taking it only when smaller preserves the upper end.
+    mtd decreasesMatrix(store: *const IrInst, address: MatrixAddress, block, exit: u32)->bool
+    {
+        let graph = unwrap .graph
+        let preds = graph.predecessorsOf(block)
+        if preds.count != 1 or not .matrixRead(address, block, exit)
+        {
+            return false
+        }
+
+        let source = .function!.blocks[preds[0]]
+        let last   = ref .code[source.first + source.count - 1]
+        let test   = .definitionOf(last.dst)
+        if last.op != .Branch or last.a != block or not test or test.op != .LtS or test.a != store.b
+        {
+            return false
+        }
+
+        let old = .definitionOf(test.b)
+        let sum = .definitionOf(store.b)
+        if not old or old.op != .Load or old.a != store.a or old.imm != store.imm or
+           not .matrixRead(address, .names[old.dst].block, exit) or not sum or sum.op != .Add
+        {
+            return false
+        }
+
+        for name in [sum.a, sum.b]
+        {
+            let operand = .definitionOf(.beforeCopy(name))
+            if not operand or operand.op != .Load
+            {
+                return false
+            }
+
+            let input = .matrixAddress(operand)
+            if input.place != address.place or not .matrixRead(input, .names[operand.dst].block, exit)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // A call, an unresolved destination or a synchronization invalidates every
     // mutable table. Scan the function once, on demand, for both kinds of tables.
     mtd findTableWrites()->bool
@@ -4476,7 +4820,7 @@ private impl GuardProver
             return false
         }
 
-        if .slotBounds.count != 0 or .written.count != 0
+        if .slotBounds.count != 0 or .written.count != 0 or .matrices.count != 0
         {
             return true
         }

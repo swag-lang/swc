@@ -1,6 +1,6 @@
 //! Format: Track entries of Matroska files.
-//! Supported: The properties every track has, header stripping, zlib compression of sound, and the sound of AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus tracks, with codec delay, discard padding, and silence in gaps.
-//! Not supported: Other compressions, encrypted sound, and dependent E-AC-3 substreams.
+//! Supported: The properties every track has, header stripping, zlib compression of sound, and the sound of AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, Opus, and PCM tracks, with codec delay, discard padding, and silence in gaps.
+//! Not supported: Other compressions, any compression of PCM, encrypted sound, and dependent E-AC-3 substreams.
 //! Role: This file maps a Matroska track to a sound, and turns its blocks into a packet index. The video module extends the track with pictures and subtitles, so the type is public and left out of the documentation.
 //
 #global #[Swag.StrictSafety]
@@ -12,16 +12,19 @@ using Core, Core.Errors
 #[Swag.NoDoc]
 const AudioTrackType = 2_u64
 
-private const AacCodecId     = "A_AAC"
-private const Ac3CodecId     = "A_AC3"
-private const Eac3CodecId    = "A_EAC3"
-private const DtsCodecId     = "A_DTS"
-private const FlacCodecId    = "A_FLAC"
-private const Mp3CodecId     = "A_MPEG/L3"
-private const Mp2CodecId     = "A_MPEG/L2"
-private const VorbisCodecId  = "A_VORBIS"
-private const OpusCodecId    = "A_OPUS"
-private const WavPackCodecId = "A_WAVPACK4"
+private const AacCodecId       = "A_AAC"
+private const Ac3CodecId       = "A_AC3"
+private const Eac3CodecId      = "A_EAC3"
+private const DtsCodecId       = "A_DTS"
+private const FlacCodecId      = "A_FLAC"
+private const Mp3CodecId       = "A_MPEG/L3"
+private const Mp2CodecId       = "A_MPEG/L2"
+private const VorbisCodecId    = "A_VORBIS"
+private const OpusCodecId      = "A_OPUS"
+private const WavPackCodecId   = "A_WAVPACK4"
+private const PcmLittleCodecId = "A_PCM/INT/LIT"
+private const PcmBigCodecId    = "A_PCM/INT/BIG"
+private const PcmFloatCodecId  = "A_PCM/FLOAT/IEEE"
 
 // Compression algorithm zero of the container.
 private const ZlibAlgorithm = 0_u64
@@ -319,8 +322,29 @@ impl Track
             return .WavPack
         }
 
+        // Samples of 8 bits are unsigned in both byte orders.
+        let isBig = .codecId == PcmBigCodecId
+        if isBig or .codecId == PcmLittleCodecId
+        {
+            switch .bitsPerSample
+            {
+            case 8:  return .Pcm8
+            case 16: return isBig ? .Pcm16Be : .Pcm16
+            case 24: return isBig ? .Pcm24Be : .Pcm24
+            case 32: return isBig ? .Pcm32Be : .Pcm32
+            }
+        }
+
+        if .codecId == PcmFloatCodecId
+        {
+            return .bitsPerSample == 32 ? .Float32 : .bitsPerSample == 64 ? .Float64 : .Unknown
+        }
+
         return .Unknown
     }
+
+    // The bytes of one sample frame of a PCM track, or zero for a coded one.
+    private mtd const pcmFrameBytes()->u32 => .channels * Audio.pcmSampleBits(.soundEncoding()) / 8
 
     // The rate the decoded samples come out at, which for Opus is not the one the track states.
     mtd const decodedSampleRate()->f64 => .soundEncoding() == .Opus ? OpusOutputRate : .sampleRate
@@ -337,6 +361,12 @@ impl Track
         }
 
         if .sampleRate <= 0 or .sampleRate > cast(f64, Swag.U32.Max) or not .channels or .channels > 8
+        {
+            return false
+        }
+
+        // The bytes of a PCM track are played from the file as they are.
+        if Audio.pcmSampleBits(encoding) and (.isZlib or not .headerStrip.isEmpty())
         {
             return false
         }
@@ -430,6 +460,17 @@ impl Track
     // Returns the duration of a packet, and records its size when the container compressed it.
     private mtd packetFrames(stored: [..] const u8)->u32 fail
     {
+        let frameBytes = .pcmFrameBytes()
+        if frameBytes
+        {
+            if stored.count % frameBytes
+            {
+                fail InvalidFormatError{"Matroska PCM packet does not hold complete sample frames"}
+            }
+
+            return cast(u32, stored.count / frameBytes)
+        }
+
         if not .isZlib and .headerStrip.isEmpty()
         {
             return try .durationProbe.frames(stored)
@@ -539,6 +580,36 @@ impl Track
         }
     }
 
+    // Returns the PCM packets without the frames left out of them, nor the first `leadingTrim` ones.
+    private mtd const audiblePcmPackets(leadingTrim: u64)->Array!{SoundPacket}
+    {
+        let frameBytes = .pcmFrameBytes()
+        var unheard    = leadingTrim
+        var result: #returntype
+        result.reserve(.audioPackets.count)
+        for stored in .audioPackets
+        {
+            let cut   = cast(u32, Math.min(unheard, cast(u64, stored.sampleFrameCount)))
+            let count = stored.sampleFrameCount - cut
+            unheard -= cut
+            if not count
+            {
+                continue
+            }
+
+            if not stored.byteSize
+            {
+                result.add({sampleFrameCount: count})
+                continue
+            }
+
+            let skipped = cast(u64, stored.omittedBefore) + cut
+            result.add({stored.sourceOffset + skipped * frameBytes, count * frameBytes, count})
+        }
+
+        return result
+    }
+
     // Opens the sound indexed so far. `origin` is the segment time the timeline of the sound starts at;
     // sound from before it is not heard.
     mtd const openSound(path: string, bytes: [..] const u8, origin: s64)->SoundFile fail
@@ -571,6 +642,16 @@ impl Track
             timelineStart = isEarly ? Math.max(timelineStart + cast(f64, leadingTrim) / rate, 0) : 0
         }
 
+        let sampleRate = cast(u32, Math.round(rate))
+        if .pcmFrameBytes()
+        {
+            let packets = .audiblePcmPackets(leadingTrim)
+            return try SoundFile.openPcmPacketStream(path, .soundEncoding(), sampleRate, .channels, packets.toSlice(), {
+                timelineStartSeconds: timelineStart,
+                displayName: .name.toString(),
+                language: .language.toString()})
+        }
+
         // AAC states its channel configuration in the decoder setup, and FLAC in its stream
         // information; Dolby and DTS hide it in the first packet.
         let encoding = .soundEncoding()
@@ -591,6 +672,6 @@ impl Track
             .inflatedSizes        = me.inflatedSizes.toSlice()
         }
 
-        return try SoundFile.openPacketStream(path, encoding, cast(u32, Math.round(.decodedSampleRate())), .channels, .audioFrameCount, .audioPackets.toSlice(), .codecPrivate.toSlice(), options)
+        return try SoundFile.openPacketStream(path, encoding, sampleRate, .channels, .audioFrameCount, .audioPackets.toSlice(), .codecPrivate.toSlice(), options)
     }
 }

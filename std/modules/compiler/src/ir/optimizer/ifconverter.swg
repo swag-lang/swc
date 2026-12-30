@@ -175,6 +175,11 @@ impl IfConverter
                 isCounted = true
             }
 
+            if .isLate and not .isForDevice and .adaptCopies(function, graph, block)
+            {
+                return true
+            }
+
             .kinds[block] = .conversionOf(function, graph, block)
             if .kinds[block] == .None and .isGuard(function, graph, block)
             {
@@ -196,6 +201,468 @@ impl IfConverter
 
 private impl IfConverter
 {
+    // Each cursor starts in the preheader and advances by a constant. The
+    // lowered form sometimes names the sum before assigning it to the cursor.
+    func advances(function: *IrFunction, graph: *const FlowGraph, facts: *const Definitions, entry, side, join: u32)->bool
+    {
+        let part   = function.blocks[side]
+        let target = function.terminatorOf(side)
+        const MaxSide = 6_u32     // Copy, two pairs of add and assignment, then the jump.
+        if part.count < 3 or part.count > MaxSide or target.op != .Jump or target.a != join
+        {
+            return false
+        }
+
+        let setup = function.blocks[entry]
+        var at    = part.first + 1
+        let end   = part.first + part.count - 1
+        while at < end
+        {
+            let add = function.code[at]
+            at += 1
+            if add.op != .Add or
+               add.type != .I64 or
+               not facts.constantOf(function, add.b) or
+               not graph.dominates(facts.block[add.b], entry)
+            {
+                return false
+            }
+
+            var initialized = false
+            for init in function.code[setup.first until setup.first + setup.count - 1] where init.op == .Copy and init.dst == add.a
+            {
+                initialized = true
+                break
+            }
+
+            if not initialized
+            {
+                return false
+            }
+
+            if add.dst != add.a
+            {
+                if at >= end or facts.isVariable[add.dst]
+                {
+                    return false
+                }
+
+                let copy = function.code[at]
+                if copy.op != .Copy or copy.a != add.dst or copy.dst != add.a
+                {
+                    return false
+                }
+
+                at += 1
+            }
+        }
+
+        return true
+    }
+
+    mtd loadedPair(function: *IrFunction, block: u32, choice, left, right: IrInst)->bool
+    {
+        // Each candidate address must already be read unconditionally in this block.
+        let at = .tests[choice.dst]
+        if at == NoValue or .definitions[choice.dst] != 1
+        {
+            return false
+        }
+
+        let test = function.code[at]
+        if test.op != .LtS and test.op != .LtU and test.op != .LeS and test.op != .LeU
+        {
+            return false
+        }
+
+        let body = function.blocks[block]
+        if at < body.first or body.count < 4 or at >= body.first + body.count - 3
+        {
+            return false
+        }
+
+        // The last two instructions form the destination. Delaying their pure
+        // arithmetic lets the destination reuse a source register.
+        let offset  = function.code[body.first + body.count - 3]
+        let pointer = function.code[body.first + body.count - 2]
+        if offset.op != .Mul or
+           pointer.op != .Add or
+           pointer.b != offset.dst or
+           pointer.dst != left.a or
+           .definitions[offset.dst] != 1 or
+           .definitions[pointer.dst] != 1
+        {
+            return false
+        }
+
+        for item, index in [test.a, test.b]
+        {
+            let from   = .writers[item]
+            let source = index == 0 ? left.b : right.b
+            if from == NoValue or
+               from < body.first or
+               from >= at or
+               .definitions[item] != 1 or
+               function.code[from].op != .Load or
+               function.code[from].a != source or
+               .definitions[source] != 1
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // One entry test may already have admitted control into the preceding
+    // loop. Its true edge must dominate the preheader of the copies.
+    func repeatsEntry(function: *IrFunction, graph: *const FlowGraph, entry: u32, condition: IrValue)->bool
+    {
+        let edges = graph.predecessorsOf(entry)
+        if edges.count != 1 or edges[0] == 0 or not graph.dominates(edges[0], entry)
+        {
+            return false
+        }
+
+        let outer   = edges[0]
+        let parents = graph.predecessorsOf(outer)
+        if parents.count != 2 or (parents[0] != outer and parents[1] != outer)
+        {
+            return false
+        }
+
+        let prior = function.terminatorOf(parents[0] == outer ? parents[1] : parents[0])
+        return prior.op == .Branch and prior.dst == condition and prior.a == outer and prior.b != outer
+    }
+
+    // A data-dependent copy can keep both cursors waiting on a load when the same
+    // side usually wins. Leave these loops a path back to the original branch.
+    mtd adaptCopies(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
+    {
+        const MaxBytes = 16_u64     // A copy small enough to inline.
+        const MaxPart  = 10_u32     // Bound the code repeated for each path.
+        if block < 2 or block + 4 >= function.blocks.count
+        {
+            return false
+        }
+
+        let choice = deref function.terminatorOf(block)
+        if choice.a != block + 1 or choice.b != block + 2
+        {
+            return false
+        }
+
+        let left = function.code[function.blocks[choice.a].first]
+        if left.op != .MemCopy or not left.imm or left.imm > MaxBytes
+        {
+            return false
+        }
+
+        let right = function.code[function.blocks[choice.b].first]
+        if right.op != .MemCopy or
+           right.a != left.a or
+           right.imm != left.imm or
+           right.detail != left.detail or
+           right.type != left.type
+        {
+            return false
+        }
+
+        let head  = block - 1
+        let enter = deref function.terminatorOf(head - 1)
+        let check = deref function.terminatorOf(head)
+        let tests = function.blocks[head]
+        if enter.op != .Branch or
+           enter.a != head or
+           enter.b != check.b or
+           check.op != .Branch or
+           check.a != block or
+           tests.count != 2 or
+           graph.predecessorsOf(head).count != 2
+        {
+            return false
+        }
+
+        let range = function.code[tests.first]
+        if range.type != .I64 or range.op != .LtS and range.op != .LtU or range.dst != check.dst
+        {
+            return false
+        }
+
+        if not .loadedPair(function, block, choice, left, right)
+        {
+            return false
+        }
+
+        // Both sides converge before the latch, possibly through a checked
+        // counter update. Its overflow exit keeps the original target.
+        let join = block + 3
+        let last = function.terminatorOf(join).a == head ? join : join + 1
+        let end  = deref function.terminatorOf(last)
+        if end.op != .Branch or end.a != head or end.b != check.b
+        {
+            return false
+        }
+
+        if last != join
+        {
+            let guard = function.terminatorOf(join)
+            if guard.op != .Branch or guard.b != last or (guard.a >= head and guard.a <= last)
+            {
+                return false
+            }
+        }
+
+        if end.b >= head and end.b <= last
+        {
+            return false
+        }
+
+        if graph.predecessorsOf(block).count != 1 or
+           graph.predecessorsOf(join).count != 2 or
+           (last != join and graph.predecessorsOf(last).count != 1)
+        {
+            return false
+        }
+
+        var facts: Definitions
+        facts.build(function, graph)
+        if facts.isVariable[choice.dst] or facts.isVariable[left.b] or facts.isVariable[right.b]
+        {
+            return false
+        }
+
+        for side in [choice.a, choice.b]
+        {
+            if graph.predecessorsOf(side).count != 1 or not advances(function, graph, ref facts, head - 1, side, join)
+            {
+                return false
+            }
+        }
+
+        for index in block to last where index != choice.a and index != choice.b
+        {
+            let part = function.blocks[index]
+            if part.count > MaxPart
+            {
+                return false
+            }
+
+            for inst in function.code[part.first until part.first + part.count - 1]
+            {
+                if traitsOf(inst.op) & (.Effect | .ReadsList) or
+                   (writesValue(inst) and facts.isVariable[inst.dst] and .definitions[inst.dst] == 1)
+                {
+                    return false
+                }
+            }
+        }
+
+        let from = .tests[enter.dst]
+        if from == NoValue or facts.isVariable[enter.dst]
+        {
+            return false
+        }
+
+        let count = function.code[from]
+        if count.type != .I64 or
+           (count.op != .LtS and count.op != .LtU) or
+           facts.isVariable[count.b] or
+           facts.numberOf(function, count.a, 1) != 0
+        {
+            return false
+        }
+
+        if repeatsEntry(function, graph, head - 1, enter.dst)
+        {
+            deref function.terminatorOf(head - 1) = IrInst{op: .Jump, a: head, dst: NoValue, position: enter.position}
+        }
+
+        .chooseCopies(function, block, last, count.b)
+        return true
+    }
+
+    mtd finishCopyBlock(function: *IrFunction, first: u32, branch: IrInst)
+    {
+        .code.add(branch)
+        .blocks.add(IrBlock{cast(u32, function.code.count) + first, cast(u32, .code.count) - first})
+    }
+
+    // Give each path local temporaries. The original loop and the exits
+    // still need the same names for cursors and values read outside.
+    mtd renameCopyLoop(function: *IrFunction, head, last, begin: u32)
+    {
+        reset(ref .renamed, .definitions.count, NoValue)
+        for ref inst in .code[begin until .code.count] where writesValue(inst) and inst.dst < .definitions.count and .definitions[inst.dst] == 1
+        {
+            .renamed[inst.dst] = function.addValue(function.values[inst.dst])
+        }
+
+        for part, number in function.blocks where number < head or number > last
+        {
+            for ref inst in function.code[part.first until part.first + part.count]
+            {
+                visitReads(function, inst)
+                {
+                    if deref operand < .renamed.count
+                    {
+                        .renamed[deref operand] = NoValue
+                    }
+                }
+            }
+        }
+
+        for ref inst in .code[begin until .code.count]
+        {
+            renameReads(function, inst, ref .renamed)
+            if writesValue(inst) and inst.dst < .renamed.count and .renamed[inst.dst] != NoValue
+            {
+                inst.dst = .renamed[inst.dst]
+            }
+        }
+
+        reset(ref .renamed, .definitions.count, NoValue)
+    }
+
+    // Repeat the branch while sampling. The other path selects a source
+    // first, copies it once, then commits only the chosen cursor increments.
+    mtd writeCopyLoop(function: *IrFunction, block, last, history, one: u32, sample: bool)
+    {
+        let start   = cast(u32, function.blocks.count)
+        let head    = block - 1
+        let join    = block + 3
+        let choice  = deref function.terminatorOf(block)
+        let pos     = choice.position
+        let begin   = cast(u32, .code.count)
+        let body    = function.blocks[block]
+        let address = body.first + body.count - 3
+        for index in head to last
+        {
+            let side = index == choice.a or index == choice.b
+            if not sample and side
+            {
+                continue
+            }
+
+            let part  = function.blocks[index]
+            let first = cast(u32, .code.count)
+            if side
+            {
+                .code.add(rangeOf(ref function.code, address, 2))
+            }
+
+            .code.add(rangeOf(ref function.code, part.first, part.count - (index == block ? 3 : 1)))
+            var target = deref function.terminatorOf(index)
+            let next   = start + cast(u32, .blocks.count) + 1
+            if index == block and not sample
+            {
+                var copy   = function.code[function.blocks[choice.a].first]
+                let other  = function.code[function.blocks[choice.b].first]
+                let source = function.addValue(.I64)
+                .select(function, choice, source, copy.b, other.b)
+                .code.add(rangeOf(ref function.code, address, 2))
+                copy.b = source
+                .code.add(copy)
+
+                .yes.clear()
+                .no.clear()
+                discard .copySide(function, choice.a, ref .yes, skip: 1)
+                discard .copySide(function, choice.b, ref .no, skip: 1)
+                .writeResults(function, choice)
+                let bit     = function.compute(ref .code, IrInst{.ExtendU, .I32, NoValue, choice.dst, NoValue, pos})
+                let shifted = function.compute(ref .code, IrInst{.Shl, .I32, NoValue, history, one, pos})
+                .code.add(IrInst{.Or, .I32, history, shifted, bit, pos})
+                target = IrInst{op: .Jump, a: next, dst: NoValue, position: pos}
+            }
+            else if index == block
+            {
+                target.a = next
+                target.b = next + 1
+            }
+            else if index == choice.a
+            {
+                let twice = function.compute(ref .code, IrInst{.Shl, .I32, NoValue, history, one, pos})
+                .code.add(IrInst{.Add, .I32, history, twice, one, pos})
+                target.a = next + 1
+            }
+            else if index == join and index != last
+            {
+                target.b = next
+            }
+            else
+            {
+                if index == choice.b
+                {
+                    .code.add(IrInst{.Shl, .I32, history, history, one, pos})
+                }
+
+                target.a = next
+            }
+
+            .finishCopyBlock(function, first, target)
+        }
+
+        .renameCopyLoop(function, head, last, begin)
+    }
+
+    // One sentinel bit counts the first few decisions. Uniform choices
+    // stay on the original branch. The other choices start using selects.
+    mtd chooseCopies(function: *IrFunction, block, last, available: u32)
+    {
+        const MinCount   = 128_u64     // Amortize the sample on long inputs.
+        const FirstMixed = 17_u64      // Four choices after the sentinel, excluding 10000 and 11111.
+        const MixedCount = 14_u64
+        const Period     = 8_u64     // Detect constant or alternating runs and other short cycles.
+        const Recent     = (1_u64 << 18) - 1     // Require 18 matches to avoid most accidental repeats.
+
+        let start = cast(u32, function.blocks.count)
+        let head  = block - 1
+        let pos   = function.terminatorOf(block).position
+        .code.clear()
+        .blocks.clear()
+        reset(ref .renamed, function.values.count, NoValue)
+        let minimum = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, pos, imm: MinCount})
+        let small   = function.compute(ref .code, IrInst{.LtU, .I64, NoValue, available, minimum, pos})
+        .finishCopyBlock(function, 0, IrInst{.Branch, .Void, small, head, start + 1, pos})
+
+        let seed    = cast(u32, .code.count)
+        let history = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: 1})
+        let one     = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: 1})
+        let limit   = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: FirstMixed - 1})
+        .finishCopyBlock(function, seed, IrInst{op: .Jump, dst: NoValue, a: start + 2, position: pos})
+
+        let sample = start + cast(u32, .blocks.count)
+        .writeCopyLoop(function, block, last, history, one, true)
+        let check = cast(u32, .code.count)
+        let more  = function.compute(ref .code, IrInst{.LtU, .I32, NoValue, history, limit, pos})
+        let phase = start + cast(u32, .blocks.count) + 1
+        .finishCopyBlock(function, check, IrInst{.Branch, .Void, more, sample, phase, pos})
+        let first = cast(u32, .code.count)
+        let base  = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: FirstMixed})
+        let count = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: MixedCount})
+        let index = function.compute(ref .code, IrInst{.Sub, .I32, NoValue, history, base, pos})
+        let mixed = function.compute(ref .code, IrInst{.LtU, .I32, NoValue, index, count, pos})
+        .finishCopyBlock(function, first, IrInst{.Branch, .Void, mixed, phase + 1, head, pos})
+
+        // Rejoin the original header with all cursor updates complete when
+        // the most recent decisions match the ones a period earlier.
+        let select = start + cast(u32, .blocks.count)
+        .writeCopyLoop(function, block, last, history, one, false)
+        let probe  = cast(u32, .code.count)
+        let bits   = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: Period})
+        let mask   = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos, imm: Recent})
+        let zero   = function.compute(ref .code, IrInst{.Const, .I32, NoValue, NoValue, NoValue, pos})
+        let older  = function.compute(ref .code, IrInst{.ShrU, .I32, NoValue, history, bits, pos})
+        let diff   = function.compute(ref .code, IrInst{.Xor, .I32, NoValue, history, older, pos})
+        let recent = function.compute(ref .code, IrInst{.And, .I32, NoValue, diff, mask, pos})
+        let fixed  = function.compute(ref .code, IrInst{.Eq, .I32, NoValue, recent, zero, pos})
+        .finishCopyBlock(function, probe, IrInst{.Branch, .Void, fixed, head, select, pos})
+
+        function.terminatorOf(head - 1).a = start
+        function.code.add(.code.toSlice())
+        function.blocks.add(.blocks.toSlice())
+    }
+
     mtd countDefinitions(function: *IrFunction)
     {
         reset(ref .definitions, function.values.count, 0)
@@ -800,10 +1267,10 @@ private impl IfConverter
 
     // Copies the code of `side`, where each variable it writes becomes a value of its own. Returns
     // the value that the side returns, if any.
-    mtd copySide(function: *IrFunction, side: u32, results: *Array!{Result})->u32
+    mtd copySide(function: *IrFunction, side: u32, results: *Array!{Result}, skip = 0_u32)->u32
     {
         let it = function.blocks[side]
-        for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
+        for at in it.first + skip until it.first + it.count - 1 where function.code[at].op != .Nop
         {
             var inst = function.code[at]
             renameReads(function, ref inst, ref .renamed)

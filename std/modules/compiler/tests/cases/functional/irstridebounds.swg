@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // The inner loop reads two columns. One stride varies with the input,
 // the other is a fixed offset of sixteen bytes between records.
 func writeColumns(module: *IrModule, growth: s64, compare: IrOp)->u32

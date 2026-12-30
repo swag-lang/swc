@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Requires `asm` to hold exactly these hexadecimal bytes, and empties it.
 //
 // The expected bytes come from the GNU assembler, for the instruction in the comment of each line.

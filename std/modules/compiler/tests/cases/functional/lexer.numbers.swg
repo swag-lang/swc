@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Integers of the three bases.
 #test
 {

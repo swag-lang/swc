@@ -1,5 +1,7 @@
 #global public
 
+using Core
+
 // Returns a readable dump of `module`: host functions, relocations, then every function.
 //
 // It is meant for a person or for a test that compares two dumps, not to be read back. The names of

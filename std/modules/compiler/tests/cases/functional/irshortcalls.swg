@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Writes a function that adds what it receives to a list of the module and counts it, and one that calls it `count` times.
 //
 // `extra` operations make the first function longer. The parameter of the second one is the number of turns of a loop, if any.

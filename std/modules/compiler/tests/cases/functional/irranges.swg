@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Writes a function of a count and a float: calls, then nested loops that add to the float and can end
 // in two ways, then a call and a loop with a call inside, whose result also needs the float.
 private func addLoops(module: *IrModule, type: IrType, hasCall: bool)->u32

@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Four independent shift counts, including the greatest and the two ends of a byte.
 func makeRows(b: *IrBuilder, reduce: IrOp, extra = false, variable = false, changeMask = false)
 {

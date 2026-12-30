@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Writes one function of a module, one instruction per call.
 struct IrWriter
 {

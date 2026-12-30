@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 enum CopyShape: u8
 {
     Read             // Only reads the copy

@@ -3,6 +3,11 @@
 
 using Core, Pixel
 
+// Reports white space as HTML and CSS define it.
+//
+// `Latin1.isSpace` also takes the bytes 0x85 and 0xA0, which end some UTF-8 characters.
+func isHtmlSpace(byte: u8)->bool => byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r' or byte == '\f'
+
 // How a CSS length produces a used value.
 //
 // Absolute units are folded to pixels while the style is computed, because the font size they
@@ -269,7 +274,7 @@ private func htmlCssNewlineLength(source: string, index: u64)->u64
 }
 
 // Consumes the part after a backslash. A zero result is a continuation or end of input.
-private func htmlReadCssEscape(source: string, index: *u64)->rune
+func htmlReadCssEscape(source: string, index: *u64)->rune
 {
     let start = deref index
     if start == source.count
@@ -368,7 +373,7 @@ func htmlDecodeCssText(value: string)->struct { text: String, valid: bool }
         }
 
         index = token.next
-        while index < value.count and Latin1.isSpace(value[index])
+        while index < value.count and isHtmlSpace(value[index])
         {
             index += 1
         }
@@ -408,7 +413,7 @@ func htmlSplitValue(value: string, separator: u8 = ' ')->Array!{String}
             }
         }
 
-        let split = not depth and (character == separator or (separator == ' ' and Latin1.isSpace(character)))
+        let split = not depth and (character == separator or (separator == ' ' and isHtmlSpace(character)))
         if split
         {
             let part = Latin1.trim(value[start until index])
@@ -581,7 +586,7 @@ private func htmlParseCalcExpression(pool: *HtmlValuePool, text: string, context
 
 private func htmlSkipCalcSpace(text: string, scan: *u64)
 {
-    while deref scan < text.count and Latin1.isSpace(text[deref scan])
+    while deref scan < text.count and isHtmlSpace(text[deref scan])
     {
         deref scan += 1
     }

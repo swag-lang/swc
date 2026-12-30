@@ -764,42 +764,62 @@ impl HtmlLayout
     // Emits an inline element as a run of items framed by its open and close markers.
     private mtd buildInlineBox(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
     {
-        // The two edge widths are read before anything else runs, because building the content of
-        // this element can append generated styles and move the table they were read from.
-        let style     = .styleIndexOf(node)
-        let basis     = .viewport.x
-        let leftEdge  = .resolveLength(.styles[style].padding.left, style, basis) + .styles[style].borderLeft.width
-        let rightEdge = .resolveLength(.styles[style].padding.right, style, basis) + .styles[style].borderRight.width
-
-        var open: HtmlInlineItem
-        open.kind  = .OpenInline
-        open.style = style
-        open.node  = node
-        open.width = leftEdge
-
-        // The edges carry the face's extent so the element's background can cover its padding.
-        .setExtent(ref open)
+        let style = .styleIndexOf(node)
         let start = pending.count
-        pending.add(#move open)
-
+        pending.add(.inlineEdge(.OpenInline, node, style))
         .emitPseudo(parentBox, node, .Before, pending)
         .buildInlineChildren(parentBox, node, pending)
         .emitPseudo(parentBox, node, .After, pending)
+        pending.add(.inlineEdge(.CloseInline, node, style))
 
-        var close: HtmlInlineItem
-        close.kind  = .CloseInline
-        close.style = style
-        close.node  = node
-        close.width = rightEdge
-        .setExtent(ref close)
-        pending.add(#move close)
-
-        // What the element holds follows the shift of its own baseline.
         let parent = .document.constNode(node).parent
-        let raise  = .baselineRaise(style, parent == HtmlNoNode ? style : .styleIndexOf(parent), pending.backPtr())
+        .raiseInline(pending, start, parent == HtmlNoNode ? style : .styleIndexOf(parent))
+    }
+
+    // The item that starts or ends an inline element. It carries the extent of the face of the element.
+    private mtd inlineEdge(kind: HtmlInlineKind, node, style: u32)->HtmlInlineItem
+    {
+        var item: HtmlInlineItem
+        item.kind  = kind
+        item.style = style
+        item.node  = node
+        .setExtent(ref item)
+        .measureInlineEdge(ref item, 0)
+        return item
+    }
+
+    // Gives the edge of an inline element the width of its margin, border and padding.
+    private mtd measureInlineEdge(item: *HtmlInlineItem, basis: f32)
+    {
+        let style   = ref .styles[item.style]
+        let opens   = item.kind == .OpenInline
+        let margin  = .resolveLength(opens ? style.margin.left : style.margin.right, item.style, basis)
+        let padding = .resolveLength(opens ? style.padding.left : style.padding.right, item.style, basis)
+        item.margin = margin
+        item.width  = margin + (opens ? style.borderLeft.width : style.borderRight.width) + padding
+    }
+
+    // Moves the items of the inline element that starts at `start` and has just ended by the shift of its own baseline.
+    private mtd raiseInline(pending: *Array!{HtmlInlineItem}, start: u64, parentStyle: u32)
+    {
+        let last  = pending.backPtr()
+        let align = .styles[last.style].verticalAlign
+        if align == .Top or align == .Bottom
+        {
+            let node = last.node
+            for index in start until pending.count where pending[index].aligned == HtmlNoNode
+            {
+                pending[index].aligned  = node
+                pending[index].atBottom = align == .Bottom
+            }
+
+            return
+        }
+
+        let raise = .baselineRaise(last.style, parentStyle, last)
         if raise
         {
-            for index in Math.min(start, pending.count) until pending.count
+            for index in start until pending.count where pending[index].aligned == HtmlNoNode
             {
                 pending[index].raise += raise
             }
@@ -891,7 +911,11 @@ impl HtmlLayout
 
         if .styles[style].hasContent
         {
+            let start = pending.count
+            pending.add(.inlineEdge(.OpenInline, node, style))
             .appendText(pending, node, style, .pool.text(.styles[style].content))
+            pending.add(.inlineEdge(.CloseInline, node, style))
+            .raiseInline(pending, start, .styleIndexOf(node))
         }
     }
 
@@ -1037,8 +1061,17 @@ impl HtmlLayout
         {
             switch item.kind
             {
-            case .Text, .Atomic, .Break, .Tab: return true
-            case .Space, .OpenInline, .CloseInline, .OutOfLine: break
+            case .Text, .Atomic, .Break, .Tab:
+                return true
+
+            case .Space, .OutOfLine:
+                break
+
+            case .OpenInline, .CloseInline:
+                if item.width
+                {
+                    return true
+                }
             }
         }
 
@@ -1272,13 +1305,6 @@ private impl HtmlLayout
         return result
     }
 
-    // HTML/CSS collapses ASCII whitespace. Latin-1 space bytes can occur inside UTF-8 runes.
-    func isTextSpace(character: u8)->bool => character == ' ' or
-                                             character == '\t' or
-                                             character == '\n' or
-                                             character == '\r' or
-                                             character == 0x0C
-
     // Native byte reads can be widened to one machine word. Keep the final bytes in padded
     // local storage so a text slice ending on a guard-page boundary remains safe to scan.
     #[Swag.Optimize(false)]
@@ -1289,7 +1315,7 @@ private impl HtmlLayout
         var result    = start
         while result < directEnd
         {
-            if HtmlLayout.isTextSpace(text[result])
+            if isHtmlSpace(text[result])
             {
                 return result
             }
@@ -1307,7 +1333,7 @@ private impl HtmlLayout
         Swag.memcpy(ref tail[0], text.buffer + result, tailCount)
         for index in tailCount
         {
-            if HtmlLayout.isTextSpace(tail[index])
+            if isHtmlSpace(tail[index])
             {
                 return result + index
             }
@@ -1324,7 +1350,6 @@ private impl HtmlLayout
     mtd appendText(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, text: string)
     {
         let style      = ref .styles[styleIndex]
-        let collapse   = style.whiteSpace == .Normal or style.whiteSpace == .NoWrap
         let keepBreaks = style.whiteSpace == .Pre or style.whiteSpace == .PreWrap or style.whiteSpace == .PreLine
         let keepSpaces = style.whiteSpace == .Pre or style.whiteSpace == .PreWrap
 
@@ -1352,7 +1377,7 @@ private impl HtmlLayout
                 }
                 else
                 {
-                    .appendSpace(pending, node, styleIndex, collapse, index, index + eat)
+                    .appendSpace(pending, node, styleIndex, index, index + eat)
                 }
 
                 index += eat
@@ -1379,11 +1404,11 @@ private impl HtmlLayout
                 continue
             }
 
-            if HtmlLayout.isTextSpace(character)
+            if isHtmlSpace(character)
             {
                 if not keepSpaces
                 {
-                    .appendSpace(pending, node, styleIndex, collapse, index, index + 1)
+                    .appendSpace(pending, node, styleIndex, index, index + 1)
                     index += 1
                     continue
                 }
@@ -1525,25 +1550,32 @@ private impl HtmlLayout
         return value >= 0x20000 and value <= 0x3FFFD
     }
 
-    // Adds one collapsible space, unless the previous item already opened one.
-    mtd appendSpace(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, collapse: bool, sourceStart, sourceEnd: u64)
+    // Adds one collapsible space, unless one stands before it, even in another element, or it starts a line.
+    mtd appendSpace(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, sourceStart, sourceEnd: u64)
     {
-        if collapse and pending.count
+        var at = pending.count
+        while at and
+              (pending[at - 1].kind == .OpenInline or
+               pending[at - 1].kind == .CloseInline or
+               pending[at - 1].kind == .OutOfLine)
         {
-            let previous = pending.backPtr()
-            if previous.kind == .Space or previous.kind == .Break
-            {
-                if previous.node == node
-                {
-                    previous.sourceEnd = cast(u32, sourceEnd)
-                }
-
-                return
-            }
+            at -= 1
         }
 
-        if collapse and pending.isEmpty()
+        if not at
         {
+            return
+        }
+
+        let previous = ref pending[at - 1]
+        let mode     = .styles[previous.style].whiteSpace
+        if previous.kind == .Break or previous.kind == .Space and mode != .Pre and mode != .PreWrap
+        {
+            if previous.node == node
+            {
+                previous.sourceEnd = cast(u32, sourceEnd)
+            }
+
             return
         }
 
@@ -2137,29 +2169,7 @@ impl HtmlLayout
             .boxes[box].staticPos.y += dy
         }
 
-        for ref line in .boxes[box].lines
-        {
-            line.top      += dy
-            line.baseline += dy
-            line.left     += dx
-        }
-
-        for ref item in .boxes[box].items
-        {
-            item.x += dx
-            item.y += dy
-        }
-
-        let children = .boxes[box].children
-        for child in children
-        {
-            .translate(child, dx, dy)
-        }
-
-        for index in .boxes[box].items.count where .boxes[box].items[index].kind == .Atomic and .boxes[box].items[index].box != HtmlNoNode
-        {
-            .translate(.boxes[box].items[index].box, dx, dy)
-        }
+        .translateContents(box, dx, dy)
     }
 
     // Moves what a box contains while leaving its own border and content rectangles in place.
@@ -2176,6 +2186,11 @@ impl HtmlLayout
             line.top      += dy
             line.baseline += dy
             line.left     += dx
+        }
+
+        for ref fragment in .boxes[box].fragments
+        {
+            fragment.rect.offset(dx, dy)
         }
 
         for ref item in .boxes[box].items
@@ -2335,6 +2350,13 @@ impl HtmlLayout
             {
                 inlineRight = Math.max(inlineRight, item.x + item.width)
             }
+        }
+
+        for fragment in target.fragments
+        {
+            let shadow = .styles[fragment.style].boxShadow
+            let area   = shadow == HtmlNoNode ? fragment.rect : .pool.boxShadows[shadow].inkBounds(fragment.rect)
+            ink = ink.isEmpty() ? area : Math.Rectangle.combined(ink, area)
         }
 
         // An unwrapped run can extend past its own border box without moving nearby boxes.
@@ -3318,7 +3340,9 @@ private impl HtmlLayout
     }
 
     // Places one finished line and returns the height it took.
-    mtd finishLine(box: u32, first, last: u64, top, left, available: f32)->f32
+    //
+    // `open` holds the inline elements that the lines before leave open, and then those that this one does.
+    mtd finishLine(box: u32, first, last: u64, top, left, available: f32, open: *Array!{HtmlOpenInline})->f32
     {
         let styleIndex = .boxes[box].style
         let blockStyle = ref .styles[styleIndex]
@@ -3364,6 +3388,21 @@ private impl HtmlLayout
             trailing -= 1
         }
 
+        // The edges of the elements that end after such a space come back over it.
+        var dropped = 0.0_f32
+        for index in trailing until end
+        {
+            let item = ref .boxes[box].items[index]
+            if item.kind == .Space
+            {
+                dropped += item.width
+            }
+            else
+            {
+                item.x -= dropped
+            }
+        }
+
         // A document of the old kind has lines that hold only what stands on them, and an element without a padding is
         // not one of these things. The mark of a list item is one, and a break counts on an otherwise empty line.
         let tight = .document.tightLines and not .boxes[box].markerWidth and .holdsMoreThanBreak(box, first, end)
@@ -3374,8 +3413,7 @@ private impl HtmlLayout
         }
 
         // What hangs from the top or stands on the bottom of the line comes after the rest, whose extent decides where they are.
-        var tallestTop    = 0.0_f32
-        var tallestBottom = 0.0_f32
+        var groups: Array!{HtmlAlignedGroup}
         for index in first until end
         {
             let item = ref .boxes[box].items[index]
@@ -3385,19 +3423,38 @@ private impl HtmlLayout
             }
 
             let extent = .itemExtent(box, index)
-            switch .styles[item.style].verticalAlign
+            let raise  = .itemRaise(box, index, extent.ascent, extent.descent)
+            let key    = .alignedKey(box, index)
+            if key == HtmlNoNode
             {
-            case .Top:
-                tallestTop = Math.max(tallestTop, extent.ascent + extent.descent)
-
-            case .Bottom:
-                tallestBottom = Math.max(tallestBottom, extent.ascent + extent.descent)
-
-            default:
-                let raise = .itemRaise(box, index, extent.ascent, extent.descent)
                 ascent  = Math.max(ascent, extent.ascent + raise)
                 descent = Math.max(descent, extent.descent - raise)
+                continue
             }
+
+            var at = 0_u64
+            while at < groups.count and groups[at].key != key
+            {
+                at += 1
+            }
+
+            if at == groups.count
+            {
+                let own = item.aligned == HtmlNoNode
+                groups.add(HtmlAlignedGroup{key, own ? .styles[item.style].verticalAlign == .Bottom : item.atBottom, -Swag.F32.Max, -Swag.F32.Max, 0})
+            }
+
+            groups[at].ascent  = Math.max(groups[at].ascent, extent.ascent + raise)
+            groups[at].descent = Math.max(groups[at].descent, extent.descent - raise)
+        }
+
+        var tallestTop    = 0.0_f32
+        var tallestBottom = 0.0_f32
+        for group in groups
+        {
+            let tall = group.ascent + group.descent
+            tallestTop    = Math.max(tallestTop, group.atBottom ? 0.0 : tall)
+            tallestBottom = Math.max(tallestBottom, group.atBottom ? tall : 0.0)
         }
 
         // A line without anything on the baseline stands on it.
@@ -3411,11 +3468,21 @@ private impl HtmlLayout
         ascent  = Math.max(ascent, tallestBottom - descent)
         let height   = ascent + descent
         let baseline = top + ascent
-
-        var lineWidth = 0.0_f32
-        for index in first until end where .boxes[box].items[index].visible
+        for ref group in groups
         {
-            lineWidth = Math.max(lineWidth, .boxes[box].items[index].x + .boxes[box].items[index].width - left)
+            group.baseline = group.atBottom ? top + height - group.descent : top + group.ascent
+        }
+
+        // The line ends with its last item, which a negative margin can bring back.
+        var lineWidth = 0.0_f32
+        for back in reversed(end - first)
+        {
+            let item = ref .boxes[box].items[first + back]
+            if item.visible or item.kind == .OpenInline or item.kind == .CloseInline
+            {
+                lineWidth = Math.max(item.x + item.width - left, 0)
+                break
+            }
         }
 
         var shift = 0.0_f32
@@ -3429,7 +3496,7 @@ private impl HtmlLayout
 
         // Justification stretches the spaces of every line but the one that ends the paragraph.
         var spaceExtra = 0.0_f32
-        if blockStyle.textAlign == .Justify and end < .boxes[box].items.count
+        if blockStyle.textAlign == .Justify and not .endsParagraph(box, first, end)
         {
             var spaces = 0_u32
             for index in first until end where .boxes[box].items[index].visible and .boxes[box].items[index].kind == .Space
@@ -3457,14 +3524,8 @@ private impl HtmlLayout
             }
 
             let extent   = .itemExtent(box, index)
-            var itemBase = baseline - .itemRaise(box, index, extent.ascent, extent.descent)
-            switch .styles[item.style].verticalAlign
-            {
-            case .Top:    itemBase = top + extent.ascent
-            case .Bottom: itemBase = top + height - extent.descent
-            default:      break
-            }
-
+            let raise    = .itemRaise(box, index, extent.ascent, extent.descent)
+            let itemBase = HtmlLayout.groupBaseline(groups.toSlice(), .alignedKey(box, index), baseline) - raise
             item.y = itemBase - item.ascent
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
@@ -3483,11 +3544,171 @@ private impl HtmlLayout
         line.width    = lineWidth + shift
         line.first    = cast(u32, first)
         line.last     = cast(u32, end)
+        .placeFragments(box, first, end, ref line, groups.toSlice(), open)
         .boxes[box].lines.add(#move line)
         return height
     }
 
-    // Breaks the inline items of a block into lines and returns the height they took.
+    // Reports whether nothing continues the text of a line, which a forced break or the end of its block stops.
+    mtd const endsParagraph(box: u32, first, end: u64)->bool
+    {
+        if end > first and .boxes[box].items[end - 1].kind == .Break
+        {
+            return true
+        }
+
+        for index in end until .boxes[box].items.count
+        {
+            switch .boxes[box].items[index].kind
+            {
+            case .Space, .OpenInline, .CloseInline, .OutOfLine: break
+            case .Break: return true
+            case .Text, .Atomic, .Tab: return false
+            }
+        }
+
+        return true
+    }
+
+    // Names the group of what hangs from the top of its line or stands on its bottom with an item, if any.
+    mtd const alignedKey(box: u32, index: u64)->u32
+    {
+        const OwnGroup = 0x8000_0000_u32
+        let item  = ref .boxes[box].items[index]
+        let align = .styles[item.style].verticalAlign
+        if item.aligned != HtmlNoNode or item.kind != .Atomic or (align != .Top and align != .Bottom)
+        {
+            return item.aligned
+        }
+
+        return cast(u32, index) | OwnGroup
+    }
+
+    // Returns the baseline that an item without a shift of its own stands on.
+    func groupBaseline(groups: [..] const HtmlAlignedGroup, key: u32, baseline: f32)->f32
+    {
+        for group in groups where group.key == key
+        {
+            return group.baseline
+        }
+
+        return baseline
+    }
+
+    // Reports whether an inline element has something to paint around what it holds.
+    mtd const paintsAround(styleIndex: u32)->bool
+    {
+        let style = ref .styles[styleIndex]
+        return style.background.a or
+               style.backgroundImage != HtmlNoNode or
+               style.gradient != HtmlNoNode or
+               style.boxShadow != HtmlNoNode or
+               style.borderTop.width > 0 or
+               style.borderRight.width > 0 or
+               style.borderBottom.width > 0 or
+               style.borderLeft.width > 0
+    }
+
+    // Collects the inline elements that start before the first item of a box: a block inside an element cuts its content
+    // into several boxes, and only the first one holds its start.
+    mtd collectOpenInlines(box: u32)->Array!{HtmlOpenInline}
+    {
+        var result: Array!{HtmlOpenInline}
+        if .boxes[box].items.isEmpty()
+        {
+            return result
+        }
+
+        // The start of an element and what is not text belong to its parent, unless the element generates them.
+        let first = ref .boxes[box].items[0]
+        var node  = first.node
+        if node != HtmlNoNode and (first.style == .styleIndexOf(node) and first.kind != .CloseInline or .document.constNode(node).kind != .Element)
+        {
+            node = .document.constNode(node).parent
+        }
+
+        while node != HtmlNoNode and
+              .document.constNode(node).kind == .Element and
+              not .nodeBox.tryFind(node)
+        {
+            let style = .styleIndexOf(node)
+            if .styles[style].display == .Inline and .paintsAround(style)
+            {
+                result.insertAt(0, HtmlOpenInline{node: node, style: style})
+            }
+
+            node = .document.constNode(node).parent
+        }
+
+        return result
+    }
+
+    // Adds the fragment of an inline element on a line, whose border starts at `x`. The content around it stands on `baseline`.
+    mtd addFragment(box: u32, element: *HtmlOpenInline, item: u64, x, baseline: f32, opens: bool)
+    {
+        let style = ref .styles[element.style]
+        let basis = .boxes[box].content.width
+        var face: HtmlInlineItem
+        face.style = element.style
+        .setExtent(ref face)
+
+        let above = face.ascent + .resolveLength(style.padding.top, element.style, basis) + style.borderTop.width
+        let below = face.descent + .resolveLength(style.padding.bottom, element.style, basis) + style.borderBottom.width
+        element.fragment = cast(u32, .boxes[box].fragments.count)
+        .boxes[box].fragments.add(HtmlInlineFragment{
+            rect: {x, baseline - element.raise - above, 0, above + below},
+            node: element.node,
+            style: element.style,
+            item: cast(u32, item),
+            opens: opens})
+    }
+
+    // Finds what a placed line shows of the inline elements that have something to paint around their content.
+    mtd placeFragments(box: u32, first, end: u64, line: *const HtmlLineBox, groups: [..] const HtmlAlignedGroup, open: *Array!{HtmlOpenInline})
+    {
+        for ref element in open
+        {
+            .addFragment(box, element, first, .boxes[box].items[first].x, HtmlLayout.groupBaseline(groups, element.aligned, line.baseline), false)
+        }
+
+        var right = -Swag.F32.Max
+        for index in first until end
+        {
+            let item = ref .boxes[box].items[index]
+            let edge = item.kind == .OpenInline or item.kind == .CloseInline
+            if item.visible or edge
+            {
+                right = Math.max(right, item.x + item.width)
+            }
+
+            if not edge or not .paintsAround(item.style)
+            {
+                continue
+            }
+
+            if item.kind == .OpenInline
+            {
+                var element = HtmlOpenInline{node: item.node, style: item.style, raise: item.raise, aligned: item.aligned}
+                .addFragment(box, ref element, index, item.x + item.margin, HtmlLayout.groupBaseline(groups, element.aligned, line.baseline), true)
+                open.add(element)
+            }
+            else if not open.isEmpty()
+            {
+                let fragment = ref .boxes[box].fragments[open.back().fragment]
+                fragment.closes     = true
+                fragment.rect.width = Math.max(item.x + item.width - item.margin - fragment.rect.x, 0)
+                open.removeBack()
+            }
+        }
+
+        for element in open
+        {
+            let fragment = ref .boxes[box].fragments[element.fragment]
+            fragment.rect.width = Math.max(right - fragment.rect.x, 0)
+        }
+    }
+
+    // Reports whether the items from `first` to `end` put something on their line.
     mtd const hasLineContent(box: u32, first, end: u64)->bool
     {
         for index in first until end
@@ -3533,10 +3754,15 @@ private impl HtmlLayout
         waiting.clear()
     }
 
+    // Breaks the inline items of a block into lines and returns the height they took.
     mtd layoutInline(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
     {
         .boxes[box].lines.clear()
+        .boxes[box].fragments.clear()
         .mergeContinuations(box)
+
+        // The inline elements that a line leaves open for the next one.
+        var open = .collectOpenInlines(box)
 
         let styleIndex = .boxes[box].style
         let blockStyle = ref .styles[styleIndex]
@@ -3572,7 +3798,7 @@ private impl HtmlLayout
             let kind = .boxes[box].items[index].kind
             if kind == .Break
             {
-                y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
+                y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left, ref open)
                 .placeBelowLine(ref below, contentX, y, contentWidth, containing)
                 lineStart = index + 1
                 band      = .lineBand(contentX, contentWidth, y)
@@ -3639,6 +3865,11 @@ private impl HtmlLayout
                 .boxes[box].items[index].width = .boxes[child].rect.width + margins.left + margins.right
             }
 
+            if kind == .OpenInline or kind == .CloseInline
+            {
+                .measureInlineEdge(ref .boxes[box].items[index], contentWidth)
+            }
+
             if kind == .Tab
             {
                 .boxes[box].items[index].width = .tabWidth(box, index, pen - band.left, band.right - pen)
@@ -3678,15 +3909,44 @@ private impl HtmlLayout
                 }
             }
 
-            if kind != .Space and not atLineHead and pen + width > band.right + 0.5
+            // The start of an element waits for what it holds, and an empty element stays where it is.
+            let edge = kind == .OpenInline or kind == .CloseInline and .endsEmptyInline(box, index)
+            if kind != .Space and not edge and not atLineHead and pen + width > band.right + 0.5
             {
                 // Text glued to what precedes it, like the period after a `code` run, has no
                 // break between them: the line breaks at the last opportunity before it. With
                 // none on the line, the content overflows rather than splitting a word.
                 var breakAt = index
-                while breakAt > lineStart and not .canBreakBefore(box, breakAt)
+                while breakAt > lineStart and not .canBreakBefore(box, breakAt, lineStart)
                 {
                     breakAt -= 1
+                }
+
+                // When the start of an element is already past the edge, the line breaks before it rather than after the
+                // space that follows it.
+                var opening = breakAt
+                while opening > lineStart and .boxes[box].items[opening - 1].kind == .Space
+                {
+                    opening -= 1
+                }
+
+                while opening > lineStart and .boxes[box].items[opening - 1].kind == .OpenInline
+                {
+                    opening -= 1
+                }
+
+                var held = opening
+                while held > lineStart and .boxes[box].items[held - 1].kind == .CloseInline
+                {
+                    held -= 1
+                }
+
+                if held > lineStart and
+                   .boxes[box].items[opening].kind == .OpenInline and
+                   .boxes[box].items[opening].x + .boxes[box].items[opening].width > band.right + 0.5 and
+                   .boxes[box].items[held - 1].kind == .Atomic
+                {
+                    breakAt = opening
                 }
 
                 if breakAt > lineStart
@@ -3700,7 +3960,7 @@ private impl HtmlLayout
                         .boxes[box].items[index - 1].hyphenAtBreak = true
                     }
 
-                    y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
+                    y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left, ref open)
                     .placeBelowLine(ref below, contentX, y, contentWidth, containing)
                     lineStart = index
                     band      = .lineBand(contentX, contentWidth, y)
@@ -3761,7 +4021,7 @@ private impl HtmlLayout
 
         if .hasLineContent(box, lineStart, .boxes[box].items.count)
         {
-            y += .finishLine(box, lineStart, .boxes[box].items.count, y, band.left, band.right - band.left)
+            y += .finishLine(box, lineStart, .boxes[box].items.count, y, band.left, band.right - band.left, ref open)
         }
 
         .placeBelowLine(ref below, contentX, y, contentWidth, containing)
@@ -3879,19 +4139,46 @@ private impl HtmlLayout
         return false
     }
 
+    // Reports whether the element that ends at `index` holds nothing but the edges of other elements and spaces.
+    mtd const endsEmptyInline(box: u32, index: u64)->bool
+    {
+        for back in index
+        {
+            switch .boxes[box].items[index - 1 - back].kind
+            {
+            case .OpenInline: return true
+            case .Space, .CloseInline, .OutOfLine: break
+            case .Text, .Atomic, .Break, .Tab:     return false
+            }
+        }
+
+        return false
+    }
+
     // Reports whether a line may break just before inline item `index`.
     //
     // A break needs an opportunity: after a space, around an atomic box, inside a word where a
     // soft hyphen or a CJK character offers one. Two runs of different elements that touch, such
-    // as a `code` run followed by a period, stay on one line.
-    mtd canBreakBefore(box: u32, index: u64)->bool
+    // as a `code` run followed by a period, stay on one line. The line starts at item `lineStart`.
+    mtd canBreakBefore(box: u32, index: u64, lineStart = 0_u64)->bool
     {
-        // An element boundary is not content: the break opportunity is the one of what follows it.
+        // The start of an element goes with what follows it: the line breaks before both.
+        var before = index
+        while before > lineStart and .boxes[box].items[before - 1].kind == .OutOfLine
+        {
+            before -= 1
+        }
+
+        if before > lineStart and .boxes[box].items[before - 1].kind == .OpenInline
+        {
+            return false
+        }
+
+        // The start of an element is not content: the break opportunity is the one of what follows it. Its end stays
+        // with what it holds.
         var next = index
         while next < .boxes[box].items.count and
-              (.boxes[box].items[next].kind == .OpenInline or
-               .boxes[box].items[next].kind == .CloseInline or
-               .boxes[box].items[next].kind == .OutOfLine)
+              (.boxes[box].items[next].kind == .OpenInline or .boxes[box].items[next].kind == .OutOfLine)
         {
             next += 1
         }
@@ -3902,7 +4189,10 @@ private impl HtmlLayout
         }
 
         let current = ref .boxes[box].items[next]
-        if current.kind == .Space or current.kind == .Break or current.kind == .Tab
+        if current.kind == .Space or
+           current.kind == .Break or
+           current.kind == .Tab or
+           current.kind == .CloseInline
         {
             return false
         }
@@ -3915,8 +4205,9 @@ private impl HtmlLayout
             return false
         }
 
-        var previous = index
-        while previous > 0
+        var previous   = index
+        var afterSpace = false
+        while previous > lineStart
         {
             previous -= 1
             let item = ref .boxes[box].items[previous]
@@ -3930,7 +4221,20 @@ private impl HtmlLayout
                 continue
             }
 
-            if item.kind == .Space or
+            // A space that would collapse at the start of a line is nothing to break after.
+            if item.kind == .Space
+            {
+                let mode = .styles[item.style].whiteSpace
+                if mode == .Pre or mode == .PreWrap
+                {
+                    return true
+                }
+
+                afterSpace = true
+                continue
+            }
+
+            if afterSpace or
                item.kind == .Tab or
                item.kind == .Break or
                item.kind == .Atomic or
@@ -3964,7 +4268,7 @@ private impl HtmlLayout
             return HtmlLayout.isCjkBreakable(head) or HtmlLayout.isCjkBreakable(rear)
         }
 
-        // Only element boundaries precede it: breaking here would leave an empty line.
+        // Only element boundaries and spaces precede it: breaking here would leave an empty line.
         return false
     }
 

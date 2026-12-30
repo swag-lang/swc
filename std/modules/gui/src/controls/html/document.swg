@@ -959,13 +959,13 @@ impl HtmlDocument
             var start = 0_u64
             while start < text.count
             {
-                while start < text.count and Latin1.isSpace(text[start])
+                while start < text.count and isHtmlSpace(text[start])
                 {
                     start += 1
                 }
 
                 var end = start
-                while end < text.count and not Latin1.isSpace(text[end])
+                while end < text.count and not isHtmlSpace(text[end])
                 {
                     end += 1
                 }

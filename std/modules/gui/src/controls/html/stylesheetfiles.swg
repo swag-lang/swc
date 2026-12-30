@@ -11,7 +11,7 @@ struct HtmlStyleSource
     root:      string = ""
     linked:    bool     // The rules come from a file of their own, whose folder their references start from.
     #[Swag.View]
-    remote:    maybe *HtmlResourceStore     // Set for a document that came from a URL; `directory` is then a URL.
+    remote: maybe *HtmlResourceStore     // Set for a document that came from a URL; `directory` is then a URL.
 }
 
 struct HtmlStyleFile
@@ -165,7 +165,7 @@ func htmlImportPrelude(source: string)->HtmlImportPrelude
         }
 
         let path = Latin1.trim(token[until end])
-        for byte in path where Latin1.isSpace(byte) or byte == '"' or byte == '\'' or byte == '(' or byte == '\\'
+        for byte in path where isHtmlSpace(byte) or byte == '"' or byte == '\'' or byte == '(' or byte == '\\'
         {
             return {}
         }

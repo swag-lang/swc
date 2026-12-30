@@ -189,6 +189,17 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(twice, .Bounds, 5, 4)
 }
 
+// Every turn chooses one increment. The maximum applies to every turn,
+// even if only one branch takes it. A negative step can lower the sum.
+#test
+{
+    requireStops("func run(a: u32)->s32\n{ var x = 2147483392\n for i in 85 { if a & cast(u32, i) { x += 1 } else { x += 3 } }\n return x }", 0)
+    let extra = "func run(a: u32)->s32\n{ var x = 2147483392\n for i in 86 { if a & cast(u32, i) { x += 1 } else {\n x += 3 } }\n return x }\n#main { Swag.print(run(0)) }"
+    expectTrap(extra, .Overflow, 4, 4)
+    let lower = "func run(a: u32)->s32\n{ var x = -2147483647\n for i in 85 { if a & cast(u32, i) { x += 1 } else {\n x -= 1 } }\n return x }\n#main { Swag.print(run(0)) }"
+    expectTrap(lower, .Overflow, 4, 4)
+}
+
 // A complete group fits even at the last turn. The first element of the next one need not.
 #test
 {

@@ -4650,6 +4650,20 @@ private impl GuardProver
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }
 
+    // If different paths add nonnegative constants, the largest one
+    // bounds the increase on any path. It cannot lower the initial sum.
+    mtd constantStep(update, value: u32)->u64
+    {
+        let inst = .definitionOf(update)
+        if not inst or inst.op != .Add or inst.a != value
+        {
+            return Swag.U64.Max
+        }
+
+        let part = .constantOf(inst.b)
+        return part.isKnown and part.bits <= (maskOf(inst.type) >> 1) ? part.bits : Swag.U64.Max
+    }
+
     // A branch can leave the accumulator alone or restore its starting value.
     // Either leaves at most the same number of updates since the last reset.
     mtd updateOnBackEdge(value, input, latch: u32, initial: Folded)->u32
@@ -4697,9 +4711,24 @@ private impl GuardProver
                 }
             }
 
-            if part == NoValue or update != NoValue and update != part
+            if part == NoValue
             {
                 return NoValue
+            }
+
+            if update != NoValue and update != part
+            {
+                let left  = .constantStep(update, value)
+                let right = .constantStep(part, value)
+                if left == Swag.U64.Max or right == Swag.U64.Max
+                {
+                    return NoValue
+                }
+
+                if left >= right
+                {
+                    continue
+                }
             }
 
             update = part

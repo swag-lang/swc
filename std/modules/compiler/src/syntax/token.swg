@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // States what surrounds a token or how its text is spelled.

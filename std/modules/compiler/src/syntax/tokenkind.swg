@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Names every token the lexer can produce.

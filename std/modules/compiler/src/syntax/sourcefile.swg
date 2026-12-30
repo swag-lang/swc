@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -60,7 +61,7 @@ impl SourceFile
     {
         .bytes.reserve(.byteCount + Padding)
         .bytes.resize(.byteCount + Padding)
-        Memory.clear(.bytes.storage() + .byteCount, Padding)
+        Slice.clear(.bytes.toSlice()[.byteCount until])
 
         // Reading a file takes more room than its text.
         fit(ref .bytes)
@@ -73,18 +74,22 @@ impl SourceFile
             where never writes => .byteCount
 
         // Returns the first byte of the text. [[Compiler.SourceFile.Padding]] zero bytes follow the last one.
-        mtd const start()->[*] const u8 => .bytes.storage()
+        mtd const start()->[*] const u8
+            where result from .bytes => .bytes.toSlice().buffer
     }
 
     // Returns the whole text, padding excluded.
-    mtd const text()->string => Swag.makeString(.bytes.storage(), .byteCount)
+    mtd const text()->string
+        where result from .bytes => cast(string, .bytes.toSlice()[until .byteCount])
 
     // Returns `length` bytes of the text from `offset`, cut at the end of the text.
     mtd const slice(offset, length: u64)->string
+        where result from .bytes
         where never writes
     {
         let first = Math.min(offset, .byteCount)
-        return Swag.makeString(.bytes.storage() + first, Math.min(length, .byteCount - first))
+        let end   = first + Math.min(length, .byteCount - first)
+        return cast(string, .bytes.toSlice()[first until end])
     }
 
     // Returns the line and column of a byte offset.
@@ -130,7 +135,7 @@ impl SourceFile
     private mtd indexLines()
     {
         .lineStarts.add(0)
-        let bytes = .bytes.storage()
+        let bytes = .bytes.toSlice()
         for i in .byteCount
         {
             if bytes[i] == '\n' or (bytes[i] == '\r' and bytes[i + 1] != '\n')

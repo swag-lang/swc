@@ -143,13 +143,44 @@ private func clauseLines(item: *const Semantic.ProposedClauses, bytes: [..] cons
 
     let newLine = Utf8.contains(bytes, "\r\n") ? "\r\n" : "\n"
     var result: String
+    var previous = ""
     for ref text in item.texts
     {
-        result.append(newLine)
-        result.append(cast(string, bytes[first until last]))
-        result.append("    where ")
-        result.append(text.toString())
+        let line = text.toString()
+        let head = groupHead(line)
+        if head.count and head == previous
+        {
+            result.append(", ")
+            result.append(line[head.count until line.count])
+        }
+        else
+        {
+            result.append(newLine)
+            result.append(cast(string, bytes[first until last]))
+            result.append("    where ")
+            result.append(line)
+        }
+
+        previous = head
     }
 
     return result
+}
+
+// Adjacent generated clauses with the same head can share its spelling.
+private func groupHead(text: string)->string
+{
+    if text == "ends tls"
+    {
+        return ""
+    }
+
+    for head in ["ends any ", "ends "] where Utf8.startsWith(text, head)
+    {
+        return head
+    }
+
+    const Keeps = " keeps "
+    let keeps = Utf8.indexOf(text, Keeps)
+    return keeps == Swag.U64.Max ? "" : text[0 until keeps + Keeps.count]
 }

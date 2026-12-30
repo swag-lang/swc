@@ -1357,7 +1357,7 @@
 #test
 {
     const Source = """
-        func longest(a, b: string)->string where result from a or b where a keeps b where ends .x where ends any Pool.items
+        func longest(a, b: string)->string where result from a or b where a keeps b,c where ends .x,.y where ends any Pool.items,Counter
         {
             return a
         }
@@ -1367,16 +1367,16 @@
     const Expected = """
         func longest(a, b: string)->string
             where result from a or b
-            where a keeps b
-            where ends .x
-            where ends any Pool.items
+            where a keeps b, c
+            where ends .x, .y
+            where ends any Pool.items, Counter
         {
             return a
         }
 
         """
 
-    requireFormat(Source, Expected, "break-before-where = true")
+    requireFormat(Source, Expected, "break-before-where = true\nspace-after-comma = true")
 }
 
 // Methods declare their receiver in the keyword, including when another parameter follows.

@@ -804,13 +804,6 @@ private impl Switcher
             }
         }
 
-        for ref block in body.tableEntries
-        {
-            deref block = .newIndex[deref block]
-        }
-
-        body.moveDefs(ref .moved)
-        swap(ref body.insts, ref .insts)
-        swap(ref body.blocks, ref .blocks)
+        body.replaceCode(ref .insts, ref .blocks, ref .moved, .newIndex.toSlice())
     }
 }

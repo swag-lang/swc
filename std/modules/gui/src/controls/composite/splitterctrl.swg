@@ -53,6 +53,23 @@ struct SplitterCtrl
     numVisiblePanes: s32      // Panes the last layout actually placed.
 }
 
+private impl SplitterItem
+{
+    // Returns the part of a size `change` that the limits of the pane accept.
+    mtd const limitedChange(change: f32)->f32
+    {
+        if change < 0
+        {
+            return Math.max(change, .minimumSize - .size)
+        }
+
+        return .maximumSize > 0 ? Math.min(change, .maximumSize - .size) : change
+    }
+
+    // Returns whether the pane can still move the way `change` goes.
+    mtd const canResize(change: f32)->bool => change < 0 ? .size > .minimumSize : not (.maximumSize > 0 and .size >= .maximumSize)
+}
+
 impl IWnd for SplitterCtrl
 {
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -114,7 +131,7 @@ impl IWnd for SplitterCtrl
             }
 
         case .Released:
-            if .moving
+            if .moving and evt.button == .Left
             {
                 .moving = false
                 .surface!.app.releaseMouse()
@@ -265,105 +282,15 @@ private impl SplitterCtrl
 
         let barSize = .themeMetrics().splitView_BarSize
 
-        var dispatch: f32
-        if not .items.isEmpty()
+        var total = (.numVisiblePanes - 1) * barSize
+        for item in .items where item!.visible
         {
-            // Compute the current total sizes of panes
-            var countNotPreserve, countPreserve = 0
-            var totalSize = 0_f32
-            for item in .items
-            {
-                let it = unwrap item
-                if not it.visible
-                {
-                    continue
-                }
-
-                totalSize        += it.size
-                countPreserve    += it.preserveSize ? 1 : 0
-                countNotPreserve += it.preserveSize ? 0 : 1
-            }
-
-            totalSize += cast(f32, ((.numVisiblePanes - 1) * barSize))
-
-            // Compute the size to adapt
-            if .isVertical()
-            {
-                dispatch = cast(f32, (rect.height - totalSize))
-            }
-            else
-            {
-                dispatch = cast(f32, (rect.width - totalSize))
-            }
-
-            // Dispatch the size change first to all panes not marked as 'tryPreserveSize'
-            if countNotPreserve
-            {
-                let diff = cast(f32, Math.round(dispatch / countNotPreserve))
-                for item in .items
-                {
-                    let it = unwrap item
-                    if it.preserveSize
-                    {
-                        continue
-                    }
-
-                    if not it.visible
-                    {
-                        continue
-                    }
-
-                    countNotPreserve -= 1
-
-                    var realDiff = countNotPreserve ? diff : dispatch
-                    if it.maximumSize > 0 and realDiff > 0 and it.size + realDiff > it.maximumSize
-                    {
-                        realDiff = it.maximumSize - it.size
-                    }
-                    else if realDiff < 0 and it.size + realDiff < it.minimumSize
-                    {
-                        realDiff = it.minimumSize - it.size
-                    }
-
-                    it.size  += realDiff
-                    dispatch -= realDiff
-                }
-            }
-
-            // Dispatch the rest between panes that try to preserved their size
-            if countPreserve
-            {
-                let diff = cast(f32, Math.round(dispatch / countPreserve))
-                for item in .items
-                {
-                    let it = unwrap item
-                    if not it.preserveSize
-                    {
-                        continue
-                    }
-
-                    if not it.visible
-                    {
-                        continue
-                    }
-
-                    countPreserve -= 1
-
-                    var realDiff = countPreserve ? diff : dispatch
-                    if it.maximumSize > 0 and realDiff > 0 and it.size + realDiff > it.maximumSize
-                    {
-                        realDiff = it.maximumSize - it.size
-                    }
-                    else if realDiff < 0 and it.size + realDiff < it.minimumSize
-                    {
-                        realDiff = it.minimumSize - it.size
-                    }
-
-                    it.size  += realDiff
-                    dispatch -= realDiff
-                }
-            }
+            total += item.size
         }
+
+        // The panes that preserve their size only take what the others refuse.
+        let refused = .shareRoom(available - total, preserved: false)
+        discard .shareRoom(refused, preserved: true)
 
         for item, idx in .items
         {
@@ -375,6 +302,43 @@ private impl SplitterCtrl
 
             .setPaneSizePrivate(cast(u32, idx), it.size)
         }
+    }
+
+    // Shares `room`, which is negative when the panes have to shrink, evenly between the visible panes of
+    // one group, and returns what their limits refuse.
+    mtd shareRoom(room: f32, preserved: bool)->f32
+    {
+        // A pane that stops at a limit leaves its part to those that can still move.
+        var remaining = room
+        while Math.abs(remaining) > 0.001
+        {
+            var count = 0
+            for item in .items where item!.visible and item.preserveSize == preserved and item.canResize(remaining)
+            {
+                count += 1
+            }
+
+            if not count
+            {
+                break
+            }
+
+            let part = Math.round(remaining / count)
+            for item in .items where item!.visible and item.preserveSize == preserved and item.canResize(remaining)
+            {
+                // The last one takes what the rounding leaves.
+                count -= 1
+                let change = item.limitedChange(count ? part : remaining)
+                item.size += change
+                remaining  -= change
+                if not count
+                {
+                    break
+                }
+            }
+        }
+
+        return remaining
     }
 
     mtd hitTest(surfacePos: Math.Point)->u32
@@ -646,6 +610,14 @@ impl SplitterCtrl
         if pane.visible == visible
         {
             return
+        }
+
+        // The bars move, and the one under the pointer or in the hand can go.
+        .hotIdx = Swag.U32.Max
+        if .moving
+        {
+            .moving = false
+            .releaseMouse()
         }
 
         .numVisiblePanes += visible ? 1 : -1

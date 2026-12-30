@@ -427,11 +427,7 @@ private impl StaleChecker
             .isChanged = false
             for block in .order
             {
-                for i in .tracked
-                {
-                    .live[i] = .entered[block * cast(u64, .tracked) + i]
-                }
-
+                .startBlock(block)
                 for at in code.blocks[block].first until code.blocks[block].first + code.blocks[block].count
                 {
                     .step(at, code.code.opIndexPtr(at))
@@ -440,6 +436,15 @@ private impl StaleChecker
         }
 
         .followTests()
+    }
+
+    // Starts from what the variables hold at the entry of a block.
+    mtd startBlock(block: u32)
+    {
+        for i in .tracked
+        {
+            .live[i] = .entered[block * cast(u64, .tracked) + i]
+        }
     }
 
     mtd const readsOf(value: IrValue)->u64
@@ -629,11 +634,7 @@ private impl StaleChecker
             }
 
             // The variables are those of the end of the block.
-            for i in .tracked
-            {
-                .live[i] = .entered[block * cast(u64, .tracked) + i]
-            }
-
+            .startBlock(block)
             for at in code.blocks[block].first until code.blocks[block].first + code.blocks[block].count - 1
             {
                 .step(at, code.code.opIndexPtr(at))

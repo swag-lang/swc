@@ -35,10 +35,12 @@ const Lines = """
 
     func constant(a, b: string)->string => a == b ? "x" : "y"
     func destroy(node: maybe *Node) { Memory.delete(node) }
+    func destroyBoth(a, b: maybe *Node) { Memory.delete(a)
+        Memory.delete(b) }
     func nodeAfter(bag: *const Bag, next: *Node)->*Node
     {
         let node = Memory.new!{Node}()
-        node.next = bag.total != 0 ? next : null
+        node.next = bag.total != 0 ? next : bag.shown
         return node
     }
 
@@ -63,6 +65,7 @@ const Lines = """
         var a, b: Node
         swapThem(ref a.next, ref b.next)
         destroy(null)
+        destroyBoth(null, null)
         Swag.print(longest(constant("", ""), "yes"), "\\n")
     }
 
@@ -78,9 +81,10 @@ const Expected = [
     "mtd impl reset(node: *Node) { .items.clear()\n        node.next = null }\n",
     "func longest(a, b: string)->string\n    where result from a or b\n{\n",
     "func constant(a, b: string)->string\n    where result from nothing => a == b",
-    "func nodeAfter(bag: *const Bag, next: *Node)->*Node\n    where result keeps next\n{",
+    "func nodeAfter(bag: *const Bag, next: *Node)->*Node\n    where result keeps bag.shown, next\n{",
     "func nodeOf(bag: *Bag, next: *Node)->*Node\n    where result from bag or next\n    where result keeps bag.shown\n{",
-    "func destroy(node: maybe *Node)\n    where ends node {"]
+    "func destroy(node: maybe *Node)\n    where ends node {",
+    "func destroyBoth(a, b: maybe *Node)\n    where ends a, b {"]
 
 // The clauses go under their signatures, once, and change nothing to what the program does.
 #test
@@ -252,8 +256,8 @@ const Expected = [
     let after = work.text("m/src/a.swg")
     Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 6 in 1 file"), done.toString())
     for lines in ["func three(app: *App)\n    where ends released {",
-                  "func two(app: *App)\n    where ends any Theme\n    where ends any Window {",
-                  "    where ends any Window\n    where ends any Theme\n    where ends any Timer\n{\n    three(app)",
+                  "func two(app: *App)\n    where ends any Theme, Window {",
+                  "    where ends any Window\n    where ends any Theme, Timer\n{\n    three(app)",
                   "    where ends released\n{\n    three(app)",
                   "func hides(released: *App)\n    where ends M.released {"]
     {

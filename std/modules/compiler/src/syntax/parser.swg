@@ -3858,7 +3858,7 @@ private impl SyntaxParser
             let token    = .consume()
             if isClause and isFunction and .kind != .SymLeftCurly
             {
-                .pushNode(.parseSignatureClause(token))
+                .parseSignatureClause(token)
                 continue
             }
 
@@ -3884,7 +3884,7 @@ private impl SyntaxParser
     mtd const isWord(text: string)->bool => .kind == .Identifier and not .startsLine() and .textOf(.index) == text
 
     // Reads the clause after 'where', including clauses whose subject comes before their verb.
-    mtd parseSignatureClause(token: TokenId)->NodeId
+    mtd parseSignatureClause(token: TokenId)
     {
         if .kind == .Identifier
         {
@@ -3894,22 +3894,22 @@ private impl SyntaxParser
                 // A parameter named 'result' can also be the subject of an 'apart' or field clause.
                 if .nextIs(.Identifier) and .textOf(.index + 1) != "apart"
                 {
-                    return .parseClause(token)
+                    .parseClause(token)
+                    return
                 }
             }
             else if Slice.findLinear(ClauseWords, word) != Swag.U64.Max
             {
-                return .parseClause(token)
+                .parseClause(token)
+                return
             }
         }
 
         let subject = .parseExpression()
         if .isWord("keeps")
         {
-            let word = .consume()
-            let kept = .scratch.count
-            .pushNode(.parsePostfix())
-            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0)
+            .parsePlaceClauses(token, .consume(), subject: subject)
+            return
         }
 
         if .isWord("apart")
@@ -3923,26 +3923,26 @@ private impl SyntaxParser
                 .pushNode(.parsePostfix())
             }
 
-            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0)
+            .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0))
+            return
         }
 
         .error(.ParserErrConstraintIntroducer, token)
-        return .add(.ConstraintExpr, token, subject)
+        .pushNode(.add(.ConstraintExpr, token, subject))
     }
 
     // Reads a clause from its first word, after the `where` that `token` is.
-    mtd parseClause(token: TokenId)->NodeId
+    mtd parseClause(token: TokenId)
     {
         let word = .consume()
         let mark = .scratch.count
         var flags: u8
-        var subject, target: NodeId
         switch .textOf(word)
         {
         case "result" where .isWord("keeps"):
             discard .consume()
-            flags = NodeFlag.ClauseNew
-            .pushNode(.parsePostfix())
+            .parsePlaceClauses(token, word, flags: NodeFlag.ClauseNew)
+            return
 
         case "result":
             .expectWord("from")
@@ -3955,27 +3955,29 @@ private impl SyntaxParser
         case "ends":
             if .accept(.TypeAny)
             {
-                flags = NodeFlag.ClauseAny
-                .pushNode(.parseType())
+                .parsePlaceClauses(token, word, flags: NodeFlag.ClauseAny, typed: true)
+                return
             }
-            else if .accept(.KwdTls)
+
+            if not .accept(.KwdTls)
             {
-                flags = NodeFlag.ClauseTls
+                .parsePlaceClauses(token, word)
+                return
             }
-            else
-            {
-                .pushNode(.parsePostfix())
-            }
+
+            flags = NodeFlag.ClauseTls
 
         case "drops":
-            .pushNode(.parseType())
+            .parsePlaceClauses(token, word, typed: true)
+            return
 
         case "lends":
-            subject = .parsePostfix()
-            if .accept(.KwdTo)
-            {
-                target = .parsePostfix()
-            }
+            .parseLendsClauses(token, word)
+            return
+
+        case "holds":
+            .parsePlaceClauses(token, word)
+            return
 
         case "waits":
             if .kind == .Identifier and not .startsLine()
@@ -3984,7 +3986,6 @@ private impl SyntaxParser
             }
 
         case "never":
-
             // The words of an effect are names: `touches` says what.
             let isTouches = .isWord("touches")
             .pushNode(.parseName())
@@ -3997,7 +3998,167 @@ private impl SyntaxParser
             .pushNode(.parsePostfix())
         }
 
-        return .tree.addWide(.ClauseDecl, token, flags, 0, word, subject, .takeList(mark), target)
+        .pushNode(.tree.addWide(.ClauseDecl, token, flags, 0, word, 0, .takeList(mark), 0))
+    }
+
+    // Each place has the same meaning as a clause of its own.
+    mtd parsePlaceClauses(token, word: TokenId, flags = 0_u8, subject = 0_u32, typed = false)
+    {
+        for
+        {
+            let place = typed ? .parseType() : .parsePostfix()
+            if place != 0
+            {
+                .pushNode(.tree.addWide(.ClauseDecl, token, flags, 0, word, subject, .tree.addList([place]), 0))
+            }
+
+            if not .acceptClauseComma(typed)
+            {
+                break
+            }
+        }
+    }
+
+    // A group of lends clauses shares the optional target after its last place.
+    mtd parseLendsClauses(token, word: TokenId)
+    {
+        let mark = .scratch.count
+        .pushNode(.parsePostfix())
+        while .acceptClauseComma()
+        {
+            .pushNode(.parsePostfix())
+        }
+
+        let subjects = .takeList(mark)
+        let target   = .accept(.KwdTo) ? .parsePostfix() : 0_u32
+        let count    = .tree.list(subjects).count
+        for i in count
+        {
+            let subject = .tree.list(subjects)[i]
+            .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, 0, target))
+        }
+    }
+
+    // A comma before another declaration or a closing brace still belongs to the enclosing list.
+    mtd acceptClauseComma(typed = false)->bool
+    {
+        if .kind != .SymComma or not .startsClauseItem(typed)
+        {
+            return false
+        }
+
+        discard .consume()
+        return true
+    }
+
+    mtd const startsClauseItem(typed: bool)->bool
+    {
+        let next  = .next()
+        let after = .index + 2 <= .last ? .kindAt(.index + 2) : .EndOfFile
+        if next == .Identifier
+        {
+            return .list.kind != .TopLevel or not .startsCallAfterClause()
+        }
+
+        if not typed
+        {
+            return next == .SymDot or next == .KwdMe or next.isCompilerUniq()
+        }
+
+        if next.isType()
+        {
+            return true
+        }
+
+        switch next
+        {
+        case .KwdFunc, .KwdMtd:
+            return after == .SymLeftParen or after == .SymPipePipe
+
+        case .KwdStruct, .KwdUnion:
+            return after == .SymLeftCurly or (next == .KwdUnion and after == .SymLeftParen)
+
+        case .KwdConst:
+            return not .startsConstAfterClause()
+
+        case .KwdMaybe, .SymAsterisk, .SymLeftBracket, .SymLeftParen, .SymDotDotDot,
+             .ModifierMove, .ModifierFwd, .ModifierSimd, .CompilerCode, .CompilerDeclType, .CompilerReturnType:
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    // A name after a comma can call a mixin at module level instead of naming a place.
+    mtd const startsCallAfterClause()->bool
+    {
+        var i      = .index + 2
+        var braces = 0_u32
+        while i < .last
+        {
+            let item = .items[i]
+            if braces != 0
+            {
+                if item.kind == .SymLeftCurly
+                {
+                    braces += 1
+                }
+                else if item.kind == .SymRightCurly
+                {
+                    braces -= 1
+                }
+
+                i += 1
+                continue
+            }
+
+            switch item.kind
+            {
+            case .SymLeftParen:
+                return true
+
+            case .SymDot where (item.flags & .EolBefore) == .Zero:
+                i += 2
+
+            case .SymColon where (item.flags & .EolBefore) == .Zero and .touchesAfter(i, .SymColon):
+                i += 3
+
+            case .SymBang where (item.flags & (.EolBefore | .BlankBefore)) == .Zero and .touchesAfter(i, .SymLeftCurly):
+                braces = 1
+                i += 2
+
+            default:
+                return false
+            }
+        }
+
+        return false
+    }
+
+    // A const declaration introduces one or more names before its type or value.
+    mtd const startsConstAfterClause()->bool
+    {
+        var i = .index + 2
+        while i < .last and .kindAt(i) == .Identifier
+        {
+            switch .kindAt(i + 1)
+            {
+            case .SymEqual:
+                return true
+
+            case .SymColon:
+                return not .touchesAfter(i + 1, .SymColon)
+
+            case .SymComma:
+                i += 2
+
+            default:
+                return false
+            }
+        }
+
+        return false
     }
 
     mtd expectWord(text: string)

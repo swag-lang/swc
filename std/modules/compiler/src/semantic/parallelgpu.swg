@@ -312,15 +312,31 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
            (second == 0 or map.secondRead)
 }
 
+// Returns whether the first capture is a `f32` or an array of them.
+private func startsWithFloat(body: *const Body, captured: [..] const Operand)->bool
+{
+    if captured.count == 0
+    {
+        return false
+    }
+
+    let record = body.typeOf(captured[0].type)
+    return captured[0].type == Native.F32 or record.kind == .Array and record.element == Native.F32
+}
+
+// Returns the loop that the closure of a `parallel for` holds.
+private func loopIn(tree: *const SyntaxTree, lambda: NodeId)->NodeId
+{
+    return tree.childList(tree.child(lambda, Slot.ClosureExpr.Body), Slot.EmbeddedBlock.Children)[0]
+}
+
 func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue, partition: u32)->IrValue
 {
     var target, source, second, scalar: RangeCapture
-    let grid = width != NoValue
-    let volume = depth != NoValue
-    let floating = captured.count != 0 and
-                   (captured[0].type == Native.F32 or
-                    (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
-    let element = floating ? Native.F32 : Native.U32
+    let grid         = width != NoValue
+    let volume       = depth != NoValue
+    let floating     = startsWithFloat(body, captured)
+    let element      = floating ? Native.F32 : Native.U32
     let supportsPair = grid or floating
     if (volume and not floating) or
        not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
@@ -332,8 +348,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 
     let tree       = body.tree()
     let program    = body.program
-    let block      = tree.child(lambda, Slot.ClosureExpr.Body)
-    let loop       = tree.childList(block, Slot.EmbeddedBlock.Children)[0]
+    let loop       = loopIn(tree, lambda)
     let names      = tree.childList(loop, Slot.ForStmt.Names)
     let inner      = tree.child(loop, Slot.ForStmt.Body)
     let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)
@@ -463,10 +478,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     // Every capture of a floating transform has the same element type, in any order.
-    var floating = reduction == .Invalid and
-                   captured.count != 0 and
-                   (captured[0].type == Native.F32 or
-                    (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
+    var floating = reduction == .Invalid and startsWithFloat(body, captured)
 
     // A SIMD type itself is represented as an array. Match only a fixed array
     // of vectors here, so a captured vector may precede the input or destination.
@@ -535,8 +547,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    let block      = tree.child(lambda, Slot.ClosureExpr.Body)
-    let loop       = tree.childList(block, Slot.EmbeddedBlock.Children)[0]
+    let loop       = loopIn(tree, lambda)
     let names      = tree.childList(loop, Slot.ForStmt.Names)
     let inner      = tree.child(loop, Slot.ForStmt.Body)
     let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)

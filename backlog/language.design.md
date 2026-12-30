@@ -592,17 +592,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
 - Related: language.design.094.
 
-### language.design.104 — Name several places in one clause
-
-- Tags: #feature #design #safety #language
-- Evidence: `ends` takes one place (`parseClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg)), so
-  `clear` and `reserve` of [syntaxtree.swg](../std/modules/compiler/src/syntax/syntaxtree.swg) repeat `where ends`. The
-  compiler has about 1100 such lines.
-- Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
-  accept a list the same way.
-- Next: count the signatures with several clauses of the same word.
-- Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
-
 ### language.design.105 — Declare the absent value of an index type
 
 - Tags: #feature #design #safety #language

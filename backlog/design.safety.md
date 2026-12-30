@@ -942,7 +942,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 110 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 492 | 98 of 487 |
-  | `gpu` | 64 of 172 | 26 of 173 |
+  | `gpu` | 64 of 173 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 486 of 570 | 356 of 418 |
@@ -1092,6 +1092,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   configurations. The benchmark matches 624 output words and the retired instruction counts.
   Paired timings also varied in the untouched path, so the run does not establish a throughput
   change. Execution and atomic adapters still need their own migration.
+- Evidence: SoftGpu image and quad definedness checks use bounded instruction records and
+  lane masks. The 267 native tests retain their order and results in both Release configurations.
+  Semantic analysis checks 407 Linux and 406 Windows cases. The benchmark reproduces the
+  image samples and instruction counts. Timing also varied in the untouched path.
 - Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the

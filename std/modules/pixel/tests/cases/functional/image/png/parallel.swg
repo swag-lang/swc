@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core.Math.Simd, Core.Math
@@ -24,9 +25,9 @@ func checkChunks(encoded: [..] const u8)->u32
     var offset = 8_u64
     while offset < encoded.count
     {
-        let length = cast(u64, Math.bigEndianToNative(deref cast(*const u32, encoded.buffer + offset)))
+        let length = cast(u64, Math.bigEndianToNative(Slice.loadAt!{u32}(encoded, offset)))
         let end    = offset + 8 + length
-        let stored = Math.bigEndianToNative(deref cast(*const u32, encoded.buffer + end))
+        let stored = Math.bigEndianToNative(Slice.loadAt!{u32}(encoded, end))
         Swag.require(stored == Hash.Crc32.compute(encoded[offset + 4 until end]))
         result += cast(u32, Slice.equals(encoded[offset + 4 until offset + 8], "IDAT"))
         offset = end + 4

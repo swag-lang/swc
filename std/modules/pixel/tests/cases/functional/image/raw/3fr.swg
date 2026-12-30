@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -65,8 +66,8 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     let bitmap = expect Raw.loadPreview(name)
     Swag.require(bitmap.format == .TiffRgb and bitmap.orientation == 6 and bitmap.encodedBytes == RgbRows.count)
     Swag.require(bitmap.image.width == 3 and bitmap.image.height == 2 and bitmap.image.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(bitmap.image.pixels.storage(), RgbRows.buffer + 9, 9) == 0)
-    Swag.require(Memory.compare(bitmap.image.pixels.storage() + 9, RgbRows.buffer, 9) == 0)
+    Swag.require(Slice.equals(bitmap.image.pixels.toSlice()[0 until 9], RgbRows[9 until 9 + 9]))
+    Swag.require(Slice.equals(bitmap.image.pixels.toSlice()[9 until 9 + 9], RgbRows[0 until 9]))
 
     // The TIFF signature wins over the RAW extension hint and applies its orientation.
     Swag.require(Raw.matchesFileName("hasselblad.FfF") and Image.canLoad("hasselblad.FfF"))
@@ -74,7 +75,7 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     let oriented = bitmap.image.oriented(bitmap.orientation)
     Swag.require(fff.width == oriented.width and fff.height == oriented.height)
     Swag.require(fff.pixelFormat == oriented.pixelFormat and fff.pixels.count == oriented.pixels.count)
-    Swag.require(Memory.compare(fff.pixels.storage(), oriented.pixels.storage(), fff.pixels.count) == 0)
+    Swag.require(Slice.equals(fff.pixels.toSlice(), oriented.pixels.toSlice()))
 
     let jpeg    = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let fixture = threeFrFixture(jpeg.toSlice(), jpeg: true)
@@ -84,5 +85,5 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     Swag.require(preview.format == .JPEG and preview.orientation == 6 and preview.encodedBytes == jpeg.count)
     Swag.require(preview.image.width == reference.width and preview.image.height == reference.height)
     Swag.require(preview.image.pixelFormat == reference.pixelFormat and preview.image.pixels.count == reference.pixels.count)
-    Swag.require(Memory.compare(preview.image.pixels.storage(), reference.pixels.storage(), reference.pixels.count) == 0)
+    Swag.require(Slice.equals(preview.image.pixels.toSlice(), reference.pixels.toSlice()))
 }

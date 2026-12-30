@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -134,7 +135,7 @@ func requirePatches(image: *const Image, side: s32, expected: [..] const u32, to
         var source  = Image.create(Width, Height, .RGBA8)
         for index in cast(u64, Width * Height)
         {
-            let pixel = source.pixels.storage() + index * 4
+            let pixel = source.pixels.toSlice()[index * 4 until source.pixels.count]
             pixel[0] = cast(u8, index % 320 * 255 / 319)
             pixel[1] = cast(u8, index / 320 * 255 / 239)
             pixel[2] = cast(u8, (index * 7) & 0xFF)

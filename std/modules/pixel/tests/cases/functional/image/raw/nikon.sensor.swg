@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -66,7 +67,7 @@ func checkNikonSamples(sensor: *const Raw.NikonSensor, width, height: s32, bits:
     Swag.require(sensor.width == width and sensor.height == height and sensor.bits == bits)
     Swag.require(sensor.orientation == 6 and sensor.samples.count == values.count)
     Swag.require(sensor.cfa[0] == 0 and sensor.cfa[1] == 1 and sensor.cfa[2] == 1 and sensor.cfa[3] == 2)
-    Swag.require(Memory.compare(sensor.samples.storage(), values.buffer, values.count * 2) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(sensor.samples.toSlice()), Slice.asBytes(values)))
 }
 
 #test

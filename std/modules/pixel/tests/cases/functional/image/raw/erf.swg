@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -82,7 +83,7 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
     Swag.require(preview.image.width == expected.width and
                  preview.image.height == expected.height and
                  preview.image.pixelFormat == expected.pixelFormat)
-    Swag.require(preview.image.byteCount == expected.byteCount and Memory.compare(preview.image.pixels.storage(), expected.pixels.storage(), preview.image.byteCount) == 0)
+    Swag.require(preview.image.byteCount == expected.byteCount and Slice.equals(preview.image.pixels.toSlice(), expected.pixels.toSlice()))
 
     let probe = expect Raw.loadPreview(path, {decodePixels: false})
     Swag.require(probe.orientation == 6 and probe.encodedBytes == jpeg.count)

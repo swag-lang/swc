@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -80,7 +81,7 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     let reference = expect Image.decode("reference.jpg", medium.toSlice())
     Swag.require(preview.image.width == reference.width and preview.image.height == reference.height)
     Swag.require(preview.orientation == 6 and preview.encodedBytes == medium.count)
-    Swag.require(Memory.compare(preview.image.pixels.storage(), reference.pixels.storage(), reference.pixels.count) == 0)
+    Swag.require(Slice.equals(preview.image.pixels.toSlice(), reference.pixels.toSlice()))
 
     // The JPEG still lives in the file but extends beyond the declared maker note.
     let truncated = pefFixture(large.toSlice(), medium.toSlice(), small.toSlice(), shortenNote: true)

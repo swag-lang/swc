@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -54,9 +55,9 @@ func assertPatternSamples(samples: Exr.Samples, channel: Exr.ChannelInfo, left, 
     let light  = expect reader.read(1)
     let key    = expect reader.read(2)
     let object = expect reader.read(4)
-    let halves = cast([*] const u16, light.pixels.storage())
-    let floats = cast([*] const f32, key.pixels.storage())
-    let shades = cast([*] const f32, object.pixels.storage())
+    let halves = pixelValues!{u16}(light.pixels.toSlice())
+    let floats = pixelValues!{f32}(key.pixels.toSlice())
+    let shades = pixelValues!{f32}(object.pixels.toSlice())
     for x in 37_u64
     {
         for component in 3_u64
@@ -147,8 +148,8 @@ func assertPatternSamples(samples: Exr.Samples, channel: Exr.ChannelInfo, left, 
     let reference = expect Image.load(getTestFixturePath("exr-chroma-zip-reference.exr"))
     assertImage(image, 26, 22, .RGBAF16)
     assertImage(reference, 26, 22, .RGBAF16)
-    let actual   = cast([*] const u16, image.pixels.storage())
-    let expected = cast([*] const u16, reference.pixels.storage())
+    let actual   = pixelValues!{u16}(image.pixels.toSlice())
+    let expected = pixelValues!{u16}(reference.pixels.toSlice())
     for index in 26_u64 * 22 * 4
     {
         Swag.require(Math.abs(halfToFloat(actual[index]) - halfToFloat(expected[index])) <= 0.002)

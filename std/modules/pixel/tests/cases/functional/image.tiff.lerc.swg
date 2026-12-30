@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -14,7 +15,7 @@ func isPresent(x, y: s32)->bool => (x - 18) * (x - 18) + (y - 14) * (y - 14) >= 
 #test
 {
     let image  = loadFixture("lerc-elevation-f32.tiff")
-    let values = cast([*] const f32, image.pixels.storage())
+    let values = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .GrayF32 and image.width == Width and image.height == Height)
     for y in Height
     {
@@ -39,7 +40,7 @@ func isPresent(x, y: s32)->bool => (x - 18) * (x - 18) + (y - 14) * (y - 14) >= 
     for name in ["lerc-lossless-f32.tiff", "lerc-lossless-f64.tiff"]
     {
         let image  = loadFixture(name)
-        let values = cast([*] const f32, image.pixels.storage())
+        let values = pixelValues!{f32}(image.pixels.toSlice())
         Swag.require(image.pixelFormat == .GrayF32 and image.width == Width and image.height == Height)
         for y in Height
         {
@@ -77,8 +78,8 @@ func isPresent(x, y: s32)->bool => (x - 18) * (x - 18) + (y - 14) * (y - 14) >= 
     var reader = expect ImageReader.load(getTestFixturePath("lerc-tiles-s16.tiff"))
     let image  = expect reader.read(0)
     let crop   = expect reader.readRegion(0, 10, 8, 20, 15)
-    let values = cast([*] const f32, image.pixels.storage())
-    let inside = cast([*] const f32, crop.pixels.storage())
+    let values = pixelValues!{f32}(image.pixels.toSlice())
+    let inside = pixelValues!{f32}(crop.pixels.toSlice())
     for y in Height
     {
         for x in Width

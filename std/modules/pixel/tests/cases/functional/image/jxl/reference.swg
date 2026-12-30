@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -91,7 +92,7 @@ func checkReference(name: string, frames: u32 = 1, tolerance: s32 = 1)
 {
     let image = expect Image.load(getTestFixturePath("libjxl-half.jxl"))
     Swag.require(image.width == 24 and image.height == 16 and image.pixelFormat == .RGBF16)
-    let raster = cast([*] const u16, image.pixels.storage())
+    let raster = pixelValues!{u16}(image.pixels.toSlice())
     for y in 16_u32
     {
         for x in 24_u32

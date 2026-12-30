@@ -993,7 +993,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: JPEG 2000 tile planning, sample loading, and quantization use bounded planes and
   rows in strict code. The 72 JPEG 2000 tests pass in both native Release configurations. All
   22 comparison streams match byte for byte, including partial tiles and a parallel multi-tile
-  encode. Packet assembly and the 9/7 coefficient representation are still in the legacy writer.
+  encode. The 9/7 transform now casts the coefficient bits in bounded `s32` planes and keeps
+  the vectorized four-column path. All 22 streams remain identical after that change. Packet
+  assembly, task outputs and the tile length backpatch remain in the legacy writer.
 - Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
   38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
   The frame scheduler still packs eleven disjoint rectangle views in a shape the checker

@@ -261,20 +261,6 @@ private func writePacket(output: *ConcatBuffer, bands: [..] const EncodedBand) f
     }
 }
 
-private func transformTileComponent(plane: [..] s32, width, height, component: u32, plan: *const WritePlan)
-{
-    if component < plan.lossyColors
-    {
-        // Both sample representations occupy four bytes and share the tile allocation.
-        let samples = Swag.makeSlice(cast([*] f32, plane.buffer), plane.count)
-        forward97(samples, width, height, plan.levels)
-    }
-    else
-    {
-        forward53(plane, width, height, plan.levels)
-    }
-}
-
 private func encodeComponentPacket(output: *ConcatBuffer, plan: *const WritePlan, plane: [..] s32, width, height, resolution, component: u32) fail
 {
     let shift     = plan.levels - resolution

@@ -906,7 +906,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 57 | |
+  | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 58 of 407 | 81 of 348 |
@@ -921,6 +921,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `compiler` | 496 of 567 | 356 of 412 |
   | `swc` command | 0 of 1 | |
 
+- Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
+  over bounded byte slices. The native fixtures use explicit table bytes and compare both build
+  configurations. The tested Linux executable uses DWARF. The loaded table, its mapped storage
+  and the raw entry points still belong to `runtime/symbols.swg`.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

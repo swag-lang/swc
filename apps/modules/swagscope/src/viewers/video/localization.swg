@@ -59,8 +59,6 @@ struct Texts
     ui_LoopRangeDuration:      string = "Duration"
     ui_LoopRangeSeconds:       string = "%{f6} s"
     cmd_UndoSeek:              string = "Return Before Last Jump"
-    ui_PreviewExact:           string = "Exact frame"      // Under a timeline preview showing the very frame under the pointer.
-    ui_PreviewNearby:          string = "Nearby frame"     // Under a timeline preview showing the closest frame read at low cost.
     cmd_RedoSeek:              string = "Return After Last Jump"
     cmd_Chapters:              string = "Chapters…"     // Lens command opening the chapter list.
     cmd_PreviousChapter:       string = "Previous Chapter"

@@ -19,15 +19,15 @@ using Core, Gui, Pixel, Video, Audio, Viewers
     Swag.require(tiles.find(0) != null and tiles.find(1) == null and tiles.find(fits) != null)
 }
 
-// A preview names its frame only where the film decodes on its own; elsewhere it is a neighbour.
+// A preview decodes the picture of a place and reduces it to its kept size.
 #test
 {
     var reader = expect Reader.open(scopeTestFixturePath("chapters/chapter-editions.mkv"), pictureOnly: true)
     discard expect reader.decodeFrame(119)
     let key = expect Film.decodePreview(ref reader, 7, 2.05)
-    Swag.require(key.place == 7 and key.frame == 20 and key.image.width == 256 and key.image.height == 144)
+    Swag.require(key.place == 7 and key.image.width == 256 and key.image.height == 144)
     let near = expect Film.decodePreview(ref reader, 9, 2.75)
-    Swag.require(near.frame == Swag.U64.Max and near.image.isValid())
+    Swag.require(near.image.isValid())
 }
 
 // Hovering shows the picture near the pointer without moving the film, and leaving hides it.
@@ -47,10 +47,15 @@ using Core, Gui, Pixel, Video, Audio, Viewers
     Swag.require(tip.isVisible() and tip.chapter == "La traversée" and not tip.texture.isValid())
     waitForPreview(view)
     Swag.require(tip.texture.isValid() and
-                 not tip.label.isEmpty() and
                  view.frameIndex == 0 and
                  not view.awaitingFrame)
     Swag.require(tip.surfaceRect().bottom() <= window.viewerBar.surfaceRect().y)
+
+    // A place still without its picture keeps the tip's size and the picture shown before.
+    let height = tip.surfaceRect().height
+    host.moveMouse({area.x + area.width * 0.8, area.vertCenter()})
+    Swag.require(tip.texture.isValid() and tip.surfaceRect().height == height)
+    waitForPreview(view)
 
     // A sweep decodes the place it ends on, not the ones it crossed.
     let kept = view.previewTiles.tiles.count

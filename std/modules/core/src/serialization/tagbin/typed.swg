@@ -147,7 +147,7 @@ internal func tagBinIsBorrowedString(type: maybe typeinfo)->bool
 // reflected shape. Tuples and unsupported native/interface values keep the Value path.
 private func tagBinDirectTypedCompatible(dataType: maybe typeinfo, depth: u64)->bool
 {
-    if not dataType or depth > TagBinTypedMaxDepth
+    if not dataType or depth > TagBinTypedMaxDepth or isTagBinTaggedUnion(dataType)
     {
         return false
     }
@@ -291,6 +291,11 @@ internal func encodeTypedValue(data: [*] const u8, dataType: maybe typeinfo, dep
         return try encodeTypedTuple(data, structType, depth)
     }
 
+    if isTagBinTaggedUnion(type)
+    {
+        return try encodeTaggedUnion(data, structType, depth)
+    }
+
     return try encodeTypedRecord(data, structType, depth)
 }
 
@@ -362,6 +367,7 @@ private func encodeTypedNative(data: [*] const u8, type: typeinfo, isEnum: bool)
 
 private func encodeTypedSequence(data: [*] const u8, elementType: typeinfo, count, depth: u64)->Value fail
 {
+    try requireTagBinSequenceElement(elementType)
     if elementType == #typeof(u8)
     {
         return Value.fromBytes(Swag.makeSlice(data, count))
@@ -485,7 +491,15 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
     }
     else if Reflection.isStruct(type)
     {
-        try decodeTypedRecord(destination, assume cast(*const Swag.TypeInfoStruct, type), value, depth)
+        let structType = assume cast(*const Swag.TypeInfoStruct, type)
+        if isTagBinTaggedUnion(type)
+        {
+            try decodeTaggedUnion(destination, structType, value, depth)
+        }
+        else
+        {
+            try decodeTypedRecord(destination, structType, value, depth)
+        }
     }
     else
     {
@@ -557,6 +571,7 @@ private func decodeTypedNative(destination: [*] u8, type: typeinfo, value: *cons
 
 private func decodeTypedStaticArray(destination: [*] u8, type: *const Swag.TypeInfoArray, value: *const Value, depth: u64) fail
 {
+    try requireTagBinSequenceElement(type.pointedType)
     let elementType = type.pointedType
     if elementType == #typeof(u8)
     {
@@ -588,6 +603,7 @@ private func decodeTypedStaticArray(destination: [*] u8, type: *const Swag.TypeI
 
 private func decodeTypedDynamicArray(destination: [*] u8, elementType: typeinfo, value: *const Value, depth: u64) fail
 {
+    try requireTagBinSequenceElement(elementType)
     if elementType == #typeof(u8)
     {
         deref cast(*Array!{u8}, destination) = try value.asBytes()
@@ -708,7 +724,11 @@ private func encodeTypedFast(plan: *const FastRecord, data: *const void, documen
 
 // Encodes a reflected struct using its explicit TagBin type and field IDs.
 //
-// The struct must declare a nonzero [[Core.Serialization.TagBinTypeId]] and each serialized
+// A tagged union stores its raw tag bits and only the active payload. Scalar, numeric
+// enum and owned String payloads are supported. Its case labels select payloads without
+// per-payload field IDs.
+//
+// The struct or root tagged union must declare a nonzero [[Core.Serialization.TagBinTypeId]] and each serialized record
 // field must declare a unique nonzero [[Core.Serialization.TagBinFieldId]]. Borrowed strings,
 // including nullable `maybe string`, are copied into the encoded value. Unsupported field types,
 // invalid schemas, and values beyond TagBin limits fail with
@@ -732,7 +752,14 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
         return try encodeTypedDirect(data, type)
     }
 
-    let root = try encodeTypedValue(cast([*] const u8, data), type, 0)
+    var root = try encodeTypedValue(cast([*] const u8, data), type, 0)
+    if isTagBinTaggedUnion(type)
+    {
+        var record = try Value.record(try tagBinTypeId(type), tagBinSchemaVersion(type))
+        try record.addFieldMove(1, #move root)
+        return try TagBin.encode(ref record)
+    }
+
     return try TagBin.encode(ref root)
 }
 
@@ -742,7 +769,8 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
 // [[Core.Serialization.TagBinUnknownFields]] when present. `String` fields own their decoded
 // text; borrowed `string` and nullable `maybe string` fields require that sidecar to keep their text
 // storage alive. A nullable field can decode `null` without an owner. The input slice is borrowed
-// only for the call. Malformed documents, schema mismatches, and unsupported values fail with
+// only for the call. A failed tagged-union case decode preserves the previous case and
+// its payload. Malformed documents, schema mismatches, and unsupported values fail with
 // [[Core.Errors.SerializationError]].
 #[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
 public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
@@ -765,5 +793,23 @@ public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const S
     }
 
     let root = try TagBin.decode(bytes)
+    if isTagBinTaggedUnion(type)
+    {
+        if try root.getTypeId() != try tagBinTypeId(type)
+        {
+            fail SerializationError{"TagBin tagged union type ID does not match the requested schema"}
+        }
+
+        discard try root.recordFields()
+        let value = root.findField(1)
+        if not value or root.count() != 1
+        {
+            fail SerializationError{"TagBin tagged union document needs exactly one case field"}
+        }
+
+        try decodeTypedValue(cast([*] u8, destination), type, value, 0)
+        return
+    }
+
     try decodeTypedValue(cast([*] u8, destination), type, ref root, 0)
 }

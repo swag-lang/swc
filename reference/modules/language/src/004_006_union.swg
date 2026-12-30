@@ -286,7 +286,9 @@ stored at the start of the union and the tag values that select each reflected
 payload field. The `fieldIndex` of a case indexes the struct descriptor's `fields`
 slice. A field that accepts several distinct tag values appears once per value.
 Enum members with equal values share one case. Tag values with no payload and
-payload fields omitted from reflection have no case in the slice.
+payload fields omitted from reflection have no case in the slice. When
+'Swag.TypeInfoFlags.CompleteUnionCases' is set, every payload field is reflected
+and a declared tag with no slice entry is known to have no payload.
 
 Each case stores the raw bits of the tag, zero-extended from the width of the enum's
 underlying type. The enum descriptor gives that type and its signedness.

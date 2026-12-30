@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Start here if Swag is new to you. This chapter explains how to run the

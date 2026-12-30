@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Swag interoperates with native libraries through the target C ABI. Keep the

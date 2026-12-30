@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #run
 {
     let itf = Swag.compiler()

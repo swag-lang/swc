@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Generics accept types and compile-time values. Swag specializes a generic when

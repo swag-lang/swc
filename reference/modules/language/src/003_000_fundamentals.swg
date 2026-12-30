@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 This chapter establishes the value model: built-in scalar types, literals,

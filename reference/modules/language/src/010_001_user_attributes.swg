@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -108,5 +109,12 @@ that adapts based on which attributes are present and how they are configured.
 #test
 {
     let type = assume cast(*const Swag.TypeInfoFunc, #typeof(function2))     // Reflect the function type
-    Swag.require(type.attributes.count == 1)     // Exactly one attribute on 'function2'
+    var hasCustomAttribute = false
+    for attribute in type.attributes where attribute.type == #typeof(AttributeD)
+    {
+        hasCustomAttribute = true
+        break
+    }
+
+    Swag.require(hasCustomAttribute)
 }

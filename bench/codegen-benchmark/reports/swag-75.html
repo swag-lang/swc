@@ -36,8 +36,8 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>12,5 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:78.66667%"></i></div>
-<div class="line score"><div class="ok">Release gagne 59 fois</div><div class="bad">Le concurrent gagne 16 fois</div></div>
+<div class="bar"><i style="width:80.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Le concurrent gagne 15 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>6,6 %</b> de temps en moins</span></div>
@@ -101,7 +101,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>noise</td><td>55,793</td><td><b class="ok">51,747</b></td><td>Clang O3 v3</td><td>62,139</td></tr>
 <tr><td>particles</td><td><b class="ok">4,764</b></td><td>5,619</td><td>GCC O2</td><td>12,677</td></tr>
 <tr><td>paths</td><td>287,870</td><td><b class="ok">264,591</b></td><td>Rust</td><td>369,804</td></tr>
-<tr><td>poker</td><td>270,492</td><td>292,562</td><td>GCC O3 v3</td><td><b class="ok">264,454</b></td></tr>
+<tr><td>poker</td><td><b class="ok">233,727</b></td><td>259,072</td><td>GCC O3 v3</td><td>241,180</td></tr>
 <tr><td>qsort</td><td>891,135</td><td>943,668</td><td>Clang O3 v3</td><td><b class="ok">877,744</b></td></tr>
 <tr><td>queens</td><td>160,161</td><td>160,697</td><td>GCC O3 v3</td><td><b class="ok">154,281</b></td></tr>
 <tr><td>radix</td><td><b class="ok">225,483</b></td><td>295,069</td><td>Clang O2</td><td>249,921</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35) 20 pour btree (92d078f892) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 2cf2205d73, 7 mesures après échauffement, complétées par 11 mesures pour chacun des 27 programmes dont un écart était inférieur à 3,5 %. Derniers contrôles sur master, 9 mesures pour mandel (92c067fe35) 20 pour btree (92d078f892), 21 pour poker (846494f2f9) et 9 pour edit (5fbb1d6bd4). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

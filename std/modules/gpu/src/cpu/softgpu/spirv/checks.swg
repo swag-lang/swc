@@ -768,7 +768,7 @@ impl Machine
             .checkAtomic(mod, lane, d, a, 1, 0, false, true)
 
         case Ins.Int64:
-            .checkInt64(mod, lane, rec)
+            .checkInt64(mod, lane, mod.code.toSlice()[at until at + 7])
 
         case Ins.Atomic64:
             let kind    = cast(Atomic64Kind, rec[1])
@@ -871,64 +871,6 @@ impl Machine
 
         default:
             break
-        }
-    }
-
-    // Checks an `Ins.Int64` instruction, `[op, sub, d, a, b, lanes, bStride]`.
-    mtd checkInt64(mod: *const Module, lane: *Lane, rec: [*] u32)
-        where ends .faults
-    {
-        let op     = cast(Wide, rec[1])
-        let d      = rec[2]
-        let a      = rec[3]
-        let b      = rec[4]
-        let bStep  = rec[6]
-        let mem    = lane.mem.storage()
-        let unset  = lane.unset.storage()
-        let narrow = op == Wide.ZeroExtend or op == Wide.SignExtend or op == Wide.FToS or op == Wide.FToU
-        let unary  = narrow or
-                     op == Wide.Neg or
-                     op == Wide.SAbs or
-                     op == Wide.SSign or
-                     op == Wide.BitCount or
-                     op == Wide.Truncate or
-                     op == Wide.SToF or
-                     op == Wide.UToF
-        let compare = op >= Wide.IEq and op <= Wide.SLe
-        let short   = compare or op == Wide.BitCount or op == Wide.Truncate or op == Wide.SToF or op == Wide.UToF
-        for i in rec[5]
-        {
-            var mask = narrow ? unset[a + i] : anyUnset(unset, a + i * 2, 2)
-            if not unary
-            {
-                mask |= anyUnset(unset, b + i * bStep, bStep)
-            }
-
-            if mask == 0
-            {
-                switch op
-                {
-                case Wide.UDiv, Wide.UMod, Wide.SDiv, Wide.SRem, Wide.SMod:
-                    let y      = get64(mem, b + i * bStep)
-                    let signed = op != Wide.UDiv and op != Wide.UMod
-                    .checkDivision(mod, lane, y == 0, signed and y == Swag.U64.Max and get64(mem, a + i * 2) == 0x8000_0000_0000_0000)
-
-                case Wide.Shl, Wide.ShrL, Wide.ShrA:
-                    .checkShift(mod, lane, bStep == 2 ? get64(mem, b + i * 2) : mem[b + i], 64)
-
-                default:
-                    break
-                }
-            }
-
-            if short
-            {
-                unset[d + i] = spread(mask)
-            }
-            else
-            {
-                fillUnset(unset + d + i * 2, 2, spread(mask))
-            }
         }
     }
 

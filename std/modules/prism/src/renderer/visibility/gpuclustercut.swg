@@ -830,6 +830,8 @@ struct ClusterCutFrame
     viewData:         [..] u32       = []     // The mapped views, then the bucket table.
     output:           BufferHandle
     outputDescriptor: Descriptor
+    outputSpare:      u32     // Frames in a row that used less than half of a large cut buffer.
+    tailWords:        u64     // Words the last frame kept after its cut ([[GpuClusterCut.reserveTail]]).
     outputCapacity:   u64     // Words.
     used:             u64     // Words of the cut buffer the cut of the current frame fills; the instances culled beside it follow ([[GpuClusterCut.reserveTail]]).
     readback:         BufferHandle
@@ -1430,7 +1432,15 @@ impl GpuClusterCut
         }
 
         // A buffer created anew holds no stamp of this frame only once its values are zeroed.
+        // A large buffer that the frames stopped filling, as after the load of a scene, gives its
+        // memory back to the streamed geometry.
         var fresh = false
+        if frame.sparesOutput(words)
+        {
+            frame.releaseOutput(device)
+        }
+
+        frame.tailWords = 0
         if frame.outputCapacity < words
         {
             frame.releaseOutput(device)
@@ -1541,7 +1551,8 @@ impl GpuClusterCut
         }
 
         .constants.testCapacity = cast(u32, tests)
-        frame.used = base
+        frame.used      = base
+        frame.tailWords = words
         return base
     }
 
@@ -1940,6 +1951,8 @@ impl GpuClusterCut
 
 impl ClusterCutFrame
 {
+    const SpareFrames = 32_u32     // Frames in a row that must leave a cut buffer half empty before it shrinks.
+
     mtd clearFeedback()
     {
         .pending.clear()
@@ -1962,8 +1975,19 @@ impl ClusterCutFrame
         .viewData        = []
     }
 
+    // Counts one more frame whose cut takes `words` words, and reports whether the cut buffer has
+    // been large and less than half used, its tail included, for `SpareFrames` frames in a row.
+    mtd sparesOutput(words: u64)->bool
+    {
+        let used  = words + .tailWords
+        let large = .outputCapacity > GpuCullBuffer.GrowthWords * 2 and .outputCapacity / 2 > used
+        .outputSpare = large ? .outputSpare + 1 : 0
+        return .outputSpare >= SpareFrames
+    }
+
     mtd releaseOutput(device: IDevice)
     {
+        .outputSpare = 0
         if .output.isValid()
         {
             device.destroyDescriptor(.outputDescriptor)

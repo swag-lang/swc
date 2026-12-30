@@ -168,32 +168,23 @@ impl AnnexBScanner
         var precedingZeros = 0_u64
         while not source.isAtEnd()
         {
-            let first  = source.position()
-            let bytes  = try source.peek(1)
-            var offset = 0_u64
-            while offset < bytes.count
-            {
-                let relative = Slice.findLinear(bytes[offset until bytes.count], 1_u8)
-                if relative == Swag.U64.Max
-                {
-                    break
-                }
+            let first = source.position()
+            let bytes = try source.peek(1)
 
-                let index = offset + relative
-                var start = index
+            // The zeros of a code can end the window before.
+            let isCut = precedingZeros and (bytes[0] == 1 ? precedingZeros >= 2 : bytes.count >= 2 and bytes[0] == 0 and bytes[1] == 1)
+            var start = isCut ? 0_u64 : findStartCodePrefix(bytes, 0)
+            if start < bytes.count
+            {
+                let index = start + (isCut ? cast(u64, bytes[0] == 0) : 2)
                 while start and bytes[start - 1] == 0
                 {
                     start -= 1
                 }
 
                 let zeros = index - start + (start == 0 ? precedingZeros : 0)
-                if zeros >= 2
-                {
-                    try source.skip(index + 1)
-                    return {first + index - zeros, true}
-                }
-
-                offset = index + 1
+                try source.skip(index + 1)
+                return {first + index - zeros, true}
             }
 
             var end = bytes.count

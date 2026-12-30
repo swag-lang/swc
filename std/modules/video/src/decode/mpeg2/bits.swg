@@ -1,7 +1,7 @@
 //! Format: MPEG-1 and MPEG-2 video (ISO/IEC 11172-2 and 13818-2) decoder component.
-//! Supported: Fixed and variable length codes of a padded access unit, and start codes.
+//! Supported: Fixed and variable length codes of a padded access unit.
 //! Not supported: Payloads split over several buffers.
-//! Role: This file owns bit reading and start code search.
+//! Role: This file owns bit reading and the values of the start codes.
 //
 #global #[Swag.StrictSafety]
 #global namespace Mpeg2
@@ -77,34 +77,4 @@ impl BitReader
     }
 
     mtd const overran()->bool => .bitPos > .bitEnd
-}
-
-// Returns the offset of the first `00 00 01` at or after `at` that a code byte follows, or the
-// length of `bytes`.
-func nextStartCode(bytes: [..] const u8, at: u64)->u64
-{
-    var from = at + 2
-    while from < bytes.count
-    {
-        let relative = Slice.findLinear(bytes[from until bytes.count], 1_u8)
-        if relative == Swag.U64.Max
-        {
-            break
-        }
-
-        let one = from + relative
-        if one + 1 >= bytes.count
-        {
-            break
-        }
-
-        if bytes[one - 1] == 0 and bytes[one - 2] == 0
-        {
-            return one - 2
-        }
-
-        from = one + 1
-    }
-
-    return bytes.count
 }

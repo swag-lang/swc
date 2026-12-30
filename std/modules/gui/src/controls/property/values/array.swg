@@ -16,6 +16,7 @@ internal impl Properties
         let countItemsBefore = .items.count
         let itemIdx          = Slice.findLinear(.items.toSlice(), item)
         let insertItemIdx    = itemIdx + item.numChilds + 1
+        let lineIdx          = Slice.findLinear(.edView.children.toSlice(), item.line)
 
         // Reconstruct all items (add the end)
         var newData = arrData.buffer
@@ -38,14 +39,29 @@ internal impl Properties
 
         .items.truncate(.items.count - numAddedChilds)
 
-        .edView.moveLastChildrenTo(insertItemIdx, numAddedChilds)
+        .edView.moveLastChildrenTo(lineIdx + item.numChilds + 1, numAddedChilds)
 
-        // Remove all old items and children
+        // Remove all old items and children. An editor that loses the keyboard still commits to its row.
         for _ in item.numChilds
         {
-            .items.destroy(.items[itemIdx + 1])
+            let gone = unwrap .items[itemIdx + 1]
+            .forgetRow(gone, item)
+            gone.line.destroyNow()
+            .items.destroy(gone)
             .items.removeAtOrdered(itemIdx + 1)
-            .edView.children[itemIdx + 1].destroyNow()
+        }
+
+        // The rows above count every row under them
+        var above = item.parent
+        while above
+        {
+            if above.numChilds >= item.numChilds
+            {
+                above.numChilds += numAddedChilds
+                above.numChilds -= item.numChilds
+            }
+
+            above = above.parent
         }
 
         // Update state of all newly added items
@@ -53,6 +69,33 @@ internal impl Properties
         for i in item.numChilds
         {
             .updateItemState(unwrap .items[itemIdx + i + 1])
+        }
+
+        .updateGroups()
+    }
+
+    // Lets go of a row that is about to be destroyed; the selection goes back to the row above it.
+    mtd forgetRow(gone: *PropertiesItem, above: *PropertiesItem)
+        where .selItem keeps above
+    {
+        if .selItem == gone
+        {
+            .selItem = above
+        }
+
+        if .hotItem == gone
+        {
+            .hotItem = null
+        }
+
+        if .menuItem == gone
+        {
+            .menuItem = null
+        }
+
+        if .dragItem == gone
+        {
+            .endItemDrag()
         }
     }
 
@@ -141,8 +184,8 @@ internal impl Properties
     // dynamic arrays — a reorder never changes the element count.
     mtd moveArrayValue(elemItem: *PropertiesItem, dir: s32)
     {
-        let arrayItem = elemItem.parent
-        let info      = .arrayElementInfo(unwrap arrayItem)
+        let arrayItem = unwrap elemItem.parent
+        let info      = .arrayElementInfo(arrayItem)
         let idx       = .arrayElementIndex(elemItem)
         let target    = cast(s64, idx) + dir
         if target < 0 or target >= cast(s64, info.count)
@@ -151,7 +194,14 @@ internal impl Properties
         }
 
         Reflection.swapRuntimeValues(info.base, info.valueType, idx, cast(u64, target))
-        .commitItemChange(arrayItem)
+
+        // The other edited instances of a static array move their own elements.
+        for i in 1 until arrayItem.dataInstances.count
+        {
+            Reflection.swapRuntimeValues(cast([*] u8, arrayItem.dataInstances[i]), info.valueType, idx, cast(u64, target))
+        }
+
+        .recordItemChange(arrayItem)
     }
 
     mtd removeArrayValue(item: *PropertiesItem)

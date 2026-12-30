@@ -90,7 +90,11 @@ impl Swag.IAllocator for ScratchPlanAllocator
         (unwrap Swag.getContext().defaultAllocator).realloc(request)
     }
 
-    mtd impl free(request: *Swag.AllocatorRequest) { (unwrap Swag.getContext().defaultAllocator).free(request) }
+    mtd impl free(request: *Swag.AllocatorRequest)
+        where ends request.address
+    {
+        (unwrap Swag.getContext().defaultAllocator).free(request)
+    }
 }
 
 #[Serialization.TagBinTypeId("51010203-0405-0607-0809-0a0b0c0d0e0f")]

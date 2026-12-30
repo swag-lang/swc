@@ -37,6 +37,11 @@ interface IsItf
     mtd get()->s32
 }
 
+func nullableInterfacePayload(itf: IsItf)->s32
+{
+    return deref cast(maybe *s32, itf.buffer)     // swc-expected-error {{sema_err_nullable_deref}}
+}
+
 func nullableUseSiteDeref(p: maybe *s32)->s32
 {
     return deref p     // swc-expected-error {{sema_err_nullable_deref}}

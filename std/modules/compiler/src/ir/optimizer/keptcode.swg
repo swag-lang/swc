@@ -943,6 +943,18 @@ private impl KeptCode
         return first != 0 and offset - places[first - 1].offset < places[first - 1].size ? cast(u32, first - 1) : NoValue
     }
 
+    // Returns the object of the module, of `size` bytes or more, whose start `root` gives the address of, or `NoValue`.
+    internal func objectAt(places: [..] const KeptPlace, root: *const IrInst, size: u64)->u32
+    {
+        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
+        {
+            return NoValue
+        }
+
+        let result = findPlace(places, root.imm)
+        return result == NoValue or places[result].offset != root.imm or places[result].size < size ? NoValue : result
+    }
+
     mtd contentOf(place: u32)->u64
     {
         if .sums[place] == 0

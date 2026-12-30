@@ -212,6 +212,21 @@ func rewriteBlocks(function: *IrFunction, code: *Array!{IrInst}, stmt: #code(blo
     swap(ref function.code, code)
 }
 
+// Does the same with a list of its own for the blocks, `blocks`, which is empty: those of the function stay readable too.
+#[Swag.Macro]
+func rebuildBlocks(function: *IrFunction, code: *Array!{IrInst}, blocks: *Array!{IrBlock}, stmt: #code(block: *const IrBlock, index: u64))
+{
+    for ref it, i in function.blocks
+    {
+        let first = cast(u32, code.count)
+        #inject(stmt, block = it, index = i)
+        blocks.add(IrBlock{first, cast(u32, code.count) - first})
+    }
+
+    swap(ref function.code, code)
+    swap(ref function.blocks, blocks)
+}
+
 // Visits the blocks that `inst`, the last one of its block, goes to. `target` points to each one, and another block can be
 // written there. It is an instruction of the code, or one of the backend.
 #[Swag.Macro]
@@ -243,4 +258,45 @@ func rangeOf!{T}(array: *const Array!{T}, first, count: u64)->[..] const T
     }
 
     return array[first until first + count]
+}
+
+// Replaces the values that `inst` reads by their new names. A value of `names` without one is `NoValue`.
+func renameReads(function: *IrFunction, inst: *IrInst, names: *const Array!{u32})
+{
+    visitReads(function, inst)
+    {
+        if deref operand < names.count and names[deref operand] != NoValue
+        {
+            deref operand = names[deref operand]
+        }
+    }
+}
+
+// Gives `inst`, a copy, a list of arguments of its own when it reads one.
+func separateArguments(function: *IrFunction, inst: *IrInst)
+{
+    if traitsOf(inst.op) & .ReadsList
+    {
+        let from = inst.b
+        inst.b = cast(u32, function.arguments.count)
+        for i in inst.imm
+        {
+            let value = function.arguments[from + i]
+            function.arguments.add(value)
+        }
+    }
+}
+
+// Tells whether a block of `loop` writes `value`.
+func isWrittenIn(function: *const IrFunction, graph: *const FlowGraph, loop, value: u32)->bool
+{
+    for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+    {
+        for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
+        {
+            return true
+        }
+    }
+
+    return false
 }

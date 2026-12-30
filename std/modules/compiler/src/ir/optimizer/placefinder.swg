@@ -191,14 +191,9 @@ impl PlaceFinder
                 return false
             }
 
-            let base = function.code[at]
-            if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
-            {
-                return false
-            }
-
-            let index = KeptCode.findPlace(places, base.imm)
-            if index == NoValue or places[index].offset != base.imm or not places[index].size
+            let base  = function.code[at]
+            let index = KeptCode.objectAt(places, ref base, 1)
+            if index == NoValue
             {
                 return false
             }

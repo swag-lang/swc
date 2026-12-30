@@ -299,15 +299,7 @@ private impl CheckedRows
                     }
 
                     let base = function.code[.defs.at[inst.a]]
-                    if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
-                    {
-                        return false
-                    }
-
-                    let index = KeptCode.findPlace(places, base.imm)
-                    if index == NoValue or
-                       places[index].offset != base.imm or
-                       places[index].size < .count * sizeOf(.lane)
+                    if KeptCode.objectAt(places, ref base, .count * sizeOf(.lane)) == NoValue
                     {
                         return false
                     }

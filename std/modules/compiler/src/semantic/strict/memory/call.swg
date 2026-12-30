@@ -1248,7 +1248,7 @@ impl MemoryChecker
         {
             .listWords(target.type, 0, ref words)
         }
-        else
+        else if .program.functions[callee].slot == 0 or not .listObjectViews(target, ref words)
         {
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
         }
@@ -1292,6 +1292,32 @@ impl MemoryChecker
                 .keepWords(at, {region: shown.target, first: shown.shift, type: held}, shown.target, shown.shift, words.toSlice(), sources, callee, 1)
             }
         }
+    }
+
+    // Lists the words of an object that a callee reaches without saying its type, as the receiver of an interface, from the type that the
+    // caller knows it to have. A view that is kept at no known place would be in each field, also in those that own, whose end would then end
+    // what the view shows. Returns false when this type is not told, or has no address that can show what something else owns.
+    private mtd listObjectViews(target: MemoryPlace, words: *Array!{AddressWord})->bool
+    {
+        let region = ref .graph.regions[.graph.find(target.region)]
+        if target.first != 0 or
+           region.type == Native.Invalid or
+           region.isMixed or
+           .program!.types.storageKind(region.type) != .Struct
+        {
+            return false
+        }
+
+        .listWords(region.type, 0, words)
+        for word in deref words where word.use == .View or
+                                      word.use == .Unknown or
+                                      word.use == .Owned and word.target != Native.Invalid and .types.hasView(word.target)
+        {
+            return true
+        }
+
+        words.clear()
+        return false
     }
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)

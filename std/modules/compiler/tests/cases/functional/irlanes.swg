@@ -677,9 +677,7 @@ private func packChannels(size: u64, start: s64)->bool
     b.ret(counter)
     b.begin(stop)
     b.trap(.Overflow)
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     var packer: LanePacker
     let places = [KeptPlace{64, size}]
     return packer.run(ref module.functions[0], places, ref graph)

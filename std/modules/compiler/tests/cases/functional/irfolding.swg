@@ -305,8 +305,7 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
             let zero = b.op(.Const, type)
             b.ret(b.op(.MulAddF, type, 0, isSquare ? 0 : 1, zero))
             let plain = module
-            optimizeModule(ref module, .Full)
-            Swag.require(verifyModule(ref module).isValid())
+            optimizeSafely(ref module)
             Swag.require(countOf(ref module, 0, .MulF) == (isSquare ? 1 : 0), printModule(ref module).toString())
             Swag.require(countOf(ref module, 0, .MulAddF) == (isSquare ? 0 : 1))
             for ref inst in module.functions[0].code where inst.op == .MulF

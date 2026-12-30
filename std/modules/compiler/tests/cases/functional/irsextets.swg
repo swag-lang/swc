@@ -80,9 +80,7 @@ private func makeFields(module: *IrModule, size: u32, lowFirst: bool, table = 20
 
 private func packFields(module: *IrModule, tableSize = 64_u64)->bool
 {
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     var packer: SextetPacker
     let places = [KeptPlace{16, 65}, {96, 89}, {208, tableSize + 1}]
     return packer.run(ref module.functions[0], ref graph, places)

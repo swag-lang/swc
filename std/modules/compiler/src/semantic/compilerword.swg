@@ -110,8 +110,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     let field = word != .CompilerIsConstExpr ? fieldOfType(body, argument) : Operand.nothing()
 
     // The operand is only looked at: the code it needs is dropped.
-    let mark        = body.builder.mark()
-    let ends        = body.defers.count
+    let mark        = body.mark()
     let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
@@ -139,8 +138,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     body.isConstant = wasConstant
     body.isLooking  = wasLooking
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     restoreFacts(body, ref facts)
     if value.isError()
     {
@@ -534,8 +532,7 @@ func joinText(body: *Body, children: [..] const u32, text: *String)->bool
         }
 
         // A name that is not constant gives its text, so its value is only looked at.
-        let mark        = body.builder.mark()
-        let ends        = body.defers.count
+        let mark        = body.mark()
         let wasConstant = body.isConstant
         body.isConstant = false
         let value = evaluate(body, child)
@@ -545,8 +542,7 @@ func joinText(body: *Body, children: [..] const u32, text: *String)->bool
             return false
         }
 
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         defer body.isConstant = wasConstant
         if value.kind == .Type
         {

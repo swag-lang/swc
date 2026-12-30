@@ -319,12 +319,10 @@ func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         // Nothing reaches the other side, which only has to be of this type.
         let held  = body.detach(value)
-        let mark  = body.builder.mark()
-        let ends  = body.defers.count
+        let mark  = body.mark()
         let other = evaluateValue(body, right, value.type)
         let last  = convert(body, other, types.withFlags(value.type, .Maybe), right)
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         return last.isError() ? last : held
     }
 
@@ -332,11 +330,9 @@ func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Operand
     if value.kind == .Data or value.kind == .Function or isPresent
     {
         // The other side is only checked.
-        let mark  = body.builder.mark()
-        let ends  = body.defers.count
+        let mark  = body.mark()
         let other = evaluateValue(body, right, value.type)
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         let isWrong = convert(body, other, types.withFlags(value.type, .Maybe), right).isError()
         var result  = value
         result.type = namedByFallback(types, types.withoutFlags(value.type, .Maybe), other.type)

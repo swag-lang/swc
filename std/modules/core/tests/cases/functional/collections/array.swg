@@ -879,3 +879,19 @@ impl ArrayEmplaceOwned
     const Expected: [16] u8 = [0x34, 0x12, 0x12, 0x34, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8]
     Swag.require(Slice.equals(bytes.toSlice(), Expected))
 }
+
+#test
+{
+    var values: Array!{s32}
+    Swag.require(values[until 0].count == 0)
+    Swag.require(values[to].count == 0)
+    values.add([10, 20, 30])
+    Swag.require(values[values.count to].count == 0)
+
+    let first = values[until 2]
+    let tail  = values[2 to]
+    Swag.require(first.count == 2 and first[1] == 20)
+    Swag.require(tail.count == 1 and tail[0] == 30)
+    tail[0] = 40
+    Swag.require(values[2] == 40)
+}

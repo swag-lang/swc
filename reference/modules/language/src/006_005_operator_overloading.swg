@@ -26,7 +26,10 @@ overload returning '*const T' so read-only receivers get a read-only element add
 A container can declare mutable and 'const' forms of 'opSlice'. Slicing a mutable
 receiver prefers the mutable form when both are available. A read-only receiver
 selects the 'const' form. Return a read-only slice from that form when it borrows
-storage owned by the receiver.
+storage owned by the receiver. The compiler passes an included start and an exclusive
+end to 'opSlice'. It passes the 'until' endpoint directly, adds one to an explicit
+included 'to' endpoint, and uses 'opCount' when the end is omitted. Equal bounds
+select an empty slice.
 
 A literal suffix stays a string ('opSetLiteral'), because the set of suffixes is open-ended
 and chosen by the user rather than by the language.
@@ -124,10 +127,10 @@ impl Struct
     // Element & slice access
     // -------------------------------------------------------------------------
 
-    // Access a value by slicing with the [low..up] notation. Returns a string or a slice.
-    mtd opSlice(low, up: u64)->string
+    // Returns a string or slice for the positions from `first` up to `end`.
+    mtd opSlice(first, end: u64)->string
     {
-        discard low, up
+        discard first, end
         return "true"
     }
 

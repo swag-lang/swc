@@ -2912,7 +2912,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(slice == <span class="SStr">"tri"</span>)
 }</span></div>
 <h3 id="_004_002_slice_swg_Inclusive_and_Exclusive_Slicing">Inclusive and Exclusive Slicing</h3>
-<p>By default, the upper bound in a slice is inclusive. To exclude it, use <span class="code-inline">until</span> instead of <span class="code-inline">to</span>.</p>
+<p><span class="code-inline">until</span> excludes the upper bound. Use it when the end is a count or the start of the next slice. <span class="code-inline">to</span> includes the upper bound. An included end of <span class="code-inline">Swag.U64.Max</span> has no following boundary and causes an overflow error.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> str   = <span class="SStr">"string"</span>
@@ -6748,7 +6748,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">opBinary</span>, <span class="code-inline">opBinaryRight</span>, <span class="code-inline">opUnary</span>, <span class="code-inline">opAssign</span> and <span class="code-inline">opIndexAssign</span> take the operator as a compile-time <span class="code-inline">Swag.Operator</span> value, so one hook covers a whole family and a misspelled member is reported instead of being a comparison that silently never matches. Each spelling has its own member: unary <span class="code-inline">-</span> arrives as <span class="code-inline">Neg</span>, binary <span class="code-inline">-</span> as <span class="code-inline">Sub</span>. <span class="code-inline">op.symbol()</span> returns the source spelling when generated code or a diagnostic needs it.</p>
 <p>Use a <span class="code-inline">where</span> clause on <span class="code-inline">op</span> to state which operators a hook handles. A failing constraint removes that specialization from overload resolution; a <span class="code-inline">#error</span> reached in the body remains a compile-time error and is reported where it occurs.</p>
 <p>A container hands out element addresses with <span class="code-inline">opIndexPtr</span>, the place-forming twin of the value-returning <span class="code-inline">opIndex</span>. The compiler selects <span class="code-inline">opIndexPtr</span> in place contexts — a member access or method call on <span class="code-inline">v[i]</span>, the address 'ref v[i]', a nested index, or an assignment when no dedicated write operator matches — and <span class="code-inline">opIndex</span> for plain value reads. Declare a <span class="code-inline">const</span> overload returning '*const T' so read-only receivers get a read-only element address. <span class="code-inline">opIndexPtr</span> is never evaluated at compile time.</p>
-<p>A container can declare mutable and <span class="code-inline">const</span> forms of <span class="code-inline">opSlice</span>. Slicing a mutable receiver prefers the mutable form when both are available. A read-only receiver selects the <span class="code-inline">const</span> form. Return a read-only slice from that form when it borrows storage owned by the receiver.</p>
+<p>A container can declare mutable and <span class="code-inline">const</span> forms of <span class="code-inline">opSlice</span>. Slicing a mutable receiver prefers the mutable form when both are available. A read-only receiver selects the <span class="code-inline">const</span> form. Return a read-only slice from that form when it borrows storage owned by the receiver. The compiler passes an included start and an exclusive end to <span class="code-inline">opSlice</span>. It passes the <span class="code-inline">until</span> endpoint directly, adds one to an explicit included <span class="code-inline">to</span> endpoint, and uses <span class="code-inline">opCount</span> when the end is omitted. Equal bounds select an empty slice.</p>
 <p>A literal suffix stays a string (<span class="code-inline">opSetLiteral</span>), because the set of suffixes is open-ended and chosen by the user rather than by the language.</p>
 <p><span class="code-inline">#[Swag.Operators]</span> asks the compiler to write <span class="code-inline">opEquals</span> and <span class="code-inline">opCompare</span> from the members, and <span class="code-inline">#[Swag.OperatorIgnore]</span> keeps one member out of them. A struct that asks for neither still receives a member-wise <span class="code-inline">opEquals</span> when one of its members compares its content rather than its bytes, so a struct and its members never disagree about equality.</p>
 <p>For <span class="code-inline">==</span>, <span class="code-inline">!=</span>, <span class="code-inline">&lt;</span>, <span class="code-inline">&lt;=</span>, <span class="code-inline">&gt;</span>, <span class="code-inline">&gt;=</span>, and <span class="code-inline">&lt;=&gt;</span>, the compiler first tries the left operand's operator. If none accepts the right operand, it tries the right operand's operator with the operands exchanged. An exchanged <span class="code-inline">opCompare</span> reverses its result: 'a &lt; b' asks whether 'b &gt; a', and 'a &lt;=&gt; b' has the opposite sign of 'b &lt;=&gt; a'.</p>
@@ -6834,10 +6834,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Element &amp; slice access</span>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
-    <span class="SCmt">// Access a value by slicing with the [low..up] notation. Returns a string or a slice.</span>
-    <span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(low, up: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
+    <span class="SCmt">// Returns a string or slice for the positions from `first` up to `end`.</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
     {
-        <span class="SKwd">discard</span> low, up
+        <span class="SKwd">discard</span> first, end
         <span class="SLgc">return</span> <span class="SStr">"true"</span>
     }
 

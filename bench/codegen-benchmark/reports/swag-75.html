@@ -35,19 +35,19 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>5,1 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>5,2 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:70.66667%"></i></div>
 <div class="line score"><div class="ok">Release gagne 53 fois</div><div class="bad">Le concurrent gagne 22 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,7 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,5 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:80.00000%"></i></div>
 <div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Release-safe gagne 15 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>0,6 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:52.00000%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 39 fois</div><div class="bad">Le concurrent gagne 36 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>1,3 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:53.33333%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 40 fois</div><div class="bad">Le concurrent gagne 35 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -87,10 +87,10 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>kmeans</td><td>261,601</td><td>304,522</td><td>Clang O3 v3</td><td><b class="ok">240,454</b></td></tr>
 <tr><td>knapsack</td><td><b class="ok">43,266</b></td><td>52,918</td><td>Rust</td><td>70,856</td></tr>
 <tr><td>label</td><td><b class="ok">145,404</b></td><td>158,908</td><td>Rust</td><td>153,095</td></tr>
-<tr><td>lexer</td><td><b class="ok">204,798</b></td><td>225,298</td><td>Clang O3 v3</td><td>214,238</td></tr>
+<tr><td>lexer</td><td><b class="ok">203,036</b></td><td>208,863</td><td>Clang O2</td><td>222,260</td></tr>
 <tr><td>life</td><td><b class="ok">13,389</b></td><td>14,496</td><td>GCC O3 v3</td><td>196,645</td></tr>
 <tr><td>lu</td><td>62,708</td><td>63,794</td><td>Clang O3 v3</td><td><b class="ok">61,149</b></td></tr>
-<tr><td>lz</td><td><b class="ok">331,961</b></td><td>415,768</td><td>GCC O3 v3</td><td>368,556</td></tr>
+<tr><td>lz</td><td><b class="ok">301,729</b></td><td>377,630</td><td>GCC O2</td><td>361,903</td></tr>
 <tr><td>mandel</td><td><b class="ok">228,600</b></td><td>279,978</td><td>Clang O3 v3</td><td>528,093</td></tr>
 <tr><td>matmul</td><td>71,694</td><td><b class="ok">71,380</b></td><td>GCC O3 v3</td><td>79,540</td></tr>
 <tr><td>matmulS</td><td><b class="ok">66,561</b></td><td>68,221</td><td>GCC O3 v3</td><td>70,186</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 07d2e4171c, 5 mesures après échauffement. <code>coder</code> sur b348a2c183, 9 mesures. <code>sudoku</code> sur b51e2246ac, 9 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 07d2e4171c, 5 mesures après échauffement. <code>coder</code> sur b348a2c183, 9 mesures. <code>sudoku</code> sur b51e2246ac, 9 mesures. <code>lz</code> et <code>lexer</code> sur bc5a195c8b, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

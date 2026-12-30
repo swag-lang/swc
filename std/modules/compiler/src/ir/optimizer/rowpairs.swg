@@ -20,7 +20,8 @@ struct RowPairs
     }
 }
 
-private struct RowCounter
+// A counter initialized just before the loop and incremented by one at the end.
+struct RowCounter
 {
     value: u32
     block: u32
@@ -28,7 +29,7 @@ private struct RowCounter
     limit: u64
 }
 
-private impl RowCounter
+impl RowCounter
 {
     mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32)->bool
     {

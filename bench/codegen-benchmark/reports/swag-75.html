@@ -35,14 +35,14 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>10,0 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>10,2 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:80.00000%"></i></div>
 <div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Le concurrent gagne 15 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,3 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:82.66667%"></i></div>
-<div class="line score"><div class="ok">Release gagne 62 fois</div><div class="bad">Release-safe gagne 13 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,4 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:84.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 63 fois</div><div class="bad">Release-safe gagne 12 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="ok"><b>3,5 %</b> de temps en moins</span></div>
@@ -124,7 +124,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>trialdiv</td><td>210,889</td><td>210,903</td><td>Clang O2</td><td><b class="ok">209,550</b></td></tr>
 <tr><td>trie</td><td><b class="ok">247,717</b></td><td>306,233</td><td>Clang O3 v3</td><td>267,743</td></tr>
 <tr><td>utf8</td><td>93,165</td><td>94,569</td><td>GCC O3 v3</td><td><b class="ok">84,146</b></td></tr>
-<tr><td>varint</td><td>270,913</td><td><b class="ok">262,529</b></td><td>GCC O3 v3</td><td>288,192</td></tr>
+<tr><td>varint</td><td><b class="ok">233,003</b></td><td>251,030</td><td>GCC O2</td><td>276,658</td></tr>
 <tr><td>vm</td><td>510,305</td><td><b class="ok">478,875</b></td><td>Clang O2</td><td>567,193</td></tr>
 <tr><td>words</td><td>319,738</td><td>318,927</td><td>Clang O3 v3</td><td><b class="ok">315,768</b></td></tr>
 <tr><td>wrap</td><td>105,414</td><td><b class="ok">97,439</b></td><td>GCC O2</td><td>100,578</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 7a4c190f52, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour merge (d73f14c41f), hull et hashmap (2fc345c61a), varint (d4a25b7605) et lu (f66984e362). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 7a4c190f52, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour merge (d73f14c41f), hull et hashmap (2fc345c61a), varint (9a1c13934a) et lu (f66984e362). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

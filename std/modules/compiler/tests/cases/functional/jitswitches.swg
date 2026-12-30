@@ -393,3 +393,56 @@ private func countTables(module: *const IrModule)->u64
         Swag.require(countTables(ref module) == (width == 1 ? 1 : 0), Format.toString("case width %", width).toString())
     }
 }
+
+// A comparison reached from the default of a dense switch must
+// establish its own flags even if its other predecessor just compared.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Function = func(u64, u64, u64)->u64
+    var module: IrModule
+    var b        = IrWriter.start(ref module, "defaultFlags", .I64, [.I64, .I64, .I64])
+    let previous = b.addBlock()
+    let common   = b.addBlock()
+    let less     = b.addBlock()
+    let equal    = b.addBlock()
+    let above    = b.addBlock()
+    let table    = b.addBlock()
+    b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, 0)), previous, table)
+    b.begin(previous)
+    b.branch(b.op(.LtU, .I64, 1, b.integer(.I64, 123)), less, common)
+    b.begin(common)
+    b.branch(b.op(.Eq, .I64, 1, b.integer(.I64, 123)), equal, above)
+    b.begin(less)
+    b.ret(b.integer(.I64, 11))
+    b.begin(equal)
+    b.ret(b.integer(.I64, 12))
+    b.begin(above)
+    b.ret(b.integer(.I64, 13))
+    b.begin(table)
+    for i in TestCount
+    {
+        let own  = b.addBlock()
+        let next = i + 1 == TestCount ? common : b.addBlock()
+        b.branch(b.op(.Eq, .I64, 2, b.integer(.I64, i)), own, next)
+        b.begin(own)
+        b.ret(b.integer(.I64, i))
+        if next != common
+        {
+            b.begin(next)
+        }
+    }
+
+    Swag.require(countTables(ref module) == 1)
+    let program = expect JitProgram.compile(ref module)
+    let f       = cast(Function, program.address(0))
+    Swag.require(f(0, 122, 0) == 11)
+    Swag.require(f(0, 123, 0) == 12)
+    for i in TestCount
+    {
+        Swag.require(f(1, 123, i) == i)
+    }
+
+    Swag.require(f(1, 123, 100) == 12)
+    Swag.require(f(1, 124, TestCount) == 13)
+}

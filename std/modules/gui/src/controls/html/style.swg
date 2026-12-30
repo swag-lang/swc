@@ -136,9 +136,10 @@ enum HtmlFlexWrap
     WrapReverse
 }
 
-// Distribution along the main axis, and along the cross axis for `align-content`.
+// Distribution along the main axis, and along the cross axis for `align-content`. Only the lines of the second one stretch.
 enum HtmlJustify
 {
+    Stretch
     Start
     End
     Center
@@ -173,6 +174,7 @@ enum HtmlVerticalAlign
     Super
     TextTop
     TextBottom
+    Offset     // The distance in `verticalOffset` above the baseline.
 }
 
 // Which of the three faces a font stack asks for.
@@ -209,6 +211,18 @@ struct HtmlEdges
     right:  HtmlLength
     bottom: HtmlLength
     left:   HtmlLength
+}
+
+// The width a border side has when none is written, which CSS names `medium`.
+const HtmlMediumBorderWidth = 3.0_f32
+
+// What a border property sets on the sides it names.
+enum HtmlBorderPart
+{
+    All
+    Width
+    Style
+    Color
 }
 
 // One border side, whose width is already in pixels because no border unit is relative to
@@ -427,6 +441,7 @@ struct HtmlComputedStyle
     backgroundY:          HtmlBackgroundOffset
     margin:               HtmlEdges
     padding:              HtmlEdges
+    flowRoot:             bool     // `display: flow-root`: a block that starts a formatting context.
     borderTop:            HtmlBorderEdge
     borderRight:          HtmlBorderEdge
     borderBottom:         HtmlBorderEdge
@@ -450,20 +465,21 @@ struct HtmlComputedStyle
     opacity:              f32 = 1
     zIndex:               s32
     verticalAlign:        HtmlVerticalAlign
+    verticalOffset:       HtmlLength     // A percentage is a share of the line height.
 
-    flexDirection:  HtmlFlexDirection
-    flexWrap:       HtmlFlexWrap
-    justifyContent: HtmlJustify
-    alignItems          = HtmlAlign.Stretch
-    alignSelf           = HtmlAlign.Stretch
-    hasAlignSelf:   bool
-    alignContent        = HtmlJustify.Start
-    rowGap:         HtmlLength
-    columnGap:      HtmlLength
-    flexGrow:       f32
-    flexShrink:     f32 = 1
-    flexBasis           = HtmlLength.auto()
-    order:          s32
+    flexDirection: HtmlFlexDirection
+    flexWrap:      HtmlFlexWrap
+    justifyContent     = HtmlJustify.Start
+    alignItems         = HtmlAlign.Stretch
+    alignSelf          = HtmlAlign.Stretch
+    hasAlignSelf:  bool
+    alignContent       = HtmlJustify.Stretch
+    rowGap:        HtmlLength
+    columnGap:     HtmlLength
+    flexGrow:      f32
+    flexShrink:    f32 = 1
+    flexBasis          = HtmlLength.auto()
+    order:         s32
 
     // Grid tracks live in the value pool, because their count varies.
     gridColumnFirst: u32
@@ -603,6 +619,9 @@ impl HtmlComputedStyle
     // Reports whether the box is taken out of the normal flow of its parent.
     mtd const isOutOfFlow()->bool => .position == .Absolute or .position == .Fixed
 
+    // Reports whether the box takes room among its siblings, which a float does not.
+    mtd const isInFlow()->bool => not .isOutOfFlow() and not .floatLeft and not .floatRight
+
     mtd const borderWidthX()->f32 => .borderLeft.width + .borderRight.width
 
     mtd const borderWidthY()->f32 => .borderTop.width + .borderBottom.width
@@ -718,6 +737,10 @@ enum HtmlProperty
     BorderBottomWidth
     BorderLeftWidth
     BorderStyle
+    BorderTopStyle
+    BorderRightStyle
+    BorderBottomStyle
+    BorderLeftStyle
     BorderColor
     BorderTopColor
     BorderRightColor
@@ -872,6 +895,10 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "border-bottom-width":        return .BorderBottomWidth
     case "border-left-width":          return .BorderLeftWidth
     case "border-style":               return .BorderStyle
+    case "border-top-style":           return .BorderTopStyle
+    case "border-right-style":         return .BorderRightStyle
+    case "border-bottom-style":        return .BorderBottomStyle
+    case "border-left-style":          return .BorderLeftStyle
     case "border-color":               return .BorderColor
     case "border-top-color":           return .BorderTopColor
     case "border-right-color":         return .BorderRightColor
@@ -1003,14 +1030,14 @@ struct HtmlDeclarationContext
     length:   HtmlLengthContext
     defaults: HtmlStyleDefaults
     #[Swag.View]
-    parent:   maybe *const HtmlComputedStyle     // The parent's style, which `inherit` copies from.
+    parent: maybe *const HtmlComputedStyle     // The parent's style, which `inherit` copies from.
     #[Swag.View]
-    fonts:    maybe *HtmlFontFaces     // The faces the document ships.
+    fonts: maybe *HtmlFontFaces     // The faces the document ships.
 }
 
 impl HtmlComputedStyle
 {
-    private mtd length(value: string, context: *HtmlDeclarationContext)->struct { length: HtmlLength, matched: bool } => htmlParseLength(context.pool, value, context.length)
+    private mtd const length(value: string, context: *HtmlDeclarationContext)->struct { length: HtmlLength, matched: bool } => htmlParseLength(context.pool, value, context.length)
 
     // Applies a color declaration, resolving `currentColor` against the color already computed.
     private mtd readColor(value: string, target: *Color)->bool
@@ -1025,42 +1052,47 @@ impl HtmlComputedStyle
         return true
     }
 
-    // Applies a border color: a color of its own, or `currentColor`, which follows the element's
-    // final `color` once the cascade has settled (see `settleCurrentColor`).
-    private mtd readBorderColor(value: string, edge: *HtmlBorderEdge)->bool
+    // Returns one border side, in CSS order from the top.
+    private mtd borderSide(index: u32)->*HtmlBorderEdge
     {
-        let parsed = htmlParseColor(value)
-        if not parsed.matched
+        switch index
         {
-            return false
+        case 0:  return ref .borderTop
+        case 1:  return ref .borderRight
+        case 2:  return ref .borderBottom
+        default: return ref .borderLeft
         }
-
-        edge.hasColor = not parsed.current
-        edge.color    = parsed.current ? .color : parsed.color
-        return true
     }
 
-    // Gives every border that names no color of its own the element's final text color.
-    mtd settleCurrentColor()
+    // Gives the sides without a line the width that a later `border-style` alone draws at.
+    mtd openBorders()
     {
-        if not .borderTop.hasColor
+        for index in 4_u32
         {
-            .borderTop.color = .color
+            let edge = .borderSide(index)
+            if edge.style == .None
+            {
+                edge.width = HtmlMediumBorderWidth
+            }
         }
+    }
 
-        if not .borderRight.hasColor
+    // Settles the borders once the cascade has: a side without a line takes no room, and one that names no color of its own
+    // has the element's final text color.
+    mtd settleBorders()
+    {
+        for index in 4_u32
         {
-            .borderRight.color = .color
-        }
+            let edge = .borderSide(index)
+            if edge.style == .None
+            {
+                edge.width = 0
+            }
 
-        if not .borderBottom.hasColor
-        {
-            .borderBottom.color = .color
-        }
-
-        if not .borderLeft.hasColor
-        {
-            .borderLeft.color = .color
+            if not edge.hasColor
+            {
+                edge.color = .color
+            }
         }
     }
 
@@ -1169,63 +1201,203 @@ impl HtmlComputedStyle
         return result
     }
 
-    // Applies a `border` shorthand to one side, in any order of its three components.
-    private mtd borderShorthand(value: string, edge: *HtmlBorderEdge, context: *HtmlDeclarationContext)
+    // Returns the sides and the part of them that a border property sets.
+    private func borderTarget(property: HtmlProperty)->struct { first: u32, count: u32, part: HtmlBorderPart }
     {
-        edge.style = .Solid
-        edge.width = 1
-
-        var sawWidth: bool
-        let parts = htmlSplitValue(value)
-        for part in parts
+        switch property
         {
-            let text  = part.toString()
-            let style = HtmlComputedStyle.borderStyle(text)
-            if style.matched
-            {
-                edge.style = style.style
-                continue
-            }
+        case .Border:            return {0, 4, .All}
+        case .BorderTop:         return {0, 1, .All}
+        case .BorderRight:       return {1, 1, .All}
+        case .BorderBottom:      return {2, 1, .All}
+        case .BorderLeft:        return {3, 1, .All}
+        case .BorderWidth:       return {0, 4, .Width}
+        case .BorderTopWidth:    return {0, 1, .Width}
+        case .BorderRightWidth:  return {1, 1, .Width}
+        case .BorderBottomWidth: return {2, 1, .Width}
+        case .BorderLeftWidth:   return {3, 1, .Width}
+        case .BorderStyle:       return {0, 4, .Style}
+        case .BorderTopStyle:    return {0, 1, .Style}
+        case .BorderRightStyle:  return {1, 1, .Style}
+        case .BorderBottomStyle: return {2, 1, .Style}
+        case .BorderLeftStyle:   return {3, 1, .Style}
+        case .BorderColor:       return {0, 4, .Color}
+        case .BorderTopColor:    return {0, 1, .Color}
+        case .BorderRightColor:  return {1, 1, .Color}
+        case .BorderBottomColor: return {2, 1, .Color}
+        case .BorderLeftColor:   return {3, 1, .Color}
+        default:                 return {0, 0, .All}
+        }
+    }
 
-            let parsed = .borderLength(text, context)
-            if parsed.matched and not sawWidth
-            {
-                edge.width = parsed.width
-                sawWidth   = true
-                continue
-            }
-
-            discard .readBorderColor(text, edge)
+    // Copies one part of a border side.
+    private func copyBorder(target: *HtmlBorderEdge, source: *const HtmlBorderEdge, part: HtmlBorderPart)
+    {
+        if part == .All or part == .Width
+        {
+            target.width = source.width
         }
 
-        if edge.style == .None
+        if part == .All or part == .Style
         {
-            edge.width = 0
+            target.style = source.style
+        }
+
+        if part == .All or part == .Color
+        {
+            target.color    = source.color
+            target.hasColor = source.hasColor
+        }
+    }
+
+    // Reads one component of a border side into `edge`, and returns which part it is, or `All` for none.
+    private mtd const readBorderPart(value: string, edge: *HtmlBorderEdge, context: *HtmlDeclarationContext)->HtmlBorderPart
+    {
+        let style = HtmlComputedStyle.borderStyle(value)
+        if style.matched
+        {
+            edge.style = style.style
+            return .Style
+        }
+
+        let width = .borderLength(value, context)
+        if width.matched
+        {
+            edge.width = width.width
+            return .Width
+        }
+
+        // `currentColor` follows the final text color, which `settleBorders` knows.
+        let color = htmlParseColor(value)
+        if color.matched
+        {
+            edge.color    = color.color
+            edge.hasColor = not color.current
+            return .Color
+        }
+
+        return .All
+    }
+
+    // Applies any border property. A value with one wrong component changes nothing.
+    private mtd applyBorder(property: HtmlProperty, value: string, context: *HtmlDeclarationContext)
+    {
+        let target = HtmlComputedStyle.borderTarget(property)
+        var sides: [4] HtmlBorderEdge
+        for ref side in sides
+        {
+            side.width = HtmlMediumBorderWidth
+        }
+
+        let parts = htmlSplitValue(value)
+        switch value
+        {
+        case "initial", "unset", "revert", "revert-layer":
+            break
+
+        case "inherit":
+            if context.parent
+            {
+                var parent = deref context.parent
+                for index in 4_u32
+                {
+                    sides[index] = deref parent.borderSide(index)
+                }
+            }
+
+        default:
+            if target.part == .All
+            {
+                // The three components come in any order, each at most once. The sides share them.
+                var seen: [4] bool
+                for part in parts
+                {
+                    let kind = .readBorderPart(part.toString(), ref sides[0], context)
+                    if kind == .All or seen[cast(u32, kind)]
+                    {
+                        return
+                    }
+
+                    seen[cast(u32, kind)] = true
+                }
+
+                if parts.isEmpty()
+                {
+                    return
+                }
+
+                sides[1] = sides[0]
+                sides[2] = sides[0]
+                sides[3] = sides[0]
+            }
+            else
+            {
+                if parts.isEmpty() or parts.count > target.count
+                {
+                    return
+                }
+
+                for part, index in parts
+                {
+                    if .readBorderPart(part.toString(), ref sides[index], context) != target.part
+                    {
+                        return
+                    }
+                }
+
+                // A missing value repeats the one of the opposite side, or the first one.
+                if target.count == 4
+                {
+                    if parts.count < 2
+                    {
+                        sides[1] = sides[0]
+                    }
+
+                    if parts.count < 3
+                    {
+                        sides[2] = sides[0]
+                    }
+
+                    if parts.count < 4
+                    {
+                        sides[3] = sides[1]
+                    }
+                }
+                else
+                {
+                    sides[target.first] = sides[0]
+                }
+            }
+        }
+
+        for index in target.count
+        {
+            let side = target.first + index
+            HtmlComputedStyle.copyBorder(.borderSide(side), ref sides[side], target.part)
         }
     }
 
     // A border width in pixels. Viewport units resolve against the viewport the style is computed for.
-    private mtd borderLength(value: string, context: *HtmlDeclarationContext)->struct { width: f32, matched: bool }
+    private mtd const borderLength(value: string, context: *HtmlDeclarationContext)->struct { width: f32, matched: bool }
     {
+        switch value
+        {
+        case "thin":   return {1, true}
+        case "medium": return {HtmlMediumBorderWidth, true}
+        case "thick":  return {5, true}
+        }
+
         let parsed = .length(value, context)
         if parsed.matched and
            (parsed.length.kind == .Pixels or
             parsed.length.kind == .ViewportWidth or
             parsed.length.kind == .ViewportHeight)
         {
-            return {parsed.length.resolve(context.pool, context.length), true}
+            let width = parsed.length.resolve(context.pool, context.length)
+            return {width, width >= 0}
         }
 
         return {0, false}
-    }
-
-    private mtd borderWidth(value: string, edge: *HtmlBorderEdge, context: *HtmlDeclarationContext)
-    {
-        let parsed = .borderLength(value, context)
-        if parsed.matched
-        {
-            edge.width = parsed.width
-        }
     }
 
     // Retains the first picture and the first gradient among the layers of a declaration.
@@ -1564,13 +1736,14 @@ impl HtmlComputedStyle
         result.matched = true
         switch value
         {
-        case "flex-start", "start", "left", "normal": result.value = .Start
-        case "flex-end", "end", "right": result.value = .End
-        case "center":        result.value = .Center
-        case "space-between": result.value = .SpaceBetween
-        case "space-around":  result.value = .SpaceAround
-        case "space-evenly":  result.value = .SpaceEvenly
-        default:              result.matched = false
+        case "flex-start", "start", "left": result.value = .Start
+        case "stretch", "normal":           result.value = .Stretch
+        case "flex-end", "end", "right":    result.value = .End
+        case "center":                      result.value = .Center
+        case "space-between":               result.value = .SpaceBetween
+        case "space-around":                result.value = .SpaceAround
+        case "space-evenly":                result.value = .SpaceEvenly
+        default:                            result.matched = false
         }
 
         return result
@@ -1799,8 +1972,12 @@ impl HtmlComputedStyle
         }
 
         // A single number is the grow factor, and the basis collapses to zero so the factors
-        // share the whole line rather than what is left of it.
-        .flexBasis = HtmlLength.pixels(0)
+        // share the whole line rather than what is left of it. It is a share of the container, so it counts for nothing
+        // in a column without a height.
+        .flexGrow       = 1
+        .flexShrink     = 1
+        .flexBasis      = {}
+        .flexBasis.kind = .Percent
         var numbers = 0_u32
         for part in parts
         {
@@ -1826,11 +2003,6 @@ impl HtmlComputedStyle
             {
                 .flexBasis = parsed.length
             }
-        }
-
-        if numbers == 1
-        {
-            .flexShrink = 1
         }
     }
 
@@ -2012,23 +2184,25 @@ impl HtmlComputedStyle
             .setDirection(value)
 
         case .Display:
+            .flowRoot = value == "flow-root"
             switch value
             {
-            case "none":               .display = .None
-            case "contents":           .display = .Contents
-            case "block", "flow-root": .display = .Block
-            case "inline":             .display = .Inline
-            case "inline-block":       .display = .InlineBlock
-            case "list-item":          .display = .ListItem
-            case "flex":               .display = .Flex
-            case "inline-flex":        .display = .InlineFlex
-            case "grid":               .display = .Grid
-            case "inline-grid":        .display = .InlineGrid
-            case "table":              .display = .Table
-            case "table-caption":      .display = .TableCaption
+            case "none":          .display = .None
+            case "contents":      .display = .Contents
+            case "block":         .display = .Block
+            case "flow-root":     .display = .Block
+            case "inline":        .display = .Inline
+            case "inline-block":  .display = .InlineBlock
+            case "list-item":     .display = .ListItem
+            case "flex":          .display = .Flex
+            case "inline-flex":   .display = .InlineFlex
+            case "grid":          .display = .Grid
+            case "inline-grid":   .display = .InlineGrid
+            case "table":         .display = .Table
+            case "table-caption": .display = .TableCaption
             case "table-row-group", "table-header-group", "table-footer-group": .display = .TableRowGroup
-            case "table-row":          .display = .TableRow
-            case "table-cell":         .display = .TableCell
+            case "table-row":     .display = .TableRow
+            case "table-cell":    .display = .TableCell
             case "table-column", "table-column-group": .display = .TableColumnGroup
             }
 
@@ -2137,7 +2311,9 @@ impl HtmlComputedStyle
             let parsed = htmlParseLength(context.pool, value, sizeContext)
             if parsed.matched and parsed.length.kind != .Auto
             {
-                .fontSize = Math.max(parsed.length.resolve(context.pool, sizeContext, parentSize), 1)
+                // A size of zero hides the text and the spaces of an element.
+                let size = parsed.length.resolve(context.pool, sizeContext, parentSize)
+                .fontSize = size >= 0 ? size : .fontSize
             }
             else
             {
@@ -2390,14 +2566,37 @@ impl HtmlComputedStyle
         case .VerticalAlign:
             switch value
             {
-            case "baseline":    .verticalAlign = .Baseline
-            case "top":         .verticalAlign = .Top
-            case "middle":      .verticalAlign = .Middle
-            case "bottom":      .verticalAlign = .Bottom
-            case "sub":         .verticalAlign = .Sub
-            case "super":       .verticalAlign = .Super
-            case "text-top":    .verticalAlign = .TextTop
-            case "text-bottom": .verticalAlign = .TextBottom
+            case "baseline":
+                .verticalAlign = .Baseline
+
+            case "top":
+                .verticalAlign = .Top
+
+            case "middle":
+                .verticalAlign = .Middle
+
+            case "bottom":
+                .verticalAlign = .Bottom
+
+            case "sub":
+                .verticalAlign = .Sub
+
+            case "super":
+                .verticalAlign = .Super
+
+            case "text-top":
+                .verticalAlign = .TextTop
+
+            case "text-bottom":
+                .verticalAlign = .TextBottom
+
+            default:
+                let parsed = .length(value, context)
+                if parsed.matched and not parsed.length.isAuto()
+                {
+                    .verticalAlign  = .Offset
+                    .verticalOffset = parsed.length
+                }
             }
 
         case .ListStyleType:
@@ -2540,74 +2739,11 @@ impl HtmlComputedStyle
         case .PaddingInlineEnd:
             .logicalEdge(value, .inlineEnd(ref .padding), context, padding: true)
 
-        case .Border:
-            .borderShorthand(value, ref .borderTop, context)
-            .borderRight  = .borderTop
-            .borderBottom = .borderTop
-            .borderLeft   = .borderTop
-
-        case .BorderTop:
-            .borderShorthand(value, ref .borderTop, context)
-
-        case .BorderRight:
-            .borderShorthand(value, ref .borderRight, context)
-
-        case .BorderBottom:
-            .borderShorthand(value, ref .borderBottom, context)
-
-        case .BorderLeft:
-            .borderShorthand(value, ref .borderLeft, context)
-
-        case .BorderWidth:
-            .borderWidth(value, ref .borderTop, context)
-            .borderRight.width  = .borderTop.width
-            .borderBottom.width = .borderTop.width
-            .borderLeft.width   = .borderTop.width
-
-        case .BorderTopWidth:
-            .borderWidth(value, ref .borderTop, context)
-
-        case .BorderRightWidth:
-            .borderWidth(value, ref .borderRight, context)
-
-        case .BorderBottomWidth:
-            .borderWidth(value, ref .borderBottom, context)
-
-        case .BorderLeftWidth:
-            .borderWidth(value, ref .borderLeft, context)
-
-        case .BorderStyle:
-            let style = HtmlComputedStyle.borderStyle(value)
-            if style.matched
-            {
-                .borderTop.style    = style.style
-                .borderRight.style  = style.style
-                .borderBottom.style = style.style
-                .borderLeft.style   = style.style
-            }
-
-        case .BorderColor:
-            if .readBorderColor(value, ref .borderTop)
-            {
-                .borderRight.color     = .borderTop.color
-                .borderBottom.color    = .borderTop.color
-                .borderLeft.color      = .borderTop.color
-                .borderRight.hasColor  = .borderTop.hasColor
-                .borderBottom.hasColor = .borderTop.hasColor
-                .borderLeft.hasColor   = .borderTop.hasColor
-            }
-
-        case .BorderTopColor:
-            discard .readBorderColor(value, ref .borderTop)
-
-        case .BorderRightColor:
-            discard .readBorderColor(value, ref .borderRight)
-
-        case .BorderBottomColor:
-            discard .readBorderColor(value, ref .borderBottom)
-
-        case .BorderLeftColor:
-            discard .readBorderColor(value, ref .borderLeft)
+        case .Border, .BorderTop, .BorderRight, .BorderBottom, .BorderLeft, .BorderWidth,
+             .BorderTopWidth, .BorderRightWidth, .BorderBottomWidth, .BorderLeftWidth,
+             .BorderStyle, .BorderTopStyle, .BorderRightStyle, .BorderBottomStyle, .BorderLeftStyle,
+             .BorderColor, .BorderTopColor, .BorderRightColor, .BorderBottomColor, .BorderLeftColor:
+            .applyBorder(property, value, context)
 
         case .BoxShadow:
             .setBoxShadow(value, context)
@@ -2810,7 +2946,7 @@ impl HtmlComputedStyle
             if parsed.matched
             {
                 .alignSelf    = parsed.value
-                .hasAlignSelf = true
+                .hasAlignSelf = value != "auto"
             }
 
         case .Flex:

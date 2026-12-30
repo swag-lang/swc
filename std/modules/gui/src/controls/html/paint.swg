@@ -11,16 +11,16 @@ using Core, Pixel
 struct HtmlPainter
 {
     #[Swag.View]
-    late layout:  *HtmlLayout
+    late layout: *HtmlLayout
     #[Swag.View]
     late painter: *Painter
     #[Swag.View]
-    images:       maybe *HtmlImageCache
-    renderer:     maybe IRenderer
+    images:   maybe *HtmlImageCache
+    renderer: maybe IRenderer
     #[Swag.View]
-    loadingWnd:   maybe *Wnd
+    loadingWnd: maybe *Wnd
     #[Swag.View]
-    hoverStyle:   maybe *const HtmlStyleResolver
+    hoverStyle: maybe *const HtmlStyleResolver
 
     visible:                Math.Rectangle
     canvasVisible:          Math.Rectangle
@@ -1113,6 +1113,11 @@ impl HtmlPainter
                 }
 
                 .paintDecorationLines(item, style, alpha, x, y)
+                continue
+            }
+
+            if style.fontSize <= 0
+            {
                 continue
             }
 

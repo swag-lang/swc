@@ -933,7 +933,17 @@ impl HtmlParser
         if Utf8.startsWith(remaining, "<!") or Utf8.startsWith(remaining, "<?")
         {
             let end = Utf8.indexOf(source, '>'_rune, index + 2)
-            return end == Swag.U64.Max ? Swag.U64.Max : end + 1
+            if end == Swag.U64.Max
+            {
+                return Swag.U64.Max
+            }
+
+            if Utf8.startsWith(remaining, "<!doctype", .Latin1NoCase)
+            {
+                .document.readDoctype(source[index until end])
+            }
+
+            return end + 1
         }
 
         var nameStart = index + 1

@@ -945,7 +945,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 64 of 172 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 487 of 569 | 353 of 415 |
+  | `compiler` | 485 of 569 | 353 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -980,6 +980,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict. Debug source lookup takes a bounded slice of the selected line rows and returns a
   view of the program line map. The native-program, Linux debug, and view-analysis selections
   pass 33 native cases in each Release configuration. The Windows target checks 22 cases.
+- Evidence: documentation comment extraction and constant evaluation are strict. Comment
+  extraction declares that its output lines keep views of the original source text. The 49
+  documentation and driver cases pass natively in each Release configuration and check for
+  Windows.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.

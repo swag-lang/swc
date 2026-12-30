@@ -238,3 +238,58 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     outline.list.selectLine(3)
     Swag.require(view.pdfView.pageIndex == 0)
 }
+
+// The glyph of the bottom line is pressed exactly while the outline is open: after a click, while
+// nothing happens, and once the file was read again.
+#test
+{
+    for file in ["md/comprehensive.md", "html/page.html", "epub/sample.epub", "odt/sample.odt", "docx/sample.docx",
+                 "ipynb/field-notes.ipynb", "pdf/document-outline.pdf", "pptx/geometry.pptx", "xlsx/sample.xlsx"]
+    {
+        var host: HeadlessHost
+        let workspace = testWorkspace(ref host)
+        defer host.shutdown()
+        let window = workspace.primary
+        window.openFile(scopeTestFixturePath(file), remember: false)
+        completeQueuedViewerFile(ref host, window)
+        let glyph = unwrap window.readingLine.outline
+        for open in [true, false, true]
+        {
+            host.clickWnd(glyph)
+            Swag.check(outlineIsOpen(window) == open, file)
+            Swag.check(glyph.isChecked == open, file)
+        }
+
+        host.moveMouse({4, 4})
+        let area  = glyph.surfaceRect()
+        let image = host.renderSettled(ref host.surfaceWnd)
+        let rest  = image.pixelColor(cast(s32, area.horzCenter()), cast(s32, area.y + 1))
+        for _ in 30
+        {
+            Threading.Thread.sleep(10_ms)
+            host.fireTimer(window.fileWatchTimer)
+            window.layoutFileInfo()
+            host.pump()
+            Swag.check(glyph.isChecked and glyph.isLocallyVisible() and glyph.isEnabled() and glyph.surfaceRect() == area, file)
+        }
+
+        let later = host.renderSettled(ref host.surfaceWnd)
+        Swag.check(later.pixelColor(cast(s32, area.horzCenter()), cast(s32, area.y + 1)) == rest, file)
+
+        window.reloadCurrentFile()
+        completeQueuedViewerFile(ref host, window)
+
+        // The reading comes back after the first frame of the document.
+        discard host.renderSettled(ref host.surfaceWnd)
+        Threading.waitUntil("the document to be read again", func|ref host, window|()->bool => advanceViewerLoading(ref host, window))
+        completeReadingRestore(ref host, window)
+        Swag.check(outlineIsOpen(window), file)
+        Swag.check(glyph.isChecked, file)
+    }
+}
+
+private func outlineIsOpen(window: *ViewerWindow)->bool
+{
+    return window.mainSplitter.isPaneVisible(ViewerWindow.LeftPanelIndex) and
+           (window.currentSidePanelHost?.isVisible() orelse false)
+}

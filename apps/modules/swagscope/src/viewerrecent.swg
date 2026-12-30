@@ -411,7 +411,7 @@ impl ViewerWindow
         with pane.keep = IconButton.createQuiet(footer, menu: false)
         {
             .dockStyle = .Right
-            .updateFlags(.Toggle)
+            .updateFlags(.Checkable)
             .sigPressed += func|window = me|(_)
             {
                 let enabled = window.historyWindow().keepViewerRecent

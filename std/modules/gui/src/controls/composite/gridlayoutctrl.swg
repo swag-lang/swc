@@ -101,6 +101,18 @@ private impl GridLayoutCtrl
         }
     }
 
+    // Empties the cells of the windows that left the grid, which can be destroyed.
+    mtd forgetRemovedChildren()
+    {
+        for idx in .layout.count
+        {
+            if let child = .layout[idx] where not .children.contains(child)
+            {
+                .layout[idx] = null
+            }
+        }
+    }
+
     mtd trackMax(track: GridTrack)->f32 => track.maximum > 0 ? track.maximum : Swag.F32.Max
 
     mtd computeTrackSize(track: GridTrack, content: f32)->f32
@@ -379,6 +391,7 @@ impl GridLayoutCtrl
         }
 
         .ensureStorage()
+        .forgetRemovedChildren()
 
         let client     = .paddedClientRect()
         let colContent = .computeContentSizes(true)

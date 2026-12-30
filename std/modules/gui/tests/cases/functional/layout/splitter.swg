@@ -140,3 +140,54 @@ using Swag, Core
     Swag.require(Math.abs(item0.size + item2.size - total) < 0.01)
     Swag.require(item1.size == middleSize)
 }
+
+// A pane that stops at its minimum leaves its part of the reduction to the others.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 240)
+    let splitter = SplitterCtrl.create(ref host.root)
+    let bars     = 2 * splitter.themeMetrics().splitView_BarSize
+    for minimum in [5_f32, 5, 95]
+    {
+        let item = splitter.addPane(Wnd.create!{Wnd}(splitter), 100)
+        item.minimumSize = minimum
+    }
+
+    splitter.resize(300 + bars, 200)
+    Swag.require(splitter.items[2]!.size == 100)
+    splitter.resize(240 + bars, 200)
+    Swag.require(splitter.items[2]!.size == 95)
+    Swag.require(Math.abs(splitter.items[0]!.size + splitter.items[1]!.size - 145) < 0.01)
+}
+
+// A pane can be hidden while its bar is under the pointer or in the hand.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    let splitter = SplitterCtrl.create(ref host.root, {0, 0, 300, 200})
+    for _ in 3
+    {
+        splitter.addPane(Wnd.create!{Wnd}(splitter), 100)
+    }
+
+    func send(splitter: *SplitterCtrl, kind: MouseEvent.Kind, x: f32)
+    {
+        var evt = MouseEvent{kind: kind, button: .Left}
+        evt.surfacePos = splitter.localToSurface(Math.Point{x, 100})
+        splitter.sendEvent(ref evt)
+    }
+
+    let bar = splitter.items[0]!.size + splitter.themeMetrics().splitView_BarSize * 0.5
+    send(splitter, .Move, bar)
+    Swag.require(splitter.hotIdx == 0)
+    send(splitter, .Pressed, bar)
+    Swag.require(splitter.moving)
+    splitter.setPaneVisible(0, false)
+    Swag.require(not splitter.moving and host.app.mouseCapture() == null)
+    send(splitter, .Move, bar + 5)
+    send(splitter, .Pressed, bar + 5)
+    send(splitter, .Released, bar + 5)
+    Swag.require(splitter.items[1]!.visible and splitter.items[1]!.size > 0)
+}

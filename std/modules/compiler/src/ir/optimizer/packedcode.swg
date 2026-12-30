@@ -274,11 +274,17 @@ impl PackedCode
             values[i] = cast #bit(IrType, from.take())
         }
 
-        swap(ref function.code, ref made.code)
-        swap(ref function.blocks, ref made.blocks)
-        swap(ref function.slots, ref made.slots)
-        swap(ref function.arguments, ref made.arguments)
-        swap(ref function.values, ref made.values)
+        exchangeCode(function, ref made)
         return true
     }
+}
+
+// Gives a function the code of `made`, which takes the one that the function had.
+func exchangeCode(function, made: *IrFunction)
+{
+    swap(ref function.code, ref made.code)
+    swap(ref function.blocks, ref made.blocks)
+    swap(ref function.slots, ref made.slots)
+    swap(ref function.arguments, ref made.arguments)
+    swap(ref function.values, ref made.values)
 }

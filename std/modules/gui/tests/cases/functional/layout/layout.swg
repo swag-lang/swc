@@ -586,3 +586,22 @@ using Swag, Core
     Swag.require(first.position.right() == 200 and first.position.width == 50)
     Swag.require(next.position.x == Math.round(next.position.x) and next.position.right() <= first.position.x - 9)
 }
+
+// A grid forgets a window that was destroyed, and its cell can be given again.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 160)
+    let grid = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 200, 100})
+    let gone = Wnd.create!{Wnd}(grid, {0, 0, 50, 20})
+    let kept = Wnd.create!{Wnd}(grid, {0, 0, 50, 20})
+    grid.setCell(gone, 0, 0)
+    grid.setCell(kept, 1, 0)
+    grid.computeLayout()
+    gone.destroy()
+    host.pump()
+    grid.computeLayout()
+    grid.setCell(kept, 0, 0)
+    grid.computeLayout()
+    Swag.require(kept.position.x == 0)
+}

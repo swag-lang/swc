@@ -187,14 +187,7 @@ private impl TestSplitter
             }
         }
 
-        for ref block in body.tableEntries
-        {
-            deref block = .newIndex[deref block]
-        }
-
-        body.moveDefs(ref .moved)
-        swap(ref body.insts, ref .insts)
-        swap(ref body.blocks, ref .blocks)
+        body.replaceCode(ref .insts, ref .blocks, ref .moved, .newIndex.toSlice())
     }
 
     // Writes the branch on the limit, then the block that tests the bit. The instructions before are written.

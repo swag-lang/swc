@@ -652,12 +652,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         if local.name != 0 and local.value.kind == .Value and body.addressed.contains(local.name)
         {
             // Its address is taken: it moves to the stack.
-            var place = body.addStorage(local.value.type)
-            body.store(place, local.value)
-            place.flags = .Parameter
-            place.local = local.value.local
-            local.value = place
-            nameParam(body, local, true)
+            holdParam(body, local)
         }
         else
         {
@@ -673,12 +668,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                 program.keptParams.add((cast(u64, targetOf(program, body.function)) << 32) | local.value.first)
             }
 
-            var place = body.addStorage(local.value.type)
-            body.store(place, local.value)
-            place.flags = .Parameter
-            place.local = local.value.local
-            local.value = place
-            nameParam(body, local, true)
+            holdParam(body, local)
         }
         else if isLent and
                 content != 0 and
@@ -690,17 +680,23 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                 actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
-            var place = body.addStorage(local.value.type)
-            body.store(place, local.value)
-            place.flags = .Parameter
-            place.local = local.value.local
-            local.value = place
-            nameParam(body, local, true)
+            holdParam(body, local)
         }
     }
 
     openShown(body, info, content, first)
     openCaptures(body, info, captures)
+}
+
+// Gives a parameter a place of its own on the stack, which starts with the value of the parameter.
+private func holdParam(body: *Body, local: *Local)
+{
+    var place = body.addStorage(local.value.type)
+    body.store(place, local.value)
+    place.flags = .Parameter
+    place.local = local.value.local
+    local.value = place
+    nameParam(body, local, true)
 }
 
 // Declares what a closure captured, which is at `address`.

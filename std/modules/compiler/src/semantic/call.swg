@@ -459,12 +459,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     // The arguments are evaluated in the order they are written, even when names change their place.
     for ref argument, i in site.arguments
     {
-        var place = 0_u32
-        while place + 1 < count and order[place] != i
-        {
-            place += 1
-        }
-
+        let place    = placeOfArgument(order, count, cast(u32, i))
         var param    = deref ref program.params[info.firstParam + place]
         let isPassed = isForwarded(site, cast(u32, i), param)
         var isOpen: bool
@@ -864,6 +859,18 @@ private func typeOfGiven(body: *const Body, given: Operand, param: Parameter, no
     return isMethod and param.init != 0 and isOpaque and body.kindOf(source) == .Pointer ? source : param.type
 }
 
+// Returns the parameter that receives an argument. The last one receives those that no other does.
+private func placeOfArgument(order: *const Array!{u32}, count, argument: u32)->u32
+{
+    var place = 0_u32
+    while place + 1 < count and order[place] != argument
+    {
+        place += 1
+    }
+
+    return place
+}
+
 // Evaluates the arguments of a call to a macro or to a mixin, then writes its code.
 //
 // A variable is given as it is, so that both sides see its changes.
@@ -879,12 +886,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     values.resize(count)
     for ref argument, i in site.arguments
     {
-        var place = 0_u32
-        while place + 1 < count and order[place] != i
-        {
-            place += 1
-        }
-
+        let place = placeOfArgument(order, count, cast(u32, i))
         var param = deref ref program.params[info.firstParam + place]
         if body.kindOf(param.type) == .Code
         {

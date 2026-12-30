@@ -731,17 +731,8 @@ private func structInstance(body: *Body, index: u32, binding: *Binding, node: No
     item.parent = instance.place
     item.next   = 0
     item.index  = number
-    let id = program.declare(item)
-    var name: String = program.names.get(decl.name)
-    name.append("!{")
-    for i in decl.paramCount
-    {
-        name.append(i != 0 ? ", " : "")
-        name.append(argumentText(program, program.genericArgs[instance.firstArg + i]).toString())
-    }
-
-    name.append("}")
-    let type = addStructType(program, program.names.intern(name.toString()), id)
+    let id   = program.declare(item)
+    let type = addStructType(program, program.names.intern(nameOfInstance(program, number - 1).toString()), id)
     program.symbols[id].type = type
     program.instances[number - 1].type = type
     program.generics[index].instances.add(number - 1)
@@ -969,6 +960,23 @@ private func appendWord(key: *String, word: u64)
 {
     var bits = word
     key.append(Swag.makeString(cast([*] const u8, ref bits), 8))
+}
+
+// Returns the name of an instance, with its arguments as [[argumentText]] writes them.
+func nameOfInstance(program: *const Program, number: u32, isFull = false)->String
+{
+    let instance     = program.instances[number]
+    let decl         = program.generics[instance.generic]
+    var name: String = program.names.get(decl.name)
+    name.append("!{")
+    for i in decl.paramCount
+    {
+        name.append(i != 0 ? ", " : "")
+        name.append(argumentText(program, program.genericArgs[instance.firstArg + i], isFull).toString())
+    }
+
+    name.append("}")
+    return name
 }
 
 // Returns a generic argument as a message shows it.

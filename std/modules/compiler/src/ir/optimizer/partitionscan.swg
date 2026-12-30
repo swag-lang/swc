@@ -37,21 +37,23 @@ impl PartitionScan
 
         for h in 1 until cast(u32, f.blocks.count) - 6
         {
-            if f.blocks[h].count != 5 or
-               f.blocks[h + 1].count != 7 or
-               f.blocks[h + 2].count != 5 or
-               f.blocks[h + 3].count != 7 or
+            let checked = f.blocks[h].count == 2
+            let width   = checked ? 3_u32 : 2
+            let last    = h + 2 * width + 2
+            if last >= f.blocks.count or
+               not scanSize(f, h, checked) or
+               not scanSize(f, h + width, checked) or
                f.terminatorOf(h - 1).op != .Branch or
                f.terminatorOf(h - 1).a != h or
-               f.terminatorOf(h + 6).op != .Branch or
-               f.terminatorOf(h + 6).a != h
+               f.terminatorOf(last).op != .Branch or
+               f.terminatorOf(last).a != h
             {
                 continue
             }
 
             graph.build(f)
             let defs = graph.describeValues(f)
-            if .matches(f, graph, defs, places, h)
+            if .matches(f, graph, defs, places, h, width)
             {
                 .emit(f, h)
                 return true
@@ -60,6 +62,16 @@ impl PartitionScan
 
         return false
     }
+}
+
+private func scanSize(f: *IrFunction, h: u32, checked: bool)->bool
+{
+    if checked
+    {
+        return f.blocks[h].count == 2 and f.blocks[h + 1].count == 5 and f.blocks[h + 2].count == 4
+    }
+
+    return f.blocks[h].count == 5 and f.blocks[h + 1].count == 7
 }
 
 private impl ScanSide
@@ -112,11 +124,36 @@ private impl ScanSide
                branch.b == done
     }
 
-    mtd scan(f: *IrFunction, defs: *const Definitions, h, base, pivot: u32)->bool
+    // Keep the original bounds failure and the order in which the
+    // scans can reach it. Each vector window fits both these guards.
+    mtd guard(f: *IrFunction, defs: *const Definitions, at, index, block: u32, limit: u64)->bool
     {
-        let first = f.blocks[h].first
-        let again = f.blocks[h + 1].first
+        let test = f.code[at]
+        let jump = f.code[at + 1]
+        return test.op == .LeU and
+               test.type == .I64 and
+               test.b == index and
+               defs.numberOf(f, test.a, 0) == limit and
+               jump.op == .Branch and
+               jump.dst == test.dst and
+               jump.b == block and
+               f.blocks[jump.a].count == 1 and
+               f.terminatorOf(jump.a).op == .Trap
+    }
+
+    mtd scan(f: *IrFunction, defs: *const Definitions, h, base, pivot, width: u32, limit: u64)->bool
+    {
+        let first = f.blocks[h + width - 2].first
+        let again = f.blocks[h + width - 1].first
         .init(f, first)
+        if width == 3
+        {
+            return .guard(f, defs, f.blocks[h].first, .cursor, h + 1, limit) and
+                   .reads(f, defs, first, .cursor, base, pivot, h + 2, h + 3) and
+                   .step(f, defs, again) and
+                   .guard(f, defs, again + 2, f.code[again].dst, h + 1, limit)
+        }
+
         return .reads(f, defs, first, .cursor, base, pivot, h + 1, h + 2) and
                .step(f, defs, again) and
                .reads(f, defs, again + 2, f.code[again].dst, base, pivot, h + 1, h + 2)
@@ -159,40 +196,16 @@ private impl PartitionScan
                f.terminatorOf(at).a == at + 1
     }
 
-    mtd matches(f: *IrFunction, graph: *const FlowGraph, defs: *const Definitions, places: [..] const KeptPlace, h: u32)->bool
+    mtd matches(f: *IrFunction, graph: *const FlowGraph, defs: *const Definitions, places: [..] const KeptPlace, h, width: u32)->bool
     {
-        let first = f.blocks[h].first
+        let first = f.blocks[h + width - 2].first
         if f.code[first + 1].op != .Add or f.code[first + 3].op != .LtU
         {
             return false
         }
 
-        .base            = f.code[first + 1].a
-        .pivot           = f.code[first + 3].b
-        .left.backwards  = false
-        .right.backwards = true
-        if not .left.scan(f, defs, h, .base, .pivot) or not .right.scan(f, defs, h + 2, .base, .pivot)
-        {
-            return false
-        }
-
-        let end = h + 6
-        if f.blocks[end - 1].count != 7 or
-           not .ordered(f, end - 2) or
-           not .ordered(f, end) or
-           f.terminatorOf(end - 2).a != end - 1 or
-           f.terminatorOf(end - 2).b != end or
-           not .exchange(f, defs, end - 1) or
-           (f.terminatorOf(end).b >= h and f.terminatorOf(end).b <= end)
-        {
-            return false
-        }
-
-        for count, i in [2_u32, 2, 2, 2, 2, 1, 2] where graph.predecessorsOf(h + cast(u32, i)).count != count
-        {
-            return false
-        }
-
+        .base  = f.code[first + 1].a
+        .pivot = f.code[first + 3].b
         let root = defs.instructionOf(f, .base)
         if not root
         {
@@ -206,13 +219,42 @@ private impl PartitionScan
         }
 
         .limit = (places[place].size - 1) / 4
-        return .live(f, h, end)
+
+        .left.backwards  = false
+        .right.backwards = true
+        if not .left.scan(f, defs, h, .base, .pivot, width, .limit) or not .right.scan(f, defs, h + width, .base, .pivot, width, .limit)
+        {
+            return false
+        }
+
+        let end = h + 2 * width + 2
+        if f.blocks[end - 1].count != 7 or
+           not .ordered(f, end - 2) or
+           not .ordered(f, end) or
+           f.terminatorOf(end - 2).a != end - 1 or
+           f.terminatorOf(end - 2).b != end or
+           not .exchange(f, defs, end - 1) or
+           (f.terminatorOf(end).b >= h and f.terminatorOf(end).b <= end)
+        {
+            return false
+        }
+
+        for i in h to end
+        {
+            let pair = width == 2 ? i != end - 1 : i == h or i == h + 1 or i == h + 4 or i == end
+            if graph.predecessorsOf(i).count != (pair ? 2 : 1)
+            {
+                return false
+            }
+        }
+
+        return .live(f, h, end, width == 3)
     }
 
     // Only the two cursors cross from the fast path to the scalar scans.
     // The addresses and words must not share a temporary with a step,
     // a test or the other scan. Both pivot and array must stay put.
-    mtd live(f: *IrFunction, h, end: u32)->bool
+    mtd live(f: *IrFunction, h, end: u32, checked: bool)->bool
     {
         reset(ref .written, f.values.count, 0)
         for k in h to end
@@ -229,7 +271,12 @@ private impl PartitionScan
             return false
         }
 
-        for v in [.left.cursor, .right.cursor, .left.address, .right.address, .left.word, .right.word] where .written[v] != 2
+        if .written[.left.cursor] != 2 or .written[.right.cursor] != 2 or .left.cursor == .right.cursor
+        {
+            return false
+        }
+
+        for v in [.left.address, .right.address, .left.word, .right.word] where .written[v] != (checked ? 1 : 2)
         {
             return false
         }

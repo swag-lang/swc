@@ -344,9 +344,8 @@ impl FlatWriter
         requireValid(ref module)
         let source = module
         changed += flatten(ref module, ref module.functions[0]) ? 1 : 0
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
+        requireOptimized(ref module, ref source, seed)
     }
 
     Swag.require(changed > seeds / 8, Format.toString("only % functions", changed).toString())

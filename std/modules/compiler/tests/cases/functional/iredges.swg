@@ -162,8 +162,7 @@ impl EdgeWriter
             Swag.require(wanted == after.run(1, [x, 5, x * 3, 1]), Format.toString("seed %, %", seed, x).toString())
         }
 
-        optimizeModule(ref module)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireOptimized(ref module, ref source, seed)
     }
 
     Swag.require(changed > seeds / 4, Format.toString("only % loops", changed).toString())

@@ -988,6 +988,14 @@ internal impl Optimizer
         }
 
         .moveGuards(module, function)
+        var minimum: BackwardMinimum
+        if not .mover.isForDevice and minimum.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         var suffix: ReductionSuffix
         if not .mover.isForDevice and suffix.run(function, ref .graph, .plan.places.toSlice())
         {

@@ -78,6 +78,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   traversals one view target at depth one because their element types match. A result declared
   `from pages.buffer` can legally return a view stored in a page. Distinct array roots therefore
   need an additional proof about the stored views before their targets can stay apart.
+  The refusal persists through `toSlice()` and with constant indices. Two separate fixed arrays
+  pass the same call. The dynamic case reaches the shared-region comparison before visiting
+  any of the second argument's fields.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -908,7 +911,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 168 | 28 of 171 |
   | `video` | 99 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 516 of 562 | 358 of 405 |
+  | `compiler` | 514 of 562 | 358 of 405 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -936,6 +939,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict code. The source fixture covers a CRLF split between vectors and a final lone CR.
   The interpreter's addition, multiplication and fused operation helpers are strict and take
   no locks. They retain the first-NaN rule for compile-time and interpreted operations.
+- Evidence: the strict compiler accessors borrow bounded array ranges and typed syntax-tree
+  lists from the storage that owns them. An empty array range still returns without reading its
+  starting index.
 - Waiting in the compiler formatter: the public entry needs a checked output borrow contract
   that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths

@@ -1928,3 +1928,51 @@ func firstSpan(pattern: string, subject: string)->Parser.Span fail
     var expression = try Parser.RegExp.create(pattern)
     return expression.find(subject).span
 }
+
+// A loop whose body can match nothing ends at the first empty turn, also where only the backtracker runs.
+#test
+{
+    struct Case
+    {
+        pattern: string
+        subject: string
+        found:   bool
+        end:     u64
+    }
+
+    let cases: [..] const Case = [
+        {#raw "(a*)*\1b",      "aab", true,  3},
+        {#raw "(a*)*\1b",      "aac", false, 0},
+        {#raw "(a|)*\1",       "aab", true,  2},
+        {#raw "(|a)*\1",       "aab", true,  0},
+        {#raw "(a??)*\1c",     "aac", true,  3},
+        {#raw "(?:a|())+\1b",  "aab", true,  3},
+        {#raw "(?:(a*)*)*\1b", "aac", false, 0}]
+
+    for ref item in cases
+    {
+        var expression = expect Parser.RegExp.create(item.pattern)
+        var budget     = Parser.RegExpSearchBudget{stepsRemaining: 10_000, stackEntries: 1_000}
+        let found      = expression.find(item.subject, 0, ref budget)
+        Swag.require(found.status == (item.found ? .Match : .NoMatch))
+        Swag.require(found.span.start == 0 and found.span.end == item.end)
+    }
+}
+
+// The groups of a loop that can turn on nothing do not depend on the length of the span.
+#test
+{
+    var expression = expect Parser.RegExp.create(#raw "(a*|b)*c")
+    let short      = "aabc"
+    var long: String
+    for _ in 3000
+    {
+        long.append("ab")
+    }
+
+    long.append("aabc")
+    Swag.require(expression.match(short))
+    let shortGroup = String.from(expression.getCapture(1))
+    Swag.require(expression.match(long.toString()))
+    Swag.require(expression.getCapture(1) == shortGroup)
+}

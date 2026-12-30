@@ -25,12 +25,12 @@ enum InstKind
 struct Inst
 {
     kind:      InstKind       // What the instruction does.
-    lo:        u8             // ByteRange: first byte of the interval.
+    lo:        u8             // ByteRange: first byte of the interval. Split with a slot: 1 when 'next' leaves the loop.
     hi:        u8             // ByteRange: last byte of the interval, included.
     assertion: AssertKind     // Assert: which assertion.
     next:      u32            // Where to continue.
     alt:       u32            // Split: the lower-priority branch.
-    slot:      u32            // Save: the capture slot. Backref: the capture group.
+    slot:      u32            // Save: a capture or loop slot. Split: a loop slot, or zero. Backref: the capture group.
 }
 
 // The bytes one 'ByteSet' instruction accepts, as a bit per byte.
@@ -71,6 +71,7 @@ struct Program
     matchPc:         u32                    // The single 'Match' instruction.
     captureCount:    u32                    // Number of capturing groups, not counting the whole match.
     slotCount:       u32                    // Number of capture slots, two per group.
+    loopSlotCount:   u32                    // Number of loop slots, after the capture slots: one per loop that can turn on nothing.
     minLength:       u32                    // Shortest match, in bytes.
     anchoredStart:   bool                   // Whether every match must start at the beginning of the subject.
     expansionSteps:  u64                    // Remaining work allowed during program construction.
@@ -341,18 +342,36 @@ impl Program
 
         if current.maxCount == RepeatInfinite
         {
-            let split = try .addInst({kind: .Split})
+            // A body that can match nothing can come back to the decision without reading a byte. The
+            // backtracker leaves the loop there: its slot holds the offset where the body was entered
+            // last. The other engines visit an instruction once per offset, so they need no slot.
+            let turnsOnNothing = ast.minLength(child) == 0
+            var slot = 0_u32
+            if turnsOnNothing
+            {
+                slot = .slotCount + .loopSlotCount
+                .loopSlotCount += 1
+            }
+
+            let split = try .addInst({kind: .Split, slot: slot, lo: greedy ? 0 : 1})
             let body  = try .emit(ast, child, split)
             .setSplit(split, body, next, greedy)
+
+            var entry = body
+            if turnsOnNothing and greedy
+            {
+                entry = try .addInst({kind: .Save, slot: slot, next: body})
+            }
 
             // The loop decides before its body when nothing is required. Otherwise its body is
             // the last required copy, preceded by the others.
             if current.minCount == 0
             {
-                return split
+                // A greedy body that prefers to match nothing keeps this priority over its other
+                // branches only when a decision of its own follows it.
+                return entry == body ? split : try .addInst({kind: .Split, next: entry, alt: next})
             }
 
-            var entry = body
             for _ in current.minCount - 1
             {
                 entry = try .emit(ast, child, entry)

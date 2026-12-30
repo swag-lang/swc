@@ -1065,6 +1065,13 @@ internal impl Optimizer
         }
 
         .jamLoops(module, function)
+        var bisect: Bisection
+        if not .mover.isForDevice and bisect.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
         if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()

@@ -905,7 +905,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 167 | 29 of 171 |
+  | `gpu` | 72 of 168 | 29 of 171 |
   | `video` | 100 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 516 of 562 | 358 of 405 |
@@ -964,6 +964,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Archive publication still needs a contract for assigning `.flightLog.archivePath` while a
   `.caps.identity` view is live, an end for the old archive path, and the lock order at `reportLoss`
   under `submitLock`.
+- Evidence: Vulkan result handling is strict. The result check accepts positive statuses
+  and reports negative codes with the operation name. The entry-point check returns the supplied
+  address or preserves the name of the missing command in the error. The loader, memory pressure
+  and mocked queue cases exercise these boundaries in native Release and Release Safe.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the

@@ -24,6 +24,8 @@ struct GuardProver
         missedWrite: bool
         readsOffset: bool
         readsChoice: bool
+        readsRatio:  bool
+        indexReads:  Array!{u32}
         finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
@@ -317,6 +319,7 @@ impl GuardProver
         var changed = false
         if isTested and not .hasDivided
         {
+            .indexReads.clear()
             for block in graph.order
             {
                 if .combineOverflows(function, graph, block)
@@ -348,6 +351,14 @@ impl GuardProver
            compare.dst == compare.b
         {
             return false
+        }
+
+        if compare.type == .I32 and
+           range.count >= 3 and
+           function.code[function.blocks[first.b].first].op == .ExtendU and
+           (function.blocks[first.b].count == 3 or function.blocks[first.b].count == 4)
+        {
+            return .combineIndex(function, graph, end, first)
         }
 
         // The product, optional constant and sum must be the only work before the carry test.
@@ -412,6 +423,86 @@ impl GuardProver
         return true
     }
 
+    // A wide sum that fits the array also fits the original index. Distinguish
+    // an overflowing addition from an out-of-range index only on failure.
+    mtd combineIndex(function: *IrFunction, graph: *FlowGraph, end: u32, first: IrInst)->bool
+    {
+        let sum   = function.code[end - 2]
+        let carry = function.code[end - 1]
+        let after = function.blocks[first.b]
+        let start = after.first
+        let last  = start + after.count - 1
+        if after.count == 4 and function.code[start + 1].op != .Const
+        {
+            return false
+        }
+
+        let wide = function.code[start]
+        let test = function.code[last - 1]
+        let next = function.code[last]
+        if sum.op != .Add or
+           sum.type != .I32 or
+           carry.a != sum.dst or
+           carry.b != sum.a or
+           wide.op != .ExtendU or
+           wide.a != sum.dst or
+           wide.type != .I64 or
+           test.op != .LeU or
+           test.b != wide.dst or
+           next.op != .Branch or
+           next.dst != test.dst or
+           function.blocks[next.a].count != 1 or
+           not isStop(function, next.a) or
+           graph.predecessorsOf(first.b).count != 1
+        {
+            return false
+        }
+
+        let limit = .constantOf(.code[last - 1].a)
+        if not limit.isKnown or
+           limit.bits > 0x1_0000_0000 or
+           .definitions!.isVariable[sum.dst] or
+           .definitions!.isVariable[carry.dst] or
+           .definitions!.isVariable[wide.dst]
+        {
+            return false
+        }
+
+        // Only the carry test and the extension may read the narrow sum.
+        // Count once, when the first pair of checks needs it.
+        if .indexReads.isEmpty()
+        {
+            reset(ref .indexReads, function.values.count, 0)
+            for ref inst in function.code
+            {
+                visitReads(function, inst)
+                {
+                    .indexReads[deref operand] += 1
+                }
+            }
+        }
+
+        if .indexReads[sum.dst] != 2 or .indexReads[carry.dst] != 1
+        {
+            return false
+        }
+
+        let cold  = function.addBlock()
+        let left  = function.addValue(.I64)
+        let right = function.addValue(.I64)
+        let max   = function.addValue(.I64)
+        function.code[end - 2] = {op: .ExtendU, type: .I64, dst: left, a: sum.a, position: sum.position}
+        function.code[end - 1] = {op: .ExtendU, type: .I64, dst: right, a: sum.b, position: sum.position}
+        function.code[end]     = {op: .Jump, dst: NoValue, a: first.b, position: first.position}
+        function.code[start]   = {op: .Add, type: .I64, dst: wide.dst, a: left, b: right, position: sum.position}
+        function.code[last].a  = cold
+        function.blocks[cold]  = {cast(u32, function.code.count), 3}
+        function.code.add(IrInst{op: .Const, type: .I64, dst: max, imm: 0xFFFF_FFFF, position: carry.position})
+        function.code.add(IrInst{op: .LtU, type: .I64, dst: carry.dst, a: max, b: wide.dst, position: carry.position})
+        function.code.add(IrInst{op: .Branch, dst: carry.dst, a: first.a, b: next.a, position: first.position})
+        return true
+    }
+
     // Reads `function` for [[Compiler.GuardProver.passesInLoop]].
     mtd start(function: *IrFunction, graph: *FlowGraph)
         where .definitions keeps graph
@@ -443,6 +534,11 @@ impl GuardProver
         .loop = loop
         defer .loop = NoValue
         .beginProof(MaxLoopSteps)
+        if isStop(function, last.a) and .canCount(last.dst, loop)
+        {
+            return true
+        }
+
         if .decide(last.dst, not isStop(function, last.a), {block}, MaxDepth)
         {
             return true
@@ -1805,6 +1901,56 @@ private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
 // Loops.
 private impl GuardProver
 {
+    // A comparison adds at most one per turn. Leave enough room in the
+    // initial sum for every back edge and the last turn, which can fail.
+    mtd canCount(condition, loop: u32)->bool
+    {
+        let test = .definitionOf(condition)
+        if not test or test.op != .LtU
+        {
+            return false
+        }
+
+        let sum = .definitionOf(test.a)
+        if not sum or sum.op != .Add or sum.a != test.b or sum.type != .I64
+        {
+            return false
+        }
+
+        let part = .definitionOf(sum.b)
+        if not part or part.op != .ExtendU or not .isTruth(part.a)
+        {
+            return false
+        }
+
+        let graph  = unwrap .graph
+        let header = graph.loops[loop].header
+        let name   = .names[sum.a]
+        let paths  = graph.predecessorsOf(header)
+        if name.block != header or name.input == NoValue or paths.count != 2
+        {
+            return false
+        }
+
+        let back = graph.isInLoop(paths[0], loop) ? 0_u32 : 1_u32
+        if not graph.isInLoop(paths[back], loop) or
+           graph.isInLoop(paths[1 - back], loop) or
+           .beforeCopy(.inputs[name.input + back]) != test.a
+        {
+            return false
+        }
+
+        let seed = .inputs[name.input + (1 - back)]
+        if not .isBefore(seed)
+        {
+            return false
+        }
+
+        var divisor = NoValue
+        let count   = .backEdges(header, paths[back], back, ref divisor)
+        return count != Swag.U64.Max and .addNeed(Need{Question{seed, NoValue, false, false, false, {Swag.U64.Max - count - 1, 0}}})
+    }
+
     // Answers a question with what is known only.
     #[Swag.Macro]
     mtd withoutNeeds(answer: #code->bool)->bool
@@ -2316,8 +2462,12 @@ private impl GuardProver
                    .proveByRange(question, moment)
 
         case .RemU:
-            return not isLeast and
-                   (.proveOperand(question, def.b, false, {1, 0}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth))
+            if isLeast
+            {
+                return isSigned and .proveByRange(question, moment)
+            }
+
+            return .proveOperand(question, def.b, false, {1, 0}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth)
 
         case .ShrS, .DivS, .RemS:
 
@@ -2835,6 +2985,21 @@ private impl GuardProver
         switch def.op
         {
         case .Truncate:
+            if isSigned and .assumed.count == 0
+            {
+                let value = .beforeCopy(def.a)
+                let sum   = .definitionOf(value)
+                if sum and
+                   sum.op == .Add and
+                   sum.a != NoValue and
+                   .names[sum.a].input != NoValue and
+                   .sumBound(sum.a, true, false, value).isAtMost(most) and
+                   least.isAtMost(.sumBound(sum.a, true, true, value))
+                {
+                    return true
+                }
+            }
+
             return .prove(Question{def.a, NoValue, isSigned, false, false, most}, moment, depth) and
                    (not isSigned or .prove(Question{def.a, NoValue, true, false, true, least}, moment, depth))
 
@@ -3965,8 +4130,43 @@ private impl GuardProver
         return .rangeOf(def.a, false, isLeast, moment, depth - 1).minus(taken)
     }
 
+    // A nonzero integer divisor cannot increase the magnitude. If
+    // both ends of its range have the same sign, use the smaller magnitude.
+    mtd quotientBound(def: *const IrInst, isLeast: bool, moment: Moment)->Wide
+    {
+        .readsRatio = true
+        defer .readsRatio = false
+        const MaxDividendDepth = 10
+        let first   = .rangeOf(def.a, true, true, moment, MaxDividendDepth)
+        let last    = .rangeOf(def.a, true, false, moment, MaxDividendDepth)
+        let size    = first.negated()
+        let maximum = size.isBelow(last) ? last : size
+        let limit   = limitOf(def.type, true, isLeast)
+        if maximum.high != 0
+        {
+            return limit
+        }
+
+        var scale = .rangeOf(def.b, true, true, moment, MaxRange)
+        if scale.isNegative()
+        {
+            scale = .rangeOf(def.b, true, false, moment, MaxRange).negated()
+        }
+
+        let by     = scale.high == 0 and scale.low != 0 ? scale.low : 1_u64
+        let result = Wide{maximum.low / by, 0}
+
+        // The signed minimum divided by -1 wraps to itself.
+        return nearest(limit, isLeast ? result.negated() : result, isLeast)
+    }
+
     mtd rangeOfSigned(def: *const IrInst, bits: Folded, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
     {
+        if not bits.isKnown and isSigned and def.op == .DivS and not .readsRatio
+        {
+            return .quotientBound(def, isLeast, moment)
+        }
+
         let limit = limitOf(def.type, isSigned, isLeast)
         let least = .rangeOf(def.a, true, true, moment, depth - 1)
         let most  = .rangeOf(def.a, true, false, moment, depth - 1)
@@ -4240,10 +4440,74 @@ private impl GuardProver
         return true
     }
 
+    // Recognize x / 2^k after lowering the correction for negative x.
+    mtd feedbackShift(value, quotient: u32)->u32
+    {
+        let shift = .definitionOf(quotient)
+        if not shift or shift.op != .ShrS
+        {
+            return 0
+        }
+
+        let width  = sizeOf(shift.type) * 8
+        let bits   = .constantOf(shift.b)
+        let biased = .definitionOf(shift.a)
+        if not bits.isKnown or
+           bits.bits == 0 or
+           bits.bits >= width or
+           not biased or
+           biased.op != .Add or
+           biased.a != value
+        {
+            return 0
+        }
+
+        let correction = .definitionOf(biased.b)
+        if not correction or
+           correction.op != .ShrU or
+           .constantOf(correction.b).bits != width - bits.bits
+        {
+            return 0
+        }
+
+        let sign = .definitionOf(correction.a)
+        return sign and sign.op == .ShrS and sign.a == value and .constantOf(sign.b).bits == width - 1 ? cast(u32, bits.bits) : 0
+    }
+
+    // From zero, x += sample - x / d stays in [-m*d, m*d] when |sample| <= m.
+    // The function x - trunc(x / d) is nondecreasing. At both ends it
+    // leaves exactly m units for the sample.
+    mtd feedbackBound(value, change: u32, moment: Moment, isLeast: bool)->Wide
+    {
+        let limit = limitOf(.names[value].type, true, isLeast)
+        let delta = .definitionOf(change)
+        if not delta or delta.op != .Sub
+        {
+            return limit
+        }
+
+        let shift = .feedbackShift(value, delta.b)
+        if shift == 0
+        {
+            return limit
+        }
+
+        let lower     = .rangeOf(delta.a, true, true, moment, MaxRange)
+        let upper     = .rangeOf(delta.a, true, false, moment, MaxRange)
+        let magnitude = nearest(lower.negated(), upper, true)
+        if magnitude.high != 0 or magnitude.low > (maskOf(delta.type) >> 1) >> shift
+        {
+            return limit
+        }
+
+        let bound = Wide{magnitude.low << shift, 0}
+        return isLeast ? bound.negated() : bound
+    }
+
     // A sum at a loop header consists of its initial value and at most one addition per
     // completed turn. Check both ends of a signed sum: wrapping below its
     // smallest value would also invalidate the upper bound.
-    mtd sumBound(value: u32, isSigned, isLeast: bool)->Wide
+    mtd sumBound(value: u32, isSigned, isLeast: bool, result = NoValue)->Wide
     {
         let name  = .names[value]
         let limit = limitOf(name.type, isSigned, isLeast)
@@ -4273,6 +4537,25 @@ private impl GuardProver
 
         .findsSum = true
         defer .findsSum = false
+        if isSigned and
+           initial.isKnown and
+           initial.bits == 0 and
+           update == input and
+           sum.a == value and
+           (result == NoValue or result == update)
+        {
+            let bound = .feedbackBound(value, sum.b, Moment{.names[update].block}, isLeast)
+            if not isSame(bound, limit)
+            {
+                return bound
+            }
+        }
+
+        if result != NoValue
+        {
+            return limit
+        }
+
         var divisor = NoValue
         var count   = .backEdges(name.block, latch, back, ref divisor)
         if count == Swag.U64.Max

@@ -283,6 +283,16 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wide, .Overflow, 3, 21)
 }
 
+// Removing one sixteenth of the level keeps samples up to 2047 in a signed word.
+// One more unit can take the level to 32768.
+#test
+{
+    requireStops("func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4095) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }", 0)
+    let extra = "func run(a: u32)->s32\n{ var level = 0\n var out: [256] s16\n for i in 256 { level += cast(s32, a % 4096) - 2047 - level / 16\n out[i] = cast(s16, level) }\n return out[255] }\n#main { Swag.print(run(4095)) }"
+    requireStops(extra, 1)
+    expectTrap(extra, .Overflow, 5, 11)
+}
+
 // A product of 64 bits is tested on its high half, or on the number that a constant multiplies.
 #test
 {
@@ -372,6 +382,19 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32\n    for _ in n { t = a[t] }\n    return t }", isPlain: false)
 }
 
+// Reserve space for one match per turn. A large starting value can still
+// succeed when only some of the elements match.
+#test
+{
+    const Count = "func run(a: [..] u8, n: s64, seed: u64)->u64\n{ var t = seed\n for i in n { t += a[i] == 1 ? 1 : 0 }\n return t }"
+    requirePlainLoop(Count)
+    const Call = "%\n#main { var a: [4] u8 = [0, 1, 0, 1]\n Swag.print(run(a, %)) }"
+    expectOutput(Format.toString(Call, Count, "4, 17"), "19")
+    expectOutput(Format.toString(Call, Count, "4, Swag.U64.Max - 2"), "18446744073709551615")
+    expectTrap(Format.toString(Call, Count, "4, Swag.U64.Max - 1"), .Overflow, 3, 17)
+    expectTrap(Format.toString(Call, Count, "5, 0"), .Bounds, 3, 22)
+}
+
 // When it does not hold, the first turns run, and the program stops where it did.
 #test
 {
@@ -425,6 +448,24 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         """
     requireStops(Walk, 1)
     expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
+}
+
+// A wide index checks the addition and the bound together. A sum of 2^32
+// must report overflow even though its low word is a valid index.
+#test
+{
+    const Read = "var data: [64] u8\nfunc run(x, y: u32)->u8 => data[x + y]"
+    let program = optimized(Read, #curlocation)
+    let code    = ref program.module.functions[program.run]
+    for ref inst in code.code where inst.op == .Add
+    {
+        Swag.require(inst.type == .I64)
+    }
+
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(32, 31)) }", Read), "9")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(32, 32)) }", Read), .Bounds, 2, 33)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
 }
 
 // A checked scale and offset have a common boundary, with two distinct failure positions.

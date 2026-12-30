@@ -553,6 +553,12 @@ impl MemoryChecker
                 continue
             }
 
+            if item.value != NoValue and .isAddress(item.value) and .isEnteredContext(.regionOf[item.value])
+            {
+                .reportContext(item.at)
+                continue
+            }
+
             if item.value != NoValue and .isAddress(item.value) and .reportPart(item.at, .regionOf[item.value], .shiftOf[item.value], item.type)
             {
                 continue

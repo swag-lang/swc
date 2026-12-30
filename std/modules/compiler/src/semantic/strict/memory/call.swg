@@ -161,6 +161,12 @@ impl MemoryChecker
             return
         }
 
+        if signature.context == .Gives
+        {
+            .bindContext(at, inst)
+            return
+        }
+
         if signature.isRuntime
         {
             return

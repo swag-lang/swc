@@ -162,6 +162,9 @@ private func computeInteger(op: IrVector, type: IrType, a, b: u64)->u64
         let low = Swag.mulWide(a & Low, b & Low, ref high)
         return op == .MulAdd52Low ? low & Low : high << 12 | low >> 52
 
+    case .ApplySign:
+        return y < 0 ? 0 - #wrap a : y == 0 ? 0 : a
+
     case .Abs:
         return x < 0 ? 0 - #wrap a : a
 

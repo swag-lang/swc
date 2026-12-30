@@ -74,6 +74,7 @@ func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
     case .Floor:            return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
     case .Ceil:             return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
     case .Trunc:            return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
+    case .ApplySign:        return form(0x08 + size, .Op0F38)
     case .Abs:              return form(0x1C + size, .Op0F38)
     case .TruncToInt:       return form(0x5B, .Op0F, .PF3)
     case .IntToFloat:       return form(0x5B, .Op0F, .None)

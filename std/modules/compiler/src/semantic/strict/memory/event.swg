@@ -2945,7 +2945,11 @@ impl MemoryChecker
         for ref root in .climbed where root.shown == NoValue and (root.flags & .Local or root.flags & .Given)
         {
             let name = root.flags & .Local ? .slotName[root.index] : .program!.params[.info!.firstParam + root.index].name
-            if name != 0
+            if root.flags & .Local and root.index == .code!.slots.count
+            {
+                .reportContext(at)
+            }
+            else if name != 0
             {
                 .report(.StrictErrEscapingView, at, {"sym", String.from(.program!.names.get(name))})
             }

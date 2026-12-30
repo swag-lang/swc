@@ -4,8 +4,8 @@ using Core
 
 // Moves out of the loops the computations that give the same result at each turn.
 //
-// A computation goes directly before the outermost loop where its operands do not change. Only what
-// cannot trap moves, since it then runs even if the loop would not have reached it. A load also
+// A computation goes directly before the outermost loop where its operands do not change. A possible trap
+// moves only if it runs first whenever the loop is reached. A load also
 // needs a loop that does not write what it reads, and an address that is read in any case.
 //
 // In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does. In the same way,
@@ -249,9 +249,22 @@ private impl LoopInvariantMover
             return NoValue
         }
 
-        if traits & .Divides and not .hasSafeDivisor(function, inst)
+        let canTrap = traits & .Divides and not .hasSafeDivisor(function, inst)
+        if canTrap
         {
-            return NoValue
+            if .isForDevice or not certain or at == NoValue
+            {
+                return NoValue
+            }
+
+            // Do not change what is visible if the divisor is zero.
+            for i in function.blocks[block].first until at
+            {
+                if traitsOf(function.code[i].op) & (.LoadsMemory | .Effect)
+                {
+                    return NoValue
+                }
+            }
         }
 
         let hasGuard = isOptional(inst)
@@ -260,7 +273,7 @@ private impl LoopInvariantMover
         while loop != NoValue
         {
             // What tells that the processor has the operation can be in the loop.
-            if hasGuard and graph.loops[loop].header != block
+            if (hasGuard or canTrap) and graph.loops[loop].header != block
             {
                 break
             }

@@ -409,7 +409,7 @@ impl VectorCode
     }
 
     // Returns the high half of each product.
-    mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool)->IrValue
+    mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool, isUniform = false)->IrValue
         where ends any Body.builder.guards
         where ends any Body.builder.marks.ranges
         where ends any Body.builder.target.code
@@ -427,9 +427,9 @@ impl VectorCode
         case .I32:
             let op    = isSigned ? IrVector.MulWideS : .MulWideU
             let even  = .run(op, .I64, a, b)
-            let odd   = .run(op, .I64, .shift(.ShrU, .I64, a, 32), .shift(.ShrU, .I64, b, 32))
-            let upper = .both(odd, .fill(.I64, 0xFFFF_FFFF_0000_0000))
-            return .either(.shift(.ShrU, .I64, even, 32), upper)
+            let other = isUniform ? b : .shift(.ShrU, .I64, b, 32)
+            let odd   = .run(op, .I64, .shift(.ShrU, .I64, a, 32), other)
+            return .run(.Blend, .I32, .shift(.ShrU, .I64, even, 32), odd, 0xAA)
 
         default:
             break
@@ -721,7 +721,174 @@ private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, c
     return vectorAt(shape.type, code.shiftBy(op, shape.machine, body.addressOf(value), by))
 }
 
-// Divides each lane on its own. The divisors of a vector must be known, and those of 64 bits a power of two.
+// Divides every lane by the same nonzero power of two.
+private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: WideInteger)->Operand
+{
+    var code   = codeOf(body, shape)
+    let type   = shape.machine
+    let source = body.addressOf(left)
+    if divisor.magnitude == 1
+    {
+        if not isQuotient
+        {
+            return vectorAt(shape.type, code.copy(code.zero()))
+        }
+
+        // Negation wraps for the least signed lane, just as division by -1 does.
+        return vectorAt(shape.type, divisor.isNegative ? code.run(.Sub, type, code.zero(), source) : code.copy(source))
+    }
+
+    let shift = Swag.trailingZeros(divisor.magnitude)
+    let mask  = divisor.magnitude - 1
+    if not shape.isSigned
+    {
+        let result = isQuotient ? code.shift(.ShrU, type, source, shift) : code.both(source, code.fill(type, mask))
+        return vectorAt(shape.type, result)
+    }
+
+    if type != .I64
+    {
+        let size   = code.run(.Abs, type, source)
+        let amount = isQuotient ? code.shift(.ShrU, type, size, shift) : code.both(size, code.fill(type, mask))
+        let result = code.run(.ApplySign, type, amount, source)
+        return vectorAt(shape.type, isQuotient and divisor.isNegative ? code.run(.Sub, type, code.zero(), result) : result)
+    }
+
+    let zero = code.zero()
+    let sign = code.run(.Gt, type, zero, source)
+    if isQuotient
+    {
+        // There is no arithmetic shift of 64-bit lanes. Shift the unsigned magnitude,
+        // which also represents the magnitude of the least signed number.
+        let magnitude = code.run(.Sub, type, code.differ(source, sign), sign)
+        let quotient  = code.differ(code.shift(.ShrU, type, magnitude, shift), sign)
+        let result    = divisor.isNegative ? code.run(.Sub, type, sign, quotient) : code.run(.Sub, type, quotient, sign)
+        return vectorAt(shape.type, result)
+    }
+
+    // Bias the negative lanes, then remove the bias from their low bits.
+    let low      = code.fill(type, mask)
+    let bias     = code.both(sign, low)
+    let adjusted = code.run(.Add, type, source, bias)
+    return vectorAt(shape.type, code.run(.Sub, type, code.both(adjusted, low), bias))
+}
+
+// A uniform non-power divisor on 16- or 32-bit lanes uses the high half of a product.
+private func divideByProduct(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: WideInteger)->Operand
+{
+    var code     = codeOf(body, shape)
+    let type     = shape.machine
+    let bits     = shape.bits
+    let source   = body.addressOf(left)
+    let by       = divisor.toBits()
+    let magic    = shape.isSigned ? signedMagic(by, bits) : unsignedMagic(by, bits)
+    let factor   = code.fill(type, magic.factor)
+    var quotient = code.multiplyHigh(type, source, factor, shape.isSigned, isUniform: true)
+    if shape.isSigned
+    {
+        let isFactorNegative = magic.factor >> (bits - 1) != 0
+        if divisor.isNegative != isFactorNegative
+        {
+            quotient = code.run(isFactorNegative ? .Add : .Sub, type, quotient, source)
+        }
+
+        if magic.shift
+        {
+            quotient = code.shift(.ShrS, type, quotient, magic.shift)
+        }
+
+        // Correct a negative quotient toward zero.
+        quotient = code.run(.Add, type, quotient, code.shift(.ShrU, type, quotient, bits - 1))
+    }
+    else if magic.needsAdd
+    {
+        // The extra bit of the factor contributes half the distance to the dividend.
+        let half = code.shift(.ShrU, type, code.run(.Sub, type, source, quotient), 1)
+        quotient = code.shift(.ShrU, type, code.run(.Add, type, half, quotient), magic.shift - 1)
+    }
+    else if magic.shift
+    {
+        quotient = code.shift(.ShrU, type, quotient, magic.shift)
+    }
+
+    if not isQuotient
+    {
+        quotient = code.run(.Sub, type, source, code.multiply(type, quotient, code.fill(type, by)))
+    }
+
+    return vectorAt(shape.type, quotient)
+}
+
+// A scalar divisor shares one computed factor. For a known vector, prepare a factor for each lane.
+private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: IrValue, divisors: [..] const Operand)->Operand
+{
+    var code      = codeOf(body, shape)
+    let builder   = ref body.builder
+    let type      = shape.machine
+    let isUniform = divisor != NoValue
+    var factors, sizes: IrValue
+    var signs = NoValue
+    if isUniform
+    {
+        var size = divisor
+        var mask = NoValue
+        if shape.isSigned
+        {
+            mask = builder.compute(.ShrS, type, divisor, builder.constant(type, shape.bits - 1))
+            size = builder.compute(.Sub, type, builder.compute(.Xor, type, divisor, mask), mask)
+        }
+
+        let factor = builder.compute(.DivU, type, builder.constant(type, maskOf(type)), size)
+        factors    = splat(body, shape, Operand.value(shape.lane, factor))
+        sizes      = splat(body, shape, Operand.value(shape.lane, size))
+        if isQuotient and shape.isSigned
+        {
+            signs = splat(body, shape, Operand.value(shape.lane, divisor))
+        }
+    }
+    else
+    {
+        // The widest vector of words holds sixteen lanes.
+        var factor, size, mask: [16] u64
+        var hasNegative = false
+        for item, i in divisors
+        {
+            let by    = body.program.wideOf(item)
+            size[i]   = by.magnitude
+            factor[i] = maskOf(type) / by.magnitude
+            mask[i]   = by.toBits()
+            hasNegative = hasNegative or by.isNegative
+        }
+
+        factors = code.known(sizeOf(type), factor)
+        sizes   = code.known(sizeOf(type), size)
+        if isQuotient and hasNegative
+        {
+            signs = code.known(sizeOf(type), mask)
+        }
+    }
+
+    // For B = 2^bits and d = size, floor((B - 1) / d) is at most one below B / d.
+    // The high product is therefore exact or one too small, since the dividend is below B.
+    let source   = body.addressOf(left)
+    let dividend = shape.isSigned ? code.run(.Abs, type, source) : source
+    let quotient = code.multiplyHigh(type, dividend, factors, false, isUniform)
+    let rest     = code.run(.Sub, type, dividend, code.multiply(type, quotient, sizes))
+    let adjust   = code.run(.Eq, type, code.run(.MinU, type, rest, sizes), sizes)
+    var result   = isQuotient ? code.run(.Sub, type, quotient, adjust) : code.run(.Sub, type, rest, code.both(adjust, sizes))
+    if shape.isSigned
+    {
+        result = code.run(.ApplySign, type, result, source)
+        if signs != NoValue
+        {
+            result = code.run(.ApplySign, type, result, signs)
+        }
+    }
+
+    return vectorAt(shape.type, result)
+}
+
+// A vector divisor must be known. Lanes of 64 bits need a known power of two.
 private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, left, right: Operand, node, rightNode: NodeId)->Operand
 {
     let isKnownList = isVector(body.program, right.type)
@@ -733,7 +900,8 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
     var divisors: Array!{Operand}
     if right.isKnown()
     {
-        var isPower = true
+        var isPower   = true
+        var isUniform = true
         for i in shape.count
         {
             let item = isKnownList ? body.loadData(shape.lane, right.bits + i * shape.bits / 8) : right
@@ -743,13 +911,20 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
             }
 
             let size = body.program.wideOf(item).magnitude
-            isPower = isPower and size & (size - 1) == 0
+            isPower   = isPower and size & (size - 1) == 0
+            isUniform = isUniform and (not i or item.bits == divisors[0].bits)
             divisors.add(item)
         }
 
         if shape.bits == 64 and not isPower
         {
             return rejectOperator(body, shape.type, node)
+        }
+
+        if isUniform and not shape.isSmall
+        {
+            let by = body.program.wideOf(divisors[0])
+            return isPower ? divideByPower(body, isQuotient, shape, left, by) : divideByProduct(body, isQuotient, shape, left, by)
         }
     }
 
@@ -759,6 +934,11 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
     if divisor != NoValue and body.has(.Math)
     {
         builder.trapWhen(builder.compare(.Eq, type, divisor, builder.constant(type, 0)), .DivideByZero)
+    }
+
+    if shape.bits != 64 and not shape.isSmall
+    {
+        return divideByEstimate(body, isQuotient, shape, left, divisor, divisors.toSlice())
     }
 
     let source = body.addressOf(left)

@@ -359,3 +359,99 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// A constant plus or minus a byte can exclude zero and minus one.
+// Check both exceptional values at the last possible byte, including
+// the signed minimum, where a raw machine division would fault.
+#test
+{
+    enum Offset
+    {
+        Mask
+        Shift
+        Extend
+        Negative
+        AddZero
+        AddMinusOne
+        SubZero
+        SubMinusOne
+        Changed
+        ChangedTerm
+        SignedByte
+    }
+
+    for type in [IrType.I32, .I64]
+    {
+        for kind in Offset
+        {
+            for op in DivisionOps
+            {
+                var module: IrModule
+                var b      = IrWriter.start(ref module, "offset", .I64, [type, type, .I64, .I64])
+                let width  = widthOf(type) * 8
+                let sub    = kind == .Negative or kind == .SubZero or kind == .SubMinusOne
+                var offset = 1_s64
+                switch kind
+                {
+                case .Negative:    offset = -2
+                case .AddZero:     offset = -255
+                case .AddMinusOne: offset = -256
+                case .SubZero:     offset = 255
+                case .SubMinusOne: offset = 254
+                default:           break
+                }
+
+                var term: u32
+                switch kind
+                {
+                case .Shift: term = b.op(.ShrU, type, 1, b.integer(type, cast(s64, width - 8)))
+                case .Extend, .SignedByte: term = b.op(kind == .SignedByte ? .ExtendS : .ExtendU, type, b.op(.Truncate, .I8, 1))
+                default:     term = b.op(.And, type, 1, b.integer(type, 255))
+                }
+
+                if kind == .ChangedTerm
+                {
+                    b.copy(term, 1)
+                }
+
+                let by = b.op(sub ? .Sub : .Add, type, b.integer(type, offset), term)
+                if kind == .Changed
+                {
+                    b.copy(by, 1)
+                }
+
+                let value = b.op(op, type, 0, by)
+                b.ret(type == .I64 ? value : b.op(.ExtendU, .I64, value))
+                Swag.require(verifyModule(ref module).isValid())
+                var body: X64.Body
+                body.build(ref module, 0)
+                let safe = kind <= .Negative
+                for ref inst in body.insts where inst.op == op
+                {
+                    Swag.require((inst.flags & .NonZero != .Zero) == (safe or kind == .AddMinusOne))
+                    Swag.require((inst.form == .BoundedDiv) == (safe and (op == .DivS or op == .RemS)))
+                }
+
+                let variant = compileVariant(ref module, 0)
+                let minimum = 1_u64 << cast(u32, width - 1)
+                for byte in [0_u64, 1, 254, 255]
+                {
+                    let input   = kind == .Shift ? byte << cast(u32, width - 8) : byte
+                    let part    = kind == .SignedByte and byte >= 128 ? byte - #wrap 256 : byte
+                    let divisor = kind == .Changed ? byte : clip(type, sub ? cast #bit(u64, offset) - part : cast #bit(u64, offset) + part)
+                    let actual  = variant.call(0, minimum, input, 0, 0)
+                    let trap    = variant.program.trap()
+                    if divisor == 0
+                    {
+                        Swag.require(trap.reason == .Trap and trap.code == .DivideByZero)
+                    }
+                    else
+                    {
+                        let expected = foldBinary(op, type, minimum, divisor)
+                        Swag.require(trap.reason == .None and expected.isKnown and actual == expected.bits)
+                    }
+                }
+            }
+        }
+    }
+}

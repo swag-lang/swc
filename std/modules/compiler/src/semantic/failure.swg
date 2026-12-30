@@ -1162,7 +1162,7 @@ private func castStrict(body: *Body, value: Operand, type: TypeId, node: NodeId)
     var seen: Operand
     if types.kindOf(type) == .Interface
     {
-        seen = viewInterface(body, value, types.plainOf(type), isWritten)
+        seen = viewInterface(body, value, types.plainOf(type), isWritten, node)
         builder.copyTo(isMet, builder.compare(.Ne, .I64, body.pair(seen).second, zero))
     }
     else
@@ -1180,9 +1180,12 @@ private func castStrict(body: *Body, value: Operand, type: TypeId, node: NodeId)
 }
 
 // Finds the interface that a dynamic value implements, which is null when it does not.
-private func viewInterface(body: *Body, value: Operand, type: TypeId, isWritable: bool)->Operand
+//
+// Nothing tells what object this makes an allocator of, so strict code trusts it, as when the struct is written.
+private func viewInterface(body: *Body, value: Operand, type: TypeId, isWritable: bool, node: NodeId)->Operand
 {
     let program = body.program
+    markRawAllocator(body, type, node)
     discard loadReflection(program)
     let isConst = isWritable ? TypeFlags.Zero : TypeFlags.Const
     let place   = body.addStorage(program.types.withFlags(program.types.interfaceOf(type).type, .Maybe | isConst))
@@ -1534,7 +1537,7 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     // A pointer to a description is looked for as what it points at.
     let record = deref body.typeOf(type)
     let isInfo = isDynamicPointer(program, value.type) and isDynamicPointer(program, type) and record.strict == 0
-    return testDynamic(body, held, isInfo ? record.element : type, isBound)
+    return testDynamic(body, held, isInfo ? record.element : type, isBound, node)
 }
 
 // Tells whether a value has a type that only a description names.
@@ -1636,12 +1639,12 @@ func nearPart(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
 
 // Finds whether a dynamic value holds a value of type `type`, and returns the address of this value, which
 // can be null.
-func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Operand
+func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool, node: NodeId)->Operand
 {
     let isConst = body.typeOf(value.type).flags & .Const
     if isPlainInterface(ref body.program.types, type)
     {
-        return viewInterface(body, value, type, isConst == .Zero)
+        return viewInterface(body, value, type, isConst == .Zero, node)
     }
 
     let types   = ref body.program.types
@@ -1655,7 +1658,7 @@ func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Oper
     // The strict name of an interface is also met by what implements the interface.
     let builder = ref body.builder
     let zero    = builder.constant(.I64, 0)
-    let seen    = viewInterface(body, value, types.plainOf(type), isConst == .Zero)
+    let seen    = viewInterface(body, value, types.plainOf(type), isConst == .Zero, node)
     let isOwn   = builder.compare(.Ne, .I64, address, zero)
     return Operand.value(Native.Bool, builder.compute(.Or, .I8, isOwn, builder.compare(.Ne, .I64, body.pair(seen).second, zero)))
 }
@@ -1729,7 +1732,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
 
     if isShape
     {
-        var found = viewInterface(body, held, type, isWritten)
+        var found = viewInterface(body, held, type, isWritten, node)
         var isMet = builder.compare(.Ne, .I64, found.second, builder.constant(.I64, 0))
         if record.flags & .Maybe
         {

@@ -161,7 +161,15 @@ impl MemoryChecker
         {
             for ref store in .stores where .graph.find(store.source) == region and .graph.find(store.target.region) == holder
             {
-                .report(.StrictErrEscapingView, store.at)
+                if .isEnteredContext(region)
+                {
+                    .reportContext(store.at)
+                }
+                else
+                {
+                    .report(.StrictErrEscapingView, store.at)
+                }
+
                 return
             }
         }

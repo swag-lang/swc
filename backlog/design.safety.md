@@ -88,7 +88,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
   function no longer has the errors of today's analyses on views, releases and changes.
 - Decided: strict code that makes a `Swag.IAllocator` from an object, to install it or to give it, needs a trusted block, since this allocator
-  can release at once all that it gave (`memory.installed_allocator.swg`).
+  can release at once all that it gave (`memory.installed_allocator.swg`). A dynamic cast to it, from an `any` or from another interface, is
+  such a conversion, as a `case` or an `is` that looks for it.
 - Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
   in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
@@ -1266,3 +1267,31 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sort of handle a type of its own that only its owner closes (design.safety.008).
 - Done when: the design says the rule, and the wrappers follow it.
 - Related: design.safety.008
+
+### design.safety.032 — A callee can keep the context allocator, or fill an owner of the program from it
+
+- Tags: #safety #design #memory #language #compiler
+- Problem: the checker takes an `IAllocator` read in the context for one that lasts, and no signature says that a call allocates. A strict
+  function can store `Swag.getContext().allocator` in a `tls` variable or in a field that it received, or grow such an owner, and the checker
+  accepts it. When the caller has installed an arena of its own, or the temporary allocator, the owner outlives it.
+- Evidence: `tls var g_Allocator: maybe IAllocator = null` and `func keeps() { g_Allocator = Swag.getContext().allocator }` pass in a strict
+  source, and so does `func fill(box: *Box) { box.text = String.from("x") }`.
+- Limit: strict code cannot install such an allocator by itself: a conversion of an object to `IAllocator` needs a trusted block. The hole is
+  only reached below such a block, or below code that is not strict. Its reason then answers for every function called in the block, which their
+  signatures do not tell it.
+- Evidence: on 2026-12-30, `std` and `apps` read the allocator of the context 64 times outside tests, 27 of them in 22 strict files, and
+  install an allocator on 21 lines. 11 of the reads store it at once in a field or a named value, which the containers of `core` do at their
+  first growth.
+- Options, for the owner:
+  - The rules of step 3 (design.safety.004, language.design.074): `Arena` with `withArena`, a call in its block gives the arena to what it
+    returns or can write, `never allocates` frees a call from it, and a function that lets an owner of the program grow does it under
+    `Memory.useProcessAllocator()`. It closes both shapes, and needs the new notation. The number of functions that the last rule refuses is
+    not measured.
+  - A read of `.allocator` in the context shows the context, as its address does. No new notation, but each container that keeps the
+    allocator of the context would need a way to say that it may, and the owners that a callee fills are still not seen. Not enough alone.
+  - Keep it as it is, and say in the design that a trusted block which installs an allocator answers for what every function called in it
+    keeps.
+- Next: the owner chooses; the first option is the one that the design already has.
+- Done when: an owner of the program cannot outlive the allocator that filled it, or the design says who answers.
+- Related: design.safety.004, language.design.074
+

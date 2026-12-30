@@ -440,6 +440,9 @@ struct MemoryChecker
     useMarks:     Array!{u64}            // Beside each one: its place among the marks
     nextUse:      u64
     threads:      Array!{StrictMark}     // Addresses of the variables `tls`
+    installs:     Array!{u32}            // Calls that install a context, in the order of the code
+    installed:    Array!{u64}            // By instruction, when there is such a call: set of the contexts that can be current
+    contextRegion: u32   = NoValue       // Context that the function was entered with, once it asked for its address
 
     // Used by the search of what an event ends.
     backStart:    Array!{u32}
@@ -573,6 +576,7 @@ impl MemoryChecker
         .readParams()
         .readMarks()
         .copyMarks()
+        .readContexts()
         .readAll()
         .keepStays()
         .runClosures()
@@ -703,6 +707,8 @@ impl MemoryChecker
         .openUses.clear()
         .useMarks.clear()
         .threads.clear()
+        .installs.clear()
+        .contextRegion = NoValue
         .kept.clear()
         .hidden.clear()
         .brought.clear()

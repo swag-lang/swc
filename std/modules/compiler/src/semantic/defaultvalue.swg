@@ -51,9 +51,7 @@ func buildDefault(body: *Body, index: u32)
             continue
         }
 
-        body.locate(field.init)
-        let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
-        body.locate(field.init)
+        let value = initialOf(body, ref field)
         if value.isError()
         {
             continue
@@ -72,6 +70,15 @@ func buildDefault(body: *Body, index: u32)
     {
         writeIdentities(program, offset, layout.type)
     }
+}
+
+// Returns the constant that a field is given.
+private func initialOf(body: *Body, field: *const Field)->Operand
+{
+    body.locate(field.init)
+    let result = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
+    body.locate(field.init)
+    return result
 }
 
 // Writes the values that the fields of a struct are given in the module data, for [[defaultOf]] to put together.
@@ -101,9 +108,7 @@ private func buildParts(body: *Body, index: u32)
             continue
         }
 
-        body.locate(field.init)
-        let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
-        body.locate(field.init)
+        let value = initialOf(body, ref field)
         if value.isError()
         {
             continue

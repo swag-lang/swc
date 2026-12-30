@@ -211,6 +211,16 @@ impl ThreadPlaces
     // Returns an argument of a call.
     mtd const argumentOf(inst: *const IrInst, index: u32)->IrValue => index < inst.imm ? .code!.arguments[inst.b + index] : NoValue
 
+    // Returns whether a store, or a copy of memory, writes a place of the stack.
+    private mtd const fills(inst: *const IrInst, place: ThreadPlace)->bool
+    {
+        let target  = .placeOf(inst.a)
+        let isThere = inst.op == .Store
+                      ? target.at(inst.imm).isSame(place)
+                      : target.offset <= place.offset and place.offset < target.offset + inst.imm
+        return target.root == .Slot and target.index == place.index and isThere
+    }
+
     // Returns the function whose address is at a place of the stack, or `NoValue` when the code writes something else there.
     mtd const functionIn(place: ThreadPlace)->u32
     {
@@ -218,11 +228,7 @@ impl ThreadPlaces
         var result = NoValue
         for ref inst in code.code where inst.op == .Store or inst.op == .MemCopy
         {
-            let target  = .placeOf(inst.a)
-            let isThere = inst.op == .Store
-                          ? target.at(inst.imm).isSame(place)
-                          : target.offset <= place.offset and place.offset < target.offset + inst.imm
-            if target.root != .Slot or target.index != place.index or not isThere
+            if not .fills(inst, place)
             {
                 continue
             }
@@ -366,11 +372,7 @@ impl ThreadPlaces
         var result = NoValue
         for ref inst in .code!.code where inst.op == .Store or inst.op == .MemCopy
         {
-            let target  = .placeOf(inst.a)
-            let isThere = inst.op == .Store
-                          ? target.at(inst.imm).isSame(place)
-                          : target.offset <= place.offset and place.offset < target.offset + inst.imm
-            if target.root != .Slot or target.index != place.index or not isThere
+            if not .fills(inst, place)
             {
                 continue
             }
@@ -565,4 +567,16 @@ func widthOf(type: IrType)->u32
     case .V256:      return 32
     default:         return 8
     }
+}
+
+// Lists the blocks that hold code, in the order of their code.
+func listBlocks(code: *const IrFunction, order: *Array!{u32})
+{
+    order.clear()
+    for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0
+    {
+        order.add(i)
+    }
+
+    order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
 }

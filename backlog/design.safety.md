@@ -351,10 +351,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Module | Functions with one today | Calls that give a `[*] T` | Functions to trust in addition | Of these, for `Memory` only |
   |---|---|---|---|---|
-  | `core` | 826 | 1,900 | 392 | 70 |
-  | `pixel` | 1,276 | 6,557 | 810 | 212 |
-  | `gui` | 263 | 324 | 68 | 20 |
-  | `compiler` | 291 | 285 | 81 | 36 |
+  | `core` | 62 of 396 | 76 of 327 |
+  | `pixel` | 43 of 486 | 113 of 481 |
+  | `gui` | 211 of 281 | 333 of 358 |
+  | `compiler` | 539 of 540 | 386 of 388 |
 
   `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` have it since 2026-12-26 (`memory.counted_bytes.swg`), under the rule of `Swag.memcpy`
   for a constant. The other `[*] T` wait until `pixel` becomes strict. About 650 of the 873 calls of these five functions can take a slice as they
@@ -406,9 +406,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
-- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
-  what the other captured too (`tests/strict/open/memory.two_closures.swg`). No source of `std`, `apps`, `examples`
-  or `runtime` gives two closures to one variable on 2026-12-26, so this waits.
+- Open: copying two closures into the same local joins their captured regions, even if a later call
+  uses one original closure directly (`tests/strict/open/memory.two_closures.swg`). Directional copy
+  links accept the direct call but lose the required ended-view diagnostic for a call through the
+  local. Tracking the original copies restores that diagnostic but still rejects the direct call
+  and five existing valid fixtures. Distinguish the effects of each original closure from the union
+  of effects at a call through the local.
 - Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
   object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
   is no longer refused after the end of another list.
@@ -860,7 +863,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 114 of 316 | 156 of 202 |
   | `gui` | 211 of 281 | 333 of 358 |
-  | `compiler` | 539 of 540 | 386 of 387 |
+  | `compiler` | 539 of 540 | 386 of 388 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1239,9 +1242,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #feature #test #safety #compiler #tooling
 - Evidence: `swc audit --os` inventories active sources for the selected target and checks for strict
-  safety in each file's global attributes. A workspace audit omits test sources. The call count for
-  `NeedsTrust` matches names within the audited source set, which leaves
-  resolved calls across module boundaries and the application's full import graph unaccounted for.
+  safety in each file's global attributes. The default uses Build mode. The `--include-tests` audit
+  includes module tests and reads their conditional code in Test mode. The call count for `NeedsTrust`
+  matches names within the audited source set. Resolved calls across module boundaries and the
+  application's full import graph are still outside the inventory.
 - Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
   application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the

@@ -284,10 +284,9 @@ private func writeStart(program: *Program, index: u32)->bool
         }
 
         writeFunction(program, owner)
-        for ref inst in program.module.functions[target].code where (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+        for ref inst in program.module.functions[target].code
         {
-            seen.add(inst.a)
-            waiting.add(inst.a)
+            queueNamed(inst, ref seen, ref waiting)
         }
     }
 

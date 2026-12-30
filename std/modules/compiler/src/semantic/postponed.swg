@@ -443,13 +443,20 @@ private func namesOne(program: *Program, unit: u32, node: NodeId, names: *const 
     return false
 }
 
+// Returns what evaluates the constants of a postponed statement.
+private func bodyOf(program: *Program, item: *const Postponed)->Body
+{
+    var result = Body.forConstants(program, item.unit, item.parent)
+    result.checks   = item.traits.attributes.checks
+    result.warnings = item.traits.attributes.warnings
+    return result
+}
+
 // Applies a top-level `#static if` or `#assert`.
 private func applyStatement(program: *Program, item: Postponed)
 {
     let tree = program.treeOf(item.unit)
-    var body = Body.forConstants(program, item.unit, item.parent)
-    body.checks   = item.traits.attributes.checks
-    body.warnings = item.traits.attributes.warnings
+    var body = bodyOf(program, ref item)
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         // The host has judged it already: the shaders of a program are lowered from all of its sources.
@@ -468,9 +475,7 @@ private func applyStatement(program: *Program, item: Postponed)
 private func chooseBranch(program: *Program, item: Postponed)->NodeId
 {
     let tree = program.treeOf(item.unit)
-    var body = Body.forConstants(program, item.unit, item.parent)
-    body.checks   = item.traits.attributes.checks
-    body.warnings = item.traits.attributes.warnings
+    var body = bodyOf(program, ref item)
     if tree.kindOf(item.node) == .File
     {
         applyFile(ref body, item)

@@ -38,8 +38,18 @@ impl Description
         appendField(ref text, "Rebuild", stateOf(options.isRebuild))
         appendField(ref text, "Verbose verify", stateOf(options.showsExpected))
         appendField(ref text, "Verify filter", textOf(options.expectedFilter))
+        if options.isDelivery
+        {
+            appendField(ref text, "Delivery", "on")
+        }
+
         appendField(ref text, "Test native", stateOf(options.testsAsFile))
-        appendField(ref text, "Test JIT", stateOf(options.testsInMemory))
+        appendField(ref text, "Test JIT", stateOf(options.testsInMemory and not options.isDelivery))
+        if options.command == .Audit and options.readsTests()
+        {
+            appendField(ref text, "Include tests", stateOf(options.includesTests))
+        }
+
         appendField(ref text, "Emit output", stateOf(options.hasOutput))
         appendField(ref text, "Last stage", stageText(options.stage))
         appendField(ref text, "Core count", Format.toString("%", options.workers))
@@ -127,7 +137,7 @@ impl Description
         }
         else if options.moduleFile.isEmpty()
         {
-            for name in ["src", "tests"] where Directory.exists(Path.combine(module, name)) and (name == "src" or options.command == .Test)
+            for name in ["src", "tests"] where Directory.exists(Path.combine(module, name)) and (name == "src" or options.readsTests())
             {
                 appendDirectory(ref chosen, options, Path.combine(module, name), .writer)
             }
@@ -190,8 +200,19 @@ impl Description
             }
             else if options.command != .Sema and options.stage == .All
             {
-                appendStep(ref text, ref steps, Format.toString("Would run %", kind))
-                if options.command == .Test and options.testsAsFile and options.hasOutput
+                if options.isDelivery
+                {
+                    appendStep(ref text, ref steps, Format.toString("Would write and run native tests in % with the build's settings", .outputOf(workspace, setup.name)))
+                }
+                else
+                {
+                    appendStep(ref text, ref steps, Format.toString("Would run %", kind))
+                }
+
+                if not options.isDelivery and
+                   options.command == .Test and
+                   options.testsAsFile and
+                   options.hasOutput
                 {
                     appendStep(ref text, ref steps, Format.toString("Would write the tests of an executable in %, and run them again from there", .outputOf(workspace, setup.name)))
                 }

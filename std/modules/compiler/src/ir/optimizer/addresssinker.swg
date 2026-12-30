@@ -323,9 +323,8 @@ private impl AddressSinker
     mtd rebuild(function: *IrFunction)
     {
         .code.clear()
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for i in block.first until block.first + block.count
             {
                 var inst = function.code[i]
@@ -361,10 +360,6 @@ private impl AddressSinker
                 // The dead definitions of the address go away with what they alone read.
                 .code.add(inst)
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 }

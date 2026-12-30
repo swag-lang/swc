@@ -820,23 +820,7 @@ private impl Linker
             slots[slots.count - 1] = cast(u32, .slotOf(place).offset)
         }
 
-        for ref it in .program.code.relocations where it.kind == .Import
-        {
-            let old = it.target
-            if slots[old] != NoValue
-            {
-                it.kind   = .Linked
-                it.target = slots[old]
-            }
-            else
-            {
-                it.target = moved[old]
-            }
-        }
-
-        kept.add(.program.added.toSlice())
-        .program.imports = #move kept
-        .program.linked  = .out
+        .program.linkImports(#move kept, moved.toSlice(), slots.toSlice(), .out)
         .out.frames.sort(func(a, b) => a.function <=> b.function)
     }
 }

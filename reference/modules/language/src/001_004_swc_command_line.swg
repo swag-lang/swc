@@ -87,9 +87,9 @@ or extend.
 
 | Value | Intended use |
 |---|---|
-| 'devmode' | Default: full safety/sanity with optimized code and lighter allocation tracking |
+| 'devmode' | Faster compilation with runtime safety and static sanity checks |
 | 'release' | Optimized code, static sanity on, runtime safety and tracking off |
-| 'release-safe' | Optimized code, static sanity and runtime safety on, allocation tracking off |
+| 'release-safe' | Default for scripts and modules: optimized code with static sanity and runtime safety checks |
 
 Each configuration also asks for a backend optimization level, which
 '--optim-level' ('-O') overrides: '0' runs no backend optimization, '1' runs
@@ -110,6 +110,21 @@ configuration name followed by '-debug', as in 'devmode-debug'.
 The target architecture currently exposed by '--arch' is 'x86_64'. Select the
 artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',
 'static-library', 'object', 'export', or 'test'.
+
+# Test the Delivery Configuration
+
+Ordinary 'test' runs enable 'Swag.assert' by default in all configurations. Use '--delivery'
+to compile and run a native test executable with the build's safety and optimization settings.
+The result reports the executable, preset, optimization level, runtime safety mask, and
+whether the module's assertion guard is enabled. In 'module.swg', '#command' is
+'Swag.CompilerCommand.Build'. During compilation of the test executable, source files
+see 'Swag.CompilerCommand.Test' and can use test-only code.
+Explicit options retain their usual precedence. Use 'Swag.require' and 'Swag.check' for test verdicts,
+since the build's assertion policy may leave out 'Swag.assert'.
+
+```text
+swc test -w <workspace> -m app -bc release --delivery --test-file shipping.swg
+```
 
 # Common Workflows
 

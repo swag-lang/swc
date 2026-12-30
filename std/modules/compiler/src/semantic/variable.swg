@@ -1141,18 +1141,26 @@ private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
     return Operand.error()
 }
 
+// Returns the expression at the start of the fields and the elements that `node` reaches.
+private func startOf(tree: *const SyntaxTree, node: NodeId)->NodeId
+{
+    var result = node
+    while tree.kindOf(result) == .MemberAccessExpr or
+          tree.kindOf(result) == .IndexExpr or
+          tree.kindOf(result) == .IndexListExpr or
+          tree.kindOf(result) == .ParenExpr
+    {
+        result = tree.slot(result, 0)
+    }
+
+    return result
+}
+
 // Returns the variable that an expression reaches something from, without reading what it holds, or zero.
 private func rootLocal(body: *Body, node: NodeId)->u32
 {
     let tree = body.tree()
-    var root = node
-    while tree.kindOf(root) == .MemberAccessExpr or
-          tree.kindOf(root) == .IndexExpr or
-          tree.kindOf(root) == .IndexListExpr or
-          tree.kindOf(root) == .ParenExpr
-    {
-        root = tree.slot(root, 0)
-    }
+    let root = startOf(tree, node)
 
     // A leading dot stands for what `with` opened.
     if tree.kindOf(root) == .AutoMemberAccessExpr
@@ -1292,14 +1300,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     }
 
     // The declaration at the start of the expression tells why.
-    var root = node
-    while tree.kindOf(root) == .MemberAccessExpr or
-          tree.kindOf(root) == .IndexExpr or
-          tree.kindOf(root) == .IndexListExpr or
-          tree.kindOf(root) == .ParenExpr
-    {
-        root = tree.slot(root, 0)
-    }
+    let root = startOf(tree, node)
 
     let id    = tree.kindOf(root) == .Identifier ? body.nameOf(root) : 0_u32
     let name  = program.names.get(id)

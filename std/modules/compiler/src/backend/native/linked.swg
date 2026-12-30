@@ -140,6 +140,32 @@ impl Linked
     }
 }
 
+impl Program
+{
+    // Replaces the imports by `kept` and the ones of the linked objects. `moved` has the new number of each old one, and `slots`
+    // the slot of each one that an archive defines, or `NoValue`.
+    mtd linkImports(kept: #move Array!{Import}, moved, slots: [..] const u32, linked: *const Linked)
+    {
+        for ref it in .code.relocations where it.kind == .Import
+        {
+            let old = it.target
+            if slots[old] != NoValue
+            {
+                it.kind   = .Linked
+                it.target = slots[old]
+            }
+            else
+            {
+                it.target = moved[old]
+            }
+        }
+
+        .imports = #move kept
+        .imports.add(.added.toSlice())
+        .linked = linked
+    }
+}
+
 // Lists the files of an archive, which `ar` or `lib` wrote, or the file itself when it is a single object.
 func membersOf(archive: *const NativeArchive)->Array!{NativeArchive} fail
 {

@@ -233,6 +233,16 @@ private func evaluateAll(program: *Program, runs: *Array!{u32})
     }
 }
 
+// Adds the function that an instruction calls or gives the address of to those that wait, the first time.
+func queueNamed(inst: *const IrInst, seen: *HashSet!{u32}, waiting: *Array!{u32})
+{
+    if (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+    {
+        seen.add(inst.a)
+        waiting.add(inst.a)
+    }
+}
+
 // Tells whether a function, or one that it names, is in `targets`.
 private func reachesAny(program: *const Program, index: u32, targets: *const HashSet!{u32})->bool
 {
@@ -248,10 +258,9 @@ private func reachesAny(program: *const Program, index: u32, targets: *const Has
             return true
         }
 
-        for ref inst in program.module.functions[next].code where (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+        for ref inst in program.module.functions[next].code
         {
-            seen.add(inst.a)
-            waiting.add(inst.a)
+            queueNamed(inst, ref seen, ref waiting)
         }
     }
 
@@ -477,10 +486,9 @@ func listVariables(program: *const Program, index: u32, places: *HashSet!{u64})
                     places.add(place)
                 }
             }
-            else if (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
+            else
             {
-                seen.add(inst.a)
-                waiting.add(inst.a)
+                queueNamed(inst, ref seen, ref waiting)
             }
         }
     }

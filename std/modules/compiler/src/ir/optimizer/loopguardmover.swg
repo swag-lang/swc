@@ -1197,15 +1197,8 @@ private impl LoopGuardMover
         }
 
         let root = f.code[defs.at[line.a]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return false
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
+        let obj  = objectAt(places, ref root, row.bytes)
         if obj == NoValue or
-           places[obj].offset != root.imm or
-           places[obj].size < row.bytes or
            not .prover.offsetFits(defs.at[row.dest], entry, places[obj].size - row.bytes)
         {
             return false
@@ -1294,13 +1287,8 @@ private impl LoopGuardMover
         }
 
         let root = code[defs.at[line.a]]
-        if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
-        {
-            return false
-        }
-
-        let obj = KeptCode.findPlace(places, root.imm)
-        if obj == NoValue or places[obj].offset != root.imm or places[obj].size < row.bytes
+        let obj  = objectAt(places, ref root, row.bytes)
+        if obj == NoValue
         {
             return false
         }
@@ -1477,6 +1465,18 @@ private impl LoopGuardMover
         .code.add(IrInst{.Branch, .Void, pass, yes, no, pos})
         .endBlock(f, scan + 2)
     }
+}
+
+// Returns the object of the module, of `size` bytes or more, whose start `root` gives the address of, or `NoValue`.
+private func objectAt(places: [..] const KeptPlace, root: *const IrInst, size: u64)->u32
+{
+    if root.op != .GlobalAddress or root.a == WholeData or root.detail != 0
+    {
+        return NoValue
+    }
+
+    let result = KeptCode.findPlace(places, root.imm)
+    return result == NoValue or places[result].offset != root.imm or places[result].size < size ? NoValue : result
 }
 
 // A candidate for the row scan. The proof itself runs after the loop invariants move.

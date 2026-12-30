@@ -603,20 +603,7 @@ impl Emitter
             .load(Xmm0, inst.b)
         }
 
-        // The prefix extends both registers.
-        if scratch & 8
-        {
-            .asm.byte(0x45)
-        }
-
-        .asm.byte(0x0F)
-        .asm.byte(form.map == .Op0F3A ? 0x3A : 0x38)
-        .asm.byte(form.opcode)
-        .asm.byte(0xC0 | (scratch & 7) << 3 | (scratch + 1) & 7)
-        if hasTrail
-        {
-            .asm.byte(trail)
-        }
+        .writeSha(form, hasTrail, trail)
 
         .storePlace(inst.dst, scratch)
     }

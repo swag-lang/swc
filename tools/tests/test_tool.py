@@ -365,6 +365,14 @@ class ToolTests(unittest.TestCase):
             self.assertTrue(determinism.command[1].endswith('parallel-determinism.py'))
             self.assertEqual(determinism.command[-5:], ['--build-cfg', 'release', '--workers', '6', '--compare-serial'])
 
+    def test_workspace_dynamic_library_uses_the_compiler_default(self):
+        self.invoke(['unittests', 'workspace'])
+        build = self.stages[0]
+        consumer = next(stage for stage in self.stages if stage.name == 'workspace-runtime_context_dynamic_consumer')
+        self.assertIn('release-safe', build.command)
+        library = next(arg for arg in consumer.command if arg.startswith('--run-arg=--dynamic-runtime-library='))
+        self.assertIn('release-safe', Path(library).parts)
+
     def test_workers_and_explicit_runtime_override(self):
         for workers, expected in (('1', '1'), ('2', '2'), ('0', str(os.cpu_count() or 1)), ('8', '8')):
             self.invoke(['apps', 'dm', 'test', '--num-cores', workers])

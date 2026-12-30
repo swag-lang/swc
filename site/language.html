@@ -160,6 +160,7 @@
 <li><a href="#_013_003_sanity_swg">Sanity</a></li>
 <li><a href="#_013_004_borrowing_swg">Borrowing</a></li>
 <li><a href="#_013_005_warnings_swg">Warnings</a></li>
+<li><a href="#_013_006_strict_safety_swg">Strict Safety</a></li>
 </ul>
 </li>
 <li><a href="#_014_000_compile-time_evaluation_swg">Compile-time Evaluation</a>
@@ -9999,12 +10000,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Signal]</span>
 <span class="SKwd">struct</span> <span class="SCst">AttrSignal</span>!{<span class="SCst">T</span>}
 {
+    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">View]</span>
     callback: <span class="SKwd">maybe</span> <span class="SCst">T</span>
 }
 
 <span class="SKwd">impl</span> <span class="SCst">AttrSignal</span>
 {
     <span class="SKwd">mtd</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(fn: <span class="SCst">T</span>)
+        <span class="SLgc">where</span> .callback keeps fn
     {
         <span class="SCmp">#assert</span>(op == .<span class="SCst">AddAssign</span>)
         .callback = fn
@@ -11899,6 +11902,27 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
     cfg.warnings.disabled = <span class="SStr">"sema_warn_unreachable_code"</span>
 }</span></div>
 <p>That module reports every warning as an error, except unreachable code, which it does not report at all.</p>
+<h3 id="_013_006_strict_safety_swg">Strict Safety</h3>
+<h3 id="_013_006_strict_safety_swg_Strict_Safety">Strict Safety</h3>
+<p>Put <span class="code-inline">#global #[Swag.StrictSafety]</span> at the start of a source file to enable strict checking for that file. The compiler checks the file in <span class="code-inline">devmode</span>, <span class="code-inline">release</span> and <span class="code-inline">release-safe</span>. It checks how a function body uses storage and synchronization against the signature clauses that tell its callers about those effects.</p>
+<p>Runtime guards still follow the build configuration. They are enabled by default in <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span> and disabled by default in <span class="code-inline">release</span>. See <a href="#_013_002_safety_swg_Runtime_Safety_Checks">Runtime Safety Checks</a> for settings, assertions and value argument stability.</p>
+<h4 id="_013_006_strict_safety_swg_What_the_tests_check">What the tests check</h4>
+<table class="table-markdown">
+<thead>
+<tr><th>Check</th><th>Verification</th></tr>
+</thead>
+<tbody>
+<tr><td>A view used after the call that ends its storage is refused. Replacing an owned child allows the caller to use the new child.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.release.swg">Ended views</a>, <a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.end_before_new.swg">replacement</a></td></tr>
+<tr><td>Reading a value after moving it is refused.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.move.swg">Moved values</a></td></tr>
+<tr><td>Indexing an unbounded pointer and copying a range of unproven length require a proof or a trusted boundary.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/memory/memory.raw_operations.swg">Raw operations</a></td></tr>
+<tr><td>Access to guarded storage requires the corresponding lock. Two tasks that can run concurrently cannot both capture the same local by reference for writes.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/threads/threads.guarded.swg">Guarded storage</a>, <a href="https://github.com/swag-lang/swc/blob/master/tests/strict/threads/threads.two_tasks.swg">task writes</a></td></tr>
+<tr><td>A caller must establish the checked conditions of the function it calls.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/strict/values/values.conditions.swg">Checked conditions</a></td></tr>
+<tr><td>An enabled bounds guard traps a runtime index or range outside a sized array, slice or string.</td><td><a href="https://github.com/swag-lang/swc/blob/master/tests/safety/corpus/cwe125_out_of_bounds_read.swg">Bounds guard</a></td></tr>
+</tbody>
+</table>
+<h4 id="_013_006_strict_safety_swg_Where_the_checks_stop">Where the checks stop</h4>
+<p>A strict caller relies on the signature of a function defined in another file. When that file has no strict marker, the compiler does not compare the clauses with the body under the strict rules. A foreign function has no Swag body to verify. A <span class="code-inline">#[Swag.Trusted(reason)]</span> scope records a proof obligation for the reader. A <span class="code-inline">#[Swag.NeedsTrust(reason)]</span> declaration tells callers what they must establish in such a scope. Use <span class="code-inline">swc audit</span> to locate unmarked files and these trust boundaries.</p>
+<p>The <a href="https://github.com/swag-lang/swc/tree/master/tests/safety/corpus">safety corpus</a> records remaining gaps, including limits on which allocation lifetimes the compiler and instrumented runtime can follow.</p>
 <h2 id="_014_000_compile-time_evaluation_swg">Compile-time Evaluation</h2>
 <h3 id="_014_000_compile-time_evaluation_swg_Compile-Time_Execution">Compile-Time Execution</h3>
 <p>Swag reuses the language for compile-time work. Constant expressions evaluate pure computations needed by types and declarations; <span class="code-inline">#run</span> executes arbitrary compile-time code; directives select or validate source.</p>
@@ -13726,6 +13750,10 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Silencing a Warning at One Site|_013_005_warnings_swg_Silencing_a_Warning_at_One_Site|",
 "h|Unreachable Code|_013_005_warnings_swg_Unreachable_Code|",
 "h|Setting the Policy for a Whole Module|_013_005_warnings_swg_Setting_the_Policy_for_a_Whole_Module|",
+"h|Strict Safety|_013_006_strict_safety_swg|",
+"h|Strict Safety|_013_006_strict_safety_swg_Strict_Safety|",
+"h|What the tests check|_013_006_strict_safety_swg_What_the_tests_check|",
+"h|Where the checks stop|_013_006_strict_safety_swg_Where_the_checks_stop|",
 "h|Compile-time Evaluation|_014_000_compile-time_evaluation_swg|",
 "h|Compile-Time Execution|_014_000_compile-time_evaluation_swg_Compile-Time_Execution|",
 "h|Constexpr|_014_001_constexpr_swg|",

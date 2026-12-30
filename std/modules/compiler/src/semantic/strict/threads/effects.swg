@@ -556,7 +556,7 @@ impl ThreadEffects
     mtd const releaseOf(program: *const Program, places: *const ThreadPlaces, closure: IrValue)->u32
     {
         // It follows the closure, see `Swag.MovedFunc`.
-        let place = places.placeOf(closure).at(8 + ClosureCaptureSize)
+        let place = places.placeOf(closure).at(ClosureSize)
         return place.root == .Slot ? .closureAt(program, places, place) : NoValue
     }
 

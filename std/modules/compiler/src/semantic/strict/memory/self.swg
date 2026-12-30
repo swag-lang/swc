@@ -46,11 +46,6 @@ struct SelfViews
 
 impl SelfViews
 {
-    mtd clear()
-    {
-        .places.clear()
-    }
-
     // Adds what the functions store, until nothing changes: a field can receive what another one shows. What a function of another source
     // stores is refused, and changes nothing.
     mtd add(types: *const TypeTable, stores: *const Array!{SelfStore})

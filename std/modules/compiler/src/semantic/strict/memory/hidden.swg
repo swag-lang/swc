@@ -245,10 +245,6 @@ impl HiddenViews
     // Returns whether a function ends silently something that a field hides.
     mtd const isSilent(types: *const TypeTable, hider: *const SelfPlace)->bool => .silent.contains(keyOf(types, hider))
 
-    // Returns whether a function ends silently what a place owns, because a field hides it.
-    mtd const endsPlace(types: *const TypeTable, place, hider: *const SelfPlace)->bool =>
-        .silent.contains(mixed(keyOf(types, place), keyOf(types, hider)))
-
     private func placesAt(table: *const HashTable!{u64, Array!{SelfPlace}}, key: u64)->[..] const SelfPlace
     {
         let found = table.tryFind(key)
@@ -1083,7 +1079,7 @@ impl MemoryChecker
         }
 
         let first = .shiftOf[value] == AnyOffset ? AnyOffset : .shiftOf[value] - #wrap shift
-        let found = .closuresOf(.regionOf[value], first, ClosureCaptureSize + 8)
+        let found = .closuresOf(.regionOf[value], first, ClosureSize)
         for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
         {
             let target = .codeOf(closure)

@@ -818,37 +818,72 @@ private func divideByProduct(body: *Body, isQuotient: bool, shape: VectorShape, 
     return vectorAt(shape.type, quotient)
 }
 
-// Use a single unsigned division to prepare the factor shared by all the lanes.
-private func divideByScalar(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: IrValue)->Operand
+// A scalar divisor shares one computed factor. For a known vector, prepare a factor for each lane.
+private func divideByEstimate(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: IrValue, divisors: [..] const Operand)->Operand
 {
-    var code     = codeOf(body, shape)
-    let builder  = ref body.builder
-    let type     = shape.machine
-    var size     = divisor
-    var mask     = NoValue
-    if shape.isSigned
+    var code      = codeOf(body, shape)
+    let builder   = ref body.builder
+    let type      = shape.machine
+    let isUniform = divisor != NoValue
+    var factors, sizes: IrValue
+    var signs = NoValue
+    if isUniform
     {
-        mask = builder.compute(.ShrS, type, divisor, builder.constant(type, shape.bits - 1))
-        size = builder.compute(.Sub, type, builder.compute(.Xor, type, divisor, mask), mask)
+        var size = divisor
+        var mask = NoValue
+        if shape.isSigned
+        {
+            mask = builder.compute(.ShrS, type, divisor, builder.constant(type, shape.bits - 1))
+            size = builder.compute(.Sub, type, builder.compute(.Xor, type, divisor, mask), mask)
+        }
+
+        let factor = builder.compute(.DivU, type, builder.constant(type, maskOf(type)), size)
+        factors    = splat(body, shape, Operand.value(shape.lane, factor))
+        sizes      = splat(body, shape, Operand.value(shape.lane, size))
+        if isQuotient and shape.isSigned
+        {
+            signs = splat(body, shape, Operand.value(shape.lane, mask))
+        }
+    }
+    else
+    {
+        // The widest vector of words holds sixteen lanes.
+        var factor, size, mask: [16] u64
+        var hasNegative = false
+        for item, i in divisors
+        {
+            let by    = body.program.wideOf(item)
+            size[i]   = by.magnitude
+            factor[i] = maskOf(type) / by.magnitude
+            if by.isNegative
+            {
+                mask[i]     = Swag.U64.Max
+                hasNegative = true
+            }
+        }
+
+        factors = code.known(sizeOf(type), factor)
+        sizes   = code.known(sizeOf(type), size)
+        if isQuotient and hasNegative
+        {
+            signs = code.known(sizeOf(type), mask)
+        }
     }
 
     // For B = 2^bits and d = size, floor((B - 1) / d) is at most one below B / d.
     // The high product is therefore exact or one too small, since the dividend is below B.
-    let factor   = builder.compute(.DivU, type, builder.constant(type, maskOf(type)), size)
-    let factors  = splat(body, shape, Operand.value(shape.lane, factor))
-    let sizes    = splat(body, shape, Operand.value(shape.lane, size))
     let source   = body.addressOf(left)
     let dividend = shape.isSigned ? code.run(.Abs, type, source) : source
-    let quotient = code.multiplyHigh(type, dividend, factors, false, isUniform: true)
+    let quotient = code.multiplyHigh(type, dividend, factors, false, isUniform)
     let rest     = code.run(.Sub, type, dividend, code.multiply(type, quotient, sizes))
     let adjust   = code.run(.Eq, type, code.run(.MinU, type, rest, sizes), sizes)
     var result   = isQuotient ? code.run(.Sub, type, quotient, adjust) : code.run(.Sub, type, rest, code.both(adjust, sizes))
     if shape.isSigned
     {
         var sign = code.shift(.ShrS, type, source, shape.bits - 1)
-        if isQuotient
+        if signs != NoValue
         {
-            sign = code.differ(sign, splat(body, shape, Operand.value(shape.lane, mask)))
+            sign = code.differ(sign, signs)
         }
 
         result = code.run(.Sub, type, code.differ(result, sign), sign)
@@ -905,9 +940,9 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
         builder.trapWhen(builder.compare(.Eq, type, divisor, builder.constant(type, 0)), .DivideByZero)
     }
 
-    if divisor != NoValue and not shape.isSmall
+    if shape.bits != 64 and not shape.isSmall
     {
-        return divideByScalar(body, isQuotient, shape, left, divisor)
+        return divideByEstimate(body, isQuotient, shape, left, divisor, divisors.toSlice())
     }
 
     let source = body.addressOf(left)

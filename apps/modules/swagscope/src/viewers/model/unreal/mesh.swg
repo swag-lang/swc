@@ -5,37 +5,39 @@ using Core, Core.Math, Core.Errors
 
 private const EditorVersionUsesMeshDescription = 28_s32
 private const PackageVersionCountedMeshNames   = 1018_u32
-private const AttributeWidths                  = [16_u64, 12, 8, 4, 4, 1, 0, 80]
+private const AttributeWidths = [16_u64, 12, 8, 4, 4, 1, 0, 80]
 
 private struct MeshDescription
 {
-    positions: Array!{Vector3}
-    normals:   Array!{Vector3}
-    colors:    Array!{Vector4}
-    uv:        Array!{Array!{Vector2}}
-    vertices:  Array!{u32}
-    triangles: Array!{u32}
-    groups:    Array!{u32}
-    slotNames: Array!{String}
+    positions:         Array!{Vector3}
+    normals:           Array!{Vector3}
+    colors:            Array!{Vector4}
+    uv:                Array!{Array!{Vector2}}
+    vertices:          Array!{u32}
+    triangles:         Array!{u32}
+    groups:            Array!{u32}
+    slotNames:         Array!{String}
     repeatedSlotNames: u32
-    active:    Array!{u8}
-    polygons:  Array!{u32}
-    summary:   MeshSummary
-    cornerValues: u64    // Values of each corner attribute read so far.
-    scanning:  bool     // Fills `summary` and leaves the arrays in the payload.
+    active:            Array!{u8}
+    polygons:          Array!{u32}
+    summary:           MeshSummary
+    groupPlaces:       HashTable!{u32, u64}     // Position in `summary.groups` by group.
+    cornerValues:      u64      // Values of each corner attribute read so far.
+    scanning:          bool     // Fills `summary` and leaves the arrays in the payload.
 }
 
 // What a renderer must know of a mesh before it reads its geometry.
 private struct MeshSummary
 {
-    positions:   u64
-    corners:     u64
-    indices:     u64
-    uv:          u32
-    hasNormals:  bool
-    hasColors:   bool
-    bounds:      Prism.Bounds
-    groups:      Array!{GroupTriangles}     // In the order the triangles name them.
+    positions:  u64
+    corners:    u64
+    grouped:    u64     // Triangles that name their group; zero when all belong to the first.
+    indices:    u64
+    uv:         u32
+    hasNormals: bool
+    hasColors:  bool
+    bounds:     Prism.Bounds
+    groups:     Array!{GroupTriangles}     // In the order the triangles name them.
 }
 
 private struct GroupTriangles
@@ -173,13 +175,13 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
             }
         }
 
-        var stored      = try locateLegacyMesh(package, source)
+        var stored = try locateLegacyMesh(package, source)
         stored.lightmap = settings
         let payload     = try readPayload(package, stored.payload)
         var description = try readLegacyForm(payload.toSlice(), stored.form, settings)
         let lightmapUv  = description.prepareLightmapUv(settings)
         try description.summarize()
-        var imported    = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), stored)
+        var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), stored)
         imported.lightmapUv = lightmapUv
         return #move imported
     }
@@ -187,6 +189,7 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
     // A Nanite asset may retain a separate high resolution editor source.
     // Prefer it, but a missing virtualized payload must not hide a usable LOD.
     var reason: String
+    let stored = catch readStoredBounds(package, source) orelse Prism.Bounds{}
     for high in [true, false]
     {
         for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
@@ -206,10 +209,13 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
                 }
 
                 var archive = Archive{bytes: package.bytes(), offset: payload.offset}
-                var stored  = MeshSource{payload: payload}
+                var place   = MeshSource{payload: payload}
                 let bytes   = try archive.read(payload.size)
-                var description = try readMeshDescription(bytes, package.version, ref stored, scanning: staysInPackage(payload))
-                var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), stored)
+
+                // The stored box holds the mesh built from the ordinary source.
+                let bounds      = high ? Prism.Bounds{} : stored
+                var description = try readMeshDescription(bytes, package.version, ref place, scanning: staysInPackage(payload), bounds: bounds)
+                var imported    = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), place)
                 imported.geometryReason = #move reason
                 return #move imported
             } as error
@@ -235,14 +241,14 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
 // at once, and a package opened from memory has no file to read later.
 private func staysInPackage(payload: PayloadLocation)->bool => not payload.path.isEmpty() and payload.rawSize > 1024 * 1024
 
-private func readMeshDescription(bytes: [..] const u8, version: u32, source: *MeshSource, scanning: bool)->MeshDescription fail
+private func readMeshDescription(bytes: [..] const u8, version: u32, source: *MeshSource, scanning: bool, bounds: Prism.Bounds)->MeshDescription fail
 {
     if version >= PackageVersionCountedMeshNames
     {
         catch
         {
             source.form = .CountedDescription
-            return try decodeMeshDescription(bytes, source.payload.rawSize, countedNames: true, scanning: scanning)
+            return try decodeMeshDescription(bytes, source.payload.rawSize, countedNames: true, scanning: scanning, bounds: bounds)
         }
         {
             // A re-saved package can retain a bulk payload from an earlier editor.
@@ -251,12 +257,13 @@ private func readMeshDescription(bytes: [..] const u8, version: u32, source: *Me
     }
 
     source.form = .Description
-    return try decodeMeshDescription(bytes, source.payload.rawSize, countedNames: false, scanning: scanning)
+    return try decodeMeshDescription(bytes, source.payload.rawSize, countedNames: false, scanning: scanning, bounds: bounds)
 }
 
-private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool)->MeshDescription fail
+// A scan reads the positions only for their box, so it leaves them when `bounds` already holds it.
+private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool, bounds: Prism.Bounds = {})->MeshDescription fail
 {
-    var result   = MeshDescription{scanning: scanning}
+    var result   = MeshDescription{scanning: scanning, summary: {bounds: bounds}}
     var reader   = try PayloadReader.open(bytes, rawSize)
     let elements = try reader.count(32)
     for _ in elements
@@ -390,8 +397,11 @@ private impl MeshDescription
 
                 if kind == 6
                 {
-                    let materialNames = channel == 0 and element == "PolygonGroups" and name == "ImportedMaterialSlotName"
+                    let materialNames = channel == 0 and
+                                        element == "PolygonGroups" and
+                                        name == "ImportedMaterialSlotName"
                     let strings = try reader.number!{u32}()
+
                     // New payloads store a separate serialized count and can represent a uniform array once.
                     let stored = countedNames ? try reader.count(strings) : strings
                     for _ in stored
@@ -457,7 +467,11 @@ private impl MeshDescription
                 .summary.positions = size
                 if .scanning
                 {
-                    try .scanPositions(reader, size)
+                    if .summary.bounds.isEmpty()
+                    {
+                        try .scanPositions(reader, size)
+                    }
+
                     return
                 }
 
@@ -522,6 +536,13 @@ private impl MeshDescription
             }
             else if name == "PolygonGroupIndex" and kind == 4 and extent == 1
             {
+                .summary.grouped = size
+                if .scanning
+                {
+                    try .scanGroups(reader, size)
+                    return
+                }
+
                 try reader.array(ref .groups, size)
             }
 
@@ -561,19 +582,52 @@ private impl MeshDescription
         }
     }
 
+    // Counts the triangles of each group. Most meshes give one group to long runs of triangles, whose
+    // blocks are stored alike.
+    mtd scanGroups(reader: *PayloadReader, size: u64) fail
+    {
+        let start    = reader.offset
+        let end      = start + size * #sizeof(u32)
+        let step     = reader.scanBytes() / #sizeof(u32)
+        var done     = 0_u64
+        var runStart = 0_u64
+        var group    = 0_u32
+        while done < size
+        {
+            try checkCancellation()
+            let count  = Math.min(step, size - done)
+            let bytes  = try reader.read(count * #sizeof(u32))
+            let values = Swag.makeSlice(cast([*] const u32, bytes.buffer), count)
+            for value, index in values where value != group
+            {
+                .addTriangles(group, runStart, done + index)
+                group    = value
+                runStart = done + index
+            }
+
+            // A value cut by the end of the last known block is read again.
+            done += count
+            done = Math.max(done, (reader.repeatedUntil(start + runStart * #sizeof(u32), end) - start) / #sizeof(u32))
+            reader.offset = start + done * #sizeof(u32)
+        }
+
+        .addTriangles(group, runStart, size)
+    }
+
     // Colors that are white everywhere are no colors.
     mtd readColors(reader: *PayloadReader, size: u64) fail
     {
-        const Step = PayloadReader.ReadBytes / #sizeof(Vector4)
-        let start  = reader.offset
-        var done   = 0_u64
-        var part   = 4096_u64     // Painted meshes show a color early.
+        let start = reader.offset
+        let end   = start + size * #sizeof(Vector4)
+        let step  = reader.scanBytes() / #sizeof(Vector4)
+        var done  = 0_u64
+        var part  = Math.min(4096_u64, step)     // Painted meshes show a color early.
         while done < size and not .summary.hasColors
         {
             try checkCancellation()
-            let count  = Math.min(part, size - done)
-            let bytes  = try reader.read(count * #sizeof(Vector4))
-            part = Math.min(part * 8, Step)
+            let count = Math.min(part, size - done)
+            let bytes = try reader.read(count * #sizeof(Vector4))
+            part = Math.min(part * 8, step)
             for value in Swag.makeSlice(cast([*] const Vector4, bytes.buffer), count) where deref value != (Vector4{1, 1, 1, 1})
             {
                 .summary.hasColors = true
@@ -581,6 +635,8 @@ private impl MeshDescription
             }
 
             done += count
+            done = Math.max(done, (reader.repeatedUntil(start, end) - start) / #sizeof(Vector4))
+            reader.offset = start + done * #sizeof(Vector4)
         }
 
         if .scanning or not .summary.hasColors
@@ -606,6 +662,7 @@ private impl MeshDescription
         .summary.corners    = .vertices.count
         .summary.indices    = .triangles.count
         .summary.uv         = cast(u32, .uv.count)
+        .summary.grouped    = .groups.count
         .summary.hasNormals = not .normals.isEmpty()
         .summary.hasColors  = not .colors.isEmpty()
         if (.summary.hasNormals and .normals.count != .vertices.count) or
@@ -619,7 +676,7 @@ private impl MeshDescription
             fail InvalidFormatError{"Incomplete Unreal static mesh texture coordinates."}
         }
 
-        .cornerValues = .vertices.count
+        .cornerValues   = .vertices.count
         .summary.bounds = {}
         for value in .positions
         {
@@ -633,6 +690,50 @@ private impl MeshDescription
         return .active.isEmpty() or (byte < .active.count and (.active[byte] & (1_u8 << (triangle % 8))) != 0)
     }
 
+    // Counts the active triangles from `first` until `end` in `group`.
+    mtd addTriangles(group: u32, first, end: u64)
+    {
+        let count = .activeTriangles(first, end)
+        if not count
+        {
+            return
+        }
+
+        if let known = .groupPlaces.tryFind(group)
+        {
+            .summary.groups[known.value].triangles += count
+            return
+        }
+
+        .groupPlaces[group] = .summary.groups.count
+        .summary.groups.add({group: group, triangles: count})
+    }
+
+    mtd const activeTriangles(first, end: u64)->u64
+    {
+        if .active.isEmpty()
+        {
+            return end - first
+        }
+
+        var result = 0_u64
+        var at     = first
+        while at < end
+        {
+            if at % 8 == 0 and at + 8 <= end and at / 8 < .active.count
+            {
+                result += Math.countOnes(.active[at / 8])
+                at     += 8
+                continue
+            }
+
+            result += .isActive(at) ? 1 : 0
+            at     += 1
+        }
+
+        return result
+    }
+
     mtd countGroups() fail
     {
         let count = .summary.indices / 3
@@ -641,32 +742,25 @@ private impl MeshDescription
            not count or
            .summary.indices % 3 or
            (.cornerValues and .cornerValues != .summary.corners) or
-           (not .groups.isEmpty() and .groups.count != count)
+           (.summary.grouped and .summary.grouped != count)
         {
             fail InvalidFormatError{"Incomplete Unreal static mesh geometry."}
         }
 
-        .summary.groups.clear()
-        var places: HashTable!{u32, u64}
-        var last  = 0_u64
-        for triangle in count where .isActive(triangle)
+        if not .summary.grouped
         {
-            let group = .groups.isEmpty() ? 0_u32 : .groups[triangle]
-            if last >= .summary.groups.count or .summary.groups[last].group != group
+            .addTriangles(0, 0, count)
+        }
+        else if not .scanning
+        {
+            var first = 0_u64
+            for triangle in 1 until count where .groups[triangle] != .groups[first]
             {
-                if let known = places.tryFind(group)
-                {
-                    last = known.value
-                }
-                else
-                {
-                    last          = .summary.groups.count
-                    places[group] = last
-                    .summary.groups.add({group: group})
-                }
+                .addTriangles(.groups[first], first, triangle)
+                first = triangle
             }
 
-            .summary.groups[last].triangles += 1
+            .addTriangles(.groups[first], first, count)
         }
 
         if .summary.groups.isEmpty()
@@ -832,7 +926,7 @@ private impl MeshDescription
         if group < .slotNames.count or group < .repeatedSlotNames
         {
             let index = .repeatedSlotNames ? 0_u32 : group
-            let name = .slotNames[index].toString()
+            let name  = .slotNames[index].toString()
             for ref slot, index in slots where not slot.imported.isEmpty() and slot.imported == name
             {
                 return cast(u32, index)
@@ -878,11 +972,12 @@ private impl MeshSource
         let vertices = Math.min(share + share / 4 + 1024, triangles * 3)
         var ranges: Array!{Prism.GeometryRange}
         ranges.add({path: .payload.path, offset: .payload.offset, size: .payload.size})
-        return try Prism.PrimitiveFile.external(
-            Prism.PrimitiveDecoder.create!{MeshPrimitiveDecoder}(Version, parameters.toSlice(), working),
-            #move ranges,
-            {texCoordSets: Math.min(summary.uv, Prism.PrimitiveDecoder.MaxTexCoordSets), hasNormals: summary.hasNormals, hasColors: summary.hasColors},
-            summary.bounds, vertices, triangles * 3)
+        return try Prism.PrimitiveFile.external(Prism.PrimitiveDecoder.create!{MeshPrimitiveDecoder}(Version, parameters.toSlice(), working),
+                                                #move ranges,
+                                                {texCoordSets: Math.min(summary.uv, Prism.PrimitiveDecoder.MaxTexCoordSets), hasNormals: summary.hasNormals, hasColors: summary.hasColors},
+                                                summary.bounds,
+                                                vertices,
+                                                triangles * 3)
     }
 }
 
@@ -893,7 +988,7 @@ impl Prism.IPrimitiveDecoder for MeshPrimitiveDecoder
 {
     mtd impl decodePrimitive(ranges: [..] const ([..] const u8), parameters: [..] const u8)->Prism.Primitive fail
     {
-        var reader = Archive{bytes: parameters}
+        var reader  = Archive{bytes: parameters}
         let form    = try reader.count(cast(u32, MeshForm.Raw))
         let storage = try reader.count(cast(u32, PayloadStorage.ZLib))
         let rawSize = try reader.number!{u64}()
@@ -944,6 +1039,53 @@ private func requireFinite(values: [..] const Vector3) fail
     {
         fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
     }
+}
+
+// Returns the box that the editor stored when it built a mesh, in the space and unit of Prism.
+//
+// Empty when there is none, or when the build scaled the source geometry that a decode reads.
+private func readStoredBounds(package: *const Package, object: ObjectExport)->Prism.Bounds fail
+{
+    if (try readLightmapLayoutSettings(package, object)).buildScale != Vector3.One
+    {
+        return {}
+    }
+
+    var root = try package.objectData(object)
+    try package.beginObjectProperties(ref root)
+    var property: Property
+    while try package.readProperty(ref root, ref property)
+    {
+        if package.name(property.nameIndex) != "ExtendedBounds"
+        {
+            continue
+        }
+
+        var fields = Archive{bytes: property.data}
+        var origin, extent: Vector3
+        while try package.readProperty(ref fields, ref property)
+        {
+            var value = Archive{bytes: property.data}
+            switch package.name(property.nameIndex)
+            {
+            case "Origin":    origin = try readVector(ref value)
+            case "BoxExtent": extent = try readVector(ref value)
+            default:          break
+            }
+        }
+
+        if extent.x < 0 or extent.y < 0 or extent.z < 0 or extent == Vector3.Zero
+        {
+            return {}
+        }
+
+        var result: Prism.Bounds
+        result.add(prismMeshVector(origin - extent, 0.01))
+        result.add(prismMeshVector(origin + extent, 0.01))
+        return result
+    }
+
+    return {}
 }
 
 func readStaticMaterialSlots(package: *const Package, object: ObjectExport)->Array!{StaticMaterialSlot} fail
@@ -1065,10 +1207,13 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
         result.positions.add(try readMeshVector(ref reader))
     }
 
-    let corners = try reader.count(cast(u32, Math.min(bytes.count / 4, Swag.U32.Max)))
+    let corners   = try reader.count(cast(u32, Math.min(bytes.count / 4, Swag.U32.Max)))
     let triangles = corners / 3
-    if not triangles or corners % 3 or not positions or
-       (faces and triangles != faces) or (smoothing and triangles != smoothing)
+    if not triangles or
+       corners % 3 or
+       not positions or
+       (faces and triangles != faces) or
+       (smoothing and triangles != smoothing)
     {
         fail InvalidFormatError{"Invalid Unreal raw mesh face or vertex count."}
     }
@@ -1115,7 +1260,7 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
         }
     }
 
-    let colors = try rawMeshArrayCount(ref reader, corners)
+    let colors  = try rawMeshArrayCount(ref reader, corners)
     let samples = try reader.read(cast(u64, colors) * 4)
     if colors and not Slice.allOf(samples, func(sample) { return sample == 255 })
     {

@@ -6,8 +6,9 @@
 {
     day1A()
     day1B()
-    day2A()
-    day2B()
+    let presents = day2ReadPresents()
+    day2A(presents.toSlice())
+    day2B(presents.toSlice())
     day3A()
     day3B()
     day4A()

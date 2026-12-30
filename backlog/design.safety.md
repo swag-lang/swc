@@ -863,7 +863,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 62 of 396 | 76 of 327 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
-  | `audio` | 8 of 140 | 24 of 96 |
+  | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 161 | 29 of 168 |

@@ -1032,6 +1032,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,
   design.safety.034, design.safety.036, design.safety.039, std.audio.041, std.compiler.141, std.gui.081,
   std.pixel.065, std.screen.006, std.truetype.029
+- On the Windows target, the Vulkan slot tests in `gpu/tests/cases/integration/vulkan/slots.swg`
+  still report ended views after `createHeap`. Check the device and heap lifetime contracts before
+  using the Windows cross-build as a whole-module gate for `gpu`.
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills. Test helpers and tests also wait on: a function with a clause given as a provider or a builder (`ray`, `parallelfill.gpu`), a `func||` release closure that captures a `*CpuDevice` (placement tests), a waiting closure given to `submitTransferWork`, and counters that driver callbacks write (`streampools`, `descriptorreservation`, `rayqueries`).
 
 ### design.safety.013 — `never recurses` is not checked through an interface
@@ -1194,12 +1197,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.033 — Check strict test bodies on each target
 
 - Tags: #test #safety #build #compiler #tooling
-- Evidence: `swc sema --os` can check the program sources of either target. It omits `#test` bodies.
-  `swc test` has no `--os`, so checks of the other target have required native execution there or manually
-  rewriting tests as ordinary functions in a temporary copy. Marking a test file does not establish that
-  its platform-specific bodies, helper instantiations and integration paths were checked.
-- Next: define a semantic test mode that compiles the same test bodies with the selected target as input.
-  Record native Windows and Linux test runs separately for runtime behavior, including platform integration.
+- Evidence: `swc build --module <module> --directory tests --artifact-kind test --os <target>` checks
+  the test bodies included by the build and can emit a Windows executable from Linux. It uses
+  `#command == Swag.CompilerCommand.Build`, so a file gated on the test command is still skipped.
+  `swc sema` omits test bodies, and `swc test --sema-only` skips the value and strict safety checks.
+- Next: support a full check under the actual test command on either target without executing the
+  tests. Use the existing cross-build for ordinary test bodies and run native Linux and Windows
+  tests separately for behavior, including platform integration.
 - Done when: both target checks cover the original test sources and the campaign reports which native tests
   ran on each platform.
 - Related: design.safety.007, design.safety.008, design.safety.035, std.screen.006

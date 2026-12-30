@@ -112,7 +112,7 @@ public impl IRenderer for RenderGpu
         }
     }
 
-    mtd impl clear() => expect .clearDirect()
+    mtd impl clear()->void => expect .clearDirect()
 
     mtd impl targetSize()->struct {width, height: s32}
     {
@@ -128,7 +128,7 @@ public impl IRenderer for RenderGpu
 
     mtd impl resetScissorRect() { .scissorOn = false }
 
-    mtd impl draw(painter: *Painter) fail => try .drawPainter(painter)
+    mtd impl draw(painter: *Painter)->void fail => try .drawPainter(painter)
 
     mtd impl bindRenderTarget(target: *RenderTarget, _: maybe *Math.Rectangle = null)
     {
@@ -229,12 +229,12 @@ public impl IRenderer for RenderGpu
         texture.clear()
     }
 
-    mtd impl translateTransform(x, y: f32)      => .world.multiply(Transform2.createTranslation(x, y))
-    mtd impl rotateTransform(angle: Math.Angle) => .world.multiply(Transform2.createRotation(angle.radians, 0, 0))
-    mtd impl rotateTransform(angle: Math.Angle, centerX, centerY: f32) => .world.multiply(Transform2.createRotation(angle.radians, centerX, centerY))
-    mtd impl scaleTransform(x, y: f32)          => .world.multiply(Transform2.createScale(x, y, 0, 0))
-    mtd impl scaleTransform(scale: f32)         => .world.multiply(Transform2.createScale(scale, scale, 0, 0))
-    mtd impl resetTransform() => .world.setIdentity()
+    mtd impl translateTransform(x, y: f32)->void      => .world.multiply(Transform2.createTranslation(x, y))
+    mtd impl rotateTransform(angle: Math.Angle)->void => .world.multiply(Transform2.createRotation(angle.radians, 0, 0))
+    mtd impl rotateTransform(angle: Math.Angle, centerX, centerY: f32)->void => .world.multiply(Transform2.createRotation(angle.radians, centerX, centerY))
+    mtd impl scaleTransform(x, y: f32)->void          => .world.multiply(Transform2.createScale(x, y, 0, 0))
+    mtd impl scaleTransform(scale: f32)->void         => .world.multiply(Transform2.createScale(scale, scale, 0, 0))
+    mtd impl resetTransform()->void => .world.setIdentity()
 
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget
     {
@@ -257,7 +257,7 @@ public impl IRenderer for RenderGpu
         return target
     }
 
-    mtd impl releaseRenderTarget(target: maybe *RenderTarget) => .returnPooledTarget(target)
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget)->void => .returnPooledTarget(target)
 }
 
 internal impl RenderGpu

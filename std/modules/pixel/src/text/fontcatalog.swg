@@ -226,7 +226,7 @@ public impl FontCatalog
     }
 
     // Removes all metadata and invalidates previously borrowed face pointers and slices.
-    mtd clear()
+    mtd clear()->void
         where ends .entries => .entries.clear()
 
     // Borrows all faces, sorted by family name, path, and collection index.

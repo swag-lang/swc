@@ -57,19 +57,19 @@ impl Color
 
     // Returns whether the packed value equals `argb`.
     #[Inline]
-    mtd const opEquals(argb: u32) => .argb == argb
+    mtd const opEquals(argb: u32)->bool => .argb == argb
 
     // Returns whether the color equals a named color.
     #[Inline]
-    mtd const opEquals(argb: Argb) => .argb == cast(u32, argb)
+    mtd const opEquals(argb: Argb)->bool => .argb == cast(u32, argb)
 
     // Returns whether both colors have the same four components.
     #[Inline]
-    mtd const opEquals(other: Color) => .argb == other.argb
+    mtd const opEquals(other: Color)->bool => .argb == other.argb
 
     // Returns whether alpha is 255.
     #[Inline]
-    mtd const isOpaque() => .a == 255
+    mtd const isOpaque()->bool => .a == 255
 
     // Sets the four components from bytes.
     #[Inline]

@@ -110,5 +110,5 @@ func writeAllBytesAtomic(fullName: string, buffer: ConcatBuffer, replace = true)
 }
 
 // Replaces `fullName` with the UTF-8 bytes of `text` in one step.
-func writeAllTextAtomic(fullName: string, text: string, replace = true) fail =>
+func writeAllTextAtomic(fullName: string, text: string, replace = true)->void fail =>
     try writeAllBytesAtomic(fullName, cast([..] const u8, text), replace)

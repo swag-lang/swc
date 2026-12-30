@@ -40,7 +40,7 @@ public func createEngine(kind: DriverKind = .Default) fail
 // This is equivalent to [[Audio.createEngine]] with
 // [[Audio.DriverKind.NoSound]] and is intended for deterministic tests and
 // headless programs.
-public func createNoSoundEngine() fail
+public func createNoSoundEngine()->void fail
     where ends any Voice => try createEngine(.NoSound)
 
 // Destroys the process-wide audio engine and its backend resources.
@@ -96,7 +96,7 @@ public func outputVolume()->f32 fail
 }
 
 // Sets the mastering output gain in decibels.
-public func setOutputVolumeDb(decibels: f32) fail => try setOutputVolume(decibelsToLinearGain(decibels))
+public func setOutputVolumeDb(decibels: f32)->void fail => try setOutputVolume(decibelsToLinearGain(decibels))
 
 // Returns the mastering output gain in decibels.
 public func outputVolumeDb()->f32 fail => linearGainToDecibels(try outputVolume())

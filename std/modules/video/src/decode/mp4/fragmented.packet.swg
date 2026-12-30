@@ -83,7 +83,7 @@ impl FragmentedPacketReader
     }
 
     // Releases the source file; repeated calls do nothing.
-    mtd close()
+    mtd close()->void
         where ends .source => .source.close()
 
     // Returns the video width in pixels.

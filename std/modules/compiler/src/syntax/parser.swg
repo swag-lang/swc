@@ -138,6 +138,8 @@ private struct SyntaxParser
     operandFirst:    TokenId = NoToken     // Tokens of the last operand of a type constructor
     operandLast:     TokenId = NoToken
     topLevelAccess:  TokenId = NoToken     // Access word that applies here
+    isPublicFile:    bool                 // A '#global' directive gives declarations public access
+    inStatement:     bool                 // A function declared here belongs to a local scope
     memberAccess:    TokenId = NoToken
     memberReadOnly:  TokenId = NoToken
     topLevelStorage: u16     // Storage words that apply here
@@ -3162,7 +3164,14 @@ private impl SyntaxParser
         let mark  = .scratch.count
         while .kind == .CompilerGlobal
         {
-            .pushNode(.parseGlobal())
+            let directive = .parseGlobal()
+            let mode      = .tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode))
+            if mode == cast(u32, GlobalMode.Public) or mode == cast(u32, GlobalMode.Export)
+            {
+                .isPublicFile = true
+            }
+
+            .pushNode(directive)
         }
 
         let globals = .takeList(mark)
@@ -3711,6 +3720,13 @@ private impl SyntaxParser
         var body: NodeId
         if .accept(.SymEqualGreater)
         {
+            let access   = .topLevelAccess
+            let isPublic = access != NoToken ? .kindAt(access) == .KwdPublic : .isPublicFile
+            if returnType == 0 and isPublic and not .inStatement
+            {
+                .error(.ParserErrPublicExpressionReturn, .index - 1)
+            }
+
             flags |= NodeFlag.FuncShort
             body  = .parseExpression()
         }
@@ -4745,6 +4761,10 @@ private impl SyntaxParser
         }
 
         defer .nesting -= 1
+        let saved = .inStatement
+        .inStatement = true
+        defer .inStatement = saved
+
         switch .kind
         {
         case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen, .KwdDestructure:

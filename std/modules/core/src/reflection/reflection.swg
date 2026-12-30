@@ -7,71 +7,71 @@ using Swag
 #[ConstExpr, Inline]
 {
     // Returns whether `t` is a native type, such as an integer, a float, a `bool`, a `string`, or `any`.
-    func isNative(t: maybe typeinfo)
+    func isNative(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Native
 
     // Returns whether `t` is a pointer type.
-    func isPointer(t: maybe typeinfo)
+    func isPointer(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Pointer
 
     // Returns whether `t` is the type of a function, with or without a closure.
-    func isFunction(t: maybe typeinfo)
+    func isFunction(t: maybe typeinfo)->bool
         where never locks => t and (t.kind == .Func or t.kind == .Lambda)
 
     // Returns whether `t` is an enum type.
-    func isEnum(t: maybe typeinfo)
+    func isEnum(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Enum
 
     // Returns whether `t` is a struct type.
-    func isStruct(t: maybe typeinfo)
+    func isStruct(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Struct
 
     // Returns whether `t` is a static array type.
-    func isStaticArray(t: maybe typeinfo)
+    func isStaticArray(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Array
 
     // Returns whether `t` is a slice type.
-    func isSlice(t: maybe typeinfo)
+    func isSlice(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Slice
 
     // Returns whether `t` is a type alias.
-    func isTypeAlias(t: maybe typeinfo)
+    func isTypeAlias(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Alias
 
     // Returns whether `t` is an interface type.
-    func isInterface(t: maybe typeinfo)
+    func isInterface(t: maybe typeinfo)->bool
         where never locks => t and t.kind == .Interface
 
     // Returns whether `t` is a native integer type.
-    func isInteger(t: maybe typeinfo)
+    func isInteger(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .Integer
 
     // Returns whether `t` is a native floating-point type.
-    func isFloat(t: maybe typeinfo)
+    func isFloat(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .Float
 
     // Returns whether `t` is a generic type.
-    func isGeneric(t: maybe typeinfo)
+    func isGeneric(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .Generic
 
     // Returns whether `t` is a positional tuple type.
-    func isTuple(t: maybe typeinfo)
+    func isTuple(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .Tuple
 
     // Returns whether `t` is an anonymous record type with named fields.
-    func isRecord(t: maybe typeinfo)
+    func isRecord(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .Record
 
     // Returns whether `t` is a pointer to type information, such as `typeinfo`.
-    func isType(t: maybe typeinfo)
+    func isType(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .PointerTypeInfo
 
     // Returns whether `t` is a reference type.
-    func isPointerRef(t: maybe typeinfo)
+    func isPointerRef(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .PointerRef
 
     // Returns whether `t` is a block pointer that supports pointer arithmetic.
-    func isPointerArithmetic(t: maybe typeinfo)
+    func isPointerArithmetic(t: maybe typeinfo)->bool
         where never locks => t and t.flags & .PointerArithmetic
 
     // Returns whether `t` is an enum marked with `#[Swag.EnumFlags]`.

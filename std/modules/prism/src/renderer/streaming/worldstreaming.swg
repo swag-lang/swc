@@ -287,7 +287,7 @@ impl WorldStreaming
     }
 
     // Releases the registered cells and their instances when the controller is dropped.
-    mtd opDrop() => .clear()
+    mtd opDrop()->void => .clear()
 
     // Registers pack, HLOD, cell, memory and world wind commands for this controller.
     //

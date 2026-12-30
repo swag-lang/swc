@@ -1175,7 +1175,7 @@ impl Loader
     // This is the only place loads are delivered, on the thread of the caller. In manual mode it is
     // also the only place they advance: it harvests the completed reads, runs the decodes on the
     // calling thread and starts the next reads.
-    mtd pump(delivered: *Array!{Request})
+    mtd pump(delivered: *Array!{Request})->void
         where ends delivered
         => .pumpReady(delivered, Swag.U64.Max)
 

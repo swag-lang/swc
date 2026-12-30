@@ -516,7 +516,7 @@ impl Painter
 
     // Returns the number of physical device pixels per painter path-space unit.
     #[Swag.Inline]
-    mtd const contentScale() => .curContentScale
+    mtd const contentScale()->f32 => .curContentScale
 
     // Sets how many device pixels one path-space unit covers for curve flattening.
     //
@@ -565,7 +565,7 @@ impl Painter
 
     // Returns the quantized flattening scale of subsequent path draws.
     #[Swag.Inline]
-    mtd const flattenScale() => .curFlattenScale
+    mtd const flattenScale()->f32 => .curFlattenScale
 
     // Rounds a horizontal path-space position to the physical device-pixel grid.
     //
@@ -1492,11 +1492,11 @@ impl Painter
 
     // Returns the currently enabled painter behavior flags.
     #[Swag.Inline]
-    mtd const params() => .curState.paintParams
+    mtd const params()->PaintParams => .curState.paintParams
 
     // Returns the current curve tessellation quality.
     #[Swag.Inline]
-    mtd const quality() => .curState.paintQuality
+    mtd const quality()->PaintQuality => .curState.paintQuality
 
     // Sets the curve tessellation quality for subsequent paths.
     mtd setQuality(quality: PaintQuality)
@@ -1654,7 +1654,7 @@ impl Painter
 
     // Returns the current texture interpolation mode.
     #[Swag.Inline]
-    mtd const interpolationMode() => .curState.interpolationMode
+    mtd const interpolationMode()->InterpolationMode => .curState.interpolationMode
 
     // Replaces the current clipping rectangle with a surface-space rectangle.
     //
@@ -1871,15 +1871,15 @@ impl Painter
     }
 
     // Enables writes to RGB and disables writes to alpha.
-    mtd setColorMaskColor()
+    mtd setColorMaskColor()->void
         where ends .commandBuffer => .setColorMask(true, true, true, false)
 
     // Enables writes to all color channels.
-    mtd setColorMaskFull()
+    mtd setColorMaskFull()->void
         where ends .commandBuffer => .setColorMask(true, true, true, true)
 
     // Enables writes only to alpha.
-    mtd setColorMaskAlpha()
+    mtd setColorMaskAlpha()->void
         where ends .commandBuffer => .setColorMask(false, false, false, true)
 
     // Redirects subsequent drawing to an off-screen target and saves the drawing state.

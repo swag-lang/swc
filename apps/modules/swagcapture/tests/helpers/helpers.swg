@@ -7,6 +7,33 @@ func testAddMonitorAt(main: *MainWnd, rect: Math.Rectangle)
     main.monitors.add({bounds: rect, workArea: rect, scaleFactor: 1, physicalBounds: rect, physicalWorkArea: rect})
 }
 
+// Returns the choice of waits a menu row holds, alone or after the cursor toggle.
+func testDelayChoice(row: *Wnd)->*ComboBox
+{
+    if row is ComboBox as choice
+    {
+        return choice
+    }
+
+    return assume cast(*ComboBox, row.children[row.children.count - 1])
+}
+
+// Returns the centre of the value `index` of a choice shown side by side, in surface coordinates.
+func testSegmentCenter(choice: *ComboBox, index: u32)->Math.Point
+{
+    let bounds = choice.segmentBounds(index)
+    Swag.require(not bounds.isEmpty(), "the choice must show its values side by side")
+    return choice.localToSurface(bounds.center())
+}
+
+// Clicks the value `index` of a choice shown side by side.
+func testClickSegment(host: *Testing.HeadlessHost, choice: *ComboBox, index: u32)
+{
+    var point = testSegmentCenter(choice, index)
+    choice.surface!.surfaceToScreen(ref point)
+    host.click(point)
+}
+
 // Returns the module's test root for test cases stored under cases/<type>.
 func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 {

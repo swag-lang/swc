@@ -61,7 +61,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
         failures |= 4
     }
 
-    // The segmented flag and explicit segment widths also change the measured outer width.
+    // The segmented flag and one more segment also change the measured outer width.
     combo.addItem("A long first segmented caption")
     combo.addItem("A long second segmented caption")
     row.computeLayout()
@@ -75,10 +75,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
         failures |= 8
     }
 
-    var widths: Array!{f32}
-    widths.add(240)
-    widths.add(240)
-    combo.setSegmentWidths(widths)
+    combo.addItem("A third caption")
     host.pump()
     let explicitWidth = combo.measure({}).preferred.x
     if explicitWidth == segmentedWidth or combo.position.width != explicitWidth
@@ -403,9 +400,15 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     var changes = 0
     combo.sigChanged += func|changes = ref changes|(_, _) { deref changes += 1 }
 
-    // The second half of the frame is the second segment.
-    var pt = combo.localToSurface(Math.Point{225, 16})
-    combo.surface!.surfaceToScreen(ref pt)
+    // The entries are as wide as their words, and the room after them chooses nothing.
+    let second = combo.segmentBounds(1)
+    Swag.require(second.width < combo.segmentBounds(0).width and second.right() < 200)
+    var away = combo.localToSurface(Math.Point{280, 16})
+    combo.surface!.surfaceToScreen(ref away)
+    host.click(away)
+    Swag.require(combo.selectedIndex == 0 and changes == 0)
+    var pt = combo.localToSurface(second.center())
+    combo.surface.surfaceToScreen(ref pt)
     host.click(pt)
     Swag.require(combo.selectedIndex == 1 and changes == 1)
 
@@ -436,6 +439,6 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     }
 
     let metrics  = combo.themeMetrics()
-    let expected = contentWidth + cast(f32, styles.count) * 2 * metrics.comboBox_Padding + 2 * metrics.comboBox_SegmentInset
+    let expected = contentWidth + cast(f32, styles.count) * 2 * metrics.choice_Padding + cast(f32, styles.count - 1) * metrics.choice_Gap
     Swag.require(combo.measure({}).preferred.x >= expected)
 }

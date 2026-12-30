@@ -128,8 +128,8 @@ checked in both.
 | Window corner | 10 |
 | Floating surfaces (lens, sheet, inspector, dialog, popover) corner | 12 |
 | Menu and popup corner | 10 |
-| Controls corner (button, field, combo, segment frame) | 6 |
-| Chip, swatch, keycap, inner segment corner | 4–5 |
+| Controls corner (button, field, combo) | 6 |
+| Chip, swatch, keycap, segment corner | 4–5 |
 | Button and field height | 32 (34 in dialogs, 28 in inspectors) |
 | List row | 30–32; condensed property row 26 |
 | Icon | 16 logical, outline, 1.4 stroke, round caps, in a dock too |
@@ -649,8 +649,16 @@ its failure tone; the status words remain in body ink. Both follow the current p
 - **Icon buttons**: 32 cells, glyph soft; hover raised ground; checked: Arc selection ground,
   Arc glyph, faint Arc ring. A disabled glyph uses 25 % body ink over the ground so its thinner
   stroke stays visibly quieter than an available glyph.
-- **Segments** (toggle groups): a raised frame, the chosen segment on the Arc selection ground
-  (Encre) or lifted white with a soft shadow (Papier).
+- **Segments** (exclusive choices side by side): one selector, everywhere. No frame and no track
+  surround the values; the row or field that holds them takes no hover ground. Each value is as wide
+  as what it shows, and the first one stands under its heading. The chosen one is Arc link ink on the
+  Arc selection ground inside a faint 1 px Arc ring, 26 high at most, corner 4; the others are soft and take the text colour under
+  the pointer. The keyboard ring takes the place of the faint one. The values are words, glyphs, or a
+  glyph before its word; a glyph alone names itself in a tooltip. When the room is short the padding
+  gives way first, then a hosted choice opens as a list. `ComboBox` with `Segmented` is the control,
+  and the option sheet draws its rows with the same strip: never build another one from radio
+  buttons, icon buttons or tabs. Round and button tabs, which choose a page, take the same ground
+  and ink.
 - **Fields**: 32 high, surface ground with a 1 px line ring; hover a stronger ring; focus 2 px
   Voltage/ink ring; error 2 px critical ring and a message line below with a critical dot;
   disabled transparent with a faint ring. Placeholder faint. Password field with an eye glyph.

@@ -147,8 +147,11 @@ using Core, Gui, Pixel
         input.click(cursor)
         journey.waitFor("cursor toggle", func|main, previousCursor|()->bool =>
                         main.captureOptions.captureCursor != previousCursor)
-        let delay = assume cast(*IconButton, choices.children[3])
-        input.click(delay)
+        let delays = testDelayChoice(choices)
+        var delay5 = testSegmentCenter(delays, 2)
+        input.moveTo(delays, delay5)
+        delays.surface!.surfaceToScreen(ref delay5)
+        input.clickDesktopPoint(delay5)
         journey.waitFor("capture delay", func|main|()->bool => main.captureOptions.delay == 5)
         Swag.require(main.residentPanel == menu and cursor.isChecked != previousCursor)
 

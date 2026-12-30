@@ -944,12 +944,10 @@ impl View
     {
         let typed = .input.text()
         let split = splitPrefix(typed)
-        var noWidths: Array!{f32}
         for choice in .inlineChoices
         {
             choice.combo.hide()
             choice.combo.clear()
-            choice.combo.setSegmentWidths(noWidths)
         }
 
         .results.reset(split.rest, split.prefix)
@@ -1919,9 +1917,8 @@ private impl View
             choice.section = row.section
             choice.row     = rowIndex
             choice.combo.clear()
-            choice.combo.glyphSegments = row.section.inlineGlyphs
+            choice.combo.segmentContent = row.section.inlineGlyphs ? .Glyphs : .Words
 
-            var widths: Array!{f32}
             for entryIndex in row.section.order
             {
                 let entry = ref row.section.entries[entryIndex]
@@ -1930,19 +1927,9 @@ private impl View
                 item.disabled   = entry.disabled
                 item.paint      = entry.paint
                 item.paintWidth = entry.paintWidth
-
-                widths.add(Math.ceil(choice.combo.segmentContentWidth(item) + 2 * metrics.comboBox_Padding))
             }
 
-            choice.combo.setSegmentWidths(widths)
-
-            var width = 2 * metrics.comboBox_SegmentInset
-            for segmentWidth in widths
-            {
-                width += segmentWidth
-            }
-
-            choice.width = width
+            choice.width = Math.ceil(choice.combo.segmentsWidth())
 
             let resting = .restingSegment(row.section)
             for itemIndex, entryIndex in row.section.order where entryIndex == resting
@@ -1981,12 +1968,15 @@ private impl View
             let choice = ref .inlineChoices[choiceIndex]
             let combo  = choice.combo
             let height = combo.position.height
-            let x      = list.x + metrics.lens_TextInset
+
+            // The words of the first choice stand under the label of the section.
+            let inset  = metrics.lens_TextInset - metrics.choice_Padding
+            let x      = list.x + inset
             let y      = list.y + row.top - .scroll + (row.height - height) * 0.5
 
             // A row of more choices than the lens is wide stops at its edge, where the combo
             // gives up its segments for a list that opens rather than running past the lens.
-            let width   = Math.min(choice.width, list.width - 2 * metrics.lens_TextInset)
+            let width   = Math.min(choice.width, list.width - 2 * inset)
             let control = Math.Rectangle{x, y, width, height}
             combo.minSize.x = width
             if control.y >= list.y and control.bottom() <= list.bottom()
@@ -2937,7 +2927,7 @@ private impl View
         let mark = entry.disabled ? fadeColor(colors.highlight, 0.4) : colors.highlight
         if entry.paint
         {
-            entry.paint(painter, titleRect)
+            entry.paint(painter, titleRect, entry.disabled ? colors.disabled : colors.text)
         }
         else
         {

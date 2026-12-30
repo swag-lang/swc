@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.SoftGpuTests
 
 using Swag, Core
@@ -114,38 +115,40 @@ func requireFault(which: u32, k: s32, x: f32, kind: Gpu.SoftGpu.Spirv.FaultKind,
 }
 
 // Runs case `which` of `faults.frag` over a quad whose lanes are at `x`, with the given helper lanes.
-func runQuadFaults(which: u32, x: [4] f32, helpers: [4] bool, loc: Swag.SourceCodeLocation = #callerlocation)->Gpu.SoftGpu.Spirv.Module
+private func runQuadFaults(quad: *Gpu.SoftGpu.Spirv.FragmentQuad, which: u32, x: [4] f32, helpers: [4] bool, loc: Swag.SourceCodeLocation = #callerlocation)->Gpu.SoftGpu.Spirv.Module
 {
     var module = loadModule("faults-frag.spv", true, loc)
     var binds  = TestBindings{}
     binds.setPush([which])
-    var quad: Gpu.SoftGpu.Spirv.FragmentQuad
+    deref quad = {}
     for l in 4
     {
         quad.inputs[l].varyings[0] = bits(x[l])
         quad.inputs[l].helper      = helpers[l]
     }
 
-    placeQuad(ref quad, 10, 20)
-    module.runFragmentQuad(unwrap module.entry("main"), ref binds, ref quad)
+    placeQuad(quad, 10, 20)
+    module.runFragmentQuad(unwrap module.entry("main"), ref binds, quad)
     return module
 }
 
 // A derivative that two lanes of the quad do not reach, and the same one taken before the branch.
 #test
 {
+    var quad: Gpu.SoftGpu.Spirv.FragmentQuad
     let split: [4] f32 = [0, 1, 0, 1]
-    let bare = runQuadFaults(0, split, [false, false, false, false])
+    let bare = runQuadFaults(ref quad, 0, split, [false, false, false, false])
     requireOneFault(ref bare, .Derivative, "reached by 2 of the 4 lanes of the quad (pixel 11, 20)")
-    requireNoFault(runQuadFaults(1, split, [false, false, false, false]))
-    requireNoFault(runQuadFaults(0, [1, 1, 1, 1], [false, false, false, false]))
+    requireNoFault(runQuadFaults(ref quad, 1, split, [false, false, false, false]))
+    requireNoFault(runQuadFaults(ref quad, 0, [1, 1, 1, 1], [false, false, false, false]))
 }
 
 // An output left without a value, unless only helper lanes leave it.
 #test
 {
-    let bare = runQuadFaults(2, [1, 1, 1, 1], [false, false, false, false])
+    var quad: Gpu.SoftGpu.Spirv.FragmentQuad
+    let bare = runQuadFaults(ref quad, 2, [1, 1, 1, 1], [false, false, false, false])
     requireOneFault(ref bare, .Unset, "ends without a value in component 1 of output location 0")
     Swag.require(bare.faults()[0].count == 4)
-    requireNoFault(runQuadFaults(2, [1, 1, 1, 1], [true, true, true, true]))
+    requireNoFault(runQuadFaults(ref quad, 2, [1, 1, 1, 1], [true, true, true, true]))
 }

@@ -117,11 +117,8 @@ impl TaskChecker
             return
         }
 
-        .function = function
         .findings = findings
-        .origins.read(function.code, function.info, function.effects.testCalls())
-        .origins.readNumbers(function.marks.counts)
-        .readLoans(function.effects, function.signatures)
+        .start(function)
         .walk()
         if function.effects.isTurn(function.index) or function.effects.isRunByMany(function.index)
         {
@@ -182,10 +179,7 @@ impl TaskChecker
             return
         }
 
-        .function = function
-        .origins.read(function.code, function.info, function.effects.testCalls())
-        .origins.readNumbers(function.marks.counts)
-        .readLoans(function.effects, function.signatures)
+        .start(function)
         let program = function.program
         for ref loan in .loans where loan.root == .Value
         {
@@ -225,11 +219,8 @@ impl TaskChecker
         where ends .turns
         where ends result
     {
-        .function = function
-        .origins.read(function.code, function.info, function.effects.testCalls())
-        .origins.readNumbers(function.marks.counts)
         .loans.clear()
-        .readLoans(function.effects, function.signatures)
+        .start(function)
         .turns.readWrites(function, ref .loans, result)
         .function = null
     }
@@ -245,6 +236,17 @@ private impl TaskChecker
 
     // ------------------------------------------------------------------------------------------------
     // Loans
+
+    // Reads a function, and what it leaves to tasks.
+    mtd start(function: *const StrictFunction)
+        where ends .found
+        where ends .loans
+    {
+        .function = function
+        .origins.read(function.code, function.info, function.effects.testCalls())
+        .origins.readNumbers(function.marks.counts)
+        .readLoans(function.effects, function.signatures)
+    }
 
     // Finds everything that the calls leave to tasks.
     mtd readLoans(effects: *const ThreadEffects, signatures: *const StrictSignatures)
@@ -1368,7 +1370,7 @@ private func isGroupType(program: *const Program, type: TypeId)->bool
         return false
     }
 
-    let name = program.names.get(program.symbols[layout.symbol].name)
+    let name = program.simpleName(layout.symbol)
     return name == "TaskGroup" or name == "Task" or name == "Work"
 }
 

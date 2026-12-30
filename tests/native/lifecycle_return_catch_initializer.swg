@@ -54,21 +54,21 @@ func fillStack(seed: u64)->u64
 #[Swag.NoInline]
 func openOrEmpty(live: *s32, ready: bool)->Tracked
 {
-    let result = catch open(live, ready) { return {} }
+    let result = catch open(live, ready) orelse return {}
     return result
 }
 
 #[Swag.NoInline]
 func openOrOther(live, other: *s32, ready: bool)->Tracked
 {
-    var result = catch open(live, ready) { return track(other) }
+    var result = catch open(live, ready) orelse return track(other)
     return result
 }
 
 #[Swag.Inline]
 func openInline(live: *s32, ready: bool)->Tracked
 {
-    let result = catch open(live, ready) { return {} }
+    let result = catch open(live, ready) orelse return {}
     return result
 }
 
@@ -77,7 +77,7 @@ func openLast(live: *s32, count: s32)->Tracked
 {
     for i in count
     {
-        let result = catch open(live, i == 2) { continue }
+        let result = catch open(live, i == 2) orelse continue
         return result
     }
 

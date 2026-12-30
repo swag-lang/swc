@@ -102,9 +102,16 @@ func checkSpecialFunction(program: *Program, index: u32)
 
     if not hasRightShape(program, info, known)
     {
-        program.reportToken(info.unit, .SemaErrSpecOpSignature, symbol.token, {"tok", name})
-        program.reportToken(info.unit, .SemaNoteExpectedSignature, symbol.token, {"value", known.shape})
+        reportShape(program, info, name, known.shape)
     }
+}
+
+// Reports a function whose name asks for another signature, `shape`.
+func reportShape(program: *Program, info: FunctionInfo, name, shape: string)
+{
+    let token = program.symbols[info.symbol].token
+    program.reportToken(info.unit, .SemaErrSpecOpSignature, token, {"tok", name})
+    program.reportToken(info.unit, .SemaNoteExpectedSignature, token, {"value", shape})
 }
 
 private func hasRightShape(program: *Program, info: FunctionInfo, known: *const SpecialName)->bool
@@ -347,7 +354,7 @@ func openSpecial(subject: Operand, node: NodeId, given: Operand = Operand.nothin
 // Finds the function that an operator calls, in the type itself then in those it lends with `using`.
 //
 // The receiver of `site` becomes the value that the function takes.
-func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
+private func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
 {
     let program = body.program
     let id      = program.names.intern(name)
@@ -480,7 +487,7 @@ private func commutes(program: *Program, index: u32, given: Operand)->bool
 }
 
 // Calls the function chosen for an operator, or reports that none accepts the arguments.
-func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoice)->Operand
+private func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoice)->Operand
 {
     let program = body.program
     if choice.isWrong

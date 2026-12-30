@@ -374,6 +374,20 @@ func reportSameSignature(program: *Program, index: u32)
     }
 }
 
+// Returns whether as many parameters receive the same values, from the one at `first`.
+func areSameParams(left, right: [..] const Parameter, first = 0_u64)->bool
+{
+    for i in first until left.count
+    {
+        if left[i].type != right[i].type or left[i].isMove != right[i].isMove
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Returns whether two functions that are declared cannot be told apart.
 private func isSameSignature(program: *Program, first, second: SymbolId)->bool
 {
@@ -392,17 +406,9 @@ private func isSameSignature(program: *Program, first, second: SymbolId)->bool
 
     let left  = program.paramsOf(symbol.index)
     let right = program.paramsOf(known.index)
-    if left.count != right.count
+    if left.count != right.count or not areSameParams(left, right)
     {
         return false
-    }
-
-    for i in left.count
-    {
-        if left[i].type != right[i].type or left[i].isMove != right[i].isMove
-        {
-            return false
-        }
     }
 
     // Conversions differ by what they give.

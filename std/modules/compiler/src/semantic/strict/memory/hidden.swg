@@ -452,7 +452,7 @@ struct SilentFinding
 }
 
 // Adds a field to a list, once.
-func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
+private func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
     where ends list
 {
     let key = keyOf(types, place)
@@ -1161,7 +1161,7 @@ impl MemoryChecker
                 {
                     // The end of an object runs nothing else.
                     let info = ref .program.functions[function]
-                    if not isEnd or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opDrop"
+                    if not isEnd or info.symbol != 0 and .program.simpleName(info.symbol) == "opDrop"
                     {
                         .hooksFound.add(function)
                     }

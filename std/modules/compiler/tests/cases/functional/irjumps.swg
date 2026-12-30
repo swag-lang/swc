@@ -231,7 +231,7 @@ private func addFailure(module: *IrModule, shape: FailShape)
     b.branch(b.op(.LtU, .I64, turn, b.integer(.I64, 5)), loop, done)
     b.begin(done)
     b.ret(b.op(.Add, .I64, sum, b.op(.Mul, .I64, turn, b.integer(.I64, 1000))))
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
 }
 
 // Tells whether the block that stores the address of the error goes to one that tests it.
@@ -384,7 +384,7 @@ private func addSearch(module: *IrModule, shape: SearchShape)
     b.ret(b.op(.Add, .I64, index, b.integer(.I64, 100)))
     b.begin(found)
     b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, index, b.integer(.I64, 1000)), item))
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
 }
 
 // The end of a search is not tested again when what it read is still there.
@@ -400,7 +400,7 @@ private func addSearch(module: *IrModule, shape: SearchShape)
         graph.build(ref module.functions[0])
         var threader: JumpThreader
         let isThreaded = threader.run(ref module.functions[0], ref graph)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(isThreaded == (shape < .Other or shape == .Written), Format.toString("%", shape).toString())
         if isThreaded
         {
@@ -501,10 +501,10 @@ private func longestTests(function: *IrFunction, block: u32)->u32
             var module: IrModule
             var dice = IrDice{seed}
             addWords(ref module, ref dice, 10, isWritten)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             let source = module
             optimizeModule(ref module)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             let expected = expect JitProgram.compile(ref source)
             let found    = expect JitProgram.compile(ref module)
             for size in 8_u64
@@ -652,7 +652,7 @@ private func skipTests(function: *IrFunction)
         var dice = IrDice{seed}
         addPaths(ref module, ref dice, 4 + dice.below(14))
         let isAlone = seed % 4 != 0
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
         if isAlone
         {
@@ -663,7 +663,7 @@ private func skipTests(function: *IrFunction)
             optimizeModule(ref module)
         }
 
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let expected = expect JitProgram.compile(ref source)
         let found    = expect JitProgram.compile(ref module)
         for i in 27_u64
@@ -729,7 +729,7 @@ private func addRepeats(module: *IrModule)
     {
         var module: IrModule
         addRepeats(ref module)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         if isAlone
         {
             skipTests(ref module.functions[0])

@@ -305,9 +305,9 @@ impl Overlay
 }
 
 // Returns a stage of the debug draw shaders.
-private func debugShader(entry, name: string, source: [..] const u8)->string
+private func debugShader(entry, name: string, source: [..] const u8)->StageSource
 {
-    return kept(swagStage(entry, [SwagCommon, #run swagFile("debug.swg", #include("shaders/debug.swg")), swagFile(name, source)]))
+    return stageOf(entry, [SwagCommon, #run swagFile("debug.swg", #include("shaders/debug.swg")), swagFile(name, source)])
 }
 
 impl IRenderOverlay for Overlay
@@ -624,14 +624,14 @@ private impl Overlay
     const DebugShaderNames: [6] string    = ["lines", "points", "rects", "glyphs", "wire", "solid"]
     const SwagLines:        [..] const u8 = #include("shaders/lines.swg")
 
-    const VertexSwag: [KindCount] string = [
+    const VertexSwag: [KindCount] StageSource = [
         #run debugShader("placeLine", "lines.swg", SwagLines),
         #run debugShader("placePoint", "points.swg", #include("shaders/points.swg")),
         #run debugShader("placeRect", "rects.swg", #include("shaders/rects.swg")),
         #run debugShader("placeGlyph", "glyphs.swg", #include("shaders/glyphs.swg")),
         #run debugShader("placeShapeEdge", "lines.swg", SwagLines),
         #run debugShader("placeShapeFace", "solid.swg", #include("shaders/solid.swg"))]
-    const FragmentSwag: [KindCount] string = [
+    const FragmentSwag: [KindCount] StageSource = [
         #run debugShader("paintLine", "lines.swg", SwagLines),
         #run debugShader("paintPoint", "points.swg", #include("shaders/points.swg")),
         #run debugShader("paintRect", "rects.swg", #include("shaders/rects.swg")),

@@ -232,13 +232,7 @@ private func rejectHiding(body: *Body, found: Found, node: NodeId)->Operand
 
     let declared = program.fullName(found.declared)
     body.report(.SemaErrAmbiguousLentName, node, {"sym", text}, {"value", lent.toString()}, {"arg", declared.toString()})
-    let item = deref ref program.symbols[found.declared]
-    let what = familyOf(item.kind)
-    if item.token != NoToken and what.count != 0
-    {
-        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
-    }
-
+    noteChoice(program, found.declared, text)
     return Operand.error()
 }
 
@@ -660,7 +654,7 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
         let own = program.units[item.unit].module
         if from != 0 and own != NoModule and program.modules[own].space == from
         {
-            program.report(item.unit, .SemaErrUsingModuleNamespace, child, {"sym", program.names.get(program.symbols[from].name)})
+            program.report(item.unit, .SemaErrUsingModuleNamespace, child, {"sym", program.simpleName(from)})
             continue
         }
 

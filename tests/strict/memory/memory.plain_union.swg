@@ -185,3 +185,60 @@ func readsAfterCopy(source: Shown)->s32
     let copied = copyShown(source)
     return deref copied.shown     // swc-expected-error {{strict_err_untrusted_operation}}
 }
+
+// A copy in another branch does not account for the view that a call returned.
+func copiesOrReturns(given: Shown, copyLocal: bool)->Shown
+{
+    if copyLocal
+    {
+        var local = 42_s32
+        let source = Shown{shown: ref local}
+        return copyShown(source)     // swc-expected-error {{strict_err_escaping_view}}
+    }
+
+    return given
+}
+
+// A later call can write the same result without receiving the local view.
+func copiesEither(given: Shown, copyLocal: bool)->Shown
+{
+    if copyLocal
+    {
+        var local = 42_s32
+        let source = Shown{shown: ref local}
+        return copyShown(source)     // swc-expected-error {{strict_err_escaping_view}}
+    }
+
+    return copyShown(given)
+}
+
+struct Wrapped
+{
+    raw: Shown
+}
+
+func copiesWrapped(value: Wrapped)->Wrapped => value
+
+func copiesLocalNested()->Wrapped
+{
+    var local = 42_s32
+    let source = Wrapped{raw: {shown: ref local}}
+    return copiesWrapped(source)     // swc-expected-error {{strict_err_escaping_view}}
+}
+
+// The return copies the same view that the call wrote in one arm of the choice.
+func copiesEitherExpression(given: Shown, copyLocal: bool)->Shown
+{
+    var local = 42_s32
+    let source = Shown{shown: ref local}
+    return copyLocal ? copyShown(source) : copyShown(given)     // swc-expected-error {{strict_err_escaping_view}}
+}
+
+// Each arm shows its own local object.
+func copiesIndependentArms(chooseFirst: bool)->Shown
+{
+    var first, second: s32
+    let a = Shown{shown: ref first}
+    let b = Shown{shown: ref second}
+    return chooseFirst ? copyShown(a) : copyShown(b)     // swc-expected-error {{strict_err_escaping_view}} swc-expected-error {{strict_err_escaping_view}}
+}

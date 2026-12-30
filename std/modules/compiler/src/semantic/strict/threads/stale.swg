@@ -889,5 +889,5 @@ private func isReturn(code: *const IrFunction, block: u32)->bool
 func nameOfAtomicCall(program: *const Program, function: u32)->string
 {
     let info = ref program.functions[function]
-    return isMethodOf(program, info, "AtomicValue") ? program.names.get(program.symbols[info.symbol].name) : ""
+    return isMethodOf(program, info, "AtomicValue") ? program.simpleName(info.symbol) : ""
 }

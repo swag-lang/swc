@@ -384,7 +384,7 @@ func variableStorage(body: *Body, name: NameId, type: TypeId)->Operand
 }
 
 // Declares a name that holds `value`. `place` is where the value was meant to be built.
-func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
+private func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
     if token != NoToken
     {

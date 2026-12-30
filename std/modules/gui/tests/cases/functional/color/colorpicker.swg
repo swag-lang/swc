@@ -171,3 +171,46 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     picker.setHsl(0.5, picker.saturation, picker.lightness)
     Swag.require(ColorPickerHeadlessChangedCount == 1)
 }
+
+// The mode that maps one channel from top to bottom picks what it paints under the pointer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 200)
+    let picker = ColorPicker.create(ref host.root, {0, 0, 200, 200})
+    let modes  = [ColorPickerMode.RedVertical, .GreenVertical, .BlueVertical, .AlphaVertical,
+                  .RedHorizontal, .AlphaHorizontal, .RedGreen, .GreenBlue]
+    for mode in modes
+    {
+        picker.setMode(mode)
+        for point in [Math.Point{20, 40}, Math.Point{150, 170}]
+        {
+            picker.setColor(Argb.SteelBlue)
+            discard host.render()
+            let painted = picker.image.pixelColor(cast(s32, point.x), cast(s32, point.y))
+            host.click(point)
+            let picked = picker.color()
+            Swag.require(Math.abs(cast(s32, painted.r) - picked.r) <= 2)
+            Swag.require(Math.abs(cast(s32, painted.g) - picked.g) <= 2)
+            Swag.require(Math.abs(cast(s32, painted.b) - picked.b) <= 2)
+            Swag.require(Math.abs(cast(s32, painted.a) - picked.a) <= 2)
+        }
+    }
+
+    picker.setMode(.LightnessVertical)
+    discard host.render()
+    Swag.require(picker.image.pixelColor(20, 20).toHsl().l < 0.2)
+    Swag.require(picker.image.pixelColor(20, 180).toHsl().l > 0.8)
+}
+
+// A gray keeps the hue of the picker, and the gradient stays in that hue.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 200)
+    let picker = ColorPicker.create(ref host.root, {0, 0, 200, 200})
+    picker.setHsla(2.0 / 3.0, 0, 0.5, 1)
+    discard host.render()
+    let corner = picker.image.pixelColor(198, 2)
+    Swag.require(corner.b > 200 and corner.r < 60)
+}

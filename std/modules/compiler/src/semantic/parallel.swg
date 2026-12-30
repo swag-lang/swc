@@ -174,7 +174,7 @@ private func gridDimensions(program: *Program, type: TypeId)->u32
         return 0
     }
 
-    let name = program.names.get(program.symbols[symbol].name)
+    let name = program.simpleName(symbol)
     return name == "Grid2" ? 2 : name == "Grid3" ? 3 : 0
 }
 
@@ -238,7 +238,7 @@ func requireStarted(body: *Body, value: Operand, param: *const Parameter, index:
        body.builder.isDead or
        body.kindOf(param.type) != .Pointer or
        not isExecutor(program, program.types.get(program.types.plainOf(param.type)).element) or
-       program.names.get(program.symbols[symbol].name) != "submit" or
+       program.simpleName(symbol) != "submit" or
        moduleOf(program, program.function(index).unit) != RuntimeModule
     {
         return

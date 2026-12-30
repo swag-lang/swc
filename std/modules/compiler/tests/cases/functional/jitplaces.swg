@@ -349,12 +349,7 @@ func sinkStores(module: *IrModule)->bool
         var writer: PlaceWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
+        requireValid(source)
 
         let plain = compileVariant(source, 0)
         var first = deref source
@@ -625,11 +620,11 @@ func buildCount(b: *IrBuilder, shape: CountShape)
         var b: IrBuilder
         buildCount(ref b, shape)
         let source = ref b.module
-        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
+        requireValid(source)
         let isSunk = shape == .Several or shape == .Plain or shape == .Twice or shape == .Neighbor
         var module = deref source
         Swag.require(sinkStores(ref module) == isSunk, Format.toString("%", shape).toString())
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         var best = deref source
         optimizeModule(ref best, .Full)
         let plain = compileVariant(source, 0)

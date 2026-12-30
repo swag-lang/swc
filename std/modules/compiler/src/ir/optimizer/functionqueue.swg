@@ -98,12 +98,7 @@ impl FunctionQueue
         for function in count where isDone.count == 0 or not isDone[function]
         {
             let cycle = links.cycleOf[function]
-            for callee in links.callsOf(function) where links.cycleOf[callee] != cycle and .members[links.cycleOf[callee]] != 0
-            {
-                .outside.add(links.cycleOf[callee], function)
-                .pending[function] += 1
-            }
-
+            .waitForCycles(links, function, function)
             for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and
                                                         not calls.isRecursive[callee] and
                                                         not module.functions[callee].isKept and
@@ -116,11 +111,7 @@ impl FunctionQueue
             // The calls of a copy become its own.
             for copied in calls.callsOf(function) where links.cycleOf[copied] == cycle and copies.copyOf(copied) != null
             {
-                for callee in links.callsOf(copied) where links.cycleOf[callee] != cycle and .members[links.cycleOf[callee]] != 0
-                {
-                    .outside.add(links.cycleOf[callee], function)
-                    .pending[function] += 1
-                }
+                .waitForCycles(links, function, copied)
             }
         }
 
@@ -129,6 +120,17 @@ impl FunctionQueue
         for function in count where .pending[function] == 0 and (isDone.count == 0 or not isDone[function])
         {
             .addReady(function)
+        }
+    }
+
+    // Makes `function` wait for the cycles that `caller`, which is of its own, calls and that have functions left.
+    private mtd waitForCycles(links: *const CallOrder, function, caller: u32)
+    {
+        let cycle = links.cycleOf[caller]
+        for callee in links.callsOf(caller) where links.cycleOf[callee] != cycle and .members[links.cycleOf[callee]] != 0
+        {
+            .outside.add(links.cycleOf[callee], function)
+            .pending[function] += 1
         }
     }
 

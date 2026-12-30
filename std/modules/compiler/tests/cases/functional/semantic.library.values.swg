@@ -206,17 +206,15 @@
 {
     let source =
         """
-            func c(count: *s32)->bool { deref count += 1
-             return true }
-            func m(count: *s32)->string { deref count += 10
-             return "x" }
+            func c(divisor: s32)->bool => 1 / divisor == 1
+            func m(divisor: s32)->string => c(divisor) ? "x" : "y"
             #[Swag.Safety(.Assert, true)]
-            func t() { var count = 0
-             Swag.assert(c(ref count), m(ref count))
+            func t() { let count = 1
+             Swag.assert(c(count), m(0))
              Swag.print(count, " ")
              #[Swag.Safety(.Assert, false)]
              {
-              Swag.assert(c(ref count), m(ref count))
+              Swag.assert(c(0), m(0))
              }
              Swag.print(count, " ") }
             #main { t() }
@@ -269,7 +267,8 @@
             #main { Swag.require(b(true), m())
              Swag.print(N, " ")
              N = 0
-             Swag.assert(b(true), m())
+             let condition = b(true)
+             Swag.assert(condition, "x")
              Swag.print(N, " ")
              N = 0
              Swag.assert(true, m())

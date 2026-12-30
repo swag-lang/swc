@@ -91,7 +91,7 @@ func addUpdates(module: *IrModule, dice: *IrDice, count: u32)
         var module: IrModule
         var dice = IrDice{seed}
         addUpdates(ref module, ref dice, 1 + dice.below(8))
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
         optimizeModule(ref module)
         Swag.require(checkModule(ref source), Format.toString("seed %", seed).toString())
@@ -163,7 +163,7 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
     }
 
     b.ret(sum)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
 
     // The memory and the result are those of the same operations, whatever the registers.
     var memory: [Words] u64

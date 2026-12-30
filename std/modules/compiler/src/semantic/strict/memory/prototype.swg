@@ -45,7 +45,7 @@ impl MemoryChecker
     {
         let program = unwrap .program
         let info    = unwrap .info
-        let name    = program.names.get(program.symbols[info.symbol].name)
+        let name    = program.simpleName(info.symbol)
         .reportAt(.StrictErrMissingClause, positionOf(program, info.unit, info.node), {"sym", String.from(name)}, {"tok", String.from(clause)})
     }
 

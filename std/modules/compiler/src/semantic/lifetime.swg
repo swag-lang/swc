@@ -186,12 +186,18 @@ func checkLifetimeFunction(program: *Program, index: u32)
                   info.generic == 0
     if not isRight or program.types.kindOf(info.receiver) != .Struct
     {
-        program.reportToken(info.unit, .SemaErrSpecOpSignature, symbol.token, {"tok", name})
-        program.reportToken(info.unit,
-                            .SemaNoteExpectedSignature,
-                            symbol.token,
-                            {"value", Format.toString("mtd %()", name)})
+        reportShape(program, info, name, Format.toString("mtd %()", name))
     }
+}
+
+// Ends the code that the compiler wrote in `body` for function `index`, and gives it to the module.
+func finishFunction(body: *Body, index: u32)
+{
+    let program = body.program
+    let info    = program.function(index)
+    body.builder.finish()
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    info.bodyState = .Done
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -322,9 +328,7 @@ func lowerHook(program: *Program, index: u32)
     }
 
     body.builder.leave()
-    body.builder.finish()
-    deref ref program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // ------------------------------------------------------------------------------------------------

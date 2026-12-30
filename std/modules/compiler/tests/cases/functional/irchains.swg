@@ -102,11 +102,11 @@ impl ChainWriter
         var writer = ChainWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), pool: {}, state: [0, 0, 0, 0, 0]}
         writer.write()
         let source = module
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
 
         var chains: ChainShortener
         changed += chains.run(ref module.functions[0]) ? 1 : 0
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
@@ -193,7 +193,7 @@ impl ChainWriter
         let source = module
         var chains: ChainShortener
         discard chains.run(ref module.functions[0])
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref source))
         var isLast = false
         for ref inst in module.functions[0].code

@@ -126,8 +126,7 @@ private func checkKept!{T}(module: *IrModule, seed: u64)
     {
         let lane   = seed % 3 ? IrType.F32 : .F64
         var module = buildKept(seed, lane)
-        let check  = verifyModule(ref module)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref module)
         var optimized = module
         optimizeModule(ref optimized, .Full)
         var body: X64.Body

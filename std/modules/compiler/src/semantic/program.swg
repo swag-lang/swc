@@ -176,6 +176,7 @@ struct Program
     guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                      // Function that tells it
     sourceRoot:      string = ""                        // Base directory for shader source names
+    parts:           maybe *const ProgramParts          // Needed unless the program is for a device
     isShaderText:    bool                               // The sources are the text of shaders alone
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
@@ -249,6 +250,7 @@ struct Program
     isTooLong:       bool                               // A chain of declarations that need each other was reported
     isPartial:       bool                               // Something unsupported was reported, and left out
     withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
+    assertionOperands: Array!{AssertionOperand}         // Effects of assertion operands to check once the bodies are known
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
@@ -1103,6 +1105,10 @@ impl Program
         return Swag.makeSlice(
             cast([*] const Parameter, .params.storage() + info.firstParam), cast(u64, info.paramCount))
     }
+
+    // Returns the name of a symbol alone, such as `area`, valid until the next name is added.
+    mtd const simpleName(symbol: SymbolId)->string
+        where never writes => .names.get(.symbols[symbol].name)
 
     // Returns the full name of a symbol, such as `Shapes.Circle.area`.
     mtd const fullName(symbol: SymbolId)->String

@@ -327,7 +327,7 @@ private func isInProgram(body: *Body, symbol: Symbol, node: NodeId)->bool
         return true
     }
 
-    let what   = user.symbol != 0 ? program.names.get(program.symbols[user.symbol].name) : "#main"
+    let what   = user.symbol != 0 ? program.simpleName(user.symbol) : "#main"
     let name   = program.names.get(symbol.name)
     let family = symbol.kind == .Global ? "variable" : "function"
     body.report(.SemaErrRuntimeUsesCompilerOnlySymbol, node, {"what", what}, {"sym-fam", family}, {"sym", name})

@@ -156,7 +156,7 @@ impl IrLoopWriter
         b.copy(state, b.op(.Add, .I64, .dice.below(4), b.integer(.I64, cast(s64, .dice.below(1000)))))
         let loop  = .beginWords()
         let place = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), .counter)
-        b.copy(state, b.op(.Add, .I64, b.op(.Mul, .I64, state, b.integer(.I64, 0x5851F42D4C957F2D)), b.integer(.I64, 0x14057B7EF767814F)))
+        b.copy(state, b.nextNumber(state))
         let bits = b.op(.ShrU, .I64, state, b.integer(.I64, 33))
         switch kind
         {

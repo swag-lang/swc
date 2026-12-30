@@ -36,7 +36,7 @@ func checkDataFunctions(program: *const Program, signatures: *const StrictSignat
 
         let unit    = ref program.units[item.unit]
         let start   = item.position - unit.base
-        let name    = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : "function"
+        let name    = info.symbol != 0 ? program.simpleName(info.symbol) : "function"
         var finding = StrictFinding{unit: item.unit, start: start, length: 1, id: .StrictErrMissingClause}
         finding.args[0] = StrictArgument{"sym", String.from(name)}
         finding.args[1] = StrictArgument{"tok", String.from(text)}

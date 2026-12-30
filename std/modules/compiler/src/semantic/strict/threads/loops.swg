@@ -601,11 +601,8 @@ private impl TurnChecker
         if isWrite and function.effects.isRunByMany(function.index)
         {
             // Several tasks can have one closure, and with it its own copy of a value.
-            let place = .origins.places.placeOf(address)
-            let isOwn = place.root == .Value and
-                        place.index + 1 == function.code.paramCount and
-                        .origins.definitionOf(place.index) == NoValue
-            let capture = isOwn ? captureAt(function, place.offset + offset) : null
+            let place   = .origins.places.placeOf(address)
+            let capture = .isInClosure(place) ? captureAt(function, place.offset + offset) : null
             if capture
             {
                 form = {capture: capture.offset, isStorage: true}
@@ -965,16 +962,21 @@ private impl TurnChecker
         }
     }
 
+    // Returns whether a place is in the closure that the function received.
+    mtd const isInClosure(place: ThreadPlace)->bool
+    {
+        return place.root == .Value and
+               place.index + 1 == .function!.code.paramCount and
+               .origins.definitionOf(place.index) == NoValue
+    }
+
     // Returns the captured value that a splitter is, by its place among the captured ones, or `NoValue`.
     mtd const holderOf(address: IrValue)->u32
     {
         // It is in the closure, or the closure has its address.
         let function = unwrap .function
         let place    = .origins.places.placeOf(address)
-        let isOwn    = place.root == .Value and
-                       place.index + 1 == function.code.paramCount and
-                       .origins.definitionOf(place.index) == NoValue
-        if isOwn
+        if .isInClosure(place)
         {
             let capture = captureAt(function, place.offset)
             return capture != null and capture.offset == place.offset and not capture.isAddress ? cast(u32, place.offset) : NoValue
@@ -987,10 +989,7 @@ private impl TurnChecker
         }
 
         let base = .origins.places.placeOf(function.code.code[from].a).at(function.code.code[from].imm)
-        let isIn = base.root == .Value and
-                   base.index + 1 == function.code.paramCount and
-                   .origins.definitionOf(base.index) == NoValue
-        return isIn ? cast(u32, base.offset) : NoValue
+        return .isInClosure(base) ? cast(u32, base.offset) : NoValue
     }
 
     // Finds what an address that a variable of the turn holds leads to: a part of a splitter, or anything.
@@ -1375,14 +1374,14 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
     if info.symbol == 0 or
        info.paramCount != 2 or
        program.types.kindOf(info.receiver) != .Struct or
-       program.names.get(program.symbols[info.symbol].name) != "opIndexPtr"
+       program.simpleName(info.symbol) != "opIndexPtr"
     {
         return false
     }
 
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     let name   = program.names.get(holder.name)
-    return program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and (name == "Array" or name == "StaticArray")
+    return program.simpleName(spaceOf(program, holder)) == "Core" and (name == "Array" or name == "StaticArray")
 }
 
 // Returns whether a call receives something as an argument that it only reads.
@@ -1406,7 +1405,7 @@ func readsArgument(program: *const Program, inst: *const IrInst, index: u32)->bo
 // Returns whether a function is `opIndex` of a type of the runtime that gives each index a part of its own.
 private func isIndexOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
 {
-    return isMethodOf(program, info, type) and program.names.get(program.symbols[info.symbol].name) == "opIndex"
+    return isMethodOf(program, info, type) and program.simpleName(info.symbol) == "opIndex"
 }
 
 // Returns whether a function gives something of a part that a splitter gave: a row of a tile, or a tile of a run.
@@ -1432,7 +1431,7 @@ private func isIndexedPart(program: *const Program, info: *const FunctionInfo)->
 private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     return isIndexedPart(program, info) or
-           (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
+           (isMethodOf(program, info, "Parts") and program.simpleName(info.symbol) == "fromEnd")
 }
 
 // Returns whether a function is a method of a type of the runtime.
@@ -1445,7 +1444,7 @@ func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string
         return false
     }
 
-    return program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name) == type
+    return program.simpleName(program.types.structOf(info.receiver).symbol) == type
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)

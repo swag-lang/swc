@@ -71,7 +71,7 @@ func reportNeeds(program: *Program, reached: SymbolId)->bool
     for link, i in links
     {
         text.append(i != 0 ? " -> " : "")
-        text.append(program.names.get(program.symbols[link].name))
+        text.append(program.simpleName(link))
     }
 
     program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", text})
@@ -138,7 +138,7 @@ private func mentionOf(program: *const Program, symbol: SymbolId, name: NameId)-
 }
 
 // Returns the first name in an expression or a declaration that is this one, or `NoToken`.
-func mentionIn(program: *const Program, unit: u32, node: NodeId, name: string, level = 0_u32)->TokenId
+private func mentionIn(program: *const Program, unit: u32, node: NodeId, name: string, level = 0_u32)->TokenId
 {
     let tree = program.treeOf(unit)
     if tree.kindOf(node) == .Identifier and program.tokenText(unit, tree.node(node).token) == name

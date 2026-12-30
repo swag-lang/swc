@@ -28,8 +28,8 @@ const NoLabel = Swag.U32.Max
 const CodeStart = Swag.U32.Max
 
 // Bit masks at the start of the constant pool, which `xorps` reads to negate a float.
-const NegateF32 = 0_s32
-const NegateF64 = 16_s32
+private const NegateF32 = 0_s32
+private const NegateF64 = 16_s32
 
 private struct BlockJump
 {
@@ -64,8 +64,15 @@ struct MoveList
     count: u32
 }
 
+// Describes the code of a short loop whose place counts.
+private struct TightLoop
+{
+    block: u32     // First block
+    size:  u32     // Bytes of its code, guessed until it was written once
+}
+
 // Tells how much the code of a function uses a stack slot.
-struct SlotUse
+private struct SlotUse
 {
     slot:   u32
     size:   u32
@@ -122,32 +129,35 @@ struct Emitter
 
     private
     {
-        body:      Body
-        allocator: Allocator
-        epilogue:  u32     // Place of the first return of the function, or `NoLabel`
-        labels:    Array!{u32}
-        jumps:     Array!{BlockJump}
-        cold:      Array!{ColdJump}
-        endings:   Array!{u32}      // For each block that only jumps to a function, this function; none when no block does
-        isSkipped: Array!{bool}     // For each block, whether it only leads to another one; none when no block does
-        tableUses: Array!{TableUse}
-        tableAt:   Array!{u32}          // Offset of each table
-        slots:     Array!{s32}          // Offset of each stack slot
-        slotUses:  Array!{SlotUse}      // Those that have a place, in the order of the frame
-        frameUses: [FrameWords] u32     // Uses of each word of the frame, from offset 128
-        frameReg:  Reg                  // Register that reaches the far places of the frame, or `NoReg`
-        frameBias: s32                  // Its distance from the stack pointer
-        function:  u32
-        block:     u32      // Block being written
-        codeBlock: u32      // The one that the instructions come from
-        longJumps: bool     // Write every forward jump with a 32-bit displacement
-        jumpsFit:  bool
-        reach:     Array!{u32}       // Bytes that the code before each instruction should take
-        farJumps:  Array!{u32}       // Jumps that did not reach with a short displacement, in order
-        nextFar:   u32               // First of them that is not written yet
-        isCopying: bool              // The code of another block is being written
-        isLate:    Array!{bool}      // Blocks that are written after all the others, if there are some
-        fallsInto: u32 = NoValue     // Block written after the current one, when its index does not tell it
+        body:       Body
+        allocator:  Allocator
+        epilogue:   u32     // Place of the first return of the function, or `NoLabel`
+        labels:     Array!{u32}
+        ends:       Array!{u32}     // Offset of the end of each block
+        tightLoops: Array!{TightLoop}
+        loopsFit:   bool     // Each of them is in as few lines as it can
+        jumps:      Array!{BlockJump}
+        cold:       Array!{ColdJump}
+        endings:    Array!{u32}      // For each block that only jumps to a function, this function; none when no block does
+        isSkipped:  Array!{bool}     // For each block, whether it only leads to another one; none when no block does
+        tableUses:  Array!{TableUse}
+        tableAt:    Array!{u32}          // Offset of each table
+        slots:      Array!{s32}          // Offset of each stack slot
+        slotUses:   Array!{SlotUse}      // Those that have a place, in the order of the frame
+        frameUses:  [FrameWords] u32     // Uses of each word of the frame, from offset 128
+        frameReg:   Reg                  // Register that reaches the far places of the frame, or `NoReg`
+        frameBias:  s32                  // Its distance from the stack pointer
+        function:   u32
+        block:      u32      // Block being written
+        codeBlock:  u32      // The one that the instructions come from
+        longJumps:  bool     // Write every forward jump with a 32-bit displacement
+        jumpsFit:   bool
+        reach:      Array!{u32}       // Bytes that the code before each instruction should take
+        farJumps:   Array!{u32}       // Jumps that did not reach with a short displacement, in order
+        nextFar:    u32               // First of them that is not written yet
+        isCopying:  bool              // The code of another block is being written
+        isLate:     Array!{bool}      // Blocks that are written after all the others, if there are some
+        fallsInto:  u32 = NoValue     // Block written after the current one, when its index does not tell it
 
         regionFirst: u32     // Blocks of the loop whose values are in registers for now
         regionLast:  u32
@@ -268,9 +278,11 @@ impl Emitter
         .findLateBlocks()
         .guessSizes()
         .codeAlign = 16
-        for ref block in .body.blocks where block.isAligned and block.isShort
+        .tightLoops.clear()
+        for ref block, i in .body.blocks where block.isAligned and block.isShort
         {
             .codeAlign = Math.max(.codeAlign, .loopAlign(block))
+            .tightLoops.add(TightLoop{cast(u32, i), .reach[.body.blocks[block.loopEnd].end] - .reach[block.first]})
         }
     }
 
@@ -300,9 +312,10 @@ impl Emitter
         .farJumps.clear()
         .emitBody()
 
-        // Write the few jumps that go too far with a longer displacement, then all of them.
+        // Write the few jumps that go too far with a longer displacement, then all of them. Loops that are not where their
+        // guessed size put them have another place, for the size that they had.
         const MaxTries = 3
-        for i in MaxTries where not .jumpsFit
+        for i in MaxTries where not .jumpsFit or (not .loopsFit and i < MaxTries - 1)
         {
             .asm.truncate(start, fixups)
             .map.truncate(frames, lines)
@@ -391,6 +404,29 @@ impl Emitter
     mtd const stubOf(function: u32)->u32 => .functions[function] - StubSize
 }
 
+// Returns the smallest number of bytes after `at` where `size` bytes of code are in no more lines of `line` bytes, and of
+// 32 bytes, than from the start of a line.
+func linePadding(at, size, line: u32)->u32
+{
+    let slackHalf = (0 - #wrap size) & 31
+    let slackLine = (0 - #wrap size) & (line - 1)
+    var place     = at
+    for _ in 3
+    {
+        if place & 31 > slackHalf
+        {
+            place += (0 - #wrap place) & 31
+        }
+
+        if place & (line - 1) > slackLine
+        {
+            place += (0 - #wrap place) & (line - 1)
+        }
+    }
+
+    return place - at
+}
+
 // Function frame.
 private impl Emitter
 {
@@ -406,6 +442,8 @@ private impl Emitter
         .labels.clear()
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
+        .ends.clear()
+        .ends.resize(.body.blocks.count)
         .epilogue = NoLabel
         .layFrame()
         .findEndings()
@@ -433,6 +471,7 @@ private impl Emitter
         .asm.frameReg = NoReg
         .emitTables()
         .bindJumps()
+        .measureLoops()
     }
 
     // Returns the multiple of which the loop that starts with `block` has its place.
@@ -458,7 +497,7 @@ private impl Emitter
         .codeBlock = index
         if block.isAligned
         {
-            .asm.alignLoop(.loopAlign(ref block))
+            .asm.fill(block.isShort ? .loopPadding(index) : (0 - #wrap .asm.size()) & 15)
         }
 
         .labels[index] = .asm.size()
@@ -478,6 +517,45 @@ private impl Emitter
             }
 
             .emitInst(ref .body.insts[k], k)
+        }
+
+        .ends[index] = .asm.size()
+    }
+
+    // Returns the number of bytes to leave before the tight loop that starts with `block`.
+    //
+    // It is none when the loop is already in no more lines, and halves of lines, than from the start of one.
+    mtd loopPadding(block: u32)->u32
+    {
+        let align = .loopAlign(ref .body.blocks[block])
+        for loop in .tightLoops where loop.block == block
+        {
+            return linePadding(.asm.size(), loop.size, align)
+        }
+
+        return (0 - #wrap .asm.size()) & (align - 1)
+    }
+
+    // Keeps the sizes of the tight loops, and tells whether they have their place.
+    mtd measureLoops()
+        where ends .tightLoops
+    {
+        .loopsFit = true
+        for ref loop in .tightLoops
+        {
+            let block = .body.blocks[loop.block]
+            let start = .labels[loop.block]
+            let end   = .ends[block.loopEnd]
+            if start == NoLabel or end <= start
+            {
+                continue
+            }
+
+            loop.size = end - start
+            if linePadding(start, loop.size, .loopAlign(block))
+            {
+                .loopsFit = false
+            }
         }
     }
 

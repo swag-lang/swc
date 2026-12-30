@@ -559,7 +559,7 @@ private func chooseAttribute(body: *Body, site: *CallSite, first: SymbolId)->Sym
     }
     else
     {
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
+        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.simpleName(first)})
     }
 
     return 0
@@ -626,7 +626,7 @@ private func attributeArgument(body: *Body, node: NodeId, type: TypeId)->Operand
 }
 
 // Returns the declaration of the attribute that a type describes, or zero.
-func attributeOf(program: *const Program, type: TypeId)->SymbolId
+private func attributeOf(program: *const Program, type: TypeId)->SymbolId
 {
     let record = program.types.get(type)
     return record.flags & .Attribute ? record.strict : 0_u32

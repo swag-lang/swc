@@ -183,7 +183,7 @@ func readClauses(body: *Body, index: u32)
 
         if info.kind == .Group and (word != "ends" or not (tree.node(child).flags & NodeFlag.ClauseAny))
         {
-            body.report(.SemaErrGroupClause, child, {"sym", program.names.get(program.symbols[info.symbol].name)})
+            body.report(.SemaErrGroupClause, child, {"sym", program.simpleName(info.symbol)})
             continue
         }
 
@@ -333,7 +333,7 @@ func readGroup(body: *Body, index: u32)
     let program = body.program
     let info    = deref program.function(index)
     let tree    = body.tree()
-    let name    = program.names.get(program.symbols[info.symbol].name)
+    let name    = program.simpleName(info.symbol)
     let code    = tree.child(info.node, Slot.FunctionDecl.Body)
     let flags   = tree.node(info.node).flags
     var what    = ""
@@ -383,6 +383,18 @@ func readGroup(body: *Body, index: u32)
     }
 }
 
+// Returns the rank of the parameter of a function with a name, or `NoValue`.
+private func parameterNamed(program: *const Program, info: *const FunctionInfo, name: NameId)->u32
+{
+    var result = NoValue
+    for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+    {
+        result = i
+    }
+
+    return result
+}
+
 // Finds the group that `ends` names, or leaves zero for a place. Returns false after an error.
 private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)->bool
 {
@@ -401,7 +413,7 @@ private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)-
 
     let info = program.function(index)
     let name = body.nameOf(at)
-    for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+    if parameterNamed(program, info, name) != NoValue
     {
         return true
     }
@@ -428,7 +440,7 @@ private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)-
 
     if program.symbols[found.first].kind != .Group
     {
-        body.report(.SemaErrClausePlace, node, {"sym", program.names.get(program.symbols[found.first].name)})
+        body.report(.SemaErrClausePlace, node, {"sym", program.simpleName(found.first)})
         return false
     }
 
@@ -445,7 +457,7 @@ private func addGroup(body: *Body, group: SymbolId, node, clause: NodeId, clause
     let info = program.function(index)
     if info.verdict == .Running
     {
-        body.report(.SemaErrGroupCircle, node, {"sym", program.names.get(program.symbols[group].name)})
+        body.report(.SemaErrGroupCircle, node, {"sym", program.simpleName(group)})
         return
     }
 
@@ -597,11 +609,12 @@ private func readPlace(body: *Body, index: u32, node: NodeId, word: string, plac
         type = program.params[info.firstParam].type
 
     case .Identifier:
-        let name = body.nameOf(at)
-        for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+        let name  = body.nameOf(at)
+        let param = parameterNamed(program, info, name)
+        if param != NoValue
         {
-            place.index = i
-            type        = program.params[info.firstParam + i].type
+            place.index = param
+            type        = program.params[info.firstParam + param].type
         }
 
         if type == Native.Invalid

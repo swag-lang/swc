@@ -79,10 +79,10 @@ impl PostProcess
     const HistogramFile = #run swagFile("exposure.histogram.swg", #include("shaders/exposure.histogram.swg"))
     const HalfSourceFile = #run swagFile("postsource.swg", #include("shaders/postsource.swg"))
     const HistogramShaders = ShaderSources{
-        compute: #run kept(swagStage("countExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
+        compute: #run stageOf("countExposure", [SwagCommon, HalfSourceFile, HistogramFile]),
         name: "exposure.histogram.comp"}
     const SceneHistogramShaders = ShaderSources{
-        compute: #run kept(swagStage("countSceneExposure", [SwagCommon, HalfSourceFile, HistogramFile])),
+        compute: #run stageOf("countSceneExposure", [SwagCommon, HalfSourceFile, HistogramFile]),
         name: "exposure.scene.comp"}
     const LocalShaders = ShaderSources{
         compute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),

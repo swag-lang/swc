@@ -237,7 +237,7 @@ private impl FieldWriter
         var module: IrModule
         var writer = FieldWriter{dice: IrDice{seed}, b: IrWriter{ref module, 0, 0}, small: .I8}
         writer.write(ref module)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
         optimizeModule(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())

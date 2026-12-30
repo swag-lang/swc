@@ -2100,7 +2100,7 @@ impl MemoryChecker
         if signature.needsResult and not signature.isInferred and .info!.symbol != 0
         {
             let info = unwrap .info
-            .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.names.get(.program.symbols[info.symbol].name))})
+            .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.simpleName(info.symbol))})
         }
 
         .judged.clear()
@@ -2111,6 +2111,7 @@ impl MemoryChecker
         .hasCarried = false
         .walks.clear()
         .resultShows.clear()
+        .resultEscapes.clear()
         .madeAt = NoValue
         for i in .stores.count where not .graph.isOver()
         {
@@ -2123,7 +2124,7 @@ impl MemoryChecker
             }
         }
 
-        .judgeResultViews()
+        .judgeOwnedResult()
     }
 
     // Finds the types of what a store gives as bytes, where a caller that looks for bytes finds none. `Invalid` is there too when it can also
@@ -2512,7 +2513,7 @@ impl MemoryChecker
             .climbGoal = .Own
             .climb(store.source, store.first, store.size, [], store.base)
             .climbGoal = .All
-            if .hasLocal(store.at)
+            if .hasLocal(store, goal)
             {
                 .resultShows.add(.graph.find(store.source))
                 return
@@ -2834,8 +2835,8 @@ impl MemoryChecker
         }
     }
 
-    // Judges views that went into the result without a store of their own, when a call writes it or a moved owner carries them.
-    private mtd judgeResultViews()
+    // Judges the views of what the result owns, as an object of an `Own`: the result takes them all at once, and no store has them one by one.
+    private mtd judgeOwnedResult()
     {
         if .result == NoValue or .graph.isOver()
         {
@@ -2862,9 +2863,9 @@ impl MemoryChecker
                         seen.add(next)
                     }
                 }
-                else if item.use == .View and not .resultShows.contains(next)
+                else if k != 0 and item.use == .View and not .resultShows.contains(next)
                 {
-                    let at = .resultWrite(start, needsCall: k == 0)
+                    let at = .resultWrite(start)
                     if at != NoValue
                     {
                         let store = MemoryStore{at: at, target: {region: start}, source: next, first: 0, size: WholeSize, callee: NoValue}
@@ -2877,8 +2878,8 @@ impl MemoryChecker
         }
     }
 
-    // Returns the last write of the whole result. For a view in the result itself, only a call can leave a write that stores did not judge.
-    private mtd const resultWrite(region: u32, needsCall = false)->u32
+    // Returns the last instruction that writes the whole result, or `NoValue`.
+    private mtd const resultWrite(region: u32)->u32
     {
         var at = .code!.code.count
         while at != 0
@@ -2891,26 +2892,7 @@ impl MemoryChecker
                .graph.find(.regionOf[address]) == region and
                not .isEnd[at]
             {
-                if not needsCall
-                {
-                    return cast(u32, at)
-                }
-
-                if inst.op == .MemCopy
-                {
-                    return NoValue
-                }
-
-                let callee = .callees[at]
-                if callee != NoValue and .shiftOf[address] == 0
-                {
-                    let program = unwrap .program
-                    let type    = program.functions[callee].returnType
-                    if returnsInMemory(program, type) and program.types.plainOf(type) == program.types.plainOf(.info!.returnType)
-                    {
-                        return cast(u32, at)
-                    }
-                }
+                return cast(u32, at)
             }
         }
 
@@ -2972,10 +2954,23 @@ impl MemoryChecker
     }
 
     // Reports a view of a variable of the function that leaves it.
-    private mtd hasLocal(at: u32)->bool
+    private mtd hasLocal(store: *const MemoryStore, goal: *const MemoryRoot)->bool
     {
+        let at = store.at
         for ref root in .climbed where root.shown == NoValue and (root.flags & .Local or root.flags & .Given)
         {
+            let isResult = goal.flags == .Result and goal.index == 0
+            if isResult and not store.isCallResult
+            {
+                for ref escape in .resultEscapes where escape.at == at and escape.word == store.wordFirst and
+                                                     escape.flags == root.flags and escape.index == root.index and
+                                                     escape.first == root.first and escape.size == root.size
+                {
+                    return true
+                }
+            }
+
+            let firstFinding = .findings!.count
             let name = root.flags & .Local ? .slotName[root.index] : .program!.params[.info!.firstParam + root.index].name
             if root.flags & .Local and root.index == .code!.slots.count
             {
@@ -2990,10 +2985,58 @@ impl MemoryChecker
                 .report(.StrictErrEscapingView, at)
             }
 
+            if isResult and store.isCallResult and .findings.count != firstFinding
+            {
+                let copy = .returnedCopy(at)
+                if copy != NoValue
+                {
+                    .resultEscapes.add({copy, root.flags, root.index, root.first, root.size, store.wordFirst})
+                }
+            }
+
             return true
         }
 
         return false
+    }
+
+    // Returns a copy that gives the result the same bytes after a choice saved an in-place call's result in a temporary.
+    private mtd const returnedCopy(at: u32)->u32
+    {
+        let code = unwrap .code
+        if at + 1 >= code.code.count or code.code[at + 1].op != .Jump
+        {
+            return NoValue
+        }
+
+        let block = ref code.blocks[code.code[at + 1].a]
+        if block.count != 3
+        {
+            return NoValue
+        }
+
+        let slot = ref code.code[block.first]
+        let save = ref code.code[block.first + 1]
+        let jump = ref code.code[block.first + 2]
+        let into = code.arguments[code.code[at].b]
+        if slot.op != .SlotAddress or save.op != .MemCopy or save.a != slot.dst or save.b != into or jump.op != .Jump
+        {
+            return NoValue
+        }
+
+        let next = ref code.blocks[jump.a]
+        if next.count != 2
+        {
+            return NoValue
+        }
+
+        let give = ref code.code[next.first]
+        if give.op != .MemCopy or give.a != into or give.b != slot.dst or give.imm != save.imm or code.code[next.first + 1].op != .Return
+        {
+            return NoValue
+        }
+
+        return next.first
     }
 
     private mtd judgeResult(store: *const MemoryStore)
@@ -3358,7 +3401,7 @@ impl MemoryChecker
 
             if not .saysGlobal(goal, ref place, root.index)
             {
-                let kept = String.from(.program!.names.get(.program.symbols[root.index].name))
+                let kept = String.from(.program!.simpleName(root.index))
                 .reportKept(store.at, goal, kept)
                 return
             }
@@ -3486,7 +3529,7 @@ impl MemoryChecker
 
         if not text.isEmpty()
         {
-            let name = info.symbol != 0 ? .program.names.get(.program.symbols[info.symbol].name) : "function"
+            let name = info.symbol != 0 ? .program.simpleName(info.symbol) : "function"
             .report(.StrictErrMissingClause, at, {"sym", String.from(name)}, {"tok", text})
         }
     }
@@ -3903,7 +3946,7 @@ impl MemoryChecker
         }
 
         let symbol = .program!.types.structOf(info.receiver).symbol
-        return .program.names.get(.program.symbols[symbol].name) == "Children"
+        return .program.simpleName(symbol) == "Children"
     }
 
     // Returns the regions that an event ends.
@@ -4538,7 +4581,7 @@ impl MemoryChecker
 
         if root.flags == .Global
         {
-            return String.from(root.index != 0 ? .program!.names.get(.program.symbols[root.index].name) : "tls")
+            return String.from(root.index != 0 ? .program!.simpleName(root.index) : "tls")
         }
 
         if root.index >= info.paramCount
@@ -4566,7 +4609,7 @@ impl MemoryChecker
             let symbol = .program!.functions[event.callee].symbol
             if symbol != 0
             {
-                return .program.names.get(.program.symbols[symbol].name)
+                return .program.simpleName(symbol)
             }
         }
 

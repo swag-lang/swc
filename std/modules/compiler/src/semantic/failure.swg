@@ -95,7 +95,7 @@ func requireHandler(body: *Body, info: FunctionInfo, node: NodeId)->bool
         return true
     }
 
-    body.report(.SemaErrFallibleCallRequiresHandler, node, {"sym", body.program.names.get(body.program.symbols[info.symbol].name)})
+    body.report(.SemaErrFallibleCallRequiresHandler, node, {"sym", body.program.simpleName(info.symbol)})
     noteFunction(body, info)
     return false
 }
@@ -557,9 +557,7 @@ func lowerTexts(program: *Program, index: u32)
 
     // The error can come from another program of the process.
     builder.leave(program.meetsOthers ? builder.call(.Call, .I64, runtimeEntry(program, OtherNames[1]), [kind]) : builder.constant(.I64, 0))
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
@@ -606,6 +604,12 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         capture: tree.child(node, Slot.ErrorManagementExpr.Capture),
         handler: tree.child(node, Slot.ErrorManagementExpr.Handler),
         name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
+    let exits = isFallbackExit(tree.kindOf(guard.handler))
+    if exits and body.function == NoValue
+    {
+        return body.reject(.SemaErrOrelseExitOutsideBody, guard.handler)
+    }
+
     if isDiscarded and guard.word == .KwdCatch and tree.kindOf(guard.operand) == .StructLiteral
     {
         // Braces can hold the only expression of a `catch` without a value.
@@ -636,7 +640,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.isAssuming     = guard.word == .KwdAssume
 
     // A failure leaves nothing in the place of the result, which the fallback can then fill.
-    let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
+    let isFallback = guard.handler != 0 and not exits and tree.kindOf(guard.handler) != .EmbeddedBlock
     let started    = body.defers.count
     let firstCode  = builder.target.code.count
     body.destination.flags |= isFallback and body.destination.kind == .Place ? .Loose : .Zero
@@ -1441,9 +1445,7 @@ func lowerView(program: *Program, index: u32)
         builder.leave(builder.constant(.I64, 0))
     }
 
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // Evaluates `value is Type`.

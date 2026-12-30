@@ -203,7 +203,7 @@ func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
     }
 
     // An operator reaches the elements, and keeps the structure.
-    let name = program.names.get(program.symbols[info.symbol].name)
+    let name = program.simpleName(info.symbol)
     if not canWriteReceiver(program, info) or name.count > 1 and name[0] == 'o' and name[1] == 'p'
     {
         return
@@ -364,7 +364,7 @@ func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
     let layout = deref program.types.structOf(item)
     if layout.symbol != 0 and
        moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule and
-       isSharedName(program.names.get(program.symbols[layout.symbol].name))
+       isSharedName(program.simpleName(layout.symbol))
     {
         return true
     }

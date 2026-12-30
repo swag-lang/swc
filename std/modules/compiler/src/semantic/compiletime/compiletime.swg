@@ -19,7 +19,7 @@ const TotalSteps = 4_000_000_000_s64
 private const ResultLimit = 64_u64 * 1024 * 1024
 
 // Holds the part of the program that one evaluation runs.
-private struct Image
+struct Image
 {
     module:   IrModule                 // Host functions, and the functions once they are optimized
     code:     *IrFunction              // Computes the result
@@ -44,7 +44,7 @@ private struct Image
 //
 // The data of a program with interfaces leads to most of its functions, and an evaluation calls few of them. It starts without
 // any, and each one that it calls is added for the next try, with those of the same tables.
-private struct ImageExtent
+struct ImageExtent
 {
     asked:   Array!{u32}       // Functions that only the data refers to, by their index in the module
     turns:   u64               // Number of times that it started again
@@ -725,7 +725,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
 
         memory.release()
-        return runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
+        return program.parts!.runNative(body, value, node, ref image, ref interpreter, ref memory, extent)
     }
 
     if not result.isFinished() and image.isPart and image.isAbsent
@@ -878,7 +878,7 @@ private func startsOf(body: *Body, image: *Image)->Array!{u32}
         {
             if inst.op == .GlobalAddress and inst.imm < image.dataSize
             {
-                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let start = program.dataMap.startOf(inst.imm)
                 let known = program.variables.tryFind(start)
                 if known != null
                 {
@@ -1062,7 +1062,7 @@ private func giveData(program: *Program, image: *Image, native: *NativeRun, abse
     }
 }
 
-private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory, extent: *ImageExtent)->Operand
+func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory, extent: *ImageExtent)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
@@ -1448,7 +1448,7 @@ private func guardUnset(program: *Program, image: *Image, module: u32)
                 continue
             }
 
-            let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+            let start = program.dataMap.startOf(inst.imm)
             if not program.unset.contains(start) or
                program.units[program.symbols[program.variables.find(start).value].unit].module == module
             {
@@ -1456,7 +1456,7 @@ private func guardUnset(program: *Program, image: *Image, module: u32)
             }
 
             // The name of the host is that of the variable, for the message.
-            let name = program.names.get(program.symbols[program.variables.find(start).value].name)
+            let name = program.simpleName(program.variables.find(start).value)
             var host = image.unset
             while host < hosts.count and hosts[host].name != name
             {
@@ -1822,7 +1822,7 @@ private func usedVariable(program: *Program, image: *Image)->SymbolId
         {
             if inst.op == .GlobalAddress and inst.imm < image.dataSize
             {
-                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let start = program.dataMap.startOf(inst.imm)
                 let known = program.variables.tryFind(start)
                 if known != null and
                    not program.units[program.symbols[known.value].unit].isOwn and
@@ -1910,7 +1910,7 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     {
         if not reportNeeds(program, info.symbol)
         {
-            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+            body.report(.SemaErrCyclicDependency, node, {"sym", program.simpleName(info.symbol)})
         }
 
         return NoValue
@@ -2312,7 +2312,7 @@ impl ResultReader
     // Tells whether an evaluation changed a part of the data.
     mtd isChanged(offset, size: u64)->bool
     {
-        if .native != null and not .native.holds(.program.dataMap.starts[.program.dataMap.indexOf(offset)])
+        if .native != null and not .native.holds(.program.dataMap.startOf(offset))
         {
             return false
         }

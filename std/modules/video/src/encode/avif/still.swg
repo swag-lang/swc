@@ -286,7 +286,7 @@ impl TileWriterFor
 
         #static if Color
         {
-            block.chroma = makeChromaPalette(pairs, block.chromaMap)
+            block.chroma = makeChromaPalette(pairs, block.chromaMap[until pairs.count])
         }
 
         .writeResolvedBlock!{Color, Adaptive}(x, y, ref block)

@@ -50,6 +50,16 @@ func expectCompiledOutput(source, expected: string, caller = #callerlocation)
     }
 }
 
+// Checks where and why a program stopped.
+private func requireTrap(mode: RunMode, report: RunReport, trap: IrTrap, line, column: u32, caller: Swag.SourceCodeLocation)
+{
+    let isThere = report.location.line == line and report.location.column == column
+    if report.isEnded or report.trap != trap or not isThere
+    {
+        Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
+    }
+}
+
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
 //
 // The analysis of the values is left out: it refuses most of these programs before they can stop.
@@ -59,12 +69,7 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
     choices.skipsValues = true
     for mode in RunMode
     {
-        let report  = runProgram(source, mode, choices, caller)
-        let isThere = report.location.line == line and report.location.column == column
-        if report.isEnded or report.trap != trap or not isThere
-        {
-            Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
-        }
+        requireTrap(mode, runProgram(source, mode, choices, caller), trap, line, column, caller)
     }
 }
 
@@ -87,12 +92,7 @@ func expectNullAccess(source: string, line, column: u32, caller = #callerlocatio
 {
     for mode in [RunMode.Interpreted, .InterpretedOptimized]
     {
-        let report  = runProgram(source, mode, {skipsValues: true}, caller)
-        let isThere = report.location.line == line and report.location.column == column
-        if report.isEnded or report.trap != .NullAddress or not isThere
-        {
-            Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
-        }
+        requireTrap(mode, runProgram(source, mode, {skipsValues: true}, caller), .NullAddress, line, column, caller)
     }
 }
 
@@ -187,15 +187,6 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
 
     report.output = output.text.toString()
     return report
-}
-
-private func requireValid(module: *const IrModule, caller: Swag.SourceCodeLocation)
-{
-    let check = verifyModule(module)
-    if not check.isValid()
-    {
-        Swag.panic(Format.toString("%\n%", check.message, printModule(module)), caller)
-    }
 }
 
 // Runs functions in order, until one of them does not return.

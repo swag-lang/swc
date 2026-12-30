@@ -132,7 +132,8 @@ func analyzeObstacleDrops(drops: [..] const ByteDrop, gridSize, initialDropCount
     var result: RouteReport
     var steps:  u32
 
-    Swag.assert(hasEscapeRoute(ref steps, drops, gridSize, initialDropCount))
+    let escaped = hasEscapeRoute(ref steps, drops, gridSize, initialDropCount)
+    Swag.require(escaped)
     result.shortestSteps = steps
 
     let extraDrops = cast(u32, drops.count) - initialDropCount

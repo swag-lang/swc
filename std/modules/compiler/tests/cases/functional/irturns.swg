@@ -67,8 +67,7 @@ private func addSteps(module: *IrModule, dice: *IrDice)
     {
         var source: IrModule
         addSteps(ref source, ref dice)
-        let check = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         var graph  = built(ref module)
         var reader: StepReader

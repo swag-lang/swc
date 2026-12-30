@@ -2167,6 +2167,8 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_003_006_operators_swg_Null-Coalescing_Operator">Null-Coalescing Operator</h3>
 <p>The <span class="code-inline">orelse</span> operator returns the left-hand expression when it is present, and the right-hand one when it is null. It substitutes a <b>missing</b> value, never a zero one. A non-null fallback makes the result non-null even when the left operand was nullable; a nullable fallback can still produce null. When narrowing the left operand gives exactly the fallback's underlying type, the result retains the fallback's strict alias, if it has one.</p>
+<p>Write 'value orelse return', 'value orelse break', 'value orelse continue', or 'value orelse fail error' to leave instead of substituting a value. The left operand is evaluated once. Its successful result is non-null and any binding that receives it is initialized only on that path. An exit runs the same cleanup as the corresponding statement.</p>
+<p>A <span class="code-inline">return</span> can give a value to the enclosing function. 'break to Name' exits a named scope, and <span class="code-inline">fail</span> requires a context that can handle the error.</p>
 <p>In 'catch operation() orelse fallback', the fallback handles an error. To also replace a successful null, put the null-coalescing operator after the parenthesized <span class="code-inline">catch</span> expression.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -2202,6 +2204,17 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SKwd">var</span> missing: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>((missing <span class="SLgc">orelse</span> <span class="SStr">"fallback"</span>) == <span class="SStr">"fallback"</span>)
+}</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">coalescingLength</span>(text: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span>
+{
+    <span class="SKwd">let</span> present = text <span class="SLgc">orelse</span> <span class="SLgc">return</span> <span class="SNum">0</span>
+    <span class="SLgc">return</span> present.count
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">coalescingLength</span>(<span class="SStr">"ready"</span>) == <span class="SNum">5</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">coalescingLength</span>(<span class="SKwd">null</span>) == <span class="SNum">0</span>)
 }</span></div>
 <h3 id="_003_006_operators_swg_Type_Promotion">Type Promotion</h3>
 <p>Unlike C, Swag does not automatically promote small integer types (8-bit or 16-bit) to 32 bits. When operands differ in type, promotion follows the wider type when both have the same signedness. For mixed signed and unsigned operands, Swag chooses a signed type that can represent both complete value ranges. For example, 's8 + u8' is computed as <span class="code-inline">s16</span>, and 's32 + u32' as <span class="code-inline">s64</span>. If no builtin integer type can represent both ranges, such as 's32 + u64', the expression is rejected. Relational operators use the same promotion, so negative signed values compare as negative values. Compound assignments keep their destination type, and a compile-time integer RHS must fit that type before the update.</p>
@@ -3613,6 +3626,25 @@ swc test -w path/to/workspace -m messages</span></div>
 
     b.text = .<span class="SCst">Size</span>{<span class="SNum">4</span>}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a != b)
+}</span></div>
+<h3 id="_004_006_union_swg_Reflecting_the_Tag">Reflecting the Tag</h3>
+<p>The struct descriptor of a tagged union provides <span class="code-inline">unionInfo()</span>. It gives the enum stored at the start of the union and the tag values that select each reflected payload field. The <span class="code-inline">fieldIndex</span> of a case indexes the struct descriptor's <span class="code-inline">fields</span> slice. A field that accepts several distinct tag values appears once per value. Enum members with equal values share one case. Tag values with no payload and payload fields omitted from reflection have no case in the slice.</p>
+<p>Each case stores the raw bits of the tag, zero-extended from the width of the enum's underlying type. The enum descriptor gives that type and its signedness.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">enum</span> <span class="SCst">Kind</span>: <span class="STpe">u8</span> { <span class="SCst">Empty</span>, <span class="SCst">Text</span> = <span class="SNum">7</span> }
+    <span class="SKwd">union</span> <span class="SFct">Message</span>(<span class="SCst">Kind</span>)
+    {
+        <span class="SLgc">case</span> .<span class="SCst">Text</span>: text: <span class="STpe">string</span>
+    }
+
+    <span class="SKwd">let</span> info     = <span class="SItr">#typeof</span>(<span class="SCst">Message</span>)
+    <span class="SKwd">let</span> metadata = <span class="SKwd">unwrap</span> info.<span class="SFct">unionInfo</span>()
+    <span class="SKwd">let</span> cases    = metadata.cases
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(metadata.tag == <span class="SKwd">cast</span>(*<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst">TypeInfoEnum</span>, <span class="SItr">#typeof</span>(<span class="SCst">Kind</span>)))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cases.count == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cases[<span class="SNum">0</span>].bits == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(info.fields![cases[<span class="SNum">0</span>].fieldIndex].<span class="SFct">name</span>() == <span class="SStr">"text"</span>)
 }</span></div>
 <h3 id="_004_007_pointers_swg">Pointers</h3>
 <h3 id="_004_007_pointers_swg_Single-Value_Pointers">Single-Value Pointers</h3>
@@ -5778,6 +5810,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>A runtime <span class="code-inline">switch</span> over a closed enum or a tagged union with a closed enum tag must cover every declared value. Several enum names can name the same value. A case for one name covers those aliases. Numeric and rune ranges cover the declared values they contain. A guarded case with values or ranges counts when the compiler proves its guard is always true.</p>
 <p>When its storage type has a default value, a plain enum can also be initialized to zero, false, or absence, depending on that type. If no case covers that value, control can continue past the switch even when all named values are covered. A type that needs explicit initialization introduces no extra value. A tagged union is created with a named tag, so covering all declared tags is sufficient.</p>
 <p>Use <span class="code-inline">default</span> for all remaining values, or <span class="code-inline">default: break</span> when ignoring them is intentional. Flags enums, <span class="code-inline">#[Swag.Incomplete]</span> enums and dynamic type switches can have unmatched values. Write an explicit fallback when their callers need every path to produce a result.</p>
+<p>Use <span class="code-inline">#[Swag.Extensible]</span> on a closed enum whose module may add cases. Inside its module, an exhaustive switch can handle the current cases by name. A runtime or compile-time switch in another module needs a <span class="code-inline">default</span> to handle cases unmatched by its other arms. The usual closed-enum rules apply to casts and serialization.</p>
 <p><span class="code-inline">switch #complete</span> forbids <span class="code-inline">default</span> and asserts that some case matches. On an enum it needs cases for every declared value. On other operands it asserts coverage in the presence of the <span class="code-inline">.Switch</span> runtime guard. <span class="code-inline">#static switch #complete</span> likewise checks declared enum coverage and forbids <span class="code-inline">default</span> when selecting code at compile time.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -8932,7 +8965,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">min</span>(left, right) == <span class="SNum">7</span>)
 }</span></div>
 <h3 id="_008_000_intrinsics_swg_Failure_Behavior">Failure Behavior</h3>
-<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants, available without importing Core. It stops execution when an enabled assertion is false. <span class="code-inline">Swag.SafetyWhat.Assert</span> controls its emission through <span class="code-inline">Swag.Build.Config.safetyGuards</span> and '#[Swag.Safety(.Assert, true/false)]'. The <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span> presets enable assertions by default. Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows the build's policy, so the <span class="code-inline">release</span> preset leaves them off by default. Local <span class="code-inline">Swag.Safety</span> overrides apply in all modes. Disabled assertions evaluate none of their arguments, so keep required side effects outside them. Arguments still type-check, and the asserted invariant still narrows subsequent code. A message is optional and is evaluated only on failure.</p>
+<p>'Swag.assert(condition, message)' is the standard assertion for programmer invariants, available without importing Core. It stops execution when an enabled assertion is false. <span class="code-inline">Swag.SafetyWhat.Assert</span> controls its emission through <span class="code-inline">Swag.Build.Config.safetyGuards</span> and '#[Swag.Safety(.Assert, true/false)]'. The <span class="code-inline">devmode</span> and <span class="code-inline">release-safe</span> presets enable assertions by default. Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows the build's policy, so the <span class="code-inline">release</span> preset leaves them off by default. Local <span class="code-inline">Swag.Safety</span> overrides apply in all modes. Disabled assertions evaluate none of their arguments. The compiler rejects a provable observable effect in an argument, including a write through an alias or through a called function. Perform the action before the assertion and pass its result. A non-const method can still be used when it only reads state or changes its own temporary data. Arguments still type-check, and the asserted invariant still narrows subsequent code. A message is optional and is evaluated only on failure.</p>
 <p>Use <span class="code-inline">#assert</span> for an unconditional compile-time assertion, and <span class="code-inline">Swag.panic</span> for an unconditional stop. Compiler-facing code can report diagnostics with <span class="code-inline">Swag.compilerError</span> and <span class="code-inline">Swag.compilerWarning</span>. Memory and math intrinsics are also subject to the safety and sanity policies described later in this reference.</p>
 <div class="blockquote blockquote-warning">
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
@@ -10889,6 +10922,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_013_001_error_management_swg_Replacing_a_Failed_Result">Replacing a Failed Result</h3>
 <p>Write 'catch e orelse V' to supply <span class="code-inline">V</span> when <span class="code-inline">e</span> fails. <span class="code-inline">V</span> converts to the result type of <span class="code-inline">e</span> and runs only on failure, so 'catch e as name orelse V' can read <span class="code-inline">name</span>. The fallback can be a non-null pointer or an explicit default such as zero or an empty record.</p>
+<p>The fallback can also exit with <span class="code-inline">return</span>, <span class="code-inline">break</span>, <span class="code-inline">continue</span> or <span class="code-inline">fail</span>. The same destinations, error binding and cleanup apply as in a catch handler with that statement.</p>
 <p>A successful nullable result stays nullable. Parenthesize the <span class="code-inline">catch</span> expression before writing a second <span class="code-inline">orelse</span> to supply a value for a successful null.</p>
 <p>When the result is not needed, write 'discard catch': success drops its result and failure drops its error.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">safeCount</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span>
@@ -10898,7 +10932,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">func</span> <span class="SFct">countOrCode</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span>
 {
-    <span class="SLgc">return</span> <span class="SKwd">catch</span> <span class="SFct">count</span>(name) <span class="SLgc">as</span> e <span class="SLgc">orelse</span> <span class="SKwd">cast</span>(<span class="STpe">u64</span>, <span class="SKwd">assume</span> <span class="SKwd">cast</span>(<span class="SCst">MyError</span>, e).code)
+    <span class="SKwd">let</span> value = <span class="SKwd">catch</span> <span class="SFct">count</span>(name) <span class="SLgc">as</span> e <span class="SLgc">orelse</span> <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="STpe">u64</span>, <span class="SKwd">assume</span> <span class="SKwd">cast</span>(<span class="SCst">MyError</span>, e).code)
+    <span class="SLgc">return</span> value
 }
 
 <span class="SFct">#test</span>
@@ -11022,13 +11057,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SKwd">discard</span> <span class="SKwd">try</span> <span class="SFct">count</span>(<span class="SKwd">null</span>)
     } into errOutcome
 
-    <span class="SKwd">let</span> err = errOutcome.<span class="SFct">value</span>()
-
-    <span class="SLgc">if</span> err == <span class="SKwd">null</span>
-    {
-        <span class="SLgc">return</span> -<span class="SNum">1</span>
-    }
-
+    <span class="SKwd">let</span> err = errOutcome.<span class="SFct">value</span>() <span class="SLgc">orelse</span> <span class="SLgc">return</span> -<span class="SNum">1</span>
     <span class="SLgc">return</span> <span class="SKwd">assume</span> <span class="SKwd">cast</span>(<span class="SCst">MyError</span>, err).code
 }
 
@@ -13200,6 +13229,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Reading the Case|_004_006_union_swg_Reading_the_Case|",
 "h|Asserting a Case with !|_004_006_union_swg_Asserting_a_Case_with____|",
 "h|Copy, Move, Drop and Equality|_004_006_union_swg_Copy__Move__Drop_and_Equality|",
+"h|Reflecting the Tag|_004_006_union_swg_Reflecting_the_Tag|",
 "h|Pointers|_004_007_pointers_swg|",
 "h|Single-Value Pointers|_004_007_pointers_swg_Single-Value_Pointers|",
 "h|Null Pointers|_004_007_pointers_swg_Null_Pointers|",

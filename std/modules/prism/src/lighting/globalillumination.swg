@@ -463,7 +463,7 @@ impl GlobalIllumination
         const RelocateSwag   = #run probeShader("relocateProbes", "proberelocate.swg", #include("shaders/proberelocate.swg"))
         const IrradianceSwag = #run probeShader("updateProbeIrradiance", "probeupdate.swg", #include("shaders/probeupdate.swg"))
         const VisibilitySwag = #run probeShader("updateProbeVisibility", "probeupdate.swg", #include("shaders/probeupdate.swg"))
-        const CacheSwag      = #run kept(swagStage("collectProbeRays", [SwagCommon, SwagProbes, SwagProbeCommon, SwagRadianceCache, swagFile("probecache.swg", #include("shaders/probecache.swg"))]))
+        const CacheSwag      = #run stageOf("collectProbeRays", [SwagCommon, SwagProbes, SwagProbeCommon, SwagRadianceCache, swagFile("probecache.swg", #include("shaders/probecache.swg"))])
         switch stage
         {
         case .Schedule:   return {compute: ScheduleSwag, name: "probeschedule.comp"}
@@ -475,9 +475,9 @@ impl GlobalIllumination
         }
     }
 
-    private func probeShader(entry, name: string, source: [..] const u8)->string
+    private func probeShader(entry, name: string, source: [..] const u8)->StageSource
     {
-        return kept(swagStage(entry, [SwagCommon, SwagProbes, SwagProbeCommon, swagFile(name, source)]))
+        return stageOf(entry, [SwagCommon, SwagProbes, SwagProbeCommon, swagFile(name, source)])
     }
 
     // Returns the shaders of the trace of the probes, or with `lights` those of the pass that lights the hits the hardware
@@ -552,10 +552,10 @@ impl GlobalIllumination
         return {compute: swag, name: "probetrace.comp"}
     }
 
-    private func traceShader(entry: string, mode: Shading.TraceMode)->string
+    private func traceShader(entry: string, mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagProbeCommon, SwagRadianceCache, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("probetrace.swg", #include("shaders/probetrace.swg"))]
-        return kept(swagStage(entry, files, [cast(u64, mode)]))
+        return stageOf(entry, files, [cast(u64, mode)])
     }
 
     private func diffuseTrace(scene: *const RayScene)->bool => not scene.advancedProbeSurfaces and not scene.hasLights()

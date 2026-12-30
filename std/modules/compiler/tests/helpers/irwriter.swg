@@ -52,6 +52,12 @@ impl IrWriter
         .copy(hash, .op(.Xor, .I64, mixed, .op(.ShrU, .I64, mixed, .integer(.I64, 29))))
     }
 
+    // Returns the number that follows `state` in a sequence without a visible order.
+    mtd nextNumber(state: u32)->u32
+    {
+        return .op(.Add, .I64, .op(.Mul, .I64, state, .integer(.I64, 0x5851F42D4C957F2D)), .integer(.I64, 0x14057B7EF767814F))
+    }
+
     // Returns `sum` times 31 plus `value`, a hash that is quick to compute.
     mtd addTo(sum, value: u32)->u32 => .op(.Add, .I64, .op(.Mul, .I64, sum, .integer(.I64, 31)), value)
 

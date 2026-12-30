@@ -71,7 +71,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let type    = program.types.plainOf(info.receiver)
-        if program.names.get(program.symbols[info.symbol].name) != "opDrop"
+        if program.simpleName(info.symbol) != "opDrop"
         {
             return
         }

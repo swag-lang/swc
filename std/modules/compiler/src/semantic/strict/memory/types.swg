@@ -103,7 +103,7 @@ impl StructFacts
                           lifetimeOf(program, layout.type) & .Drop != .Zero
 
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
-            let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
+            let name    = layout.symbol != 0 ? program.simpleName(layout.symbol) : ""
             let isTable = name == "HandleSlot"
 
             // The address in a lock is what the system keeps of it.
@@ -376,7 +376,7 @@ struct MemoryTypes
         isSeen:    bool          // The search leaves out what `seenBy` cannot name, in place of what `viewer` cannot
         hasUnseen: bool          // It left out something
         viewing:   HashTable!{u32, bool}
-        unions:    HashTable!{u32, bool}     // Whether a value of a type has a tagged union
+        unions:    HashTable!{u64, bool}     // Whether a value has a union, by type and whether it has a tag
         longs:     Array!{u8}     // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
         shares:    MarkTable      // By type and offset: the place in `shared`
         shared:    Array!{SharedPlace}
@@ -617,15 +617,15 @@ impl MemoryTypes
         }
     }
 
-    // Returns whether a value of a type has a tagged union inside, by itself.
-    mtd hasUnion(type: TypeId)->bool
+    // Returns whether a value has a tagged or untagged union inside, by itself.
+    mtd hasUnion(type: TypeId, isTagged = true)->bool
     {
         let types  = ref .program!.types
         let first  = types.plainOf(type)
         let record = types.get(first)
         if record.kind == .Array
         {
-            return .hasUnion(record.element)
+            return .hasUnion(record.element, isTagged)
         }
 
         if record.kind != .Struct and record.kind != .Record
@@ -633,20 +633,21 @@ impl MemoryTypes
             return false
         }
 
-        let answer = .unions.tryFind(first)
+        let key    = cast(u64, first) << 1 | cast(u64, isTagged)
+        let answer = .unions.tryFind(key)
         if answer != null
         {
             return answer.value
         }
 
         let layout = types.structOf(first)
-        var result = record.flags & .Union and layout.tag != Native.Invalid
+        var result = record.flags & .Union and (layout.tag != Native.Invalid) == isTagged
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
-            result = result or .hasUnion(types.fields[i].type)
+            result = result or .hasUnion(types.fields[i].type, isTagged)
         }
 
-        .unions.add(first, result)
+        .unions.add(key, result)
         return result
     }
 

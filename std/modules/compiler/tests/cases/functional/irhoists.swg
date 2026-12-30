@@ -169,11 +169,11 @@ impl SideWriter
         var writer = SideWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), place: 0, slots: [0, 0], state: [0, 0, 0, 0, 0]}
         writer.write()
         let source = module
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
 
         var hoister: BranchHoister
         changed += hoister.run(ref module.functions[0]) ? 1 : 0
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
@@ -257,6 +257,6 @@ impl SideWriter
     b.ret(sum)
     let source = module
     optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     Swag.require(checkModule(ref module, ref source))
 }

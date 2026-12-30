@@ -3,18 +3,18 @@
 using Core, Core.Math
 
 // Returns the text of a pass of the traced reflections. Call it through `#run`.
-func reflectionShader(entry, name: string, source: [..] const u8)->string
+func reflectionShader(entry, name: string, source: [..] const u8)->StageSource
 {
-    return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, SwagReflections, swagFile(name, source)]))
+    return stageOf(entry, [SwagCommon, SwagScreenSpace, SwagReflections, swagFile(name, source)])
 }
 
 // What the passes of the traced reflections share.
 const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
-private func reflectionScreenShader()->string
+private func reflectionScreenShader()->StageSource
 {
     let screen = swagFile("screen.swg", #include("shaders/tracedreflections.screen.swg"))
-    return kept(swagStage("traceScreenReflections", [SwagCommon, SwagScreenSpace, SwagReflections, SwagHitHistory, screen]))
+    return stageOf("traceScreenReflections", [SwagCommon, SwagScreenSpace, SwagReflections, SwagHitHistory, screen])
 }
 
 // Records the trace of the traced reflections, 
@@ -95,14 +95,14 @@ impl TracedReflections
     const ComposeShaders = ShaderSources{compute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
 
     // The trace, through the software hierarchy, then through the acceleration structure.
-    private const TraceSwag: [4] string = [#run traceShader(.None), #run traceShader(.TopOnly),
-                                         #run traceShader(.VirtualBaseColor), #run traceShader(.TopOnly | .VirtualBaseColor)]
+    private const TraceSwag: [4] StageSource = [#run traceShader(.None), #run traceShader(.TopOnly),
+                                                #run traceShader(.VirtualBaseColor), #run traceShader(.TopOnly | .VirtualBaseColor)]
     private const TraceNames: [4] string = ["tracedreflections.trace.comp", "tracedreflections.hardware.comp",
                                            "tracedreflections.virtual.comp", "tracedreflections.virtual.hardware.comp"]
     #assert(#sizeof(Shading.ReflectionTracePush) <= 128)
 
     // The reflections of the glass, on a device without ray queries, then with them.
-    private const GlassSwag: [2] string = [#run glassShader(.None), #run glassShader(.Top)]
+    private const GlassSwag: [2] StageSource = [#run glassShader(.None), #run glassShader(.Top)]
 
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
@@ -184,20 +184,20 @@ impl TracedReflections
     }
 
     // Returns the text of the reflections of the glass.
-    private func glassShader(mode: Shading.TraceMode)->string
+    private func glassShader(mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
                      swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("glass.swg", #include("shaders/tracedreflections.glass.swg"))]
-        return kept(swagStage("traceGlassReflections", files, [cast(u64, mode | .Panes | .Films)]))
+        return stageOf("traceGlassReflections", files, [cast(u64, mode | .Panes | .Films)])
     }
 
     // Returns the text of the trace.
-    private func traceShader(mode: Shading.TraceMode)->string
+    private func traceShader(mode: Shading.TraceMode)->StageSource
     {
         let virtualFiles = (mode & .VirtualBaseColor) != .None ? Streaming.SwagVirtualTextureSampling : ""
-        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
-                     virtualFiles, swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
-        return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes | .Shells)]))
+        let files        = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
+                            virtualFiles, swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
+        return stageOf("traceReflections", files, [cast(u64, mode | .Panes | .Shells)])
     }
 
     // Returns the pipeline of a pass.

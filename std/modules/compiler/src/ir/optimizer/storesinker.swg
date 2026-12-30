@@ -379,8 +379,7 @@ private impl StoreSinker
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Returns the new index of `target`, or the block that writes before it when `from` leaves a changed loop.

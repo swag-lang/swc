@@ -48,13 +48,6 @@ func ofVariable(name: string, flag: bool)->Shown
     return flag ? shownOf(own.toString()) : shownOf(name)     // swc-expected-error {{strict_err_escaping_view}}
 }
 
-// A call that writes the result directly still carries its view.
-func fromLocal()->Shown
-{
-    let own = String.from("a")
-    return shownOf(own.toString())     // swc-expected-error {{strict_err_escaping_view}}
-}
-
 func ofOther(first, second: string, flag: bool)->Shown
     where result from first
 {

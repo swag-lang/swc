@@ -54,8 +54,7 @@ func lowerSwitch(body: *Body, node: NodeId)
         followCase(body, ref state, valueNode)
         if state.value.isValue() and not isSwitchable(body, state.value.type)
         {
-            body.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
-            state.value = Operand.error()
+            state.value = body.reject(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
         }
 
         if state.value.isError()
@@ -748,6 +747,11 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
     }
 
     let layout = deref program.types.enumOf(state.value.type)
+    if reportExtensibleFallback(body, state)
+    {
+        return true
+    }
+
     if (layout.isFlags or layout.isOpen) and not isAsked
     {
         return false
@@ -808,6 +812,27 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
     return hasZero or not isWhole
 }
 
+// Reports a missing fallback when a switch can be compiled apart from its enum's module.
+private func reportExtensibleFallback(body: *Body, state: *const SwitchState)->bool
+{
+    let program = body.program
+    let type    = state.value.type
+    if not state.value.isValue() or body.kindOf(type) != .Enum
+    {
+        return false
+    }
+
+    let symbol = ref program.symbols[program.types.enumOf(type).symbol]
+    if not hasAttribute(program, ref symbol.attributes, "Extensible") or
+       program.units[symbol.unit].module == program.units[body.unit].module
+    {
+        return false
+    }
+
+    discard body.rejectToken(.SemaErrSwitchExtensibleNeedsDefault, state.node, {"type", program.typeName(type)})
+    return true
+}
+
 // ------------------------------------------------------------------------------------------------
 // Compile-time switch
 
@@ -831,8 +856,7 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
        not isSwitchable(outer, state.value.type) and
        not isInfoPointer(program, state.value.type)
     {
-        outer.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
-        state.value = Operand.error()
+        state.value = outer.reject(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
     }
 
     if state.value.isError()
@@ -903,9 +927,16 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
         }
     }
 
-    if isWhole and other == 0
+    if other == 0
     {
-        discard checkComplete(outer, ref state)
+        if isWhole
+        {
+            discard checkComplete(outer, ref state)
+        }
+        else
+        {
+            discard reportExtensibleFallback(outer, ref state)
+        }
     }
 
     return selected != 0 ? selected : other

@@ -66,21 +66,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
-### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
-
-- Tags: #feature #design #safety #language #compiler #tooling
-- Evidence: release disables `.Assert` outside ordinary `swc test` runs, so an assertion's argument is not
-  evaluated there. `Swag.assert(re.match(deref l))` in `examples/modules/aoc2017` silently
-  skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
-  the argument's effect.
-- Proposed contract: diagnose an assertion argument that calls a non-`const` method, assigns,
-  or otherwise writes observable state. Reject provable observable effects, including writes through aliases and transitive
-  callees. Treat a non-const receiver as a lead for effect analysis rather than proof of a write.
-- Next: add an `errors/sema` case for a call with an observable effect inside `Swag.assert`, measure how many
-  existing assertions in the Swag workspaces the rule would flag, and pick the severity from that count.
-- Done when: a call with proven observable effects in an assertion operand is rejected and the workspaces
-  is clean.
-
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
 - Tags: #design #language #compiler
@@ -152,29 +137,25 @@ propose language declarations where they can express facts that the compiler can
   borrowed-result escapes, and the formatter/reference/editor agree on the chosen syntax.
 - Related: language.design.055.
 
-### language.design.055 — Describe a tagged union's tag in reflection
+### language.design.055 — Serialize tagged unions in TagBin
 
 - Tags: #feature #design #language
-- Evidence: tagged unions ship ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)):
-  `union(Kind)` and `union Name(Kind)` with case-labelled members, `.Case`/`.Case{...}`
-  construction, `switch`, `is`, `Swag.kindOf`, flow proofs and the postfix `!`, and lifecycle and
-  equality dispatched on the tag. `EditBox`, `Pixel.Command` and `TrueType.OutlineCommand` use
-  them. Reflection does not know them: `TypeInfoStruct` lists the members at their payload offset
-  and says nothing about the tag, so a reflection-driven serializer writes every member and cannot
-  restore which one is active.
-- Consequence: `Scc.MetadataValue` stays a wide struct, because the SCC header is TagBin-encoded
-  through reflection ([scc.swg](../std/modules/core/src/filesystem/scc.swg)).
-- Proposed contract: a tagged union's type info publishes its tag type and, for each member, the
-  tag values that select it. TagBin writes the tag and only the active member, and refuses on
-  decode a tag that no value of the tag type names.
-- Decisions: where the case sets live in `TypeInfoStruct` and in the type table of the compiler, and how the runtime
-  cache identity moves with that layout; whether TagBin's wire format grows a tagged-union record
-  or writes the tag as an ordinary enum field. Separately, whether `?.` should also skip a payload
-  access when another case is active; `if u is .Case` covers that need today.
-- Next: add the tag type and per-member case sets to `TypeInfoStruct`, then teach the TagBin
-  encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
-- Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
-  is rejected on decode, and `Scc.MetadataValue` is a tagged union.
+- Evidence: a tagged union's `TypeInfoStruct.unionInfo()` supplies the tag enum and
+  maps its raw values to reflected payload fields
+  ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)).
+- Proposed contract: TagBin writes the tag and only its active payload. It rejects
+  any tag that the enum does not name, including for extensible or incomplete
+  enums. Decode replaces the tag and payload together, releasing the former
+  payload and preserving the destination if decoding fails.
+- Decisions: choose the wire encoding for tagged unions and specify how a tag with
+  no reflected payload is represented. `Scc.MetadataValue` uses explicit field
+  encoders and decoders and retains unknown field IDs
+  ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Decide how existing SCC
+  files and values with several populated fields are handled before migrating it.
+- Next: use the tag descriptor in the planned, direct, dynamic and named TagBin
+  paths, then migrate `Scc.MetadataValue` under the agreed wire policy.
+- Done when: TagBin round-trips only the active payload, rejects unknown tags and
+  preserves the previous value on failure, and SCC uses a tagged representation.
 - Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
@@ -489,23 +470,6 @@ propose language declarations where they can express facts that the compiler can
   allocation sites, or the experiment shows the existing rules already give that.
 - Related: language.design.070.
 
-### language.design.075 — Preserve exhaustive matching when a public enum can grow
-
-- Tags: #feature #design #api #language
-- Evidence: a closed enum allows an exhaustive switch; `#[Swag.Incomplete]` permits unmatched
-  values in both the defining module and its consumers. The semantic check has no declaration
-  option that preserves exhaustive switches at the definition and requires a fallback only for
-  callers. Public format and presentation enums such as `Pixel.ImageFrameKind` and
-  `Gui.PageLabelStyle` expose this choice. [Rust provides this boundary through
-  `#[non_exhaustive]`](https://doc.rust-lang.org/reference/attributes/type_system.html#the-non_exhaustive-attribute).
-- Next: prototype an explicitly extensible public enum in a two-module test. Define how consumer
-  switches receive a fallback obligation and preserve the declaration’s meaning through public
-  API export, without widening the set of valid raw values.
-- Done when: adding a case requires the defining module to cover it, unchanged consumers with
-  an explicit fallback still compile, and serialization rejects invalid values under the same
-  closed-enum rules as before.
-- Related: language.design.015, language.design.054, std.compiler.067.
-
 ### language.design.076 — Give digit separators and literal suffixes distinct marks
 
 - Tags: #design #language #compiler
@@ -577,20 +541,21 @@ propose language declarations where they can express facts that the compiler can
   placeholders do not match its arguments is refused.
 - Related: std.core.037
 
-### language.design.101 — Leave at once when a value fails its test
+### language.design.101 — Leave on a user-defined unsuccessful result
 
 - Tags: #feature #design #language
-- Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
-  [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `convert` then `item.isError()` in
-  [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
-  only covers `fail`.
-- Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as
-  `Operand` states its own failed value.
-- Decisions: how a type declares that value, how the exit names the rejected one, and whether `continue` and
-  `break` are accepted too.
-- Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
-- Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
-- Related: language.design.094.
+- Evidence: `orelse return`, `break`, `continue` and `fail` leave when a nullable
+  value is absent or a `catch` handles a failure. The compiler still binds,
+  tests and propagates unsuccessful values of its own types, as with `next.isError()`
+  in [callee.swg](../std/modules/compiler/src/semantic/callee.swg) and `item.isError()`
+  in [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg).
+- Decisions: whether types can declare their own success test and how the exit
+  can name the rejected value without initializing the success binding.
+- Next: use the API and lifetime rules of `Operand` to try the proposed form on
+  representative propagation sites, including ones that return the rejected value.
+- Done when: user-defined tests are supported with the same evaluation and cleanup
+  guarantees as nullable `orelse`, or the explicit test is kept on stated grounds.
+- Related: language.design.105.
 
 ### language.design.105 — Declare the absent value of an index type
 

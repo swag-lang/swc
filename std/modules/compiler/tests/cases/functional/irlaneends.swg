@@ -205,8 +205,7 @@ private func countVectors(module: *const IrModule, op: IrVector)->u64
     {
         let source = buildEnds(seed)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module   = source
         let function = ref module.functions[0]
         var graph: FlowGraph

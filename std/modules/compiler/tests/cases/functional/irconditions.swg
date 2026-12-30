@@ -126,21 +126,7 @@ impl TestWriter
         var writer: TestWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
-
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
-        if not checkModule(ref module, source)
-        {
-            Console.println("seed ", seed)
-            Swag.require(false)
-        }
+        discard optimizedLike(source, seed)
     }
 }
 
@@ -272,7 +258,7 @@ func countOnlySideBlocks(test: OnlySide)->u64
     b.jump(end)
     b.begin(end)
     b.ret(test.isReal ? b.op(.FloatToIntS, .I64, result) : result)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     let source = module
     optimizeModule(ref module)
     let expected = expect JitProgram.compile(ref source)
@@ -384,9 +370,137 @@ func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
         graph.build(function)
         graph.findLoops()
         Swag.require(converter.run(function, ref graph) == balanced)
-        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        requireValid(ref b.module)
         let variant = compileVariant(ref b.module, 0)
         Swag.require(variant.call(0, 2, 5, 6, 3) == (balanced ? 17 : 12))
         Swag.require(variant.call(0, 7, 5, 6, 3) == (balanced ? 13 : 8))
+    }
+}
+
+// Both addresses are read before choosing which record to copy. The destination
+// can overlap the unchosen record, even on the first turn after the sample.
+#test
+{
+    enum Shape
+    {
+        Pair
+        Guarded
+        ShortCopy
+        OtherSource
+        OtherTarget
+        OtherStep
+        OtherWrite
+        ExtraEntry
+    }
+
+    for shape in Shape
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "take", .I64, [.I64, .I64, .I64, .I64])
+        let zero   = b.integer(.I64, 0)
+        let one    = b.integer(.I64, 1)
+        let stride = b.integer(.I64, 8)
+        let i      = b.value(.I64)
+        let j      = b.value(.I64)
+        let k      = b.value(.I64)
+        let head   = b.addBlock()
+        let body   = b.addBlock()
+        let yes    = b.addBlock()
+        let no     = b.addBlock()
+        let join   = b.addBlock()
+        let guard  = shape == .Guarded ? b.addBlock() : NoValue
+        let done   = b.addBlock()
+        b.copy(i, zero)
+        b.copy(j, zero)
+        b.copy(k, zero)
+        b.branch(b.op(.LtS, .I64, zero, 3), head, shape == .ExtraEntry ? body : done)
+        b.begin(head)
+        b.branch(b.op(.LtS, .I64, j, 3), body, done)
+        b.begin(body)
+        let a       = b.op(.Add, .I64, 0, b.op(.Mul, .I64, i, stride))
+        let x       = b.op(.Load, .I32, a)
+        let c       = b.op(.Add, .I64, 1, b.op(.Mul, .I64, j, stride))
+        let y       = b.op(.Load, .I32, c)
+        let earlier = b.op(.LtU, .I32, x, y)
+        let target  = b.op(.Add, .I64, 2, b.op(.Mul, .I64, k, stride))
+        b.branch(earlier, yes, no)
+        b.begin(yes)
+        b.emit({op: .MemCopy, dst: NoValue, a: target, b: a, imm: 8})
+        b.copy(i, b.op(.Add, .I64, i, shape == .OtherStep ? j : one))
+        b.jump(join)
+        b.begin(no)
+        b.emit({op: .MemCopy, dst: NoValue, a: shape == .OtherTarget ? a : target,
+                b: shape == .OtherSource ? 0 : c, imm: shape == .ShortCopy ? 4 : 8})
+        b.copy(j, b.op(.Add, .I64, j, one))
+        if shape == .OtherWrite
+        {
+            b.store(.I64, target, zero)
+        }
+
+        b.jump(join)
+        b.begin(join)
+        b.copy(k, b.op(.Add, .I64, k, one))
+        if shape == .Guarded
+        {
+            b.branch(b.op(.Eq, .I64, k, b.integer(.I64, 19)), done, guard)
+            b.begin(guard)
+        }
+
+        b.branch(b.op(.LtS, .I64, i, 3), head, done)
+        b.begin(done)
+        b.ret(k)
+
+        let original = module
+        let function = ref module.functions[0]
+        var converter: IfConverter
+        var graph:     FlowGraph
+        graph.build(function)
+        let converted = converter.run(function, ref graph, isLate: true)
+        Swag.require(converted == (shape == .Pair or shape == .Guarded), Format.toString("%", shape))
+        requireValid(ref module)
+        if not converted
+        {
+            continue
+        }
+
+        let before = compileVariant(ref original, 0)
+        let after  = compileVariant(ref module, 0)
+
+        // Ties choose the second stream, also after the first four decisions.
+        var first, second: [256] u64
+        var output:        [512] u64
+        for index in 256
+        {
+            first[index]  = (1_u64 << 32) + cast(u64, index)
+            second[index] = (2_u64 << 32) + cast(u64, index)
+        }
+
+        let used = after.call(0, cast(u64, ref first[0]), cast(u64, ref second[0]), cast(u64, ref output[0]), 256)
+        Swag.require(used == (shape == .Guarded ? 19 : 511))
+        for index in used
+        {
+            Swag.require(output[index] == (index & 1 == 0 ? second[index / 2] : first[index / 2]))
+        }
+
+        for count in [0_u64, 1, 4, 127, 128, 256, Swag.U64.Max]
+        {
+            var left: [256] u64
+            var data: [512] u64
+            for index in 256
+            {
+                let key = cast(u64, index)
+                left[index]     = (1_u64 << 32) + key * 2 + 1
+                data[index + 2] = (2_u64 << 32) + key * 2 + (index < 2 ? 0 : 2)
+            }
+
+            var other    = data
+            let expected = before.call(0, cast(u64, ref left[0]), cast(u64, ref data[2]), cast(u64, ref data[0]), count)
+            let found    = after.call(0, cast(u64, ref left[0]), cast(u64, ref other[2]), cast(u64, ref other[0]), count)
+            Swag.require(found == expected)
+            for index in 512
+            {
+                Swag.require(data[index] == other[index])
+            }
+        }
     }
 }

@@ -601,7 +601,7 @@ impl BehindReader
 
 // Returns whether a call can write what a parameter that is a `const` view leads to through a view that is not `const`: the signature of
 // the callee does not tell which one it writes.
-func writesBehind(program: *const Program, signatures: *const StrictSignatures, info: *const FunctionInfo, type: TypeId)->bool
+private func writesBehind(program: *const Program, signatures: *const StrictSignatures, info: *const FunctionInfo, type: TypeId)->bool
 {
     return not (info.never & .Writes) and
            isConstView(program, type) and
@@ -684,7 +684,7 @@ private func isSharedType(program: *const Program, type: TypeId)->bool
     let layout = types.structOf(plain)
     return layout.symbol != 0 and
            moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule and
-           isSharedName(program.names.get(program.symbols[layout.symbol].name))
+           isSharedName(program.simpleName(layout.symbol))
 }
 
 // Returns the name of the parameter or of the captured value that something comes from.

@@ -24,19 +24,25 @@ func familyOf(kind: SymbolKind)->string
     }
 }
 
+// Adds to an error a declaration that the name `text` can stand for, when it is in the source.
+func noteChoice(program: *Program, symbol: SymbolId, text: string)
+{
+    let item = deref ref program.symbols[symbol]
+    if item.token != NoToken and familyOf(item.kind).count != 0
+    {
+        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
+    }
+}
+
 // Reports a call of a function declared in a block that a function of the same name around the block would answer.
 func rejectOuterCall(body: *Body, node: NodeId, local, outer: SymbolId)->Operand
 {
     let program = body.program
-    let text    = program.names.get(program.symbols[local].name)
+    let text    = program.simpleName(local)
     body.report(.SemaErrAmbiguousOuterCall, node, {"sym", text})
     for symbol in [local, outer]
     {
-        let item = deref ref program.symbols[symbol]
-        if item.token != NoToken
-        {
-            program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
-        }
+        noteChoice(program, symbol, text)
     }
 
     return Operand.error()
@@ -56,14 +62,7 @@ func rejectAmbiguous(body: *Body, node: NodeId, name: NameId, choices: [..] cons
     body.report(.SemaErrAmbiguousSymbol, node, {"what", family.count != 0 ? Format.toString("% name", family) : "name"}, {"sym", text})
     for symbol in choices
     {
-        let item = deref ref program.symbols[symbol]
-        let what = familyOf(item.kind)
-        if item.token == NoToken or what.count == 0
-        {
-            continue
-        }
-
-        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
+        noteChoice(program, symbol, text)
     }
 
     return Operand.error()

@@ -2,15 +2,31 @@
 
 using Core
 
-// Checks the text of function `index`, and that it still is valid.
-func requireFunction(module: *const IrModule, index: u32, expected: string)
+// Checks that a module is valid, and shows it otherwise.
+func requireValid(module: *const IrModule, caller = #callerlocation)
 {
     let check = verifyModule(module)
     if not check.isValid()
     {
-        Console.println(check.message)
-        Swag.require(false)
+        Swag.panic(Format.toString("%\n%", check.message, printModule(module)), caller)
     }
+}
+
+// Returns the module that a seed gave once optimized, which must do what it did as it was written.
+func optimizedLike(source: *const IrModule, seed: u64, caller = #callerlocation)->IrModule
+{
+    requireValid(source, caller)
+    var module = deref source
+    optimizeModule(ref module, .Full)
+    requireValid(ref module, caller)
+    Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString(), caller)
+    return module
+}
+
+// Checks the text of function `index`, and that it still is valid.
+func requireFunction(module: *const IrModule, index: u32, expected: string)
+{
+    requireValid(module)
 
     var found = printFunction(module, index)
     if found.toString() != expected

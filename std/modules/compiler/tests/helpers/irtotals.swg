@@ -99,7 +99,7 @@ private impl IrTotalWriter
         b.copy(state, b.op(.Add, .I64, .dice.below(4), b.integer(.I64, .dice.below(1000))))
         let blocks = .beginLoop()
         let place  = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), .counter)
-        b.copy(state, b.op(.Add, .I64, b.op(.Mul, .I64, state, b.integer(.I64, 0x5851F42D4C957F2D)), b.integer(.I64, 0x14057B7EF767814F)))
+        b.copy(state, b.nextNumber(state))
         let bits = b.op(.Xor, .I64, state, b.op(.ShrU, .I64, state, b.integer(.I64, 31)))
         switch isAny ? IrType.I64 : type
         {
@@ -143,8 +143,7 @@ private impl IrTotalWriter
         let type  = b.function().values[value]
         let whole = type == .F32 ? b.op(.BitCast, .I32, value) : value
         let wide  = type == .I64 ? value : type == .F64 ? b.op(.BitCast, .I64, value) : b.op(.ExtendU, .I64, whole)
-        let mixed = b.op(.Mul, .I64, b.op(.Xor, .I64, .hash, wide), b.integer(.I64, 0x100000001B3))
-        b.copy(.hash, b.op(.Xor, .I64, mixed, b.op(.ShrU, .I64, mixed, b.integer(.I64, 29))))
+        b.mix(.hash, wide)
     }
 
     // Returns a number that does not change in the loop.

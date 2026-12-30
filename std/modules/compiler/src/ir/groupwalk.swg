@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -30,6 +31,11 @@ impl GroupWalk
 {
     // Starts the walk of `count` items, none being met.
     mtd start(count: u64)
+        where ends .number
+        where ends .lowest
+        where ends .isOpen
+        where ends .waiting
+        where ends .path
     {
         reset(ref .number, count, 0_u32)
         reset(ref .lowest, count, 0_u32)
@@ -46,6 +52,9 @@ impl GroupWalk
 
     // Enters an item that is not met yet, which becomes the current one.
     mtd enter(item: u32, step: Step)
+        where ends .waiting
+        where ends .path
+        where .path keeps step
     {
         .last         += 1
         .number[item] = .last
@@ -60,7 +69,8 @@ impl GroupWalk
 
     // Returns the current item, until the walk is over.
     #[Swag.Inline]
-    mtd current()->*Visit => .path.backPtr()
+    mtd current()->*Visit
+        where result from .path => .path.backPtr()
 
     // Notes that the current item leads to one that is met.
     mtd meet(item: u32)
@@ -77,6 +87,7 @@ impl GroupWalk
     //
     // The caller takes them with [[takeMember]].
     mtd leave()->u32
+        where ends .path
     {
         let item = .path.popBack().item
         if .lowest[item] != .number[item]
@@ -100,6 +111,7 @@ impl GroupWalk
 
     // Takes an item out of the group that ends, from the last one met to the first one.
     mtd takeMember()->u32
+        where ends .waiting
     {
         let item = .waiting.popBack()
         .isOpen[item] = false

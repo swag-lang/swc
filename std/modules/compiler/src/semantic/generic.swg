@@ -424,7 +424,7 @@ func isMovedFunc(program: *const Program, type: TypeId)->bool
     }
 
     let symbol = ref program.symbols[program.generics[program.instances[instance - 1].generic].symbol]
-    return program.names.get(symbol.name) == "MovedFunc" and program.names.get(program.symbols[symbol.parent].name) == "Swag"
+    return program.names.get(symbol.name) == "MovedFunc" and program.simpleName(symbol.parent) == "Swag"
 }
 
 // Returns the `Swag.MovedFunc` that holds a closure of a type, or `Invalid` after an error.

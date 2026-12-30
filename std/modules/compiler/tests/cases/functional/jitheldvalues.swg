@@ -176,7 +176,7 @@ func countRereads(code: [..] const u8)->u32
         var writer: HeldWriter
         writer.write(seed)
         let module = ref writer.b.module
-        Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+        requireValid(module)
         Swag.require(checkModule(module), Format.toString("seed %", seed).toString())
 
         var emitter = X64.Emitter{module: module, abi: X64.abiOf(.SystemV), isNative: true}

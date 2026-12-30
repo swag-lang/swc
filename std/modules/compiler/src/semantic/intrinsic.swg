@@ -416,7 +416,7 @@ private func readAssertion(body: *Body, node: NodeId, list: [..] const u32, give
 // Lowers what follows the condition of an assertion or of a check, which only runs when it fails.
 //
 // An assertion without a text only needs the trap that follows: its place gives the condition.
-func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind)
+func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind, checkEffects = false)
 {
     let program = body.program
     let facts   = saveFacts(body)
@@ -426,7 +426,12 @@ func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind:
     var message = convert(body, Operand.constant(Native.Null, 0), type, node)
     if given.text != 0
     {
-        message = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
+        let before = body.builder.mark()
+        message   = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
+        if checkEffects
+        {
+            keepAssertionOperand(body, given.text, before)
+        }
     }
     else if isCheck
     {
@@ -435,7 +440,12 @@ func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind:
     }
 
     let isGiven = not stopsAlone(body) and (given.text != 0 or given.place != 0 or isCheck)
+    let before  = body.builder.mark()
     var place   = given.place != 0 ? evaluateValue(body, given.place) : Operand.nothing()
+    if checkEffects and given.place != 0
+    {
+        keepAssertionOperand(body, given.place, before)
+    }
     if isGiven and not message.isError() and not place.isError()
     {
         discard isCheck ? loadVerdict(program) : loadProcess(program)
@@ -498,7 +508,7 @@ func lowerRefusal(body: *Body, node: NodeId, passed, failed: u32, first: u64, ma
             let type   = program.types.withFlags(Native.String, .Maybe)
             let reason = mark.function == NoValue
                          ? String.from(text)
-                         : Format.toString("'%' needs '%'", program.names.get(program.symbols[program.function(mark.function).symbol].name), text)
+                         : Format.toString("'%' needs '%'", program.simpleName(program.function(mark.function).symbol), text)
             discard loadProcess(program)
             let message = convert(body, program.stringOperand(reason.toString()), type, node)
             let place   = convert(body, expressionLocation(body, node), locationType(program), node)
@@ -544,8 +554,13 @@ private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
     discard lowerCondition(body, given.value, passed, failed)
+    if not isRequired
+    {
+        keepAssertionOperand(body, given.value, mark)
+    }
+
     beginAfter(builder, failed)
-    lowerMessage(body, node, given, .Assertion)
+    lowerMessage(body, node, given, .Assertion, not isRequired)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
@@ -804,12 +819,23 @@ func argumentAs(body: *Body, node: NodeId, type: TypeId, index: u32)->Operand
     return convert(body, evaluateValue(body, node, type), type, node, {role: .Argument, index: index})
 }
 
+// Returns the name of the function of the runtime that `node` calls, for a message.
+private func calledName(body: *const Body, node: NodeId)->String
+{
+    return Format.toString("Swag.%", body.program.tokenText(body.unit, body.tree().node(node).token))
+}
+
 func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
 {
-    let name = body.program.tokenText(body.unit, body.tree().node(node).token)
-    body.report(.SemaErrNoOverloadMatch, node, {"sym", Format.toString("Swag.%", name)})
+    body.report(.SemaErrNoOverloadMatch, node, {"sym", calledName(body, node)})
     body.report(.SemaNoteOperandHasType, node, {"type", body.program.typeName(value.type)})
     return Operand.error()
+}
+
+// Returns a value when it is a vector, or reports it.
+func requireVector(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    return value.isError() or isVector(body.program, value.type) ? value : rejectArgument(body, value, node)
 }
 
 // Computes a mathematical function of constants, as the code does at run time.
@@ -991,7 +1017,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     if type == Native.Invalid
     {
         // Both the 32-bit and the 64-bit forms accept a constant or an integer.
-        let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+        let name = calledName(body, node)
         return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", name})
     }
 
@@ -1013,7 +1039,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     {
         if isOutside(kind, values.toSlice())
         {
-            let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+            let name = calledName(body, node)
             return body.reject(.SafetyErrInvalidArgument, list[0], {"sym", name})
         }
 

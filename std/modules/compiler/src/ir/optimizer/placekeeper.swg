@@ -377,8 +377,7 @@ private impl PlaceKeeper
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Loads the places of a loop, then goes to its first block, `header`.

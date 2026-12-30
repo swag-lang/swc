@@ -67,7 +67,6 @@ enum DiagnosticId: u16
     ParserErrAngleGeneric
     ParserErrInfixCastSpelling
     ParserErrPostfixUpdate
-    ParserErrOrElseReturn
     ParserErrCaseBrace
     ParserErrMemberSemicolon
     ParserErrStatementSemicolon
@@ -227,6 +226,7 @@ enum DiagnosticId: u16
     SemaErrAmbiguousOuterCall
     SemaErrAmbiguousSymbol
     SemaErrEmptyEnum
+    SemaErrExtensibleEnumNeedsClosedValues
     SemaErrFailedNameof
     SemaErrBadTypeQualifier
     SemaErrNotType
@@ -280,6 +280,7 @@ enum DiagnosticId: u16
     SemaErrContinueNotInLoop
     SemaErrContinueInScope
     SemaErrOrelseNotNullableType
+    SemaErrOrelseExitOutsideBody
     SemaErrUnknownScopeName
     SemaErrTaggedUnionTagNotEnum
     SemaErrTaggedUnionTagFlags
@@ -303,6 +304,7 @@ enum DiagnosticId: u16
     SemaErrSwitchDynamicCase
     SemaErrSwitchMultipleDefault
     SemaErrSwitchCompleteEnumNotExhaustive
+    SemaErrSwitchExtensibleNeedsDefault
     SemaErrSwitchCompleteHasDefault
     SemaErrFallthroughOutsideSwitchCase
     SemaErrFallthroughNotLastStmt
@@ -368,6 +370,7 @@ enum DiagnosticId: u16
     SemaNoteBorrowReadHere
     SemaNoteIterationSourceHere
     SemaErrAssertFailed
+    SemaErrAssertionEffect
     SemaErrCheckFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
@@ -746,7 +749,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},
     {.ParserErrInfixCastSpelling,                  "parser_err_infix_cast_spelling",                      .Error,   "'as' does not convert an expression; [help] write 'cast(Type, value)'"},
     {.ParserErrPostfixUpdate,                      "parser_err_postfix_update",                           .Error,   "postfix updates need an assignment; [help] write '{value}' after the destination"},
-    {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
     {.ParserErrMemberSemicolon,                   "parser_err_member_semicolon",                       .Error,   "declarations in this body need a comma or a line break; [help] replace ';' with ',' or put each declaration on its own line"},
     {.ParserErrStatementSemicolon,                "parser_err_statement_semicolon",                    .Error,   "';' can only be used in a C-style 'for' header; [help] move the next statement to a new line or remove the trailing ';'"},
     {.ParserErrStorageBeforeAccess,              "parser_err_storage_before_access",                .Error,   "access modifier '{tok}' comes after a storage modifier; [help] put the access modifier first"},
@@ -944,6 +946,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAmbiguousOuterCall,                   "sema_err_ambiguous_outer_call",                     .Error,   "ambiguous call of '{sym}': this block declares '{sym}', and the arguments choose a function around it; [help] rename one of the two, or write the full name of the outer one"},
     {.SemaErrAmbiguousSymbol,                      "sema_err_ambiguous_symbol",                         .Error,   "ambiguous {what} '{sym}'"},
     {.SemaErrEmptyEnum,                            "sema_err_empty_enum",                               .Error,   "enum needs at least one value; [help] add an enum value, or remove the declaration"},
+    {.SemaErrExtensibleEnumNeedsClosedValues,       "sema_err_extensible_enum_needs_closed_values",      .Error,   "'Swag.Extensible' requires an enum with a closed set of values; [help] remove 'Swag.Extensible', or remove 'Swag.Incomplete' or 'Swag.EnumFlags'"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' cannot extract a name from this expression; [help] pass a named symbol or a type expression"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' needs a named symbol or type expression; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBadTypeQualifier,                     "sema_err_bad_type_qualifier",                       .Error,   "type qualifier '{tok}' cannot be applied to type '{type}'; [help] write 'const' after a '*', '[..]' or '[N]' to make the pointee or elements read-only"},
@@ -1017,6 +1020,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrContinueNotInLoop,                    "sema_err_continue_not_in_loop",                     .Error,   "'continue' cannot be used inside a switch case; [help] use 'break' to leave the case, or move 'continue' into a loop"},
     {.SemaErrContinueInScope,                      "sema_err_continue_in_scope",                        .Error,   "cannot restart a 'scope' with 'continue'; [help] use a 'for' or 'while' loop when the block needs to repeat"},
     {.SemaErrOrelseNotNullableType,                "sema_err_orelse_not_nullable_type",                 .Error,   "'orelse' substitutes a missing value, but '{type}' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"},
+    {.SemaErrOrelseExitOutsideBody,                 "sema_err_orelse_exit_outside_body",                   .Error,   "cannot use an 'orelse' exit in a constant expression; [help] give 'orelse' a fallback value"},
     {.SemaErrUnknownScopeName,                     "sema_err_unknown_scope_name",                       .Error,   "cannot find an enclosing 'scope' named '{sym}'; [help] check the name, or add the matching enclosing scope"},
     {.SemaErrTaggedUnionTagNotEnum,                "sema_err_tagged_union_tag_not_enum",                .Error,   "a tagged union needs an enum as its tag, found '{type}'"},
     {.SemaErrTaggedUnionTagFlags,                  "sema_err_tagged_union_tag_flags",                   .Error,   "a tagged union needs mutually exclusive tag values, but '{type}' is a flags enum; [help] tag the union with an enum declared without '#[Swag.EnumFlags]'"},
@@ -1042,6 +1046,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSwitchCaseDuplicate,                  "sema_err_switch_case_duplicate",                    .Error,   "duplicate constant case value '{value}'; [help] remove the duplicate case, or make one case conditional with 'where'"},
     {.SemaErrSwitchMultipleDefault,                "sema_err_switch_multiple_default",                  .Error,   "multiple default cases in the same switch; [help] keep only one unconditional 'default' case"},
     {.SemaErrSwitchCompleteEnumNotExhaustive,      "sema_err_switch_complete_enum_not_exhaustive",      .Error,   "switch on enum '{type}' is not exhaustive; [help] add the missing enum cases and give each its intended behavior"},
+    {.SemaErrSwitchExtensibleNeedsDefault,         "sema_err_switch_extensible_needs_default",          .Error,   "switch on extensible enum '{type}' needs a 'default' outside the enum's module; [help] add a 'default' case for other values and remove '#complete' if present"},
     {.SemaErrSwitchCompleteHasDefault,             "sema_err_switch_complete_has_default",              .Error,   "'#complete' switch cannot have a default case; [help] remove 'default', or remove '#complete'"},
     {.SemaErrFallthroughOutsideSwitchCase,         "sema_err_fallthrough_outside_switch_case",          .Error,   "'fallthrough' is used outside a switch case; [help] use 'fallthrough' only as the last statement of a switch case"},
     {.SemaErrFallthroughNotLastStmt,               "sema_err_fallthrough_not_last_stmt",                .Error,   "'fallthrough' is not the last statement of a switch case; [help] move 'fallthrough' to the end of the case"},
@@ -1116,6 +1121,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteBorrowPropagatedThrough,             "sema_note_borrow_propagated_through",               .Note,    "the borrow is propagated through '{sym}'"},
     {.SemaNoteBorrowReadHere,                      "sema_note_borrow_read_here",                        .Note,    "'{sym}' is read here"},
     {.SemaNoteIterationSourceHere,                 "sema_note_iteration_source_here",                   .Note,    "'{sym}' is being iterated here"},
+    {.SemaErrAssertionEffect,                     "sema_err_assertion_effect",                        .Error,   "an operand of 'Swag.assert' has an observable effect; [help] perform the operation before the assertion and pass its result"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold{because}"},
     {.SemaErrCheckFailed,                          "sema_err_check_failed",                             .Error,   "check does not hold{because}"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},

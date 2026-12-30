@@ -202,7 +202,7 @@ impl CursorWriter
         var writer = CursorWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), params: [0, 1, 2, 3], base: 0, hash: 0, cursors: [0, 0, 0], kept: [0, 0, 0, 0]}
         writer.write()
         let source = module
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
@@ -245,7 +245,7 @@ impl CursorWriter
     b.branch(b.op(.LtU, .I64, next, 1), head, done)
     b.begin(done)
     b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 100)), shown))
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
 
     var body:      X64.Body
     var allocator: X64.Allocator

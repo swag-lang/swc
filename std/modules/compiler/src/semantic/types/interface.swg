@@ -114,7 +114,7 @@ func isInterfaceNamed(body: *Body, node: NodeId)->bool
 
     if found.kind == .Scope
     {
-        let name = program.names.get(program.symbols[found.first].name)
+        let name = program.simpleName(found.first)
         body.report(.SemaErrImplNotInterface, node, {"sym", name}, {"a-sym-fam", "a namespace"})
         return false
     }
@@ -157,7 +157,7 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
 
         if hasConditions(program, index)
         {
-            let name = program.names.get(program.symbols[info.symbol].name)
+            let name = program.simpleName(info.symbol)
             body.report(.SemaErrFunctionConditionUse, node, {"sym", name}, {"what", "a call through its interface"})
             return false
         }
@@ -203,7 +203,7 @@ func addInterfaceImpl(program: *Program, owner: SymbolId, item: Postponed)->Symb
     let token = tree.node(item.node).token
     if known != null
     {
-        let what  = program.names.get(program.symbols[owner].name)
+        let what  = program.simpleName(owner)
         let other = program.symbols[table.items[known.value - 1].symbol]
         program.reportToken(item.unit, .SemaErrInterfaceAlreadyImplemented, token, {"sym", program.typeName(goal)}, {"what", what})
         if other.unit == item.unit
@@ -219,7 +219,7 @@ func addInterfaceImpl(program: *Program, owner: SymbolId, item: Postponed)->Symb
     let module = program.units[item.unit].module
     if program.units[program.symbols[shape].unit].module != module and program.units[program.symbols[owner].unit].module != module
     {
-        let what = program.names.get(program.symbols[owner].name)
+        let what = program.simpleName(owner)
         program.reportToken(item.unit, .SemaErrImplOutsideModules, token, {"sym", program.typeName(goal)}, {"what", what})
         return 0
     }
@@ -529,20 +529,10 @@ private func takesSame(program: *const Program, method, other: u32)->bool
 {
     let left  = program.paramsOf(method)
     let right = program.paramsOf(other)
-    if left.count != right.count or right.count == 0 or not right[0].isMe
-    {
-        return false
-    }
-
-    for i in 1 until left.count
-    {
-        if left[i].type != right[i].type or left[i].isMove != right[i].isMove
-        {
-            return false
-        }
-    }
-
-    return true
+    return left.count == right.count and
+           right.count != 0 and
+           right[0].isMe and
+           areSameParams(left, right, 1)
 }
 
 // Returns whether a method can be called as the one of an interface.
@@ -561,8 +551,8 @@ private func reportSignature(program: *Program, method, other: u32)
     let known = deref program.function(method)
     let info  = deref program.function(other)
     let token = program.symbols[info.symbol].token
-    let name  = program.names.get(program.symbols[known.symbol].name)
-    let owner = program.names.get(program.symbols[known.container].name)
+    let name  = program.simpleName(known.symbol)
+    let owner = program.simpleName(known.container)
     program.reportToken(info.unit, .SemaErrImplMethodSignatureMismatch, token, {"sym", name}, {"value", owner})
     noteMethod(program, method, info.unit)
 }
@@ -785,7 +775,7 @@ func tableOf(program: *Program, type, goal: TypeId, isQuiet = false)->u64
         }
 
         isWrong = true
-        let name = program.names.get(program.symbols[program.function(i).symbol].name)
+        let name = program.simpleName(program.function(i).symbol)
         program.reportToken(symbol.unit, .SemaErrInterfaceMethodNotImplemented, symbol.token, {"what", program.typeName(type)}, {"sym", name}, {"value", program.typeName(goal)})
         noteMethod(program, i, symbol.unit)
     }

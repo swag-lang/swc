@@ -207,9 +207,7 @@ impl Inliner
             return false
         }
 
-        .budget   = Swag.max(function.code.count, MinGrowthBudget)
-        .asked    = Swag.max(function.code.count, MinAskedBudget)
-        .folded   = Swag.max(function.code.count, MinFoldedBudget)
+        .startBudgets(function)
         .isCopied = false
         if not .chooseCalls(module, function, index, calls, links, copies, reads)
         {
@@ -281,9 +279,7 @@ impl Inliner
         where ends .code
     {
         let function = ref module.functions[index]
-        .budget   = Swag.max(function.code.count, MinGrowthBudget)
-        .asked    = Swag.max(function.code.count, MinAskedBudget)
-        .folded   = Swag.max(function.code.count, MinFoldedBudget)
+        .startBudgets(function)
         .isCopied = true
         if not .chooseCalls(module, function, index, calls, links, copies, reads)
         {
@@ -297,6 +293,14 @@ impl Inliner
 
 private impl Inliner
 {
+    // Sets how much a function can grow, from its size now.
+    mtd startBudgets(function: *const IrFunction)
+    {
+        .budget = Swag.max(function.code.count, MinGrowthBudget)
+        .asked  = Swag.max(function.code.count, MinAskedBudget)
+        .folded = Swag.max(function.code.count, MinFoldedBudget)
+    }
+
     // Puts the functions chosen in the place of the calls.
     mtd replaceCalls(function: *IrFunction)
     {
@@ -327,8 +331,7 @@ private impl Inliner
             .endBlock(first)
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 }
 
@@ -436,8 +439,7 @@ private impl Inliner
             .endBlock(first)
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 }
 

@@ -21,6 +21,26 @@ const EmbeddedOther = [111_u8, 107]
     Swag.require(Slice.equals(bytes.toSlice(), EmbeddedHello))
 }
 
+// Resources that share a compressed stream each load their own part of it.
+#test
+{
+    var stream: Array!{u8}
+    stream.add(EmbeddedHello)
+    stream.add(EmbeddedOther)
+    let compressed = Compress.Zstd.compress(stream.toSlice())
+
+    var bundle: Resources.Bundle
+    bundle.addEmbeddedZstd("hello.ttf", compressed.toSlice(), 0, EmbeddedHello.count)
+    bundle.addEmbeddedZstd("other.ttf", compressed.toSlice(), EmbeddedHello.count, EmbeddedOther.count)
+    bundle.addEmbeddedZstd("long.ttf", compressed.toSlice(), EmbeddedHello.count, EmbeddedOther.count + 1)
+    Swag.require(Slice.equals((expect bundle.load("hello.ttf")).toSlice(), EmbeddedHello))
+    Swag.require(Slice.equals((expect bundle.load("other.ttf")).toSlice(), EmbeddedOther))
+
+    var failure: Swag.Error
+    discard catch bundle.load("long.ttf") into failure
+    Swag.require((unwrap failure.value()) is Errors.InvalidFormatError)
+}
+
 // Embedded-only resolution: a registered name always resolves, an unknown one fails.
 #test
 {

@@ -276,9 +276,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
     let lane = floating ? TokenKind.TypeF32 : TokenKind.TypeU32
     for node in bindings
     {
-        if tree.kindOf(node) != .SingleVarDecl or
-           tree.node(node).flags != NodeFlag.VarLet or
-           tree.node(node).modifiers != 0
+        if not isPlainLet(tree, node)
         {
             return false
         }
@@ -1160,14 +1158,20 @@ private struct KernelValue
     literal: bool
 }
 
+// Returns whether a statement is one `let`, without anything else said of it.
+private func isPlainLet(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    return tree.kindOf(node) == .SingleVarDecl and
+           tree.node(node).flags == NodeFlag.VarLet and
+           tree.node(node).modifiers == 0
+}
+
 // Lower each initializer once, in source order, preserving its proven range alongside
 // its SSA value. A local may only reference earlier bindings from the same straight-line body.
 private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, target: NameId)->bool
 {
     let tree = body.tree()
-    if tree.kindOf(node) != .SingleVarDecl or
-       tree.node(node).flags != NodeFlag.VarLet or
-       tree.node(node).modifiers != 0
+    if not isPlainLet(tree, node)
     {
         discard refuseKernel(body, node, inputs.level != 0 ? "only simple 'let' bindings before the helper return"
                              : "only simple 'let' bindings before the final assignment")
@@ -1232,13 +1236,17 @@ private enum GridBorder: u8
     Mirror
 }
 
+private func isNegated(body: *Body, node: NodeId)->bool => body.tree().kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
+
+// Returns a literal without its sign.
+private func magnitudeOf(body: *Body, node: NodeId)->NodeId => isNegated(body, node) ? body.tree().child(node, Slot.UnaryExpr.Value) : node
+
 private func neighborDelta(body: *Body, node: NodeId, delta: *s32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
+    let negative = isNegated(body, node)
+    let amount   = magnitudeOf(body, node)
     var value: Operand
-    if tree.kindOf(amount) != .IntegerLiteral or
+    if body.tree().kindOf(amount) != .IntegerLiteral or
        not coefficient(body, amount, ref value) or
        value.bits > 1
     {
@@ -1318,16 +1326,17 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 
 private func borderLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
-    if not floatLiteralBits(body, amount, bits)
+    if not floatLiteralBits(body, magnitudeOf(body, node), bits)
     {
         return false
     }
 
     // Preserve a negative zero without subtracting from zero.
-    if negative { deref bits ^= 0x8000_0000_u32 }
+    if isNegated(body, node)
+    {
+        deref bits ^= 0x8000_0000_u32
+    }
+
     return true
 }
 

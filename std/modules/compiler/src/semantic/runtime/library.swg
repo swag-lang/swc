@@ -5,22 +5,22 @@ using Core
 
 // The sources of the runtime that a program can need, in the order they are added to it.
 private const MathSources: [3] [..] const u8 = [
-    #include("../../../../../../runtime/math.swg"), #include("../../../../../../runtime/math.single.swg"),
-    #include("../../../../../../runtime/math.tables.swg")]
+    #run codeOf(#include("../../../../../../runtime/math.swg")), #run codeOf(#include("../../../../../../runtime/math.single.swg")),
+    #run codeOf(#include("../../../../../../runtime/math.tables.swg"))]
 
 // The mathematical functions that are no intrinsic. They use the previous sources, and programs call them by name.
 private const ExtendedMathSources: [2] [..] const u8 = [
-    #include("../../../../../../runtime/math.extended.swg"), #include("../../../../../../runtime/math.hyperbolic.swg")]
+    #run codeOf(#include("../../../../../../runtime/math.extended.swg")), #run codeOf(#include("../../../../../../runtime/math.hyperbolic.swg"))]
 
 private const ExtendedMathNames: [?] string = ["acosh", "asinh", "atanh", "cbrt", "expm1", "hypot", "log1p"]
 
-private const CpuSource: [..] const u8 = #include("../../../../../../runtime/cpu.swg")
+private const CpuSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/cpu.swg"))
 
-private const IterationSource: [..] const u8 = #include("../../../../../../runtime/iteration.swg")
+private const IterationSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/iteration.swg"))
 
-private const ReflectionSource: [..] const u8 = #include("../../../../../../runtime/reflection.swg")
+private const ReflectionSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/reflection.swg"))
 
-private const AttributeSource: [..] const u8 = #include("../../../../../../runtime/attributes.swg")
+private const AttributeSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/attributes.swg"))
 
 // Number of sources a program can receive after its own.
 const LibrarySources = 64_u32
@@ -382,7 +382,7 @@ func callText(body: *Body, space: *SymbolId, title, text, name: string, values: 
 }
 
 // Finds a function of a source of the compiler, which is read the first time in a scope of its own.
-func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
+private func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
 {
     if deref space == 0
     {

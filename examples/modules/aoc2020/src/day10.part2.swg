@@ -94,5 +94,6 @@ func day10B()
     vals.add(vals.back() + 3)
 
     var dp: HashTable!{u64, u64}
-    Swag.assert(count(0, vals.toSlice(), ref dp) == 1727094849536)
+    let result = count(0, vals.toSlice(), ref dp)
+    Swag.assert(result == 1727094849536)
 }

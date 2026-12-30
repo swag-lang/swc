@@ -75,6 +75,9 @@ impl DataMap
         return cast(u32, Swag.max(countFirst(.starts.toSlice(), deref it <= offset), 1) - 1)
     }
 
+    // Returns where the value that holds byte `offset` starts.
+    mtd const startOf(offset: u64)->u64 => .starts[.indexOf(offset)]
+
     private func mark(bits: *Array!{u64}, index: u64)
     {
         if index / 64 >= bits.count

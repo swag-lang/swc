@@ -66,7 +66,7 @@ private struct SideCase
     {
         var module: IrModule
         buildSide(ref module, test.op, test.limit, test.type)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
         Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == test.isLate)
@@ -139,7 +139,7 @@ private func buildSides(module: *IrModule, kind: SidesKind)
     {
         var module: IrModule
         buildSides(ref module, kind)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
         Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == (kind == .Joined), Format.toString("%", kind).toString())

@@ -1,23 +1,43 @@
-// Regenerates the lossless zlib-compressed font resources beside their TTF sources.
+// Regenerates the lossless compressed streams of the font families beside their TTF sources.
+//
+// It needs the 'zstd' program, whose slowest level finds more than the encoder of Core.
 // Run with: swc run -f tools/std/gui/compress-theme-fonts.swgs
 #import("core", location: "swag@std")
 
 using Core
 
+struct Family
+{
+    name:   string
+    styles: [..] const string
+}
+
+// The order of the faces is the one of 'EmbeddedFontFamilies', in 'std/modules/gui/src/paint/theme.swg'.
+const Families: [3] Family = [
+    {"inter",            ["regular", "light", "semibold", "bold", "bolditalic", "italic"]},
+    {"liberation-serif", ["regular", "bold", "bolditalic", "italic"]},
+    {"robotomono",       ["regular", "italic", "bolditalic", "bold"]}]
+
 #main
 {
     let folder = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../std/modules/gui/src/theme")
-    for name in [
-        "inter-regular.ttf", "inter-bold.ttf", "inter-bolditalic.ttf", "inter-italic.ttf", "inter-light.ttf", "inter-semibold.ttf",
-        "liberation-serif-regular.ttf", "liberation-serif-bold.ttf", "liberation-serif-bolditalic.ttf", "liberation-serif-italic.ttf",
-        "robotomono-regular.ttf", "robotomono-bold.ttf", "robotomono-bolditalic.ttf", "robotomono-italic.ttf"]
+    for family in Families
     {
-        let path       = Path.combine(folder.toString(), name)
-        let source     = expect File.readAllBytes(path)
-        var zlib: Compress.ZLib
-        let compressed = expect zlib.compress(source.toSlice(), .BestCompression)
-        let output     = Path.combine(folder.toString(), Format.toString("%.zlib", name).toString())
-        discard expect File.writeAllBytes(output, compressed.toSlice())
-        Console.printf("%: % -> % bytes\n", name, source.count, compressed.count)
+        var faces: Array!{u8}
+        for style in family.styles
+        {
+            let path = Path.combine(folder.toString(), Format.toString("%-%.ttf", family.name, style).toString())
+            let face = expect File.readAllBytes(path)
+            faces.add(face.toSlice())
+            Console.printf("%-%: % bytes\n", family.name, style, face.count)
+        }
+
+        let whole  = Path.combine(folder.toString(), Format.toString("%.ttf.all", family.name).toString())
+        let output = Path.combine(folder.toString(), Format.toString("%.ttf.zst", family.name).toString())
+        discard expect File.writeAllBytes(whole, faces.toSlice())
+        defer discard catch File.delete(whole)
+        let process = expect Env.runProcess("zstd", ["-q", "-f", "--ultra", "-22", "--no-check", whole.toString(), "-o", output.toString()])
+        Swag.assert(process.exitCode() == 0, "zstd failed")
+        Console.printf("%: % -> % bytes\n", family.name, faces.count, (expect File.readAllBytes(output)).count)
     }
 }

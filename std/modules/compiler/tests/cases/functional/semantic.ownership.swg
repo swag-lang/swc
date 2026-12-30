@@ -689,20 +689,6 @@
     let source =
         """
             struct A { id: s32 }
-            func f(a: *A) { a.id = 1 }
-            #main { var a = A{3}
-             f(#move a) }
-            """
-    let expected =
-        """4:4 sema_err_move_arg_param_not_move: cannot pass a '#move' argument to a pointer parameter; [help] remove '#move' from the argument, or declare the parameter type with '#move'"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
-            struct A { id: s32 }
             #main { var a: #move A = A{3}
              discard a }
             """

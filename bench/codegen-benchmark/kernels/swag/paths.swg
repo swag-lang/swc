@@ -127,7 +127,7 @@ func search(start, goal: s64)->u32
     var s = 7_u32
     for i in Cells
     {
-        s = s * 1664525 + 1013904223
+        s = s * #wrap 1664525 + #wrap 1013904223
         let v = s >> 16
         g_Cost[i] = v % 4 == 0 ? 0 : cast(u8, 1 + v % 9)
     }
@@ -141,7 +141,7 @@ func search(start, goal: s64)->u32
         g_Cost[start] = 1
         g_Cost[goal]  = 1
         let d = search(start, goal)
-        sum   = sum * 31 + d
+        sum   = sum * #wrap 31 + #wrap d
         found += d != 0 ? 1 : 0
     }
 

@@ -9,7 +9,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -156,7 +156,7 @@ func build()
             }
         }
 
-        sum = sum * 31 + cast(u64, common) + cast(u64, g_Order[N / 2])
+        sum = sum * #wrap 31 + #wrap cast(u64, common) + #wrap cast(u64, g_Order[N / 2])
     }
 
     Swag.print(sum, "\n")

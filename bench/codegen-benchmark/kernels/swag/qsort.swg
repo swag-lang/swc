@@ -51,7 +51,7 @@ func quick(lo0, hi0: s64)
     var s = 12345_u32
     for i in N
     {
-        s      = s * 1664525 + 1013904223
+        s      = s * #wrap 1664525 + #wrap 1013904223
         g_A[i] = s
     }
 
@@ -61,7 +61,7 @@ func quick(lo0, hi0: s64)
     var ok = 1
     for i in N
     {
-        c += cast(u64, g_A[i]) * cast(u64, i + 1)
+        c += #wrap cast(u64, g_A[i]) * cast(u64, i + 1)
         if i > 0 and g_A[i - 1] > g_A[i]
         {
             ok = 0

@@ -39,7 +39,7 @@ var g_B: [N] u32
             }
         }
 
-        s += cast(u64, cast(u32, sum)) + cast(u64, cast(u32, lo)) + cast(u64, cast(u32, hi)) + cast(u64, top)
+        s += cast(u64, cast #bit(u32, sum)) + cast(u64, cast #bit(u32, lo)) + cast(u64, cast #bit(u32, hi)) + cast(u64, top)
         g_A[r & 63] = cast(s32, r)
     }
 

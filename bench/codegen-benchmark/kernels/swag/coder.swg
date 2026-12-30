@@ -25,7 +25,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -186,7 +186,7 @@ impl Decoder
 
     for i in e.at
     {
-        sum = sum * 31 + g_Packed[i]
+        sum = sum * #wrap 31 + #wrap g_Packed[i]
     }
 
     Swag.print(e.at, " ", wrong, " ", sum, "\n")

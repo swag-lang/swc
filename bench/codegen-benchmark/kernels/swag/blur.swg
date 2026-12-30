@@ -58,7 +58,7 @@ func mix(into: [*] Pixel, from: [*] const Pixel, count: s64)
     var s = 1_u32
     for i in Width * Height
     {
-        s = s * 1664525 + 1013904223
+        s = s * #wrap 1664525 + #wrap 1013904223
         g_Image[i] = Pixel{cast(u8, s >> 24), cast(u8, s >> 16 & 0xFF), cast(u8, i >> 3 & 0xFF), cast(u8, (i / Width) & 0xFF)}
     }
 
@@ -73,7 +73,7 @@ func mix(into: [*] Pixel, from: [*] const Pixel, count: s64)
     for i in Width * Height
     {
         let p = g_Image[i]
-        h = (h ^ (cast(u32, p.r) | cast(u32, p.g) << 8 | cast(u32, p.b) << 16 | cast(u32, p.a) << 24)) * 1099511628211
+        h = (h ^ (cast(u32, p.r) | cast(u32, p.g) << 8 | cast(u32, p.b) << 16 | cast(u32, p.a) << 24)) * #wrap 1099511628211
     }
 
     Swag.print(h, "\n")

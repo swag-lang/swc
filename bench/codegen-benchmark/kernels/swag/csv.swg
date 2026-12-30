@@ -8,7 +8,7 @@ var g_Seed: u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -156,7 +156,7 @@ func real(f: Field)->f64
             var h: u32
             for i in name.size
             {
-                h = h * 33 + name.p[i]
+                h = h * #wrap 33 + #wrap name.p[i]
             }
 
             let n = whole(amount)
@@ -170,7 +170,7 @@ func real(f: Field)->f64
     var sum = ids
     for i in 256
     {
-        sum = sum * 31 + cast #bit(u64, total[i] ^ count[i])
+        sum = sum * #wrap 31 + #wrap cast #bit(u64, total[i] ^ count[i])
     }
 
     Swag.print(sum, " ", cast(s64, price + 0.5), "\n")

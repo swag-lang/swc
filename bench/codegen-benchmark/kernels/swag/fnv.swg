@@ -7,7 +7,7 @@ var g_B: [N] u8
     var s = 1_u32
     for i in N
     {
-        s      = s * 1664525 + 1013904223
+        s      = s * #wrap 1664525 + #wrap 1013904223
         g_B[i] = cast(u8, s >> 24)
     }
 
@@ -17,7 +17,7 @@ var g_B: [N] u8
         for i in N
         {
             h = h ^ cast(u64, g_B[i])
-            h = h * 1099511628211
+            h = h * #wrap 1099511628211
         }
     }
 

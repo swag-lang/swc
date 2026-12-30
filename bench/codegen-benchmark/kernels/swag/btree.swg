@@ -16,7 +16,7 @@ var g_Seed:  u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -174,7 +174,7 @@ func walk(n: *const Node, before: u64)->u64
             sum = walk(ref g_Nodes[n.kids[i]], sum)
         }
 
-        sum = sum * 31 + (n.keys[i] ^ n.values[i])
+        sum = sum * #wrap 31 + #wrap (n.keys[i] ^ n.values[i])
     }
 
     return n.leaf ? sum : walk(ref g_Nodes[n.kids[n.count]], sum)

@@ -35,7 +35,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -194,7 +194,7 @@ func count(hash: u32, first, size: s32)
             var hash = 2166136261_u32
             while isLetter(g_Source[at]) or isDigit(g_Source[at])
             {
-                hash = (hash ^ g_Source[at]) * 16777619
+                hash = (hash ^ g_Source[at]) * #wrap 16777619
                 at   += 1
             }
 
@@ -251,13 +251,13 @@ func count(hash: u32, first, size: s32)
     for i in made
     {
         kinds[cast(s32, g_Tokens[i].kind)] += 1
-        sum = sum * 31 + cast(u64, g_Tokens[i].first + g_Tokens[i].size)
+        sum = sum * #wrap 31 + #wrap cast(u64, g_Tokens[i].first + g_Tokens[i].size)
     }
 
     for i in Names where g_Names[i].size != 0
     {
         distinct += 1
-        sum      += cast(u64, g_Names[i].count) * g_Names[i].hash
+        sum      += #wrap cast(u64, g_Names[i].count) * g_Names[i].hash
     }
 
     Swag.print(lines, " ", kinds[0], " ", kinds[1], " ", kinds[2], " ", kinds[3], " ", kinds[4], " ", distinct, " ", numbers, " ", sum, "\n")

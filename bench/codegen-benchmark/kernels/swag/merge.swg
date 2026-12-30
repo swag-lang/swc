@@ -13,7 +13,7 @@ var g_Seed:  u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -94,7 +94,7 @@ func sort(a, b: [*] Item, n: s64)
         sort(ref g_Items[0], ref g_Other[0], N)
         for i in N
         {
-            sum = sum * 31 + cast(u64, g_Items[i].key) * 7 + g_Items[i].value + cast(u64, g_Items[i].weight)
+            sum = sum * #wrap 31 + #wrap cast(u64, g_Items[i].key) * 7 + #wrap g_Items[i].value + #wrap cast(u64, g_Items[i].weight)
         }
     }
 

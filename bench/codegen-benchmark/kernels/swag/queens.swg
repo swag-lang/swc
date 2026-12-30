@@ -10,7 +10,7 @@ func place(all, columns, left, right: u32)->s64
     var free  = all & ~(columns | left | right)
     while free != 0
     {
-        let bit = free & (0 - free)
+        let bit = free & (0 - #wrap free)
         count += place(all, columns | bit, (left | bit) << 1, (right | bit) >> 1)
         free  &= free - 1
     }

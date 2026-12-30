@@ -72,7 +72,7 @@ func join()
         var i = cast(u64, round)
         while i < W * H * 4
         {
-            sum = sum * 31 + g_Back[i]
+            sum = sum * #wrap 31 + #wrap g_Back[i]
             i   += 997
         }
 

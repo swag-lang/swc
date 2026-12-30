@@ -5,7 +5,7 @@ var g_Seed: u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -113,7 +113,7 @@ func valueOf(cards: [*] const u8)->u32
         let value = valueOf(cast([*] const u8, ref g_Deck[0]))
         kinds[value >> 26] += 1
         wins += value > last ? 1 : 0
-        sum  = sum * 31 + value
+        sum  = sum * #wrap 31 + #wrap value
         last = value
     }
 

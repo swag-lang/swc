@@ -131,7 +131,7 @@ impl Board
             tries  += b.tries
             for i in 81
             {
-                sum = sum * 31 + b.cells[i]
+                sum = sum * #wrap 31 + #wrap b.cells[i]
             }
         }
     }

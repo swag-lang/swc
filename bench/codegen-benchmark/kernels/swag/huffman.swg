@@ -17,7 +17,7 @@ var g_Seed:   u32 = 12345
 
 func next()->u32
 {
-    g_Seed = g_Seed * 1664525 + 1013904223
+    g_Seed = g_Seed * #wrap 1664525 + #wrap 1013904223
     return g_Seed >> 8
 }
 
@@ -139,7 +139,7 @@ func decode(root: s32)
     var h = 2166136261_u32
     for i in size
     {
-        h = (h ^ g_Packed[i]) * 16777619
+        h = (h ^ g_Packed[i]) * #wrap 16777619
     }
 
     var ok = 1

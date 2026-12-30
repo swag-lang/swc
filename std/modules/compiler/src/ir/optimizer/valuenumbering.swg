@@ -1738,6 +1738,15 @@ private impl ValueNumbering
         let isInt = lane >= .I8 and lane <= .I64
         if op == .Splat
         {
+            if isInt
+            {
+                let value = .constantOf(.numberOf(inst.a))
+                if value.isKnown and not value.bits
+                {
+                    return .numberOfConstant(inst.type, 0)
+                }
+            }
+
             // The bits of a float are already in a vector register.
             let fact   = .facts[.numberOf(inst.a)]
             let source = fact.op == .BitCast ? .holderOf(fact.a) : NoValue

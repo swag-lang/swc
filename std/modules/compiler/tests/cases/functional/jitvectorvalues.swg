@@ -362,6 +362,49 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
     }
 }
 
+// A zero sign mask broadcast to all the lanes leaves every byte unchanged.
+#test
+{
+    for wide in [false, true]
+    {
+        let type = wide ? IrType.V256 : .V128
+        for mask in [0_u64, 0xFFFF_FFFF]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "flip", .I64, [.I64])
+            let slot = b.op(.SlotAddress, .I64, b.slot(32, 16))
+            for i in 4
+            {
+                b.store(.I64, slot, 0, i * 8)
+            }
+
+            let data    = b.op(.Load, type, slot)
+            let bits    = b.value(type)
+            let flipped = b.value(type)
+            let scalar  = b.integer(.I32, mask)
+            b.emit({op: .Packed, type: type, dst: bits, a: scalar, b: scalar, imm: scalar, detail: packedDetail(.Splat, .I32, wide)})
+            b.emit({op: .Packed, type: type, dst: flipped, a: data, b: bits, imm: data, detail: packedDetail(.Xor, .I32, wide)})
+            b.store(type, slot, flipped)
+            b.ret(b.op(.Load, .I64, slot, imm: wide ? 24 : 8))
+            Swag.require(verifyModule(ref module).isValid())
+            let after = optimizedCopy(ref module)
+            for inst in after.functions[0].code where inst.op == .Packed
+            {
+                Swag.require(mask or vectorOpOf(inst.detail) != .Xor)
+            }
+
+            for v in VariantCount
+            {
+                let run = compileVariant(ref after, v)
+                for x in [0_u64, 0xFF00_80F0_0102_0304, Swag.U64.Max]
+                {
+                    Swag.require(run.call(0, x, 0, 0, 0) == (mask ? ~x : x))
+                }
+            }
+        }
+    }
+}
+
 // A vector made from a float reads its register, without the integer of the same bits in between.
 #test
 {

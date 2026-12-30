@@ -1425,30 +1425,33 @@ private impl LoopGuardMover
             scalar = .emit(f, .Load, .I32, row.bias, NoValue, pos)
         }
 
-        let bias   = .lanes(f, .Splat, scalar, scalar, pos)
-        let init   = row.lines ? .readLines(f, row, NoValue, pos) : .emit(f, .Load, .V256, row.source, NoValue, pos)
-        let low    = row.unit or row.lines ? NoValue : f.addValue(.V256)
-        let high   = f.addValue(.V256)
+        var flip = NoValue
         if not row.unit and not row.lines
         {
-            .code.add(IrInst{.Copy, .V256, low, init, NoValue, pos})
+            // Adding a negative bias overflows exactly when the complemented input
+            // exceeds Max + bias. Otherwise the input must not exceed Max - bias.
+            let sign = .emit(f, .ShrS, .I32, scalar, .constant(f, .I32, 31, pos), pos)
+            let max  = .constant(f, .I32, 0x7FFF_FFFF, pos)
+            let edge = .emit(f, .Xor, .I32, max, sign, pos)
+            let last = .emit(f, .Sub, .I32, edge, scalar, pos)
+            scalar = .emit(f, .Xor, .I32, last, sign, pos)
+            flip   = .lanes(f, .Splat, sign, sign, pos)
         }
 
+        let bias      = .lanes(f, .Splat, scalar, scalar, pos)
+        let firstData = row.lines ? .readLines(f, row, NoValue, pos) : .emit(f, .Load, .V256, row.source, NoValue, pos)
+        let init      = flip == NoValue ? firstData : .lanes(f, .Xor, firstData, flip, pos)
+        let high      = f.addValue(.V256)
         .code.add(IrInst{.Copy, .V256, high, init, NoValue, pos})
         .code.add(IrInst{.Copy, .I64, index, first, NoValue, pos})
         .code.add(IrInst{.Jump, .Void, NoValue, scan + 1, NoValue, pos})
         .endBlock(f, scan)
 
         .code.clear()
-        let at   = row.lines ? NoValue : .emit(f, .Add, .I64, row.source, index, pos)
-        let data = row.lines ? .readLines(f, row, index, pos) : .emit(f, .Load, .V256, at, NoValue, pos)
-        if not row.unit and not row.lines
-        {
-            let lower = .lanes(f, .MinS, low, data, pos)
-            .code.add(IrInst{.Copy, .V256, low, lower, NoValue, pos})
-        }
-
-        let upper = .lanes(f, row.lines ? IrVector.Or : row.unit ? IrVector.MaxU : IrVector.MaxS, high, data, pos)
+        let at    = row.lines ? NoValue : .emit(f, .Add, .I64, row.source, index, pos)
+        let data  = row.lines ? .readLines(f, row, index, pos) : .emit(f, .Load, .V256, at, NoValue, pos)
+        let terms = flip == NoValue ? data : .lanes(f, .Xor, data, flip, pos)
+        let upper = .lanes(f, row.lines ? IrVector.Or : row.unit ? IrVector.MaxU : IrVector.MaxS, high, terms, pos)
         .code.add(IrInst{.Copy, .V256, high, upper, NoValue, pos})
         .code.add(IrInst{.Add, .I64, index, index, step, pos})
         let more = .emit(f, .LtU, .I64, index, end, pos)
@@ -1458,7 +1461,7 @@ private impl LoopGuardMover
         .code.clear()
 
         // Incrementing by at most one fits below the unsigned maximum.
-        // Adding a fixed bias fits throughout a signed interval if it fits at both ends.
+        // For a signed addition only the extreme in the direction of the bias can overflow.
         // On failure the original loop writes the prefix and reports the first overflow.
         var bad = NoValue
         if row.lines
@@ -1474,14 +1477,7 @@ private impl LoopGuardMover
         }
         else
         {
-            for bound in [low, high]
-            {
-                let sum   = .lanes(f, .Add, bias, bound, pos)
-                let left  = .lanes(f, .Xor, bias, sum, pos)
-                let right = .lanes(f, .Xor, bound, sum, pos)
-                let risk  = .lanes(f, .And, left, right, pos)
-                bad = bad == NoValue ? risk : .lanes(f, .Or, bad, risk, pos)
-            }
+            bad = .lanes(f, .Gt, high, bias, pos)
         }
 
         let mask = .lanes(f, .SignMask, bad, bad, pos)

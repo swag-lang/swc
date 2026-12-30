@@ -391,13 +391,18 @@ private alias UpdateRow = func(u64, u64, s64)
     graph.findLoops()
     var mover: LoopGuardMover
     Swag.require(mover.run(function, ref graph, [KeptPlace{Base, Bytes * 2}]))
-    var packed = false
+    var maxima: u32
     for inst in function.code where inst.op == .Packed
     {
-        packed = true
+        let op = vectorOpOf(inst.detail)
+        Swag.require(op != .MinS)
+        if op == .MaxS
+        {
+            maxima += 1
+        }
     }
 
-    Swag.require(packed)
+    Swag.require(maxima == 1)
     Swag.require(verifyModule(ref b.module).isValid())
     let program = expect JitProgram.compile(ref b.module)
     let run     = cast(UpdateRow, program.address(0))
@@ -418,6 +423,26 @@ private alias UpdateRow = func(u64, u64, s64)
             {
                 Swag.require(data[k + Count] == (k < stop ? delta : 100))
             }
+        }
+    }
+
+    // The limit is inclusive, including a bias of Min whose magnitude is not a signed word.
+    for delta in [Swag.S32.Min, -19, 0, 7, Swag.S32.Max]
+    {
+        let edge = delta < 0 ? Swag.S32.Min - delta : Swag.S32.Max - delta
+        for k in Count
+        {
+            data[k]         = edge
+            data[k + Count] = Swag.S32.Max
+        }
+
+        run(0, Bytes, delta)
+        Swag.require(program.trap().reason == .None)
+        if delta != 0
+        {
+            data[Count - 1] = delta < 0 ? edge - 1 : edge + 1
+            run(0, Bytes, delta)
+            Swag.require(program.trap().code == .Overflow)
         }
     }
 

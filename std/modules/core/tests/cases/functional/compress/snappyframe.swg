@@ -4,6 +4,8 @@
 using Compress
 
 const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
+const EmptyStored: [?] u8 = [1, 4, 0, 0, 0xD8, 0xEA, 0x82, 0xA2]
+const EmptyPacked: [?] u8 = [0, 5, 0, 0, 0xD8, 0xEA, 0x82, 0xA2, 0]
 
 #test
 {
@@ -25,8 +27,6 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     Swag.require(not plain.count)
 
     // Empty data chunks carry the masked checksum of zero bytes.
-    const EmptyStored: [?] u8 = [1, 4, 0, 0, 0xD8, 0xEA, 0x82, 0xA2]
-    const EmptyPacked: [?] u8 = [0, 5, 0, 0, 0xD8, 0xEA, 0x82, 0xA2, 0]
     var emptyChunks: Array!{u8}
     emptyChunks.add(Identifier)
     emptyChunks.add(EmptyStored)
@@ -64,7 +64,11 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     Swag.require(encoded[Identifier.count + BlockBytes + 8] == 0)
     let second = expect SnappyFrame.compress("tail")
     var stream: Array!{u8}
-    stream.add(encoded.toSlice())
+    stream.add(Identifier)
+    // Zero-size chunks share the same batch as real data, but own no output bytes.
+    stream.add(EmptyStored)
+    stream.add(EmptyPacked)
+    stream.add(encoded.toSlice()[Identifier.count to])
     const Skippable: [?] u8 = [0xFE, 3, 0, 0, 19, 23, 31]
     stream.add(Skippable)
     stream.add(second.toSlice())
@@ -100,7 +104,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 
     requireError(try SnappyFrame.decompressInto(output.toSlice()[until input.count - 1], stream.toSlice()), Errors.UnsupportedFormatError)
 
-    stream[Identifier.count + 4] ^= 1
+    stream[Identifier.count + EmptyStored.count + EmptyPacked.count + 4] ^= 1
     requireError(try SnappyFrame.decompress(stream.toSlice(), input.count), Errors.InvalidFormatError)
 }
 

@@ -83,7 +83,11 @@ func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
 
 func decodeChunk(output: [..] u8, buffer: [..] const u8, chunk: Chunk) fail
 {
-    var plain  = output[chunk.position until chunk.position + chunk.size]
+    try decodeChunkInto(output[chunk.position until chunk.position + chunk.size], buffer, chunk)
+}
+
+func decodeChunkInto(plain: [..] u8, buffer: [..] const u8, chunk: Chunk) fail
+{
     let packed = buffer[chunk.start until chunk.end]
     if chunk.stored
     {

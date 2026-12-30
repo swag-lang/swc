@@ -905,7 +905,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 405 | 76 of 334 |
+  | `core` | 60 of 405 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |

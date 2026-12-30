@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Compress.SnappyFrame
 
 using Core.Errors
@@ -27,7 +28,7 @@ public func compress(buffer: [..] const u8)->Array!{u8} fail
 
     if buffer.count >= 8 * ChunkBytes and canUseWorkers()
     {
-        try compressBatches(ref result, buffer)
+        compressBatches(ref result, buffer, unwrap Swag.getContext().allocator)
     }
     else
     {
@@ -57,23 +58,23 @@ private func appendChunk(result: *Array!{u8}, plain, packed: [..] const u8, crc:
     result.add(body)
 }
 
-private func compressBatches(result: *Array!{u8}, buffer: [..] const u8) fail
+// The caller supplies the shared allocator; each turn fills its own block.
+private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator)
     where ends result
 {
-    let allocator = unwrap Swag.getContext().allocator
     let chunks    = (buffer.count - 1) / ChunkBytes + 1
     var first     = 0_u64
     while first < chunks
     {
         var output: [BatchSize] PackedChunk
         let count = Math.min(BatchSize, chunks - first)
-        try parallel for |ref output, buffer, first, allocator| index in count
+        parallel for |ref output, buffer, first, allocator| index in count
         {
             let offset = (first + index) * ChunkBytes
             let chunk  = buffer[offset until offset + Math.min(ChunkBytes, buffer.count - offset)]
             Memory.withAllocator(allocator)
             {
-                output[index].packed = #move (try Snappy.compress(chunk))
+                Snappy.appendSmallBlock(ref output[index].packed, chunk)
             }
 
             output[index].checksum = checksum(chunk)
@@ -202,10 +203,7 @@ private func decodeStream!{Output}(result: *Output, buffer: [..] const u8, limit
         let output = result.toSlice()[first until]
         if decoded >= 4 * ChunkBytes and count > 1
         {
-            try parallel for |ref chunks, output, buffer| index in count
-            {
-                try decodeChunk(output, buffer, chunks[index])
-            }
+            try decodeBatch(output, buffer, chunks[until count])
         }
         else
         {
@@ -213,6 +211,32 @@ private func decodeStream!{Output}(result: *Output, buffer: [..] const u8, limit
             {
                 try decodeChunk(output, buffer, chunk)
             }
+        }
+    }
+}
+
+private func decodeBatch(output: [..] u8, buffer: [..] const u8, chunks: [..] const Chunk) fail
+    where lends output
+{
+    // The positions are prefix sums of at most BatchSize chunks of up to ChunkBytes bytes.
+    var places: [BatchSize] Swag.Rect2
+    for chunk, index in chunks
+    {
+        places[index] = {left: cast(u32, chunk.position), width: cast(u32, chunk.size), height: 1}
+    }
+
+    let parts = try Swag.rectsOf(output, output.count, places[until chunks.count])
+    try parallel for |const parts, buffer, chunks| index in chunks.count
+    {
+        let part = parts[index]
+        if part.count()
+        {
+            try decodeChunkInto(part[0], buffer, chunks[index])
+        }
+        else
+        {
+            let empty: [..] u8 = []
+            try decodeChunkInto(empty, buffer, chunks[index])
         }
     }
 }

@@ -645,10 +645,10 @@ func splitAt!{T}(values: [..] T, position: u64)->Cut!{T}
 // var pixels: [40] u32
 // var lanes = Swag.lanesOf(pixels, 8, 2)
 // var group: Swag.TaskGroup
-// for lanes.count()
+// for _ in lanes.count()
 // {
 //     let lane = lanes.take()
-//     group.spawn(func|lane|() { lane[0] = 1; })
+//     group.spawn(func|lane|() { lane[0] = 1 })
 // }
 //
 // try group.join()
@@ -815,7 +815,7 @@ impl Tiles
     // let tiles = Swag.tilesOf(pixels, 8, 4, 4)
     // var runs  = tiles.runs(2)
     // var group: Swag.TaskGroup
-    // for runs.count()
+    // for _ in runs.count()
     // {
     //     let run = runs.take()
     //     group.spawn(func|run|()

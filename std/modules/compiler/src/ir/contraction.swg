@@ -348,7 +348,7 @@ private impl Contraction
 
         let test = ref function.code[last - 1]
         if test.dst != function.code[last].dst or
-           (test.op != .LtS and test.op != .LtU) or
+           not isIntegerLess(test.op) or
            .writes[test.a] != 2
         {
             return false

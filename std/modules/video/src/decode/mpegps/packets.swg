@@ -297,7 +297,7 @@ private func skipToStartCode(source: *ByteSource) fail
     while source.remaining() >= Mpeg2.StartCodeSize
     {
         let bytes = try source.peek(Mpeg2.StartCodeSize)
-        let at    = Mpeg2.nextStartCode(bytes, 0)
+        let at    = nextStartCode(bytes, 0)
         if at >= bytes.count
         {
             try source.skip(bytes.count - (Mpeg2.StartCodeSize - 1))

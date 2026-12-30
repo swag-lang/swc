@@ -1,5 +1,6 @@
 #global namespace Avif
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -13,7 +14,7 @@ alias Palette = SamplePalette!{u8}
 
 // A block with at most eight distinct luma values retains all of them. Otherwise
 // use the rounded means of the populated bins in the block's luma range.
-func makePalette!{Depth: u32 = 8, Sample = u8}(block: [*] const Sample)->SamplePalette!{Sample}
+func makePalette!{Depth: u32 = 8, Sample = u8}(block: [..] const Sample)->SamplePalette!{Sample}
 {
     var histogram: [1 << Depth] u8
     var present:   [(1 << Depth) / 64] u64
@@ -43,7 +44,7 @@ func makePalette!{Depth: u32 = 8, Sample = u8}(block: [*] const Sample)->SampleP
     if found <= 8
     {
         result.count = found
-        Memory.copy(result.samples, samples, found * #sizeof(Sample))
+        Slice.copy(result.samples[until found], samples[until found])
     }
     else
     {
@@ -81,12 +82,12 @@ func makePalette!{Depth: u32 = 8, Sample = u8}(block: [*] const Sample)->SampleP
 // Between each adjacent pair, values above the rounded-down midpoint belong
 // to the higher group. This preserves the lower sample on ties. The comparison
 // mask is 0xff per matching byte, so subtracting it increments that index.
-func mapPalette(palette: *const Palette, samples: [*] const u8, indexes: [*] u8)
+func mapPalette(palette: *const Palette, samples: [..] const u8, indexes: [..] u8)
 {
-    let samples0 = Math.Simd.load(samples)
-    let samples1 = Math.Simd.load(samples + 16)
-    let samples2 = Math.Simd.load(samples + 32)
-    let samples3 = Math.Simd.load(samples + 48)
+    let samples0 = Slice.loadAt!{Math.Simd.U8x16}(samples)
+    let samples1 = Slice.loadAt!{Math.Simd.U8x16}(samples, 16)
+    let samples2 = Slice.loadAt!{Math.Simd.U8x16}(samples, 32)
+    let samples3 = Slice.loadAt!{Math.Simd.U8x16}(samples, 48)
     var choices0, choices1, choices2, choices3: Math.Simd.U8x16
     for color in palette.count - 1
     {
@@ -98,19 +99,19 @@ func mapPalette(palette: *const Palette, samples: [*] const u8, indexes: [*] u8)
         choices3 -= samples3 > threshold
     }
 
-    Math.Simd.store(indexes, choices0)
-    Math.Simd.store(indexes + 16, choices1)
-    Math.Simd.store(indexes + 32, choices2)
-    Math.Simd.store(indexes + 48, choices3)
+    Slice.storeAt(indexes, 0, choices0)
+    Slice.storeAt(indexes, 16, choices1)
+    Slice.storeAt(indexes, 32, choices2)
+    Slice.storeAt(indexes, 48, choices3)
 }
 
-func mapGrayHighPalette!{Depth: u32}(palette: *const SamplePalette!{u16}, samples: [*] const u16, indexes: [*] u8)
+func mapGrayHighPalette!{Depth: u32}(palette: *const SamplePalette!{u16}, samples: [..] const u16, indexes: [..] u8)
 {
     using Math.Simd
     var source, choices: [8] U16x8
     for i in 8
     {
-        source[i] = load(samples + i * 8)
+        source[i] = Slice.loadAt!{U16x8}(samples, i * 8)
     }
 
     for color in palette.count - 1
@@ -126,7 +127,7 @@ func mapGrayHighPalette!{Depth: u32}(palette: *const SamplePalette!{u16}, sample
     for i in 4
     {
         let packed = packUnsigned(cast #bit(S16x8, choices[2 * i]), cast #bit(S16x8, choices[2 * i + 1]))
-        store(indexes + i * 16, packed)
+        Slice.storeAt(indexes, i * 16, packed)
     }
 }
 
@@ -244,7 +245,7 @@ private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
     return result
 }
 
-func paletteOrder(indexes: [*] const u8, stride, x, y: u32)->*const PaletteOrder
+func paletteOrder(indexes: [..] const u8, stride, x, y: u32)->*const PaletteOrder
 {
     let offset = y * stride + x
     let left   = x ? indexes[offset - 1] : 8
@@ -381,7 +382,7 @@ impl SymbolWriter
         }
     }
 
-    mtd writePaletteMap!{Chroma: bool, Adaptive: bool}(indexes: [*] const u8, count: u32, models: *[5] AdaptiveCdf)
+    mtd writePaletteMap!{Chroma: bool, Adaptive: bool}(indexes: [..] const u8, count: u32, models: *[5] AdaptiveCdf)
         where ends .pending
     {
         .writeUniform(indexes[0], count)

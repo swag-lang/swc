@@ -32,6 +32,9 @@ impl ThreadPlace
                .offset == other.offset
     }
 
+    // Returns whether two places are in the same variable, or come from the same value.
+    mtd const sharesRoot(other: ThreadPlace)->bool => .root == other.root and .index == other.index
+
     // Returns the place that is `offset` bytes further.
     mtd const at(offset: u64)->ThreadPlace => {.root, .index, .offset + #wrap offset}
 }

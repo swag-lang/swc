@@ -289,7 +289,7 @@ private impl ColumnPacker
            not step or
            step > MaxOffset or
            not test or
-           (test.op != .LtU and test.op != .LtS and test.op != .Ne) or
+           (not isIntegerLess(test.op) and test.op != .Ne) or
            (test.a != .counter and test.a != sum.dst) or
            .at[test.b] != NoValue
         {

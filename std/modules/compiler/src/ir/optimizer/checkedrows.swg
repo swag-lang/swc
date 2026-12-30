@@ -105,7 +105,7 @@ private impl CheckedRows
            .defs!.numberOf(function, step.b, Swag.U64.Max) != 1 or
            copy.op != .Copy or
            copy.a != step.dst or
-           (test.op != .LtS and test.op != .LtU) or
+           not isIntegerLess(test.op) or
            test.type != .I64 or
            test.a != step.dst or
            back.op != .Branch or
@@ -345,7 +345,7 @@ private impl CheckedRows
                 continue
             }
 
-            if (test.op != .LtS and test.op != .LtU) or
+            if not isIntegerLess(test.op) or
                test.type != .lane or
                branch.op != .Branch or
                branch.dst != test.dst or

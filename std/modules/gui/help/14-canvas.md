@@ -9,7 +9,7 @@ enough, with no renderer, scene or pipeline to describe:
 using Core.Math, Core.Math.Simd, Gpu.Canvas
 
 #[Swag.Shader.Fragment]
-func rings(frame: Frame, #[Swag.Shader.StageInput] at: Canvas.Point)->F32x4
+func rings(frame: Frame, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
 {
     let p     = frame.place(at.uv)
     let light = sin(p.length() * 40 - frame.time * 4) * 0.5 + 0.5

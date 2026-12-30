@@ -413,7 +413,10 @@ impl Track
         case DtsAudioObjectType:    .encoding = .Dts
         }
 
-        .soundConfig = #move descriptor.decoderConfig
+        if packetEncodingNeedsConfig(.encoding)
+        {
+            .soundConfig = #move descriptor.decoderConfig
+        }
     }
 
     // Expands this track like [[buildSoundPackets]], and states the rate and the channels it decodes to.

@@ -19,7 +19,7 @@ var app: Application
     PushButton.create(view, "Add task")
 
     surface.show()
-    return app.run()
+    app.run()
 }
 ```
 

@@ -12,6 +12,7 @@ let configPath = Path.combine("config", "application.json")
 if File.exists(configPath)
 {
     let source = try File.readAllText(configPath)
+
     // Decode the source at the application boundary.
 }
 ```
@@ -55,9 +56,10 @@ stream costs the memory of one frame rather than the memory of the result.
 ```swag
 using Core
 
-var sink = try ByteSink.createFile("clip.avi")
+var sink      = try ByteSink.createFile("clip.avi")
 let sizeField = sink.position()
 try sink.writeLittleEndian(0_u32)
+
 // ... frames ...
 try sink.patch(sizeField, sizeBytes)
 try sink.close()
@@ -109,10 +111,14 @@ for
         // Rescan the complete tree because native records were lost.
         continue
     }
-    if batch.status == .Cancelled {
+
+    if batch.status == .Cancelled
+    {
         break
     }
-    for change in batch.changes {
+
+    for change in batch.changes
+    {
         Console.println(change.path)
     }
 }
@@ -147,8 +153,8 @@ struct Status
     count: u32
 }
 
-var output: ConcatBuffer
-var encoder: Serialization.Encoder!{Serialization}.Write.Xml
+var output:  ConcatBuffer
+var encoder: Serialization.Encoder!{Serialization.Write.Xml}
 try encoder.writeAll(ref output, Status{true, 3})
 let xml = output.toString()
 ```
@@ -186,7 +192,7 @@ struct Preferences
 }
 
 let original = Preferences{theme: String.from("paper")}
-let bytes = try Serialization.TagBin.encodeTyped(ref original, #typeof(Preferences))
+let bytes    = try Serialization.TagBin.encodeTyped(ref original, #typeof(Preferences))
 
 var restored: Preferences
 try Serialization.TagBin.decodeTyped(bytes.toSlice(), ref restored, #typeof(Preferences))

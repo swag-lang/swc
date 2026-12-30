@@ -6,7 +6,7 @@ the same shape: begin, issue commands, end, then submit the painter to a rendere
 ```swag
 using Pixel
 
-var cpu: RenderCpu
+var cpu:      RenderCpu
 let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 painter.begin()

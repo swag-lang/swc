@@ -993,6 +993,16 @@ impl MemoryTypes
         }
     }
 
+    // Returns how much of an object a value of a type leads to: all of what it holds itself or of the one that it shows.
+    mtd const sizeShown(type: TypeId)->u64
+    {
+        let types  = ref .program!.types
+        let kind   = types.storageKind(type)
+        let isHeld = TypeTable.isAggregate(kind)
+        let target = isHeld ? type : .targetOf(type)
+        return (isHeld or kind == .Pointer) and not .isOpaque(target) ? types.sizeOf(target) : WholeSize
+    }
+
     mtd const sizeOf(type: TypeId)->u64 => .isOpaque(type) ? 0_u64 : .program!.types.sizeOf(type)
 
     // Returns what is common to all the addresses that a value of `type` has.

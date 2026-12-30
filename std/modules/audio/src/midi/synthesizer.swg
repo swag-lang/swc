@@ -382,7 +382,7 @@ private impl Voice
     }
 }
 
-// Plays MIDI channel messages as stereo PCM16 with the module's own General MIDI voices.
+// Plays MIDI channel messages as stereo `f32` samples with the module's own General MIDI voices.
 //
 // Every sound is computed: sine modulation, band-limited sawtooths and squares, and filtered noise,
 // shaped by one recipe per instrument family and one per percussion key of the tenth channel. There
@@ -399,7 +399,7 @@ private impl Voice
 // synthesizer.send(0xC0, 40)          // A violin on the first channel.
 // synthesizer.send(0x90, 69, 100)     // The A above middle C.
 //
-// var second: Array!{s16}
+// var second: Array!{f32}
 // second.resize(2 * 44_100)
 // synthesizer.render(second.toSlice())
 // ```

@@ -15,7 +15,7 @@ using Swag
 // var front:  Threading.Wavefront
 // front.init(columns: 4, rows: 4)
 // let areas = front.areasOf(values, stride: 8, width: 2, height: 2, left: 1, above: 1)
-// front.run(lanes: 4, func|const areas|(cell)
+// front.run(4, func|const areas|(cell)
 // {
 //     let area = areas[cell]
 //     for y in area.count()

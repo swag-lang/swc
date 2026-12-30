@@ -412,7 +412,7 @@ using Core, Gui, Pixel
 }
 
 // The name of a grid cell offers the actions of its file, as the tab of a single file does. They
-// act on the cell pointed at, which becomes the active one, and the menu closes that cell.
+// act on the cell pointed at, which becomes the active one, and the menu closes that file.
 #test
 {
     var host: Testing.HeadlessHost
@@ -435,7 +435,8 @@ using Core, Gui, Pixel
 
     host.clickPopupMenuItemWhenShown(ViewerCommands.Close)
     host.click(point, .Right)
-    Swag.require(host.autoHandled and scene.views.count == 1 and Path.equals(scene.views[0].path, first))
+    Swag.require(host.autoHandled and scene.views.count == 2 and Path.equals(scene.views[0].path, first))
+    Swag.require(workspace.isEmptyView(document))
 }
 
 // Switching between Explorer and file actions keeps each visible caption glyph on its hit target.

@@ -855,7 +855,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 62 of 396 | 79 of 326 | 1 |
   | `net` | 3 of 28 | 5 of 18 | |
   | `truetype` | 0 of 39 | 4 of 30 | |
-  | `audio` | 8 of 140 | 27 of 96 | |
+  | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 138 of 481 | 1 |
   | `gpu` | 77 of 160 | 37 of 167 | |
@@ -1246,7 +1246,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: none of the 315 tracked example sources or scripts has the file attribute. The existing
+- Evidence: 239 of the 315 tracked example sources or scripts still lack the file attribute. The existing
   reference describes safety guards and borrow checks separately. The strict guarantee and its tested
   conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the

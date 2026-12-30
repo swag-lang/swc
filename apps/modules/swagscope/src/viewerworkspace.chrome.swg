@@ -1257,6 +1257,12 @@ impl ViewerWorkspace
                 {
                     .focusVacancy(index)
                     .activeDocument().queueFile(evt.data.files[0])
+                    let opened = scene.viewInCell(index)
+                    if .dragSource and opened != Swag.U64.Max
+                    {
+                        .linkOpenedPane(scene, .dragSource, opened)
+                        .showScene()
+                    }
                 }
                 else
                 {

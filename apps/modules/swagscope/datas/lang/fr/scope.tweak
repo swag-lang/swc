@@ -5,6 +5,7 @@ explore_NoMatches Aucun fichier ne correspond à ce filtre.
 
 ui_OpenDefault  Ouvrir avec l'application par défaut
 ui_CloseFile    Fermer le fichier
+ui_CloseFolder  Fermer le dossier
 ui_Viewer       Visionneuse
 ui_SameKind     Seulement les fichiers du même type
 ui_Options      Options
@@ -780,7 +781,7 @@ arg_CellAddress  Adresse de la cellule, avec ou sans sa feuille, ou un nom défi
 arg_SheetSheet  Numéro d'une feuille visible, à partir de 1.
 arg_IndexStatusRoot  Dossier ou volume indexé à examiner. Sans lui, tous les index sont listés.
 help_Print  Imprimer le document courant.
-help_Close  Fermer le fichier courant.
+help_Close  Fermer le fichier ou le dossier courant. Dans une grille, la vue reste et se ferme une fois vide.
 help_FullScreen  Afficher la fenêtre en plein écran, ou quitter le plein écran.
 help_GeneralOptions  Ouvrir les options générales de Swag Scope.
 help_ViewerChoose  Choisir la visionneuse qui affiche le fichier courant.

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 The crabs don't seem interested in your proposed solution. Perhaps you misunderstand crab engineering?

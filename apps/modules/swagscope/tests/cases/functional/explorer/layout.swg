@@ -113,10 +113,14 @@ using Core, Gui, Pixel
     host.finishAnimations()
 
     // A folder cell closes from its own header; its foot only counts what the folder holds. The close
-    // command still closes it.
+    // command empties the view, then closes it.
     Swag.require(not document.readingLine.isLocallyVisible())
     Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().y >= explorer.grid.surfaceRect().bottom())
     Swag.require(explorer.closeButton.isLocallyVisible())
+    Swag.require(document.sendComputeCommandStateEvent(ViewerCommands.Close).name == appStrings().ui_CloseFolder)
+    Swag.require(document.runCommand(ViewerCommands.Close))
+    Swag.require(workspace.documentCount() == 2 and not document.isExploring())
+    Swag.require(document.sendComputeCommandStateEvent(ViewerCommands.Close).name == appStrings().scene_CloseView)
     Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.documentCount() == 1 and Path.equals(workspace.activeDocument().currentFile, expect Path.absolute(left)))
 }

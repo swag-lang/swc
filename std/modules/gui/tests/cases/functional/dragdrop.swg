@@ -453,3 +453,28 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     Swag.require(effect == .Copy)
     Swag.require(catcher.drops == 1)
 }
+
+// Releasing the button of a drag drops. The other button gives up once it is released too, even
+// when the first one was let go meanwhile.
+#test
+{
+    for withRight in [false, true]
+    {
+        func step(buttons: *DragButtons, withRight, held, other: bool)->DragStep
+        {
+            return withRight ? buttons.update(left: other, right: held) : buttons.update(left: held, right: other)
+        }
+
+        var dropped: DragButtons
+        Swag.require(step(ref dropped, withRight, held: true, other: false) == .Continue)
+        Swag.require(step(ref dropped, withRight, held: false, other: false) == .Drop)
+
+        for held in [true, false]
+        {
+            var canceled: DragButtons
+            Swag.require(step(ref canceled, withRight, held: true, other: false) == .Continue)
+            Swag.require(step(ref canceled, withRight, held: true, other: true) == .Continue)
+            Swag.require(step(ref canceled, withRight, held: held, other: false) == .Cancel)
+        }
+    }
+}

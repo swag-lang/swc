@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Strategy 2: Of all guards, which guard is most frequently asleep on the same minute?

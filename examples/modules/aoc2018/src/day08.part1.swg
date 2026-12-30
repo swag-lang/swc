@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 8: Memory Maneuver ---
 The sleigh is much easier to pull than you'd expect for something its weight. Unfortunately, neither you nor the Elves know which way the North Pole is from here.
@@ -34,34 +36,33 @@ What is the sum of all metadata entries?
 
 using Core
 
-internal var metadataTotal = 0
-
 func day8A()
 {
     let text   = expect File.readAllText(puzzleInputPath("day08.txt"))
     let values = Tokenize.split(text, ' '_u8)
     let nums   = Slice.map(values.toSlice(), func(v) => expect StrConv.toU32(v))
 
-    func read(n: Array!{u32}, s: u32)->u32
+    func read(n: [..] const u32, startIndex: u32, total: *u32)->u32
     {
-        var start = s
+        var start = startIndex
         let nc    = n[start]
         let nm    = n[start + 1]
         start += 2
 
         for _ in nc
         {
-            start = read(n, start)
+            start = read(n, start, total)
         }
 
         for i in nm
         {
-            metadataTotal += n[start + i]
+            deref total += n[start + i]
         }
 
         return start + nm
     }
 
-    discard read(nums, 0)
+    var metadataTotal: u32
+    discard read(nums.toSlice(), 0, ref metadataTotal)
     Swag.assert(metadataTotal == 45194)
 }

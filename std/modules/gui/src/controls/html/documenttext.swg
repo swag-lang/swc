@@ -137,10 +137,6 @@ impl HtmlDocumentText
     // Reports whether an element holds nothing a reader sees as text.
     private func isUnread(tag: HtmlTag)->bool => HtmlDocument.isSkippedTag(tag) or tag == .Head or tag == .Style
 
-    // Reports white space as HTML defines it. The bytes of a longer UTF-8 character are never space,
-    // which `Latin1.isSpace` would take 0x85 and 0xA0 for.
-    private func isBlank(byte: u8)->bool => byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r' or byte == '\f'
-
     // Reports whether an element continues the line it stands on. An unknown element does.
     private func isInline(tag: HtmlTag)->bool
     {
@@ -193,11 +189,11 @@ impl HtmlDocumentText
         while index < source.count
         {
             let character = source[index]
-            let blank     = HtmlDocumentText.isBlank(character)
+            let blank     = isHtmlSpace(character)
             if blank and not preserved
             {
                 let first = index
-                while index < source.count and HtmlDocumentText.isBlank(source[index])
+                while index < source.count and isHtmlSpace(source[index])
                 {
                     index += 1
                 }
@@ -237,7 +233,7 @@ impl HtmlDocumentText
 
             let first = index
             while index < source.count and
-                  (preserved or not HtmlDocumentText.isBlank(source[index])) and
+                  (preserved or not isHtmlSpace(source[index])) and
                   not (source[index] == 0xC2 and
                        index + 1 < source.count and
                        (source[index + 1] == 0xA0 or source[index + 1] == 0xAD))

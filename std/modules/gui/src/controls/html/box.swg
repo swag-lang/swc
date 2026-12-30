@@ -48,12 +48,18 @@ struct HtmlInlineItem
     sourceStart: u32
     sourceEnd:   u32
     width:       f32
+    margin:      f32     // What the width of an element's edge leaves outside its border.
     ascent:      f32
     descent:     f32
     x:           f32
     y:           f32
     raise:       f32     // How far above the baseline of the line the inline elements around it lift its own baseline.
     visible:     bool
+
+    // The element around the item, if any, that hangs from the top of the line or stands on its bottom. All that it
+    // holds moves with it.
+    aligned:  u32 = HtmlNoNode
+    atBottom: bool
 
     // A soft hyphen (`&shy;`) followed this run in the source: a line may break here, and the
     // hyphen is drawn only where a break was taken.
@@ -76,6 +82,37 @@ impl HtmlInlineItem
 {
     // Reports whether each byte of the drawn text stands for one byte of its source range.
     mtd const mapsSource()->bool => not .remapped and .textCount != 0 and .sourceEnd - .sourceStart == .textCount
+}
+
+// What one line shows of an inline element that has a background, a border or a shadow.
+struct HtmlInlineFragment
+{
+    rect:   Math.Rectangle     // Its border box, without the sides that other lines have.
+    node:   u32
+    style:  u32
+    item:   u32      // The item it is painted before.
+    opens:  bool     // The element starts on this line.
+    closes: bool     // The element ends on this line.
+}
+
+// An inline element that has something to paint around its content and that the line being placed has not ended.
+struct HtmlOpenInline
+{
+    node:     u32
+    style:    u32
+    raise:    f32
+    aligned:  u32 = HtmlNoNode
+    fragment: u32     // Its fragment on the current line.
+}
+
+// What hangs from the top of a line or stands on its bottom, as one piece.
+struct HtmlAlignedGroup
+{
+    key:      u32
+    atBottom: bool
+    ascent:   f32
+    descent:  f32
+    baseline: f32
 }
 
 // One laid-out line of an inline formatting context.
@@ -107,12 +144,13 @@ enum HtmlMarkerKind
 struct HtmlBox
 {
     node   = HtmlNoNode
-    style:    u32
-    kind:     HtmlBoxKind
+    style:     u32
+    kind:      HtmlBoxKind
     parent = HtmlNoNode
-    children: Array!{u32}
-    items:    Array!{HtmlInlineItem}
-    lines:    Array!{HtmlLineBox}
+    children:  Array!{u32}
+    items:     Array!{HtmlInlineItem}
+    lines:     Array!{HtmlLineBox}
+    fragments: Array!{HtmlInlineFragment}     // In the order of their items.
 
     // Whether any child carries a non-zero positioned stacking level. Almost no box does, and
     // the flag is what lets painting and hit testing walk the children once instead of scanning

@@ -409,17 +409,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   and a missing or disallowed URL uses the authored text fallback without changing item order.
 - Related: std.gui.html.010, std.gui.html.028
 
-### std.gui.html.042 — Split HTML attributes on ASCII white space only
-
-- Tags: #bug #conformance #i18n #html
-- Evidence: `parser.swg` and the class reader of `document.swg` test single bytes with
-  `Latin1.isSpace`, which accepts 0x85 and 0xA0. Those bytes also end UTF-8 characters:
-  `Р` is `D0 A0`. An unquoted attribute value or a class name holding one is cut inside
-  the character. The page's text reader had the same defect and no longer does.
-- Next: give the module one HTML white-space test (tab, line feed, form feed, carriage
-  return, space) and use it at these sites.
-- Done when: `class="РР"` matches `.РР`, and `id=РР` is found by its fragment.
-
 ### std.gui.html.043 — Keep thin borders visible at fractional positions
 
 - Tags: #bug #conformance #rendering #html

@@ -173,6 +173,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     sweeps:    SweepMover
+    batch:     OutputBatch
     dot:       RowDot
     readHint:  ReadHint
     heapRead:  HeapRead
@@ -367,6 +368,13 @@ internal impl Optimizer
             // The paths that write to the source of a copy can be apart from the ones that read the copy now.
             changed = true
             discard .forwardSlots(module, function)
+        }
+
+        if level == .Full and .guards.foldByteShifts(function, ref .graph, module.data.toSlice(), .plan.places.toSlice())
+        {
+            changed = true
+            .graph.forgetValues()
+            discard .cfg.run(function)
         }
 
         if level == .Full and .rotateLoops(function)
@@ -1057,6 +1065,13 @@ internal impl Optimizer
         }
 
         .jamLoops(module, function)
+        if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()

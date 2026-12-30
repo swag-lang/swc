@@ -300,11 +300,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that they hid.
 - Refused though right: the same object, when something that the function received leads to it. A new control of `gui` is such an object: its
   parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
-  functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
-  storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
-  In that fixture the first insertion sees a summarized region already shared by the pending item
-  and the items the list can end. A freshness rule needs to keep the prospective owner separate
-  until the insertion links it to the list.
+  functions of `gui` are refused for this. A cure: a region for each instruction that makes an object.
+- Evidence: the first item of a local owned list can now be proved fresh even when the graph
+  represents it with the list's synthetic item. The proof requires a unique construction outside
+  loops and a fully initialized, unused local list before that construction. It affects only
+  earlier events. `tests/strict/memory/memory.made_after_list.swg` preserves rejection of an earlier
+  item and of a view into separate storage that ended before insertion.
 - Evidence: a direct call with a named global end and no arguments leaves a local object
   that is only published later (`memory.stored_after.swg`). The graph still accounts for the
   existing contents of the global. A possible earlier store into shared storage keeps the
@@ -861,14 +862,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: the 11 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
-  Six still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
-  `tied_locals` and `two_lists` account for five refusals, and `tree_views` adds 16
-  beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
-  `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
+- Evidence: `made_after_list` moved to the normal corpus. Its positive case and both adverse
+  variants pass on Linux and Windows in Release and Release Safe. The normal corpus passes
+  471 sources and runs eight test bodies in both configurations on Linux.
+- Evidence: ten fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
+  `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
+  expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` one and
+  `given_count` one. `arena.later` and `pin.later` depend on the unfinished arena and pin rules.
+- Evidence: calling an opaque returned closure can end the owned content the factory
+  received. The code search follows that closure through a field, another call argument and
+  a nested capture. `memory.closure_returned_owner.swg` checks those effects, and preserves
+  a view acquired after the call or taken from an unrelated owner. The normal corpus passes
+  472 sources and eight test bodies in both Linux configurations. The 13 standard modules pass
+  semantic analysis for Linux and Windows. All ten remaining open fixtures have matching
+  diagnostics on the two targets. A handler that might have
+  captured the very object that stores it is still covered by `memory.closure_stored.swg` in `open`.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
+- Evidence: the extended watcher on the returned-closure checker passed both tests with
+  `SWAG_TEST_SEEDS=20`. It rejected all 3,106 generated programs with an observed fault and
+  accepted 6,053 of the 9,694 programs in which the interpreter observed none.
 - Evidence: on the compiler before the untagged-union fix, `SWAG_TEST_SEEDS=25` reported no accepted
   faults among 3,850 programs with an observed fault. Of the programs where the interpreter
   observed no fault, the checker accepted 7,637 and refused 4,513. Review those refusals in the
@@ -909,25 +923,62 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 81 of 348 |
+  | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 8 of 141 | 24 of 100 |
+  | `audio` | 7 of 141 | 22 of 104 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 100 of 485 |
-  | `gpu` | 65 of 170 | 27 of 172 |
+  | `pixel` | 43 of 490 | 98 of 487 |
+  | `gpu` | 64 of 171 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
-  | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 496 of 567 | 356 of 412 |
+  | `gui` | 210 of 283 | 338 of 365 |
+  | `compiler` | 490 of 569 | 353 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
   over bounded byte slices. The native fixtures use explicit table bytes and compare both build
   configurations. The tested Linux executable uses DWARF. The loaded table, its mapped storage
   and the raw entry points still belong to `runtime/symbols.swg`.
+- Evidence: compressed debug-table decoding uses bounded spans in strict code. The native
+  fixtures include LZ4 matches with and without overlap. On a synthetic 2 MB decoded table,
+  the trimmed spans gave median decode times within 1.05 times the original in both Release
+  configurations, for literal and overlapping streams.
+- Evidence: symbol lookup and string extraction are strict after the table is validated. The
+  returned name and path borrow the mapped bytes. The native lookup fixture checks the exclusive
+  end address and truncated entries. Mapping and the raw native adapter stay in `symbols.swg`.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
   The full transform selection passes 50 tests natively in Release and Release Safe.
+- Evidence: 58 TIFF fixtures and their directory helper are strict. The 90 TIFF tests run in
+  Release and Release Safe with four runtime workers. The LZW case launched from a pool remains
+  in `image.tiff.worker.swg`: it needs an effect for the worker waiting in the decoder and a
+  proof that the caller may wait on the completion event before joining the group.
+- Evidence: the 22 compiler view-analysis fixtures are strict. The repeated-source test picks
+  its failure message inside the failing branch and keeps both diagnostics paths. All cases
+  pass natively on Linux in Release and Release Safe and check on Windows.
+- Evidence: the seven ImageReader animation blend operations and 18 reader fixtures are strict.
+  The 26 reader tests include the alpha-pair sweep and the separate allocator case. That case
+  still needs a lifetime contract for the two allocator interfaces.
+- Evidence: the compiler formats numeric constants and captured print output in strict code.
+  The append operations name the text buffer they can grow. Formatting and driver tests run
+  the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
+  the output buffer it can grow and the input arguments that remain apart from it. All 17
+  driver option and project cases pass in both native Linux configurations and check on Windows.
+- Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
+  38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
+  The frame scheduler still packs eleven disjoint rectangle views in a shape the checker
+  cannot follow. Capturing the views separately exceeds the 64-byte closure capacity.
+- Evidence: all three Pixel CPU resolve fixtures are strict and keep the same target across
+  the optimized and general passes. Render-target pool fixtures still need an ownership
+  transfer for the descriptor returned by acquisition and handed back at release.
+- Evidence: the compiler fact sets, region sets and mark table are strict. Operations that
+  allocate or clear their backing arrays declare those effects. A rebuilt compiler passes
+  the 472-source corpus in Release and Release Safe. The mark table fixture also passes
+  natively in Release Safe and in Windows semantic analysis.
+- Evidence: test selection in the compiler is strict. It builds the listing in a scoped string
+  before appending it to the caller's buffer, so filtering keeps the source entries live. The
+  existing listing, selection and audit tests pass in both native Linux configurations.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.
@@ -1007,6 +1058,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   blanket safety overrides now cover only numeric checks, preserving extreme-value behavior.
   A query borrows its scene. Restarting a query with no scene still does not let the checker
   prove that the old scene can be released before the query is used again.
+- Evidence: the SoftGpu uncompressed texel codec and its byte helpers are strict. Texture
+  operations use bounded texels and the four public raw adapters keep their signatures. The
+  RGBA8 and RGBA32F paired measurements preserved checksums and had at most 3.3 percent
+  slowdown among the measured write, fetch and linear-sampling cases.
+- Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
+  use the strict shader helper with a bounded packed ray array. The geometry constructors
+  in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
+  hierarchy callback. The native SoftGpu suite retains all 267 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
   helper in native Linux Release and Release Safe and check on the Windows target.
@@ -1065,6 +1124,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   through packet writes, presentation edits and finalization.
 - Evidence: the classic MP4 edit-list, sample-description and AC-3 fixtures are strict.
   The reader borrows a live path, and the PCM comparison reads each sample from a bounded slice.
+- Evidence: Audio reads computed samples and scattered PCM chunks in strict code through
+  bounded output slices. The chunk reader names the source window it can replace and uses
+  the existing packet search. The 27 tests pass in both native Linux configurations and
+  check on Windows. The source-opening path remains in `voice.decode.swg`.
+- Evidence: `Bus` is strict and releases its native handle through the backend with an
+  effect on that handle. The engine driver still owns the code that registers a new bus
+  with a borrowed parent. The opaque handle itself still needs an ownership proof.
+- Evidence: Audio copies complete loop passes and fills prefetched or stored PCM through strict
+  bounded slices. File-backed reads name the source window they may replace. The 55 fixtures
+  pass natively on Linux and check on Windows in Release and Release Safe. Codec dispatch and
+  source opening stay in `voice.decode.swg`.
+- Evidence: fourteen ADPCM, Float64 and G.711 decoder fixtures are strict and read bounded
+  sample views. Three unchanged no-sound playback cases still need a proof for the local
+  SoundFile that the global driver keeps. All 17 tests pass natively on Linux and check
+  on Windows in Release and Release Safe.
+- Evidence: the four AIFF and AIFC decoder fixtures and their fixture builder are strict.
+  The unchanged no-sound playback fixture remains separate with the same driver lifetime
+  issue. All five tests pass natively on Linux and check on Windows in both configurations.
+- Evidence: the five direct Audio precision fixtures use bounded bytes for their checksums.
+  The two playback cases keep the original asynchronous engine setup in `voice.precise.swg`.
+  The seven cases pass natively on Linux and check on Windows in both configurations.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -1563,7 +1643,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.036 — Finish strict migration of Prism
 
 - Tags: #refactor #test #safety #gpu
-- Evidence: 442 of 668 production files and all 579 test files still lack the strict annotation.
+- Evidence: 442 of 668 production files and all 580 test files still lack the strict annotation.
   The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
 - Next: track the ownership and wait contracts of the device, frame and streaming paths as their
   dependencies become strict. Convert the tests that instantiate each migrated path.

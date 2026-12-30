@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -13,6 +14,7 @@ struct RegionSets
 impl RegionSets
 {
     mtd start(count: u64)
+        where ends .bits
     {
         .width = (count + 63) >> 6
         .bits.clear()
@@ -20,6 +22,7 @@ impl RegionSets
 
     // Returns the place of a new set.
     mtd add()->u64
+        where ends .bits
     {
         let result = .bits.count
         for _ in .width

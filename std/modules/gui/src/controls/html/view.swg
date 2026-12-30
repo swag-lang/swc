@@ -62,7 +62,7 @@ private func htmlDeclaredEncoding(probe: string)->struct { encoding: Text.Encodi
         }
 
         var index = found + ("charset").count
-        while index < probe.count and Latin1.isSpace(probe[index])
+        while index < probe.count and isHtmlSpace(probe[index])
         {
             index += 1
         }
@@ -74,7 +74,7 @@ private func htmlDeclaredEncoding(probe: string)->struct { encoding: Text.Encodi
         }
 
         index += 1
-        while index < probe.count and Latin1.isSpace(probe[index])
+        while index < probe.count and isHtmlSpace(probe[index])
         {
             index += 1
         }

@@ -307,7 +307,7 @@ internal impl IBackend for FAudioBackend
                         "cannot create FAudio submix")
     }
 
-    mtd impl destroyBus(bus: *Bus) { .FAudioVoice_DestroyVoice(unwrap bus.handle) }
+    mtd impl destroyBus(handle: *void, _: Swag.IAllocator) { .FAudioVoice_DestroyVoice(handle) }
 
     mtd impl setVolume(handle: *void, volume: f32, batchId: u32) fail
     {

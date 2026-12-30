@@ -317,8 +317,7 @@ func buildBodies(b: *IrBuilder, isBlocked, isFused: bool)
     var module = b.module
     optimizeModule(ref module, .Full)
     Swag.require(verifyModule(ref module).isValid())
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     Swag.require(body.vectorOps.count != 0)
 
     let program = compileVariant(ref module, 0)

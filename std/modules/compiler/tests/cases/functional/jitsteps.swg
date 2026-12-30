@@ -208,8 +208,7 @@ impl CursorWriter
         Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
 
         // A place before the index can only come from there: the counts above are nearly all positive.
-        var body: X64.Body
-        body.build(ref source, 0)
+        let body = bodyOf(ref source)
         for ref address in body.addresses where address.kind == .Value and address.disp < 0
         {
             moved += 1

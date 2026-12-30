@@ -4,7 +4,6 @@
 // they must remain distinct and round after each step.
 private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedProducts: u32, expectedSubs: u32 = 0)
 {
-    requireValidSpirv(shader)
     let words = shader.words.toSlice()
     var modes, rounded, adds, products, subs: u32
     var at    = 5_u64
@@ -104,10 +103,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.print(calls, " ", captures, " ", b[2][3] == 16, "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 5)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 5)
+    for ref shader in shaders
     {
         let expected = shader.constantSize == 32 ? 1_u32 : 0_u32
         checkFloatOps(shader, expected, expected)
@@ -198,10 +195,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.print(calls, b[0] == 19 and host[0] == b[0])
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 3)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 3)
+    for ref shader in shaders
     {
         let mapped = shader.constantSize == 20
         checkFloatOps(shader, mapped ? 2 : 0, mapped ? 1 : 0)
@@ -274,10 +269,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 3)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 3)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 0, 1, 1)
     }
@@ -326,10 +319,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.require(b[0] == 6)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 2)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 1, 1, 1)
     }
@@ -449,11 +440,9 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
-    checkFloatOps(ref program.shaders[0], 1, 0)
-    checkFloatOps(ref program.shaders[1], 0, 0)
+    let shaders = lowerShaders(source, 2)
+    checkFloatOps(ref shaders[0], 1, 0)
+    checkFloatOps(ref shaders[1], 0, 0)
 }
 
 #test
@@ -579,10 +568,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.require(probes == 1 and dst[0] == 1683)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 6)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 0, 1)
     }
@@ -716,10 +703,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.require(probes == 2 and captures == 1 and b[104] == 3)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 9)
-    for ref shader, i in program.shaders
+    let shaders = lowerShaders(source, 9)
+    for ref shader, i in shaders
     {
         let ops = i == 7 ? 1_u32 : 0_u32
         checkFloatOps(shader, 0, ops, ops)
@@ -771,10 +756,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.print(calls, "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 6)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 0, shader.constantSize == 24 ? 1_u32 : 0_u32)
     }
@@ -796,10 +779,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 expect parallel for #gpu |ref b, const a, const factor| i in 3 to 67 { b[i] = a[i] * factor }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 2)
+    for ref shader in shaders
     {
         Swag.require(shader.constantSize == 16 or shader.constantSize == 28)
         checkFloatOps(shader, 0, shader.constantSize == 28 ? 1_u32 : 0_u32)
@@ -864,10 +845,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.require(probes == 1 and dst[3] == 1683)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 6)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 0, 1)
     }
@@ -935,10 +914,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 Swag.require(probes == 1 and d[314] == 8)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 9)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 9)
+    for ref shader in shaders
     {
         checkFloatOps(shader, 1, 0)
     }

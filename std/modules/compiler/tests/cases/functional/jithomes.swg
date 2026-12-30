@@ -127,8 +127,7 @@ private func checkKept!{T}(module: *IrModule, seed: u64)
         requireValid(ref module)
         var optimized = module
         optimizeModule(ref optimized, .Full)
-        var body: X64.Body
-        body.build(ref optimized, 0)
+        let body = bodyOf(ref optimized)
         for ref loop in body.vectorLoops
         {
             wide    += 1

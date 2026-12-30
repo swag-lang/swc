@@ -315,8 +315,7 @@ private func pickBits(dice: *IrDice)->u64
                 let name = Format.toString("% % %", type, op, isCrossed)
                 var module: IrModule
                 buildPair(ref module, op, type, isCrossed)
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 Swag.require(body.vectorLoops.count == 1, name.toString())
                 var blends = 0_u32
                 for ref vector in body.vectorOps where vector.shape == .Blend

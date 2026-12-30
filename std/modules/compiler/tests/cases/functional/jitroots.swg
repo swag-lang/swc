@@ -78,8 +78,7 @@ impl RootWriter
 // Returns how many operations on two roots or two quotients the first function has.
 func countPairs(module: *const IrModule)->u32
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     var count = 0_u32
     for ref inst in body.insts where inst.op == .Packed
     {

@@ -198,8 +198,7 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
         }
     }
 
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     var count = 0_u32
     for ref inst in body.insts where inst.op == .Store and inst.form == .Update and inst.type == type
     {

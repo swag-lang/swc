@@ -90,14 +90,7 @@
                 Swag.require(calls == 2 and dst[0] == (17 ^ 99))
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 8)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 8)
     expectOutput(source, "99 17\n17 17\n")
 }
 

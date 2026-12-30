@@ -1109,6 +1109,14 @@ internal impl Optimizer
             .renumber(module, function)
         }
 
+        var adjacent: AdjacentLookup
+        if not .mover.isForDevice and adjacent.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()

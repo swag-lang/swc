@@ -24,8 +24,9 @@
     day8B()
     day9A()
     day9B()
-    day10A()
-    day10B()
+    let (length40, length50) = day10Lengths()
+    day10A(length40)
+    day10B(length50)
 
     Core.Console.print("Advent of Code 2015 checked 20 puzzle parts.\n")
 }

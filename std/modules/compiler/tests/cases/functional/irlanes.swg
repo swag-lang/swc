@@ -24,6 +24,19 @@ private struct TreeWriter
 
 impl TreeWriter
 {
+    // Ends the function with a number made from `total` and from the memory.
+    mtd returnHash(total: u32)
+    {
+        let b    = ref .b
+        var hash = b.op(.ExtendU, .I64, b.op(.BitCast, .I32, b.op(.AddF, .F32, total, b.float32(0))))
+        for i in 6_u64
+        {
+            hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, .memory, imm: i * 8))
+        }
+
+        b.ret(hash)
+    }
+
     // Returns the next number of the plan, which is the same for each lane.
     mtd choose(limit: u32)->u32
     {
@@ -206,13 +219,7 @@ private func buildLanes(seed: u64)->IrModule
         b.copy(total, b.op(.AddF, .F32, b.op(.MulF, .F32, total, b.float32(0.5)), results[i]))
     }
 
-    var hash = b.op(.ExtendU, .I64, b.op(.BitCast, .I32, b.op(.AddF, .F32, total, b.float32(0))))
-    for i in 6_u64
-    {
-        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, w.memory, imm: i * 8))
-    }
-
-    b.ret(hash)
+    w.returnHash(total)
     return module
 }
 
@@ -283,13 +290,7 @@ private func buildPairs(seed: u64)->IrModule
         b.copy(total, b.op(.AddF, .F32, b.op(.MulF, .F32, total, b.float32(0.5)), value))
     }
 
-    var hash = b.op(.ExtendU, .I64, b.op(.BitCast, .I32, b.op(.AddF, .F32, total, b.float32(0))))
-    for i in 6_u64
-    {
-        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, w.memory, imm: i * 8))
-    }
-
-    b.ret(hash)
+    w.returnHash(total)
     return module
 }
 

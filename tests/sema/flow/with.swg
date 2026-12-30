@@ -32,7 +32,7 @@ struct SemaWithWrapper
 
 struct SemaWithShadow
 {
-    value: s32
+    value: s16
 }
 
 struct SemaWithOwner
@@ -308,11 +308,10 @@ func semaWithErr002()
     }
 }
 
-// Two nested 'with' blocks whose subjects share a member: the inner one is the innermost subject
-// and answers. This used to resolve to the enclosing 'with' instead.
+// Two nested 'with' targets share a member name with different types. The inner target answers.
 struct SemaWithOuterSubject
 {
-    value: s32
+    value: s16
 }
 
 struct SemaWithInnerSubject

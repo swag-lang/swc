@@ -36,16 +36,16 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>2,3 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:60.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 45 fois</div><div class="bad">Le concurrent gagne 30 fois</div></div>
+<div class="bar"><i style="width:57.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 43 fois</div><div class="bad">Le concurrent gagne 32 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:80.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Release-safe gagne 15 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,2 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:72.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 54 fois</div><div class="bad">Release-safe gagne 21 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>4,8 %</b> de temps en plus</span></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>2,3 %</b> de temps en plus</span></div>
 <div class="bar"><i style="width:38.66667%"></i></div>
 <div class="line score"><div class="ok">Release-safe gagne 29 fois</div><div class="bad">Le concurrent gagne 46 fois</div></div>
 </article>
@@ -54,83 +54,83 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <thead>
 <tr><th>Programme</th><th>Release</th><th>Release-safe</th><th>Meilleur concurrent</th><th>Temps concurrent</th></tr></thead>
 <tbody>
-<tr><td>adpcm</td><td><b class="ok">190,925</b></td><td>207,401</td><td>Clang O3 v3</td><td>191,829</td></tr>
-<tr><td>aes</td><td>354,979</td><td><b class="ok">312,276</b></td><td>GCC O3 v3</td><td>342,054</td></tr>
-<tr><td>base64</td><td>339,671</td><td>283,920</td><td>Clang O3 v3</td><td><b class="ok">266,317</b></td></tr>
-<tr><td>bigint</td><td>171,068</td><td>172,358</td><td>Clang O3 v3</td><td><b class="ok">163,624</b></td></tr>
-<tr><td>blur</td><td><b class="ok">27,058</b></td><td>29,161</td><td>Clang O3 v3</td><td>77,265</td></tr>
-<tr><td>btree</td><td><b class="ok">373,366</b></td><td>411,328</td><td>Clang O3 v3</td><td>375,490</td></tr>
-<tr><td>bvh</td><td><b class="ok">232,606</b></td><td>241,275</td><td>Clang O2</td><td>250,301</td></tr>
-<tr><td>bytes</td><td>19,568</td><td>20,654</td><td>GCC O3 v3</td><td><b class="ok">18,932</b></td></tr>
-<tr><td>chacha</td><td>142,782</td><td>141,400</td><td>Clang O2</td><td><b class="ok">139,371</b></td></tr>
-<tr><td>cloth</td><td><b class="ok">383,841</b></td><td>398,224</td><td>Clang O3 v3</td><td>403,216</td></tr>
-<tr><td>cmul</td><td><b class="ok">37,722</b></td><td>38,588</td><td>Clang O3 v3</td><td>58,883</td></tr>
-<tr><td>coder</td><td>107,680</td><td>118,608</td><td>Clang O3 v3</td><td><b class="ok">107,168</b></td></tr>
-<tr><td>collatz</td><td><b class="ok">798,925</b></td><td>833,557</td><td>Clang O2</td><td>818,363</td></tr>
-<tr><td>crc</td><td>170,466</td><td><b class="ok">167,648</b></td><td>GCC O3 v3</td><td>236,678</td></tr>
-<tr><td>csv</td><td>174,829</td><td>173,098</td><td>GCC O3 v3</td><td><b class="ok">153,004</b></td></tr>
-<tr><td>dct</td><td><b class="ok">49,981</b></td><td>88,800</td><td>Clang O3 v3</td><td>50,604</td></tr>
-<tr><td>digits</td><td>201,324</td><td>227,297</td><td>Clang O2</td><td><b class="ok">199,011</b></td></tr>
-<tr><td>edit</td><td><b class="ok">255,146</b></td><td>296,794</td><td>Clang O2</td><td>289,037</td></tr>
-<tr><td>expr</td><td><b class="ok">242,527</b></td><td>287,032</td><td>Rust</td><td>248,653</td></tr>
-<tr><td>fannkuch</td><td><b class="ok">170,744</b></td><td>201,671</td><td>Rust</td><td>185,925</td></tr>
-<tr><td>fft</td><td><b class="ok">62,038</b></td><td>62,781</td><td>GCC O3 v3</td><td>81,389</td></tr>
-<tr><td>fib</td><td><b class="ok">0,497</b></td><td>1,314</td><td>GCC O3 v3</td><td>585,717</td></tr>
-<tr><td>filter</td><td>93,035</td><td><b class="ok">89,267</b></td><td>Clang O3 v3</td><td>96,299</td></tr>
-<tr><td>floyd</td><td><b class="ok">127,370</b></td><td>156,501</td><td>GCC O3 v3</td><td>130,405</td></tr>
-<tr><td>fnv</td><td>891,056</td><td>917,540</td><td>Clang O2</td><td><b class="ok">875,658</b></td></tr>
-<tr><td>hashmap</td><td>333,707</td><td>448,249</td><td>GCC O3 v3</td><td><b class="ok">329,693</b></td></tr>
-<tr><td>huffman</td><td><b class="ok">210,019</b></td><td>238,532</td><td>GCC O2</td><td>296,824</td></tr>
-<tr><td>hull</td><td><b class="ok">184,123</b></td><td>195,600</td><td>Clang O2</td><td>199,945</td></tr>
-<tr><td>imix</td><td><b class="ok">36,877</b></td><td>66,925</td><td>Clang O3 v3</td><td>43,742</td></tr>
-<tr><td>json</td><td><b class="ok">255,620</b></td><td>283,738</td><td>Clang O3 v3</td><td>263,148</td></tr>
-<tr><td>kmeans</td><td><b class="ok">206,992</b></td><td>220,569</td><td>GCC O3 v3</td><td>209,064</td></tr>
-<tr><td>knapsack</td><td><b class="ok">76,671</b></td><td>82,862</td><td>Clang O2</td><td>87,181</td></tr>
-<tr><td>label</td><td><b class="ok">184,163</b></td><td>196,277</td><td>Clang O3 v3</td><td>185,233</td></tr>
-<tr><td>lexer</td><td>270,185</td><td>263,862</td><td>Clang O3 v3</td><td><b class="ok">259,509</b></td></tr>
-<tr><td>life</td><td><b class="ok">12,969</b></td><td>13,721</td><td>GCC O3 v3</td><td>222,820</td></tr>
-<tr><td>lu</td><td>59,987</td><td>61,947</td><td>GCC O3 v3</td><td><b class="ok">57,450</b></td></tr>
-<tr><td>lz</td><td><b class="ok">380,354</b></td><td>431,788</td><td>GCC O3 v3</td><td>383,985</td></tr>
-<tr><td>mandel</td><td><b class="ok">206,701</b></td><td>207,343</td><td>Clang O3 v3</td><td>532,477</td></tr>
-<tr><td>matmul</td><td>67,150</td><td><b class="ok">65,242</b></td><td>GCC O3 v3</td><td>65,749</td></tr>
-<tr><td>matmulS</td><td>63,576</td><td>62,721</td><td>GCC O3 v3</td><td><b class="ok">61,822</b></td></tr>
-<tr><td>matmulT</td><td><b class="ok">283,107</b></td><td>285,434</td><td>GCC O3 v3</td><td>910,022</td></tr>
-<tr><td>median</td><td>18,630</td><td>19,926</td><td>GCC O3 v3</td><td><b class="ok">18,157</b></td></tr>
-<tr><td>merge</td><td><b class="ok">324,973</b></td><td>328,464</td><td>GCC O2</td><td>334,020</td></tr>
-<tr><td>nbody</td><td>471,900</td><td>515,005</td><td>Clang O3 v3</td><td><b class="ok">398,657</b></td></tr>
-<tr><td>noise</td><td><b class="ok">51,578</b></td><td>52,389</td><td>Clang O3 v3</td><td>63,995</td></tr>
-<tr><td>particles</td><td><b class="ok">5,330</b></td><td>6,176</td><td>GCC O2</td><td>11,226</td></tr>
-<tr><td>paths</td><td>265,428</td><td><b class="ok">244,543</b></td><td>Clang O2</td><td>337,047</td></tr>
-<tr><td>poker</td><td>262,794</td><td>331,671</td><td>GCC O3 v3</td><td><b class="ok">262,715</b></td></tr>
-<tr><td>qsort</td><td><b class="ok">815,335</b></td><td>878,895</td><td>Clang O3 v3</td><td>831,966</td></tr>
-<tr><td>queens</td><td>182,405</td><td>191,805</td><td>GCC O3 v3</td><td><b class="ok">170,252</b></td></tr>
-<tr><td>radix</td><td>252,311</td><td><b class="ok">228,413</b></td><td>Clang O2</td><td>233,434</td></tr>
-<tr><td>raster</td><td>279,463</td><td>306,856</td><td>GCC O3 v3</td><td><b class="ok">272,406</b></td></tr>
-<tr><td>rays</td><td><b class="ok">234,599</b></td><td>249,617</td><td>GCC O3 v3</td><td>245,748</td></tr>
-<tr><td>reduce</td><td>28,882</td><td>30,476</td><td>GCC O3 v3</td><td><b class="ok">28,026</b></td></tr>
-<tr><td>regex</td><td>262,457</td><td>293,055</td><td>Clang O3 v3</td><td><b class="ok">202,213</b></td></tr>
-<tr><td>resize</td><td><b class="ok">31,789</b></td><td>35,185</td><td>Clang O3 v3</td><td>55,011</td></tr>
-<tr><td>reversi</td><td><b class="ok">103,080</b></td><td>108,834</td><td>GCC O3 v3</td><td>143,597</td></tr>
-<tr><td>saxpy</td><td>46,593</td><td><b class="ok">45,876</b></td><td>Rust</td><td>208,340</td></tr>
-<tr><td>sha256</td><td>224,992</td><td>225,914</td><td>GCC O3 v3</td><td><b class="ok">216,378</b></td></tr>
-<tr><td>sieve</td><td>750,563</td><td>734,473</td><td>Clang O2</td><td><b class="ok">655,448</b></td></tr>
-<tr><td>skin</td><td><b class="ok">54,687</b></td><td>57,970</td><td>Clang O3 v3</td><td>70,471</td></tr>
-<tr><td>sparse</td><td>176,020</td><td>163,718</td><td>GCC O3 v3</td><td><b class="ok">142,626</b></td></tr>
-<tr><td>spectral</td><td><b class="ok">287,551</b></td><td>333,948</td><td>GCC O2</td><td>498,879</td></tr>
-<tr><td>stencil</td><td>189,503</td><td>212,474</td><td>GCC O3 v3</td><td><b class="ok">175,575</b></td></tr>
-<tr><td>sudoku</td><td><b class="ok">164,953</b></td><td>175,022</td><td>GCC O3 v3</td><td>196,304</td></tr>
-<tr><td>suffix</td><td>128,681</td><td>142,599</td><td>Clang O2</td><td><b class="ok">123,642</b></td></tr>
-<tr><td>treap</td><td><b class="ok">308,915</b></td><td>366,875</td><td>GCC O2</td><td>320,491</td></tr>
-<tr><td>trialdiv</td><td>212,063</td><td>218,682</td><td>Clang O2</td><td><b class="ok">209,821</b></td></tr>
-<tr><td>trie</td><td>285,725</td><td>273,602</td><td>Clang O2</td><td><b class="ok">237,384</b></td></tr>
-<tr><td>utf8</td><td><b class="ok">59,738</b></td><td>61,347</td><td>GCC O3 v3</td><td>62,022</td></tr>
-<tr><td>varint</td><td><b class="ok">293,524</b></td><td>318,083</td><td>GCC O2</td><td>301,055</td></tr>
-<tr><td>vm</td><td><b class="ok">583,417</b></td><td>702,773</td><td>Clang O3 v3</td><td>655,475</td></tr>
-<tr><td>words</td><td>309,721</td><td>328,322</td><td>Clang O2</td><td><b class="ok">309,569</b></td></tr>
-<tr><td>wrap</td><td><b class="ok">94,140</b></td><td>124,161</td><td>Clang O3 v3</td><td>98,871</td></tr>
-<tr><td>yuv</td><td><b class="ok">55,485</b></td><td>60,942</td><td>Clang O3 v3</td><td>115,841</td></tr>
+<tr><td>adpcm</td><td>235,268</td><td>233,830</td><td>Clang O2</td><td><b class="ok">201,848</b></td></tr>
+<tr><td>aes</td><td>298,983</td><td>284,959</td><td>GCC O2</td><td><b class="ok">281,007</b></td></tr>
+<tr><td>base64</td><td>278,739</td><td>262,512</td><td>Clang O3 v3</td><td><b class="ok">260,844</b></td></tr>
+<tr><td>bigint</td><td>159,424</td><td>161,421</td><td>Rust</td><td><b class="ok">150,558</b></td></tr>
+<tr><td>blur</td><td>27,993</td><td><b class="ok">27,363</b></td><td>Clang O3 v3</td><td>75,185</td></tr>
+<tr><td>btree</td><td>448,396</td><td>525,051</td><td>Clang O2</td><td><b class="ok">438,103</b></td></tr>
+<tr><td>bvh</td><td><b class="ok">243,524</b></td><td>246,727</td><td>Clang O3 v3</td><td>251,714</td></tr>
+<tr><td>bytes</td><td>19,130</td><td>19,718</td><td>GCC O3 v3</td><td><b class="ok">18,504</b></td></tr>
+<tr><td>chacha</td><td>143,303</td><td><b class="ok">140,700</b></td><td>Clang O2</td><td>145,246</td></tr>
+<tr><td>cloth</td><td>389,492</td><td>394,090</td><td>Clang O3 v3</td><td><b class="ok">388,063</b></td></tr>
+<tr><td>cmul</td><td>39,108</td><td><b class="ok">37,518</b></td><td>Clang O3 v3</td><td>57,903</td></tr>
+<tr><td>coder</td><td>110,541</td><td>122,505</td><td>Clang O3 v3</td><td><b class="ok">110,271</b></td></tr>
+<tr><td>collatz</td><td><b class="ok">797,893</b></td><td>835,489</td><td>Rust</td><td>807,575</td></tr>
+<tr><td>crc</td><td><b class="ok">168,408</b></td><td>174,295</td><td>Rust</td><td>230,899</td></tr>
+<tr><td>csv</td><td>199,523</td><td>174,673</td><td>GCC O3 v3</td><td><b class="ok">149,988</b></td></tr>
+<tr><td>dct</td><td>51,284</td><td>89,143</td><td>Clang O3 v3</td><td><b class="ok">48,983</b></td></tr>
+<tr><td>digits</td><td>216,257</td><td>214,867</td><td>Clang O3 v3</td><td><b class="ok">198,872</b></td></tr>
+<tr><td>edit</td><td><b class="ok">231,633</b></td><td>255,788</td><td>Clang O3 v3</td><td>293,311</td></tr>
+<tr><td>expr</td><td><b class="ok">195,929</b></td><td>227,159</td><td>Rust</td><td>210,850</td></tr>
+<tr><td>fannkuch</td><td><b class="ok">156,214</b></td><td>176,615</td><td>Rust</td><td>170,332</td></tr>
+<tr><td>fft</td><td><b class="ok">57,235</b></td><td>74,285</td><td>GCC O3 v3</td><td>78,372</td></tr>
+<tr><td>fib</td><td><b class="ok">0,258</b></td><td>1,078</td><td>GCC O2</td><td>441,604</td></tr>
+<tr><td>filter</td><td>87,330</td><td><b class="ok">85,758</b></td><td>Clang O3 v3</td><td>92,716</td></tr>
+<tr><td>floyd</td><td><b class="ok">117,789</b></td><td>121,046</td><td>GCC O3 v3</td><td>130,410</td></tr>
+<tr><td>fnv</td><td>886,542</td><td>865,359</td><td>Clang O3 v3</td><td><b class="ok">864,759</b></td></tr>
+<tr><td>hashmap</td><td>345,571</td><td>366,726</td><td>GCC O2</td><td><b class="ok">333,905</b></td></tr>
+<tr><td>huffman</td><td><b class="ok">233,495</b></td><td>270,284</td><td>GCC O3 v3</td><td>292,384</td></tr>
+<tr><td>hull</td><td>186,201</td><td>204,383</td><td>Clang O2</td><td><b class="ok">183,703</b></td></tr>
+<tr><td>imix</td><td><b class="ok">34,797</b></td><td>36,092</td><td>GCC O3 v3</td><td>35,830</td></tr>
+<tr><td>json</td><td><b class="ok">223,619</b></td><td>272,441</td><td>Clang O2</td><td>248,310</td></tr>
+<tr><td>kmeans</td><td>276,650</td><td>255,006</td><td>GCC O3 v3</td><td><b class="ok">237,628</b></td></tr>
+<tr><td>knapsack</td><td><b class="ok">41,666</b></td><td>47,605</td><td>Rust</td><td>72,304</td></tr>
+<tr><td>label</td><td>160,459</td><td>157,201</td><td>Clang O2</td><td><b class="ok">154,030</b></td></tr>
+<tr><td>lexer</td><td>274,506</td><td>254,213</td><td>Clang O3 v3</td><td><b class="ok">205,158</b></td></tr>
+<tr><td>life</td><td><b class="ok">12,532</b></td><td>13,262</td><td>GCC O3 v3</td><td>215,168</td></tr>
+<tr><td>lu</td><td>62,217</td><td>63,671</td><td>GCC O3 v3</td><td><b class="ok">57,468</b></td></tr>
+<tr><td>lz</td><td>393,416</td><td>433,563</td><td>Clang O2</td><td><b class="ok">392,019</b></td></tr>
+<tr><td>mandel</td><td>211,505</td><td><b class="ok">207,636</b></td><td>Clang O3 v3</td><td>515,377</td></tr>
+<tr><td>matmul</td><td>68,169</td><td>67,081</td><td>GCC O3 v3</td><td><b class="ok">64,993</b></td></tr>
+<tr><td>matmulS</td><td><b class="ok">61,746</b></td><td>65,101</td><td>GCC O3 v3</td><td>66,584</td></tr>
+<tr><td>matmulT</td><td>288,579</td><td><b class="ok">274,832</b></td><td>GCC O3 v3</td><td>890,150</td></tr>
+<tr><td>median</td><td>16,585</td><td>17,123</td><td>GCC O3 v3</td><td><b class="ok">16,298</b></td></tr>
+<tr><td>merge</td><td><b class="ok">329,074</b></td><td>345,535</td><td>GCC O2</td><td>330,349</td></tr>
+<tr><td>nbody</td><td>434,836</td><td>486,966</td><td>Clang O3 v3</td><td><b class="ok">390,813</b></td></tr>
+<tr><td>noise</td><td><b class="ok">48,081</b></td><td>50,333</td><td>GCC O3 v3</td><td>65,674</td></tr>
+<tr><td>particles</td><td><b class="ok">5,318</b></td><td>5,424</td><td>GCC O2</td><td>9,733</td></tr>
+<tr><td>paths</td><td>239,174</td><td><b class="ok">238,495</b></td><td>Clang O3 v3</td><td>328,526</td></tr>
+<tr><td>poker</td><td>236,555</td><td>298,661</td><td>GCC O3 v3</td><td><b class="ok">227,775</b></td></tr>
+<tr><td>qsort</td><td>831,639</td><td>836,591</td><td>Clang O2</td><td><b class="ok">828,903</b></td></tr>
+<tr><td>queens</td><td><b class="ok">156,971</b></td><td>164,604</td><td>GCC O3 v3</td><td>160,688</td></tr>
+<tr><td>radix</td><td>259,698</td><td>229,312</td><td>Clang O2</td><td><b class="ok">222,653</b></td></tr>
+<tr><td>raster</td><td><b class="ok">194,925</b></td><td>256,405</td><td>Clang O3 v3</td><td>202,015</td></tr>
+<tr><td>rays</td><td><b class="ok">203,345</b></td><td>225,979</td><td>Clang O3 v3</td><td>220,156</td></tr>
+<tr><td>reduce</td><td><b class="ok">24,263</b></td><td>25,398</td><td>Clang O3 v3</td><td>24,945</td></tr>
+<tr><td>regex</td><td><b class="ok">217,944</b></td><td>225,100</td><td>GCC O3 v3</td><td>220,009</td></tr>
+<tr><td>resize</td><td><b class="ok">31,313</b></td><td>34,317</td><td>Clang O3 v3</td><td>81,173</td></tr>
+<tr><td>reversi</td><td><b class="ok">87,865</b></td><td>91,175</td><td>GCC O3 v3</td><td>102,229</td></tr>
+<tr><td>saxpy</td><td><b class="ok">48,487</b></td><td>50,031</td><td>Clang O2</td><td>210,156</td></tr>
+<tr><td>sha256</td><td>227,570</td><td>228,965</td><td>GCC O3 v3</td><td><b class="ok">215,591</b></td></tr>
+<tr><td>sieve</td><td>787,204</td><td>714,091</td><td>GCC O2</td><td><b class="ok">690,992</b></td></tr>
+<tr><td>skin</td><td><b class="ok">55,613</b></td><td>57,048</td><td>Clang O3 v3</td><td>68,714</td></tr>
+<tr><td>sparse</td><td>165,141</td><td>164,027</td><td>Clang O3 v3</td><td><b class="ok">153,203</b></td></tr>
+<tr><td>spectral</td><td>266,741</td><td><b class="ok">265,396</b></td><td>Clang O3 v3</td><td>482,847</td></tr>
+<tr><td>stencil</td><td>164,285</td><td>191,576</td><td>Clang O3 v3</td><td><b class="ok">156,793</b></td></tr>
+<tr><td>sudoku</td><td><b class="ok">148,387</b></td><td>174,535</td><td>GCC O3 v3</td><td>184,953</td></tr>
+<tr><td>suffix</td><td>134,023</td><td>162,836</td><td>Clang O2</td><td><b class="ok">132,347</b></td></tr>
+<tr><td>treap</td><td><b class="ok">275,061</b></td><td>299,552</td><td>GCC O2</td><td>289,403</td></tr>
+<tr><td>trialdiv</td><td><b class="ok">210,245</b></td><td>213,437</td><td>Rust</td><td>215,148</td></tr>
+<tr><td>trie</td><td>226,993</td><td>233,669</td><td>Clang O2</td><td><b class="ok">180,561</b></td></tr>
+<tr><td>utf8</td><td><b class="ok">59,170</b></td><td>60,570</td><td>GCC O3 v3</td><td>64,465</td></tr>
+<tr><td>varint</td><td><b class="ok">297,802</b></td><td>316,980</td><td>GCC O2</td><td>300,818</td></tr>
+<tr><td>vm</td><td><b class="ok">505,152</b></td><td>512,334</td><td>Clang O2</td><td>558,737</td></tr>
+<tr><td>words</td><td>285,207</td><td>303,005</td><td>Clang O3 v3</td><td><b class="ok">275,491</b></td></tr>
+<tr><td>wrap</td><td><b class="ok">95,467</b></td><td>123,395</td><td>GCC O2</td><td>98,978</td></tr>
+<tr><td>yuv</td><td><b class="ok">59,628</b></td><td>64,628</td><td>Clang O3 v3</td><td>120,049</td></tr>
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 126827b02b, 5 mesures après échauffement. Floyd et knapsack sur master 6b953f3ac3, 9 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 870c591f0a, 5 mesures après échauffement. Varint sur 593a9ecc4b et Floyd sur 97bb2d2b9d, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

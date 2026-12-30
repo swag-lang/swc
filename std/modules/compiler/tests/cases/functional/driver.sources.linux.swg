@@ -17,5 +17,5 @@ using Core
     work.require("run -f link/../entry.swg --silent", "physical\nexit 0\n")
     work.require("run -d link/.. --silent", "physical\nexit 0\n")
     let missing = work.run("sema -f link/../only-at-root.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, missing), "cmd_err_invalid_file"), missing.toString())
+    requirePart(missing, "cmd_err_invalid_file")
 }

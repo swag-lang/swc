@@ -2725,7 +2725,7 @@ private impl Vectorizer
         discard .compute(op, .I8, a, b, hasImm ? other.bits : 0)
         with let last = .lastInst()
         {
-            .type = type
+            last.type = type
             if isSwapped
             {
                 .flags |= .Swapped
@@ -3561,8 +3561,8 @@ private impl Vectorizer
         .blocks.add(source)
         with let last = .lastBlock()
         {
-            .first = first
-            .end   = first + (source.end - source.first)
+            last.first = first
+            last.end   = first + (source.end - source.first)
         }
 
         for i in source.first until source.end

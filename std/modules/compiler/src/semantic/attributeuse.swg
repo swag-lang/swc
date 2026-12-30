@@ -268,16 +268,7 @@ private func releases(program: *Program, method: u32, type: TypeId)->bool
     where ends program.names
 {
     resolveSignature(program, method)
-    let info = deref program.function(method)
-    for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Drops
-    {
-        if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == type
-        {
-            return true
-        }
-    }
-
-    return false
+    return dropsType(program, method, type)
 }
 
 // Returns whether a type is a list of pointers: an array of them, or a struct that has a block of them.

@@ -3,9 +3,9 @@
 
 using Core
 
-const SwagVirtualTextureSampling = #run kept(String.join(
+const SwagVirtualTextureSampling = #run joined([
     swagFile("virtualtexturefeedback.swg", #include("shaders/virtualtexturefeedback.swg")),
-    swagFile("virtualtexture.swg", #include("shaders/virtualtexture.swg"))))
+    swagFile("virtualtexture.swg", #include("shaders/virtualtexture.swg"))])
 
 struct VirtualTextureDemand
 {

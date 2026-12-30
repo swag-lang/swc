@@ -2,9 +2,6 @@
 
 using Core
 
-private const Library = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Generics =
     """
       #global #[Swag.StrictSafety]
@@ -68,11 +65,11 @@ private func check(called, method, module: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
     let core = "#import(\"core\", location: \"swag@std\")\n"
-    work.add("w/modules/lib/module.swg", Library)
+    work.add("w/modules/lib/module.swg", LibrarySetup)
     work.add("w/modules/lib/src/l.swg", Generics)
-    work.add("w/modules/mm/module.swg", Format.toString("%\n%#import(\"lib\")\n", Library, core))
+    work.add("w/modules/mm/module.swg", Format.toString("%\n%#import(\"lib\")\n", LibrarySetup, core))
     work.add("w/modules/mm/src/m.swg", Format.toString(Owner, called))
-    work.add("w/modules/use/module.swg", Format.toString("%\n%#import(\"lib\")\n#import(\"mm\")\n", Program, core))
+    work.add("w/modules/use/module.swg", Format.toString("%\n%#import(\"lib\")\n#import(\"mm\")\n", ProgramSetup, core))
     work.add("w/modules/use/src/u.swg", Format.toString(Generic, method))
     return work.run(Format.toString("sema -w w -m %", module).toString())
 }
@@ -84,9 +81,9 @@ private func check(called, method, module: string)->String
     for module in ["mm", "use"]
     {
         let wrong = check("named", "wipe", module)
-        Swag.require(Utf8.contains(cast([..] const u8, wrong), "error[strict_err_ended_view]: 'text' shows storage that 'named' ended"), wrong.toString())
+        requirePart(wrong, "error[strict_err_ended_view]: 'text' shows storage that 'named' ended")
         let right = check("unnamed", "wipe", module)
-        Swag.require(not Utf8.contains(cast([..] const u8, right), "error["), right.toString())
+        requireNoPart(right, "error[")
     }
 }
 
@@ -94,7 +91,7 @@ private func check(called, method, module: string)->String
 #test
 {
     let result = check("unnamed", "hide", "use")
-    Swag.require(Utf8.contains(cast([..] const u8, result), "error[sema_err_unknown_public_member]"), result.toString())
+    requirePart(result, "error[sema_err_unknown_public_member]")
 }
 
 // The view of the storage leaves the module by `first`, so that the module has to say what `wipe` ends.
@@ -164,11 +161,11 @@ private func give(clause: string, isAlone: bool)->String
     let core  = "#import(\"core\", location: \"swag@std\")\n"
     let owner = isAlone ? "" : "Mm."
     work.add(isAlone ? "w/modules/use/src/m.swg" : "w/modules/mm/src/m.swg", Format.toString(Giver, clause))
-    work.add("w/modules/use/module.swg", Format.toString("%\n% %", Program, core, isAlone ? "" : "#import(\"mm\")\n"))
+    work.add("w/modules/use/module.swg", Format.toString("%\n% %", ProgramSetup, core, isAlone ? "" : "#import(\"mm\")\n"))
     work.add("w/modules/use/src/u.swg", Format.toString(Taker, owner, owner, owner))
     if not isAlone
     {
-        work.add("w/modules/mm/module.swg", Format.toString("%\n%", Library, core))
+        work.add("w/modules/mm/module.swg", Format.toString("%\n%", LibrarySetup, core))
     }
 
     return work.run("sema -w w -m use")
@@ -181,12 +178,11 @@ private func give(clause: string, isAlone: bool)->String
     for isAlone in [true, false]
     {
         let silent = give("", isAlone)
-        Swag.require(Utf8.contains(cast([..] const u8, silent), "error[strict_err_missing_clause]"), silent.toString())
+        requirePart(silent, "error[strict_err_missing_clause]")
         let told = give(" where ends .texts", isAlone)
-        let text = cast([..] const u8, told)
-        Swag.require(not Utf8.contains(text, "error[strict_err_missing_clause]: "), told.toString())
-        Swag.require(Utf8.contains(text, "error[strict_err_ended_view]: 'direct' shows storage that 'wipe' ended"), told.toString())
-        Swag.require(Utf8.contains(text, "error[strict_err_ended_view]: 'inner' shows storage that 'mine' ended"), told.toString())
-        Swag.require(not Utf8.contains(text, "'after' shows"), told.toString())
+        requireNoPart(told, "error[strict_err_missing_clause]: ")
+        requirePart(told, "error[strict_err_ended_view]: 'direct' shows storage that 'wipe' ended")
+        requirePart(told, "error[strict_err_ended_view]: 'inner' shows storage that 'mine' ended")
+        requireNoPart(told, "'after' shows")
     }
 }

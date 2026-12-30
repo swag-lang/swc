@@ -98,7 +98,7 @@ struct ReloadConstants
     spare:  [2] u32
 }
 
-const ReloadFile: string = #run swagFile("paint.swg", ReloadSource)
+const ReloadFile = #run swagFile("paint.swg", ReloadSource)
 
 func reloadStage(entry: string, arguments: [..] const u64 = [])->string => kept(swagStage(entry, [SwagCommon, SwagFullScreen, ReloadFile], arguments))
 

@@ -167,17 +167,8 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
                 after[i]  = i * 3 + 1
             }
 
-            func runOn(module: *const IrModule, place: *[10] u64, index: u64)->u64
-            {
-                var interpreter: Interpreter
-                requireLoaded(ref interpreter, module)
-                interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [10] u64))
-                let result = interpreter.call(1, [cast(u64, place), index])
-                Swag.require(result.isFinished())
-                return result.value
-            }
-
-            Swag.require(runOn(ref original, ref before, index) == runOn(ref module, ref after, index))
+            let wanted = runOver(ref original, 1, before, [cast(u64, ref before), index])
+            Swag.require(runOver(ref module, 1, after, [cast(u64, ref after), index]) == wanted)
             for i in 10
             {
                 Swag.require(before[i] == after[i])

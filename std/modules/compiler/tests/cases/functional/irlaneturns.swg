@@ -248,12 +248,7 @@ private func buildReread(isChanged: bool)->IrModule
         b.copy(sides[i], b.op(.Load, .F32, input, imm: i * 4))
     }
 
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let from = b.op(.Add, .I64, input, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
     let half = b.float32(0.5)
     var xs: [2] u32

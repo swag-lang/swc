@@ -55,7 +55,7 @@ private const Source = """
     }
     """).toString())
     let actual = work.run("run -f large.swg")
-    Swag.require(Utf8.contains(actual, "exit 0"), actual.toString())
+    requirePart(actual, "exit 0")
 }
 
 #test

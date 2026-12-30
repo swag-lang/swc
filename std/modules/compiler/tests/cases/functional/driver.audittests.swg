@@ -88,9 +88,9 @@ using Core
     work.add("w/modules/needed/src/needed.swg", "func neededSource() {}\n")
 
     let production = work.run("audit --workspace w -m app --os linux")
-    Swag.require(Utf8.contains(cast([..] const u8, production), "workspace ok: w [app], 1 module\n"), production.toString())
+    requirePart(production, "workspace ok: w [app], 1 module\n")
     let tests = work.run("audit --workspace w -m app --os linux --include-tests")
-    Swag.require(Utf8.contains(cast([..] const u8, tests), "workspace ok: w [app], 2 modules\n"), tests.toString())
+    requirePart(tests, "workspace ok: w [app], 2 modules\n")
 
     work.add("w/modules/app/module.swg", """
         #global if #os == Swag.TargetOs.Windows
@@ -100,9 +100,9 @@ using Core
     for suffix in ["", " --include-tests"]
     {
         let linux = work.run(String.join("audit --workspace w -m app --os linux", suffix))
-        Swag.require(Utf8.contains(cast([..] const u8, linux), "workspace ok: w [app], 1 module\n"), linux.toString())
+        requirePart(linux, "workspace ok: w [app], 1 module\n")
         let windows = work.run(String.join("audit --workspace w -m app --os windows", suffix))
-        Swag.require(Utf8.contains(cast([..] const u8, windows), "workspace ok: w [app], 2 modules\n"), windows.toString())
+        requirePart(windows, "workspace ok: w [app], 2 modules\n")
     }
 }
 
@@ -115,9 +115,9 @@ using Core
     work.add("m/tests/cases/auditcase.swg", "#test {}\n")
 
     let plan = work.run("audit --module m --dry-run")
-    Swag.require(not Utf8.contains(cast([..] const u8, plan), "auditcase.swg"), plan.toString())
+    requireNoPart(plan, "auditcase.swg")
     let planWithTests = work.run("audit --module m --dry-run --include-tests")
-    Swag.require(Utf8.contains(cast([..] const u8, planWithTests), "auditcase.swg"), planWithTests.toString())
+    requirePart(planWithTests, "auditcase.swg")
 }
 
 // An explicitly selected setup contributes to the setup count under its actual name.

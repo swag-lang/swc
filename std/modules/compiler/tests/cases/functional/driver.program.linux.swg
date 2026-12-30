@@ -10,7 +10,7 @@ using Core
     work.add("ok.swg", "#main { Swag.print(\"built\\n\") }\n")
     work.add("stop.swg", "#test\n{\n    Swag.require(false)\n}\n")
     let built = work.run("build -f ok.swg -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "command ok: build ok.swg, devmode\nexit 0\n"), built.toString())
+    requirePart(built, "command ok: build ok.swg, devmode\nexit 0\n")
     let process = expect Env.runProcess(Path.combine(work.directory, "out/ok"))
     Swag.require(process.exitCode() == 0 and process.standardOutput() == "built\n")
 
@@ -18,7 +18,7 @@ using Core
     work.require("run -f ok.swg -od out -e native -s", "built\nexit 0\n")
 
     let stopped = work.run("test -f stop.swg -od out -e native")
-    Swag.require(Utf8.contains(cast([..] const u8, stopped), "error[cmd_err_native_tests_failed]: generated executable 'out/stop.test' result: 1 did not pass\n"), stopped.toString())
+    requirePart(stopped, "error[cmd_err_native_tests_failed]: generated executable 'out/stop.test' result: 1 did not pass\n")
 }
 
 // A source without `#main` makes a library and an object, but no executable.
@@ -27,17 +27,17 @@ using Core
     var work: DriverWorkspace
     work.add("lib.swg", "#global public\nfunc add(a, b: s32)->s32 => a + b\n")
     let refused = work.run("build -f lib.swg -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[cmd_err_native_main_missing]: "), refused.toString())
+    requirePart(refused, "error[cmd_err_native_main_missing]: ")
 
     // The hooks of a module are code to run.
     work.add("hooks.swg", "#init {}\n")
     let hooked = work.run("build -f hooks.swg -od out")
-    Swag.require(Utf8.contains(cast([..] const u8, hooked), "exit 0\n"), hooked.toString())
+    requirePart(hooked, "exit 0\n")
 
     for kind in ["shared-library", "object"]
     {
         let actual = work.run(Format.toString("build -f lib.swg -ak % -od out", kind))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+        requirePart(actual, "exit 0\n")
     }
 
     Swag.require(File.exists(Path.combine(work.directory, "out/lib.so")))
@@ -138,7 +138,7 @@ using Core
     for configuration in ["devmode", "release-safe", "release"]
     {
         let built = work.run(Format.toString("build -f file.swg -bc % -od out", configuration))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
         let process = expect Env.runProcess(Path.combine(work.directory, "out", "file"))
         Swag.require(process.exitCode() == 0)
         let output = process.standardOutput()
@@ -203,7 +203,7 @@ using Core
             let expected = configuration != "devmode" and name == "free" ? "true true false false false false\n" : "false false false false false false\n"
             work.require(Format.toString("run -f %.swg -s -bc %", name, configuration), Format.toString("%exit 0\n", expected))
             let built = work.run(Format.toString("build -f %.swg -bc % -od out", name, configuration))
-            Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+            requirePart(built, "exit 0\n")
             let process = expect Env.runProcess(Path.combine(work.directory, "out", name))
             Swag.require(process.exitCode() == 0)
             Swag.require(process.standardOutput() == expected, process.standardOutput())
@@ -219,7 +219,7 @@ using Core
     for options in ["-bc release", "-bc release --debug", "-bc devmode", "-bc devmode --debug"]
     {
         let built = work.run(Format.toString("build -f n.swg -od out %", options))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
         let bytes = expect File.readAllBytes(Path.combine(work.directory, "out/n"))
         Swag.require((ElfReader.open(bytes.toSlice(), 2).find(".symtab") != 0) == Utf8.contains(cast([..] const u8, options), "--debug"), options)
     }
@@ -268,7 +268,7 @@ using Core
     for config in ["devmode", "release"]
     {
         let built = work.run(Format.toString("build -f a.swg -f b.swg -od out -bc %", config))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
         let process = expect Env.runProcess(Path.combine(work.directory, "out/a"))
         Swag.require(process.standardOutput() == "cleaned end", process.standardOutput())
     }
@@ -329,7 +329,7 @@ using Core
 
         """)
     let actual = work.run("sema -f averylongnameofmodule.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+    requirePart(actual, "exit 0\n")
 }
 
 // A program without the panics of the runtime tells why it stops, where its configuration checks it.
@@ -341,7 +341,7 @@ using Core
     for name, i in ["count", "shift"]
     {
         let built = work.run(Format.toString("build -f %.swg -bc devmode -od out", name))
-        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        requirePart(built, "exit 0\n")
         let process  = expect Env.runProcess(Path.combine(work.directory, "out", name))
         let expected = i == 0 ? "loop count is negative" : "shift amount is negative or not below the bit width of the shifted value"
         Swag.require(process.exitCode() == 102)

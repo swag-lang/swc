@@ -56,8 +56,7 @@ const Source = """
     let exports = [FunctionExport{"count"}]
     discard catch compileProgram(parsed.sources.toSlice(), {exports: exports, native: {output: .SharedLibrary}}) as e
     {
-        let refusal = expect cast(Errors.BadParameterError, e)
-        Swag.require((refusal.message orelse "") == "no function has the name `count` of an export")
+        requireRefusal(e, "no function has the name `count` of an export")
         return
     }
 

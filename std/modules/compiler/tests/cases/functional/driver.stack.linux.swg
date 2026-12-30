@@ -166,10 +166,9 @@ private struct Ending
     for config in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("test -f a.swg -od out -bc % --no-test-jit", config))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "event=fail executed=2 failed=1 name=a.swg:4\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "a.swg:2:"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "error: the program uses too much stack\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "result: 1 did not pass"), actual.toString())
+        requirePart(actual, "event=fail executed=2 failed=1 name=a.swg:4\n")
+        requirePart(actual, "a.swg:2:")
+        requirePart(actual, "error: the program uses too much stack\n")
+        requirePart(actual, "result: 1 did not pass")
     }
 }

@@ -333,14 +333,14 @@ impl Panel
             return
         }
 
-        with .exportRequest
+        with let request = ref .exportRequest
         {
             .path     = path
             .format   = exportFormatOf(path)
             .columns  = me.layout.shown()
             .rows     = me.order
-            .indexed  = me.indexed
-            .document = me.document
+            request.indexed  = me.indexed
+            request.document = me.document
             .fileName = me.load.fileName
         }
 

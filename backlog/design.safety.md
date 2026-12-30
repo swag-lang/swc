@@ -480,7 +480,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: causes 1 and 2 are one question, since a list that grows ends its block and not the objects that its elements own. Compare a word for
   it, `ends` for the block only, and nothing written, on the same dialogs and tab. A new word is a decision of the owner of the language.
 - Related: design.safety.003, design.safety.007
-- Problem: a function can give an address that it received to an allocator, by a request, and say nothing: `tests/strict/open/memory.raw_release.swg`.
+- Decided: `IAllocator.free` ends `request.address`. Strict callers must declare the end of
+  borrowed storage passed in an allocator request (`memory.raw_release.swg`). Freeing that
+  block leaves independent allocations live (`memory.raw_release_valid.swg`).
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
@@ -828,10 +830,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
-  produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
-  `raw_release`. Two depend on the unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 16 memory fixtures outside the normal strict suite. Ten
+  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
+  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+  Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -875,10 +877,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 72 of 160 | 27 of 168 |
+  | `gpu` | 72 of 161 | 28 of 169 |
   | `video` | 112 of 316 | 152 of 202 |
-  | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 520 of 542 | 367 of 391 |
+  | `gui` | 210 of 283 | 337 of 363 |
+  | `compiler` | 523 of 545 | 369 of 393 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1250,14 +1252,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
-- Evidence: on Windows, the full `gpu` test check reports two ended views after `createHeap` in
-  `cases/integration/vulkan/slots.swg`. The same diagnostics occur before and after the strict
-  soft GPU fixture migration. `IDevice.createHeap` declares `ends me`, which ends the device
-  shown by the interface. The Vulkan body can change `.heaps`, `.freeHeaps` and, on cleanup,
-  `.memory.blocks`. An interface clause cannot name fields of the backend. A dedicated rollback
-  for heap creation avoids ending the free lists used by placed allocations. The Vulkan override
-  still needs a checked view contract for the allocation stored in the heap slot. The two
-  migrated files pass when checked with their module source and test helpers.
+- Evidence: the Linux-hosted compiler on `3611b0a1a6` accepted 396 `gpu` tests for the Windows
+  target through both entry points. The Windows-hosted check on `b8ff9d06eb` still reported
+  failures in `cases/integration/vulkan/slots.swg`. Rerun those cases on a matching revision.
+  The Vulkan override still needs a checked view contract for the allocation stored in the
+  heap slot. Native Vulkan tests require the Khronos validation layer on the test host.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.
@@ -1310,14 +1309,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 119 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
-  locally and use bounded views for grid and sequence writes. Three sources in `aoc2015`
-  and `aoc2016` remain without the annotation.
+  locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
+  routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
+  without the annotation.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

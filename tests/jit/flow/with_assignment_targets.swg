@@ -32,7 +32,7 @@ struct JitWithAssignWrapper
 
 struct JitWithAssignShadow
 {
-    value: s32
+    value: s16
 }
 
 struct JitWithAssignOwner

@@ -2,8 +2,7 @@
 #global public
 using Core
 
-// Wrong code that is accepted: a function gives an address that it received to an allocator, and does not say that it ends it. A caller then
-// reads what is gone.
+// Releasing a block through an allocator request needs the same clause as releasing it through a typed pointer.
 
 func freesInSilence(address: *void)
 {

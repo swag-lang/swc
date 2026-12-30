@@ -33,24 +33,6 @@ private func buildSide(module: *IrModule, op: IrOp, limit: s64, type: IrType)
     b.ret(b.op(.Xor, .I64, sum, b.integer(.I64, DoneMark)))
 }
 
-// Returns where the machine code has the four bytes of `mark`.
-private func placeOf(program: *const JitProgram, mark: u32)->u64
-{
-    let code = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
-    for i in code.count - 3
-    {
-        var found: u32
-        Memory.copy(ref found, ref code[i], 4)
-        if found == mark
-        {
-            return i
-        }
-    }
-
-    Swag.require(false, "mark not found")
-    return 0
-}
-
 private struct SideCase
 {
     op:     IrOp
@@ -69,7 +51,7 @@ private struct SideCase
         requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
-        Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == test.isLate)
+        Swag.require((placeOfMark(ref program, SideMark) > placeOfMark(ref program, DoneMark)) == test.isLate)
     }
 }
 
@@ -142,6 +124,6 @@ private func buildSides(module: *IrModule, kind: SidesKind)
         requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
-        Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == (kind == .Joined), Format.toString("%", kind).toString())
+        Swag.require((placeOfMark(ref program, SideMark) > placeOfMark(ref program, DoneMark)) == (kind == .Joined), Format.toString("%", kind).toString())
     }
 }

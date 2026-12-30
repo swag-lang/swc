@@ -116,12 +116,12 @@ const Missing = [
     let result = work.run("sema --module m --check-clauses")
     for text in Missing
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 
     for text in ["Bag.said", "Bag.forget", "signature of 'M.Bag.clearInside'", "Bag.swap", "'M.Bag.reload'", "Bag.markSaid", "Bag.addPage", "M.labelSaid"]
     {
-        Swag.require(not Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requireNoPart(result, text)
     }
 
     // The sources are not strict: nothing is said without the option.
@@ -162,10 +162,10 @@ const Missing = [
     work.add("m/module.swg", "#run {}\n")
     work.add("m/src/a.swg", Release)
     let result = work.run("sema --module m --check-clauses")
-    Swag.require(Utf8.contains(cast([..] const u8, result), "'M.three' does not say 'ends released', which its body does"), result.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, result), "help: add 'where ends released' to it"), result.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, result), "'M.two' does not say 'ends any Theme' and 'ends any Window', which its body does"), result.toString())
-    Swag.require(not Utf8.contains(cast([..] const u8, result), "'M.said'"), result.toString())
+    requirePart(result, "'M.three' does not say 'ends released', which its body does")
+    requirePart(result, "help: add 'where ends released' to it")
+    requirePart(result, "'M.two' does not say 'ends any Theme' and 'ends any Window', which its body does")
+    requireNoPart(result, "'M.said'")
 }
 
 // What is asked for is the narrowest true clause: the field that ends and not all that leads to it. What is too far for a clause, or in a
@@ -241,7 +241,7 @@ const Missing = [
                  "'M.clearPageTitles' does not say 'ends any Page.items', which",
                  "sema m, 5 errors"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 }
 
@@ -377,7 +377,7 @@ const Missing = [
                  "'M.clearOld' does not say 'ends parent', which",
                  "sema m, 6 errors"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 }
 
@@ -585,10 +585,10 @@ const Missing = [
     for name in ["parseInto", "clearNext", "clearOther", "clearPath"]
     {
         let text = Format.toString("'M.%' does not say 'ends any Path.points', which", name)
-        Swag.require(Utf8.contains(cast([..] const u8, result), text.toString()), result.toString())
+        requirePart(result, text.toString())
     }
 
-    Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 4 errors"), result.toString())
+    requirePart(result, "sema m, 4 errors")
 }
 
 // What ends behind a field that shows an object has the name of this part of the object, in the function that has the field and in the one that
@@ -687,10 +687,10 @@ const Missing = [
                  "'M.Node.clearUnsaid' does not say 'ends .parent.tags', which",
                  "'M.Node.createUnsaid' does not say 'ends parent.tags', which"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 
-    Swag.require(Utf8.contains(cast([..] const u8, result), "sema m, 3 errors"), result.toString())
+    requirePart(result, "sema m, 3 errors")
 }
 
 // A private function receives a value to put it in a new object. The check reads there where the value went, so that the other parameters of this
@@ -780,7 +780,7 @@ const Missing = [
                  "'M.insertAll' does not say 'chain.head keeps value' and 'node.prev keeps value', which",
                  "sema m, 2 errors"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 }
 
@@ -836,6 +836,6 @@ const Missing = [
     for text in ["'M.Menu.clearNames' does not say 'ends any Item.name', which",
                  "sema m, 1 error"]
     {
-        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+        requirePart(result, text)
     }
 }

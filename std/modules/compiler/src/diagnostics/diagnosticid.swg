@@ -586,6 +586,7 @@ enum DiagnosticId: u16
     SemaErrArrayCastRequiresConstFolding
     SemaErrAutoScopeMissingStructMember
     SemaErrAutoScopeNotInnermost
+    SemaErrAutoScopeCompetingMember
     SemaErrIndexTooLarge
     SemaErrLiteralSuffixNeedsType
     SemaErrMemberNeedsDeref
@@ -1377,6 +1378,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrArrayCastRequiresConstFolding,        "sema_err_array_cast_requires_const_folding",        .Error,   "cannot cast from '{type}' to '{requested-type}'; array element cast needs constant folding; [help] make the source a compile-time aggregate constant"},
     {.SemaErrAutoScopeMissingStructMember,         "sema_err_auto_scope_missing_struct_member",         .Error,   "struct '{requested-type}' has no field '{value}'"},
     {.SemaErrAutoScopeNotInnermost,                "sema_err_auto_scope_not_innermost",                 .Error,   "'{type}' is the innermost subject here and has no member '{value}'; [help] write the access with the subject that has it"},
+    {.SemaErrAutoScopeCompetingMember,             "sema_err_auto_scope_competing_member",              .Error,   "'.{value}' needs an explicit subject because {left} and {right} both provide a value of type '{type}'; [help] write the intended subject before the dot, or give the 'with' target a name"},
     {.SemaErrIndexTooLarge,                        "sema_err_index_too_large",                          .Error,   "index does not fit in 64 bits"},
     {.SemaErrLiteralSuffixNeedsType,               "sema_err_literal_suffix_needs_type",                .Error,   "literal suffix '{value}' needs a target type; [help] declare the type that handles this suffix"},
     {.SemaErrMemberNeedsDeref,                     "sema_err_member_needs_deref",                       .Error,   "member '{sym}' cannot be reached through '{type}'; [help] dereference the pointer slot with 'deref' before the member access"},

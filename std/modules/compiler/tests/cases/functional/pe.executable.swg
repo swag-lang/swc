@@ -90,7 +90,7 @@ const Options = NativeOptions{output: .Executable, format: .Pe, entry: 0, import
     let file  = PeReader.openImage(bytes.toSlice())
     let text  = file.section(".text").address
     let first = file.frameOf(text)
-    Swag.require(Utf8.contains(cast([..] const u8, first), "alloc "), first.toString())
+    requirePart(first, "alloc ")
 
     // The second function follows the first one.
     let table = file.directory(3)

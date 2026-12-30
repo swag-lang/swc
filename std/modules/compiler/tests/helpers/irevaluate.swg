@@ -54,6 +54,17 @@ func runOnce(module: *const IrModule, index: u32, arguments: [..] const u64)->In
     return interpreter.call(index, arguments)
 }
 
+// Returns what a function gives in a new interpreter that can reach `cells`, whose address is among the arguments.
+func runOver(module: *const IrModule, index: u32, cells: [..] u64, arguments: [..] const u64)->u64
+{
+    var interpreter: Interpreter
+    requireLoaded(ref interpreter, module)
+    interpreter.allowMemory(ref cells[0], cells.count * #sizeof(u64))
+    let result = interpreter.call(index, arguments)
+    Swag.require(result.isFinished())
+    return result.value
+}
+
 func requireLoaded(interpreter: *Interpreter, module: *const IrModule, options: InterpreterOptions = {})
 {
     let check = interpreter.load(module, options)

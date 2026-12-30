@@ -73,3 +73,18 @@ func endOf(program: *Program, type: TypeId)->TypeEnd
 
     return result
 }
+
+// Returns whether the clauses of a function say that it ends a value of a type.
+func dropsType(program: *const Program, function: u32, type: TypeId)->bool
+{
+    let info = ref program.functions[function]
+    for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Drops
+    {
+        if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == type
+        {
+            return true
+        }
+    }
+
+    return false
+}

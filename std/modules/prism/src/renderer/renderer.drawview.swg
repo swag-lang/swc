@@ -404,7 +404,7 @@ internal impl Renderer
                 .height                = d.height
                 .outputWidth           = d.outputWidth
                 .outputHeight          = d.outputHeight
-                .frameSlot             = d.slot
+                overlayContext.frameSlot             = d.slot
                 .framesInFlight        = me.frames.count()
                 .frameIndex            = me.frames.frameCount() - 1
             }

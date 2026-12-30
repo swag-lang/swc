@@ -31,12 +31,13 @@ internal impl Properties
 {
     mtd validateDynamicString(item: *PropertiesItem)
     {
-        var data = cast(*String, unwrap item.data)
-        if item.editBox != null
+        let edit = item.editBox
+        if not .takesEdit(edit, .fieldIsMixed(item))
         {
-            deref data = item.editBox.text()
+            return
         }
 
+        deref cast(*String, unwrap item.data) = edit.text()
         .commitItemChange(item)
     }
 
@@ -83,7 +84,8 @@ internal impl Properties
         }
         else
         {
-            deref data = g_PropSysFonts[sel - 2]
+            // The catalog can have changed since the choices were listed
+            deref data = item.comboBox.items[sel]!.name.text
         }
 
         .commitItemChange(item)

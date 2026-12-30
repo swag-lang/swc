@@ -186,6 +186,24 @@ internal impl Properties
         return false
     }
 
+    // Reports whether the text of `ed` is a value to write. An empty box over instances that differ
+    // is not one: the keyboard only went through it. A text that cannot be read goes back.
+    mtd takesEdit(ed: *EditBox, mixed: bool)->bool
+    {
+        if mixed and ed.text().count == 0
+        {
+            return false
+        }
+
+        if not ed.isValid()
+        {
+            ed.restoreOriginalText()
+            return false
+        }
+
+        return true
+    }
+
     // Write a single f32 component (at byte offset 'byteOffset') into every instance.
     // Used by the vector editor so editing one component leaves the others untouched.
     mtd writeFloatComponent(item: *PropertiesItem, byteOffset: u64, val: f32)

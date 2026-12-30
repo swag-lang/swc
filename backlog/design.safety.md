@@ -292,6 +292,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   parent owns it, and the fields of the new one are not told apart from those of the older ones. On all sources taken as strict, 48 to 79
   functions of `gui` are refused for this. A cure: a region for each instruction that makes an object. Another form that is refused is the
   storage of a list whose end deletes its objects (`tests/strict/open/memory.made_after_list.swg`).
+  In that fixture the first insertion sees a summarized region already shared by the pending item
+  and the items the list can end. A freshness rule needs to keep the prospective owner separate
+  until the insertion links it to the list.
 - Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
   (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
   ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
@@ -427,12 +430,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
-- Open: copying two closures into the same local joins their captured regions, even if a later call
-  uses one original closure directly (`tests/strict/open/memory.two_closures.swg`). Directional copy
-  links accept the direct call but lose the required ended-view diagnostic for a call through the
-  local. Tracking the original copies restores that diagnostic but still rejects the direct call
-  and five existing valid fixtures. Distinguish the effects of each original closure from the union
-  of effects at a call through the local.
+- Decided: copying plain closures into an exact local slot that is only written in whole copies
+  leaves the original capture bindings separate. The copy still checks its source. Calling through
+  the slot, copying out of it or taking its address keeps the general analysis
+  (`memory.two_closures.swg`, `memory.two_closures_rejected.swg`).
+  Applying the same separation to slots called from a loop refused four programs without a fault
+  in the extended `strictwatch` run. The whole-write rule keeps the original results of that run.
 - Evidence: when the signature of a strict function names only numbers or bytes for its result, a view of a struct in this result shows no
   object of the caller: numbers lead to none (`memory.result_numbers.swg`). A reader with a `writeBuffer`, as the one of `ByteStream.openRead`,
   is no longer refused after the end of another list.
@@ -847,7 +850,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+- Evidence: `tests/strict/open` has 12 memory fixtures outside the normal strict suite. Seven
   produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
   diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.

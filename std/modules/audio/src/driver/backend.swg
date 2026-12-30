@@ -59,8 +59,8 @@ interface IBackend
     mtd setPan(voice: *Voice, pan: f32, batchId: u32) fail
 
     mtd createBus(bus: *Bus, channelCount: u32, parent: maybe *Bus) fail
-    mtd destroyBus(bus: *Bus)
-        where ends bus.handle
+    mtd destroyBus(handle: *void, allocator: Swag.IAllocator)
+        where ends handle
 
     // The gain of a voice or of a bus, whichever `handle` belongs to.
     mtd setVolume(handle: *void, volume: f32, batchId: u32) fail

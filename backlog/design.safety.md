@@ -926,7 +926,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 8 of 141 | 24 of 100 |
+  | `audio` | 7 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 488 | 98 of 487 |
   | `gpu` | 65 of 170 | 26 of 173 |
@@ -1113,6 +1113,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   bounded output slices. The chunk reader names the source window it can replace and uses
   the existing packet search. The 27 tests pass in both native Linux configurations and
   check on Windows. The source-opening path remains in `voice.decode.swg`.
+- Evidence: `Bus` is strict and releases its native handle through the backend with an
+  effect on that handle. The engine driver still owns the code that registers a new bus
+  with a borrowed parent. The opaque handle itself still needs an ownership proof.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

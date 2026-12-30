@@ -516,14 +516,14 @@ impl IWnd for MainWnd
     {
         if evt.kind == .Leave
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             return
         }
 
         let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if effect == .None or not .hasDroppableMedia(evt.data)
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             evt.accepted = false
             return
         }
@@ -531,12 +531,13 @@ impl IWnd for MainWnd
         evt.effect = effect
         if evt.kind == .Drop
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             .openDroppedMedia(evt.data)
         }
         else
         {
-            .dropHighlight?.showTarget(false)
+            .dropHighlight?.setPrompt(appStrings().ui_DropTitle)
+            .dropHighlight?.showTarget(true)
         }
     }
 

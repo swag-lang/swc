@@ -250,7 +250,7 @@ impl MemoryChecker
 
                 var next = successorsOf(code.lastOf(block))
                 .takeApartEdge(block, ref next.first, ref next.second)
-                for goal in [next.first, next.second] where goal != NoValue
+                for goal in next
                 {
                     if entry[goal] | held != entry[goal]
                     {

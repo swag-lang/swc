@@ -53,9 +53,34 @@ struct FlowLoop
     parent: u32     // The loop around it, or `NoValue`
 }
 
+// The blocks that a block can go to.
+struct Successors
+{
+    count:  u32     // The two sides of a test that go to one block count once
+    first:  u32     // Or `NoValue`
+    second: u32     // Or `NoValue`
+}
+
+impl Successors
+{
+    // Visits each side: a block to which both sides of a test go comes twice.
+    #[Swag.Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(block: u32))
+        when not ptr
+    {
+        scope(Up)
+        {
+            for side in [.first, .second] where side != NoValue
+            {
+                #inject(stmt, block = side, break = break to Up)
+            }
+        }
+    }
+}
+
 // Lists the blocks that `inst`, the last instruction of a block, can go to.
 #[Swag.Inline]
-func successorsOf(inst: *const IrInst)->struct {count: u32, first: u32, second: u32}
+func successorsOf(inst: *const IrInst)->Successors
 {
     switch inst.op
     {

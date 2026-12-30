@@ -1176,10 +1176,9 @@ private impl ThreadOrigins
         while next.count != 0
         {
             let block = next.popBack()
-            let goals = successorsOf(code.terminatorOf(block))
-            for target in [goals.first, goals.second]
+            for target in successorsOf(code.terminatorOf(block))
             {
-                if target == NoValue or isSeen[target]
+                if isSeen[target]
                 {
                     continue
                 }

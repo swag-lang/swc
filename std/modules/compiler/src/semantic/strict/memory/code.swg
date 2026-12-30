@@ -1056,8 +1056,7 @@ impl MemoryChecker
                         continue
                     }
 
-                    let next = successorsOf(ref code.code[last])
-                    for goal in [next.first, next.second] where goal != NoValue
+                    for goal in successorsOf(ref code.code[last])
                     {
                         let first = code.blocks[goal].first
                         if first < scoped.first or first >= scoped.last

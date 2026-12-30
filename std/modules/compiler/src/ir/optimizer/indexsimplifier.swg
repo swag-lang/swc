@@ -125,8 +125,6 @@ private impl IndexSimplifier
     #[Swag.Macro]
     mtd rewrite(function: *IrFunction, stmt: #code(at: u32, inst: IrInst, block: u32))
     {
-        .code.clear()
-        .blocks.clear()
         rebuildBlocks(function, ref .code, ref .blocks)
         {
             for at in block.first until block.first + block.count

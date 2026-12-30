@@ -212,10 +212,12 @@ func rewriteBlocks(function: *IrFunction, code: *Array!{IrInst}, stmt: #code(blo
     swap(ref function.code, code)
 }
 
-// Does the same with a list of its own for the blocks, `blocks`, which is empty: those of the function stay readable too.
+// Does the same with a list of its own for the blocks, `blocks`: those of the function stay readable too. Both lists are emptied first.
 #[Swag.Macro]
 func rebuildBlocks(function: *IrFunction, code: *Array!{IrInst}, blocks: *Array!{IrBlock}, stmt: #code(block: *const IrBlock, index: u64))
 {
+    code.clear()
+    blocks.clear()
     for ref it, i in function.blocks
     {
         let first = cast(u32, code.count)

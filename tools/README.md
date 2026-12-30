@@ -242,7 +242,8 @@ uses it with, and for those of `tests/cases/functional/clauses.swg` in the modul
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
 place that does it, and `swc audit` lists it. It also lists the functions with `#[Swag.NeedsTrust("reason")]`, which strict code only calls there.
 Use `swc audit --workspace std --os linux` and `swc audit --workspace std --os windows` to see the active
-sources and trusted code for each target.
+sources and trusted code for each target. The strict file count uses `#global #[Swag.StrictSafety]`
+and its unqualified form. The call count matches names without resolving them.
 
 Use the test command to perform the full semantic and strict safety checks for another target.
 

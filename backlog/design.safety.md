@@ -860,7 +860,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 74 of 160 | 29 of 167 |
   | `video` | 115 of 315 | 156 of 202 |
   | `gui` | 213 of 281 | 333 of 358 |
-  | `compiler` | 533 of 534 | 386 of 387 |
+  | `compiler` | 539 of 540 | 386 of 387 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1236,8 +1236,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.034 — Make the strict trust inventory complete and reviewable
 
 - Tags: #feature #test #safety #compiler #tooling
-- Evidence: `swc audit --os` inventories active sources for the selected target. A workspace audit omits
-  test sources. The call count for `NeedsTrust` matches names within the audited source set, which leaves
+- Evidence: `swc audit --os` inventories active sources for the selected target and checks for strict
+  safety in each file's global attributes. A workspace audit omits test sources. The call count for
+  `NeedsTrust` matches names within the audited source set, which leaves
   resolved calls across module boundaries and the application's full import graph unaccounted for.
 - Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
   application's actual imports, include legacy allocator implementations and other trust boundaries, and

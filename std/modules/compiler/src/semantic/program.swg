@@ -834,14 +834,7 @@ impl Program
             return
         }
 
-        var values: Array!{DiagnosticArgument}
-        values.add(DiagnosticArgument{"", ""})
-        for arg in args
-        {
-            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
-        }
-
-        .addNote(unit, id, start, length, values.toSlice())
+        .addNote(unit, id, start, length, noteArguments(args).toSlice())
     }
 
     // Adds a note after the error or the warning that was just reported.
@@ -871,14 +864,7 @@ impl Program
             return
         }
 
-        var values: Array!{DiagnosticArgument}
-        values.add(DiagnosticArgument{"", ""})
-        for arg in args
-        {
-            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
-        }
-
-        .addNote(place.unit, id, place.start, place.length, values.toSlice())
+        .addNote(place.unit, id, place.start, place.length, noteArguments(args).toSlice())
         .units[.notedUnit].diagnostics().items.backPtr().isBare = true
     }
 
@@ -1467,4 +1453,17 @@ func holdsAddress(program: *const Program, value: Operand)->bool
     let kind = program.types.storageKind(value.type)
     let end  = value.bits + program.types.sizeOf(value.type)
     return not TypeTable.isAggregate(kind) or program.nextAddress(value.bits, end) < end
+}
+
+// Returns the arguments of a note, after the empty one that starts them.
+private func noteArguments(args: Argument...)->Array!{DiagnosticArgument}
+{
+    var result: #returntype
+    result.add(DiagnosticArgument{"", ""})
+    for arg in args
+    {
+        result.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+    }
+
+    return result
 }

@@ -12,34 +12,67 @@ enum PaneDropZone
     Below
 }
 
-// The zones of the hovered pane, each named after what releasing there does.
+// The drop picture of the panes, with a short mark on each edge that takes a new pane.
 struct PaneDropZones
 {
-    using wnd: Wnd
-    areas:     [5] Math.Rectangle     // Indexed by zone; an empty one is not offered.
-    labels:    [5] String
-    hot:       PaneDropZone
-    centreIcon: ThemeIcons = .File
+    using highlight: FileDropHighlight
+    hot:          PaneDropZone       // What releasing does now.
+    pending:      PaneDropZone       // The edge the pointer has reached and not chosen yet.
+    pendingAlpha: f32
+    pane:         Math.Rectangle     // The hovered pane.
+    offered:      [5] bool           // The edges marked at rest, indexed by zone.
 }
 
 impl PaneDropZones
 {
+    const EdgeMark = Math.Point{3, 40}
+
     func create(parent: *Wnd)->*PaneDropZones
     {
         let zones = Wnd.create!{PaneDropZones}(parent, "scope.pane.dropZones")
-        zones.backgroundStyle = .Transparent
-        zones.wndFlags        |= WndFlags.TopMost | WndFlags.Disabled
-        zones.hide()
+        zones.setupLayer()
         return zones
     }
 
-    mtd present(bounds: Math.Rectangle, hot: PaneDropZone)
+    // Shows what releasing on `zone` of `pane` does. A new pane grows from the edge it stands against.
+    mtd aimZone(pane, place: Math.Rectangle, zone: PaneDropZone, label: string = "", icon = ThemeIcons.File)
     {
-        .hot = hot
-        .setPosition(bounds, computeLayout: false)
-        .show()
-        .bringToFront()
+        .hot  = zone
+        .pane = pane
+        .aim(pane, place, label, icon, origin: .markRect(zone))
+    }
+
+    // Lights the mark of the edge that the pointer has reached.
+    mtd setPending(edge: PaneDropZone)
+    {
+        if .pending == edge
+        {
+            return
+        }
+
+        .pending      = edge
+        .pendingAlpha = 0
         .invalidate()
+        if edge != .Refused
+        {
+            let options = AnimationOptions{duration: Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds), easing: .EaseOut}
+            discard .app().animator.animateF32(me, AnimationChannel.from("scope.drop.pending"), 0, 1, func(wnd, value) { wnd.pendingAlpha = value }, options)
+        }
+    }
+
+    // The short mark of an edge of the pane.
+    mtd const markRect(edge: PaneDropZone)->Math.Rectangle
+    {
+        let rect  = .pane
+        let inset = 9.0
+        let mark  = EdgeMark
+        switch edge
+        {
+        case .Left:  return {rect.x + inset, Math.round(rect.vertCenter() - mark.y * 0.5), mark.x, mark.y}
+        case .Right: return {rect.right() - inset - mark.x, Math.round(rect.vertCenter() - mark.y * 0.5), mark.x, mark.y}
+        case .Below: return {Math.round(rect.horzCenter() - mark.y * 0.5), rect.bottom() - inset - mark.x, mark.y, mark.x}
+        default:     return {}
+        }
     }
 }
 
@@ -49,76 +82,59 @@ impl IWnd for PaneDropZones
     {
         let painter = evt.paintContext.painter
         let colors  = .themeColors()
-        let metrics = .themeMetrics()
-        let corner  = metrics.corner_Control
-        let font    = .theme().createDefaultFont(metrics.defaultFontSize)
-        let gap     = Explorer.HeaderGap
+        .paintWash(painter)
 
-        // Keep the destination visible. Only the area under the pointer gets a ground.
-        painter.fillRect(.clientRect(), colors.surface.withAlphaF32(0.90))
-        for index in 5
+        // The marks say that an edge takes a pane, without asking for the eye.
+        for edge in [PaneDropZone.Left, .Right, .Below]
         {
-            var area = .areas[index]
-            area.inflate(-gap * 0.5)
-            if area.isEmpty()
+            let mark = .markRect(edge)
+            if .offered[cast(u32, edge)] and .hot == .Centre
             {
-                continue
+                painter.fillRoundRect(mark, 1.5, 1.5, colors.faintText)
             }
 
-            let hot = cast(u32, .hot) == cast(u32, index)
-            if hot
+            if .pending == edge and .pendingAlpha > 0
             {
-                painter.fillRoundRect(area, corner, corner, colors.selection)
-            }
-
-            let side   = index == 2 or index == 3
-            let size   = metrics.menuPopup_IconSize
-            let height = side ? PaneArtSize.y : size
-            if area.width < (side ? PaneArtSize.x : size) or area.height < height
-            {
-                continue
-            }
-
-            // The split picture also identifies its side when the translation is too wide.
-            let label = .labels[index].toString()
-            var width = Painter.measureString(label, font).width
-            if side
-            {
-                let other = .labels[index == 2 ? 3 : 2].toString()
-                width = Math.max(width, Painter.measureString(other, font).width)
-            }
-
-            let fits  = width + 2 * gap <= area.width and height + gap + font.height <= area.height
-            let x     = Math.round(area.horzCenter())
-            let y     = Math.round(area.vertCenter() - (height + (fits ? gap + font.height : 0)) * 0.5)
-            if side
-            {
-                paintAddPaneArt(me, painter, {Math.round(x - PaneArtSize.x * 0.5), y, PaneArtSize.x, PaneArtSize.y}, index == 2)
-            }
-            else
-            {
-                let icon = .theme().icon(index == 4 ? .ChevronDown : .centreIcon, size)
-                icon.paint(painter, Math.round(x - size * 0.5), y, hot ? colors.arc : colors.softText)
-            }
-
-            if fits
-            {
-                painter.drawStringCenter(x, y + height + gap + font.height * 0.5, label, font, hot ? colors.text : colors.softText)
+                painter.fillRoundRect(mark, 1.5, 1.5, colors.arc.withAlphaF32(.pendingAlpha))
             }
         }
+
+        .paintLabel(painter)
     }
+}
+
+// Decides when an edge of a pane takes the drop.
+//
+// An edge is chosen by stopping on it. A drag that only crosses it, or that starts on it, changes
+// nothing.
+struct PaneDropEdge
+{
+    starting: bool                         // The drag has not reported its first position yet.
+    left:     PaneDropZone                 // The edge the drag started on, until the pointer leaves it.
+    zone:     PaneDropZone                 // The edge under the pointer.
+    view:     u64 = Swag.U64.Max
+    chosen:   bool
+    anchor:   Math.Point                   // Where the pointer began to slow down.
+    point:    Math.Point
+    path:     String
+    ownPane:  bool
+    timer:    maybe *Timer
 }
 
 impl ViewerWorkspace
 {
-    // The zone of `rect` under `point`. A narrow or low pane only takes what is dropped onto it.
+    const DropEdgeRest: Time.Duration = 220_ms     // How long the pointer rests on an edge to choose it.
+    const DropEdgeSlack = 12.0       // How far a resting pointer may still move.
+    const DropEdgeHold  = 28.0       // How far past a chosen edge the pointer goes before it is given up.
+
+    // The zones of `rect`. A narrow or low pane only takes what is dropped onto it.
     private mtd dropZonesFor(rect: Math.Rectangle, edges, below: bool)->[5] Math.Rectangle
     {
         var areas: [5] Math.Rectangle
         var centre = rect
         if edges and rect.width >= 360
         {
-            let side = Math.round(Math.clamp(rect.width * 0.22, 80, 200))
+            let side = Math.round(Math.clamp(rect.width * 0.18, 64, 140))
             areas[2]     = {rect.x, rect.y, side, rect.height}
             areas[3]     = {rect.right() - side, rect.y, side, rect.height}
             centre.x     += side
@@ -127,13 +143,133 @@ impl ViewerWorkspace
 
         if below and rect.height >= 320
         {
-            let low = Math.round(Math.clamp(rect.height * 0.22, 64, 160))
+            let low = Math.round(Math.clamp(rect.height * 0.18, 56, 120))
             areas[4]      = {centre.x, rect.bottom() - low, centre.width, low}
             centre.height -= low
         }
 
         areas[1] = centre
         return areas
+    }
+
+    // The half of `rect` that a new pane takes.
+    private mtd dropPlace(rect: Math.Rectangle, zone: PaneDropZone)->Math.Rectangle
+    {
+        let width  = Math.round(rect.width * 0.5)
+        let height = Math.round(rect.height * 0.5)
+        switch zone
+        {
+        case .Refused: return {}
+        case .Centre:  return rect
+        case .Left:    return {rect.x, rect.y, width, rect.height}
+        case .Right:   return {rect.right() - width, rect.y, width, rect.height}
+        case .Below:   return {rect.x, rect.bottom() - height, rect.width, height}
+        }
+    }
+
+    mtd forgetDropEdge()
+    {
+        .stopTimer(ref .dropEdge.timer)
+        .dropEdge.zone   = .Refused
+        .dropEdge.view   = Swag.U64.Max
+        .dropEdge.chosen = false
+    }
+
+    // Reports whether the pointer is on an edge it has not chosen yet.
+    mtd const isDropEdgePending()->bool => .dropEdge.zone != .Refused and not .dropEdge.chosen
+
+    // Follows the pointer over the edges of view `view` and returns the edge it has chosen.
+    private mtd followDropEdge(view: u64, areas: [5] Math.Rectangle, zone: PaneDropZone, point: Math.Point, ownPane: bool)->PaneDropZone
+    {
+        let edge = ref .dropEdge
+        var next = zone == .Centre ? PaneDropZone.Refused : zone
+        if edge.starting
+        {
+            edge.starting = false
+            edge.left     = ownPane ? next : .Refused
+        }
+
+        if edge.left != .Refused
+        {
+            if ownPane and next == edge.left
+            {
+                .forgetDropEdge()
+                return .Refused
+            }
+
+            edge.left = .Refused
+        }
+
+        // A chosen edge holds a little past its limit, so a hand that shakes does not flicker.
+        if edge.chosen and edge.view == view and next == .Refused
+        {
+            var held = areas[cast(u32, edge.zone)]
+            held.inflate(DropEdgeHold)
+            if held.contains(point)
+            {
+                next = edge.zone
+            }
+        }
+
+        if next == .Refused
+        {
+            .forgetDropEdge()
+            return .Refused
+        }
+
+        if edge.view != view or edge.zone != next
+        {
+            .forgetDropEdge()
+            edge.view   = view
+            edge.zone   = next
+            edge.anchor = point
+            edge.timer  = .addTimer(DropEdgeRest)
+        }
+        else if not edge.chosen and (Math.abs(point.x - edge.anchor.x) > DropEdgeSlack or Math.abs(point.y - edge.anchor.y) > DropEdgeSlack)
+        {
+            edge.anchor = point
+            .stopTimer(ref edge.timer)
+            edge.timer = .addTimer(DropEdgeRest)
+        }
+
+        return edge.chosen ? next : .Refused
+    }
+
+    // Chooses the edge the pointer has rested on.
+    mtd chooseDropEdge()
+    {
+        let edge = ref .dropEdge
+        .stopTimer(ref edge.timer)
+        let scene = .scene()
+        if not scene or edge.view >= scene.views.count or edge.zone == .Refused
+        {
+            return
+        }
+
+        edge.chosen = true
+        let path = edge.path
+        discard .hoverDropZones(edge.view, path.toString(), edge.point, edge.ownPane)
+    }
+
+    // The layer that shows where a drop goes.
+    mtd dropLayer()->*PaneDropZones
+    {
+        if not .dropZones
+        {
+            .dropZones = PaneDropZones.create(me)
+        }
+
+        return .dropZones
+    }
+
+    // Shows that `cell`, an empty place or a pane that takes the whole file, receives the drop.
+    mtd aimDropCell(cell: Math.Rectangle)
+    {
+        .forgetDropEdge()
+        let zones = .dropLayer()
+        zones.offered = [false, false, false, false, false]
+        zones.setPending(.Refused)
+        zones.aimZone(cell, cell, .Centre)
     }
 
     // What releasing `path` onto the pane of `document` does, in words.
@@ -164,8 +300,9 @@ impl ViewerWorkspace
         return choices.count != 0 and choices[0].key == "archive"
     }
 
-    // Shows the zones of the pane in view `view` and returns the one under `point`, or nothing
-    // where the pane takes nothing.
+    // Shows where a release over view `view` puts the file and returns that zone. The result is
+    // `Refused` where a release does nothing, which includes an edge of its own pane that the
+    // pointer has not chosen yet.
     mtd hoverDropZones(view: u64, path: string, point: Math.Point, ownPane: bool)->PaneDropZone
     {
         let scene    = unwrap .scene()
@@ -174,55 +311,63 @@ impl ViewerWorkspace
         let edges    = .canAddPane() and not .comparisonVisible()
         let areas    = .dropZonesFor(rect, edges, edges and scene.views.count == 1)
 
-        var zone = PaneDropZone.Refused
+        var under = PaneDropZone.Refused
         for index in 5 where not areas[index].isEmpty() and areas[index].contains(point)
         {
             const Zones = [PaneDropZone.Refused, .Centre, .Left, .Right, .Below]
-            zone = Zones[index]
+            under = Zones[index]
             break
         }
 
-        // A pane never takes back onto itself what was dragged out of it.
-        if zone == .Refused or ownPane and zone == .Centre
+        if under == .Refused
         {
             return .Refused
         }
 
-        if not .dropZones
+        .dropEdge.point   = point
+        .dropEdge.ownPane = ownPane
+        if .dropEdge.path != path
         {
-            .dropZones = PaneDropZones.create(me)
+            .dropEdge.path = String.from(path)
         }
 
-        let zones = .dropZones
+        // Until an edge is chosen, the pane takes the file whole. A pane never takes back onto
+        // itself what was dragged out of it.
+        var zone = .followDropEdge(view, areas, under, point, ownPane)
+        if zone == .Refused and not ownPane
+        {
+            zone = .Centre
+        }
+
+        let pending = .isDropEdgePending()
+        if zone == .Refused and not pending
+        {
+            return .Refused
+        }
+
+        let zones = .dropLayer()
         let text  = appStrings()
+        var label: String
+        var icon  = ThemeIcons.Plus
+        switch zone
+        {
+        case .Refused: break
+        case .Centre:
+            let folder = Directory.exists(path)
+            label = .dropCentreName(document, path, folder)
+            icon  = document.paneForm() == .Tree ? .Outline : document.paneForm() == .Folder or folder ? .Folder : .File
+        case .Left:    label = String.from(text.drop_NewLeft)
+        case .Right:   label = String.from(text.drop_NewRight)
+        case .Below:   label = String.from(text.drop_NewBelow)
+        }
+
         for index in 5
         {
-            var area = areas[index]
-            if not area.isEmpty()
-            {
-                area.x -= rect.x
-                area.y -= rect.y
-            }
-
-            zones.areas[index] = area
+            zones.offered[index] = index >= 2 and not ownPane and not areas[index].isEmpty()
         }
 
-        let folder = not ownPane and Directory.exists(path)
-        zones.labels[1] = ownPane ? String{} : .dropCentreName(document, path, folder)
-        zones.centreIcon = document.paneForm() == .Tree ? .Outline :
-                           document.paneForm() == .Folder or folder ? .Folder : .File
-        if ownPane
-        {
-            zones.areas[1] = {}
-        }
-
-        let font = zones.theme().createDefaultFont(zones.themeMetrics().defaultFontSize)
-        let full = Math.max(Painter.measureString(text.drop_NewLeft, font).width, Painter.measureString(text.drop_NewRight, font).width)
-        let compact = full + 3 * Explorer.HeaderGap > areas[2].width
-        zones.labels[2] = String.from(compact ? text.scene_AddLeft : text.drop_NewLeft)
-        zones.labels[3] = String.from(compact ? text.scene_AddRight : text.drop_NewRight)
-        zones.labels[4] = String.from(text.drop_NewBelow)
-        zones.present(rect, zone)
+        zones.aimZone(rect, .dropPlace(rect, zone), zone, label.toString(), icon)
+        zones.setPending(pending ? .dropEdge.zone : .Refused)
         return zone
     }
 
@@ -291,7 +436,8 @@ impl ViewerWindow
         let workspace = .workspace
         if workspace
         {
-            workspace.dragSource = me
+            workspace.dragSource        = me
+            workspace.dropEdge.starting = true
         }
 
         defer if workspace

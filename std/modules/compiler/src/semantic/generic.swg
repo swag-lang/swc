@@ -831,15 +831,7 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
 
         appendKey(program, ref key, value)
         binding.values[i] = value
-        discard program.declare({
-            kind: param.isValue ? .Constant : .Alias,
-            state: .Done,
-            name: param.name,
-            parent: place,
-            unit: decl.unit,
-            token: param.token,
-            type: value.type,
-            value: param.isValue ? value : Operand{}})
+        declareBound(program, ref param, value, decl.unit, place)
     }
 
     let known = program.instanceKeys.tryFind(key)
@@ -1615,15 +1607,7 @@ private func deduceLambda(body: *Body, deduction: *Deduction, pattern, node: Nod
         let value = deduction.binding.values[i]
         if value.kind != .Nothing
         {
-            discard program.declare({
-                kind: param.isValue ? .Constant : .Alias,
-                state: .Done,
-                name: param.name,
-                parent: place,
-                unit: decl.unit,
-                token: param.token,
-                type: value.type,
-                value: param.isValue ? value : Operand{}})
+            declareBound(program, ref param, value, decl.unit, place)
         }
     }
 
@@ -2172,4 +2156,18 @@ private func reportConflict(body: *Body, deduction: *const Deduction, request: *
         program.extentOf(body.unit, request.nodes[previous - 1], ref first, ref last)
         program.note(body.unit, .SemaNoteGenericPreviousDeduction, first, last, {"value", name}, {"prev-index", before})
     }
+}
+
+// Declares a generic parameter with what it is bound to.
+private func declareBound(program: *Program, param: *const GenericParam, value: Operand, unit: u32, place: SymbolId)
+{
+    discard program.declare({
+        kind: param.isValue ? .Constant : .Alias,
+        state: .Done,
+        name: param.name,
+        parent: place,
+        unit: unit,
+        token: param.token,
+        type: value.type,
+        value: param.isValue ? value : Operand{}})
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -47,7 +48,8 @@ initializing globals or precomputing data before runtime.
 When a '#run' block writes a global declared with its normal safe default, the
 compiler promotes that global to emitted initialized storage automatically. The
 computed bytes therefore survive into the native artifact without requiring a
-special initializer in source.
+special initializer in source. The array below uses `tls` so each thread has its
+own copy.
 
 The '#run' blocks of one file run in the order they are written. Files have no
 order, so a '#run' block cannot change a global of its module that a '#run'
@@ -55,8 +57,8 @@ block of another file uses. Keep those blocks in one file, or give the variable
 one writer.
 */
 
-// Global array initialized at compile time
-var G: [5] f32
+// Thread-local array initialized at compile time
+tls var G: [5] f32
 
 #run
 {

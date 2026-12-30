@@ -56,9 +56,8 @@ impl MultipleTester
 
         .code.clear()
         .code.reserve(function.code.count + tests * 10)
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for i in block.first until block.first + block.count
             {
                 let inst = function.code[i]
@@ -71,11 +70,8 @@ impl MultipleTester
 
                 .code.add(inst)
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
 
-        swap(ref function.code, ref .code)
         return true
     }
 }

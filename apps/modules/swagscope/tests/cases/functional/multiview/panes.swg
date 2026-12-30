@@ -169,6 +169,14 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
 {
     var data: DragData
     data.addFile(path)
+    // The pointer rests where it drops, which chooses an edge.
+    var over = DragDropEvent{kind: .Over, data: ref data, surfacePos: position, allowed: .Copy}
+    discard workspace.dropFiles(ref over)
+    if workspace.isDropEdgePending()
+    {
+        workspace.chooseDropEdge()
+    }
+
     var drop = DragDropEvent{kind: .Drop, data: ref data, surfacePos: position, allowed: .Copy}
     return workspace.dropFiles(ref drop)
 }

@@ -460,7 +460,7 @@ impl IWnd for EditBox
         let takesText = not takesFile and evt.data.hasText()
         if evt.kind == .Leave
         {
-            .fileDropHighlight?.hide()
+            .fileDropHighlight?.leave()
         }
 
         if .flags.has(.ReadOnly) or (not takesFile and not takesText)
@@ -474,7 +474,7 @@ impl IWnd for EditBox
         {
             if evt.kind == .Leave or evt.kind == .Drop or effect == .None
             {
-                .fileDropHighlight?.hide()
+                .fileDropHighlight?.leave()
             }
             else
             {

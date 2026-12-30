@@ -1,8 +1,8 @@
 
 #test
 {
-    Swag.require(#hastag("Swag.AllocatorSafety") == #gettag("test.allocatorSafety", bool, #cfg == "devmode"))
-    Swag.require(#hastag("Swag.AllocatorDiagnostics") == #gettag("test.allocatorDiagnostics", bool, #cfg == "devmode"))
+    Swag.require(#hastag("Swag.AllocatorSafety") == #gettag("test.allocatorSafety", bool, #cfg != "release"))
+    Swag.require(#hastag("Swag.AllocatorDiagnostics") == #gettag("test.allocatorDiagnostics", bool, #cfg != "release"))
 
     var allocator: Swag.Allocator
     allocator.setup()

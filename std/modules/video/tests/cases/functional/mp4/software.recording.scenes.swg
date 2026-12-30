@@ -65,6 +65,36 @@ func scenePicture(width, height, scene, shift: s32)->Image
     Swag.require(index == 24)
 }
 
+// An odd reduced width uses a scalar tail. A change of width starts a fresh comparison.
+#test
+{
+    const Height = 66_u64
+    const Scale  = 8_u64
+    var detector: H264.SceneCutDetector
+    var frame: Nv12Frame
+    var pixels: [80 * Height * 3 / 2] u8
+    for width in [72_u64, 80]
+    {
+        let lumaCount = width * Height
+        for index in lumaCount
+        {
+            pixels[index] = cast(u8, (index % width) / Scale + (index / width) / Scale * 10)
+        }
+
+        frame.copyPacked(cast(s32, width), cast(s32, Height), pixels[until lumaCount * 3 / 2])
+        let first = detector.isCut(ref frame)
+        let repeat = detector.isCut(ref frame)
+        Swag.require(not first and not repeat)
+
+        let columns = width / Scale
+        Swag.require(detector.current.count == columns * (Height / Scale))
+        for value, index in detector.current
+        {
+            Swag.require(value == cast(u8, index % columns + (index / columns) * 10))
+        }
+    }
+}
+
 // Missed slots are those the pacer reports, not the pictures held on purpose, and every accepted
 // slot is timed.
 #test

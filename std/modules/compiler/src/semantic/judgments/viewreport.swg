@@ -453,14 +453,7 @@ func reportViewFindings(program: *Program, function: u32, findings: *const Array
     for ref finding in deref findings
     {
         // Several instances of a generic function come from one source.
-        let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
-        if program.foundValues.contains(key)
-        {
-            continue
-        }
-
-        program.foundValues.add(key)
-        let place = stopPlace(program, finding.position)
+        let place = placeOfNew(program, finding.position, finding.id)
         if place.token == NoToken
         {
             continue

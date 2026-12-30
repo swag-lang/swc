@@ -1247,17 +1247,17 @@ private func dropSrcQueryContinueDrag(itf: *IDropSource, escapePressed: BOOL, gr
 //
 // `DoDragDrop` runs a modal loop of its own, so the application never reaches its own for the
 // length of the gesture, and a source window that stops painting the moment a drag leaves it is
-// what the user sees. This is the one place inside that loop where a frame can be drawn, and it
-// fires on every move.
+// what the user sees. This fires on every move; between two moves, the timer that
+// [[Gui.Wnd.startDrag]] keeps on the source surface draws the frames.
 //
-// Painting is all that happens here, and deliberately so. Running a whole frame would dispatch
-// input inside a loop that already owns the mouse and the keyboard, and would destroy windows the
-// gesture is standing on. The tree itself stays current without any of that: OLE delivers the
-// drop-target callbacks from inside this same loop, so a highlight turning on still turns on.
+// Only the clock advances here, and deliberately so: animations, timers and painting. Running a
+// whole frame would dispatch input inside a loop that already owns the mouse and the keyboard, and
+// would destroy windows the gesture is standing on. OLE delivers the drop-target callbacks from
+// inside this same loop, so a highlight turns on, and it fades in as anywhere else.
 #[Swag.CallingConvention(.C)]
 private func dropSrcGiveFeedback(itf: *IDropSource, _: DWORD)->HRESULT
 {
-    dropSourceOf(itf).app?.paintSurfaces()
+    dropSourceOf(itf).app?.runClockFrame()
     return DRAGDROP_S_USEDEFAULTCURSORS
 }
 
@@ -1437,6 +1437,10 @@ impl Wnd
         {
             attachDragImage(dataObj, shown)
         }
+
+        // Without it, animations and timers wait for the next move of the pointer.
+        surface.enterDesktopLoop()
+        defer .surface?.exitDesktopLoop()
 
         var effect = DROPEFFECT_NONE
         let result = DoDragDrop(dataObj, cast(*IDropSource, cast(*void, ref session.dropSrc)), fromDropEffect(allowed), ref effect)

@@ -48,7 +48,7 @@ impl IWnd for DropCatcher
 // Creates a claiming `DropCatcher` inside `parent`, at `rect`.
 internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => Wnd.create!{DropCatcher}(parent, rect)
 
-// The outline follows the full target and the painted invitation keeps its contrast in both palettes.
+// The wash follows the full target and the painted invitation keeps its contrast in both palettes.
 #test
 {
     for light in [false, true]
@@ -70,41 +70,66 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
         parent.applyLayout()
         Swag.require(highlight.position == parent.clientRect())
 
-        let colors = host.theme.colors
-        let image  = host.renderSettled()
-        let border = cast(s32, host.theme.metrics.wnd_BorderSize)
-        Swag.require(image.pixelColor(160, border) == Voltage)
-
-        var prompt = highlight.prompt.surfaceRect()
-        let fill   = image.pixelColor(cast(s32, prompt.x) + 2, cast(s32, prompt.vertCenter()))
-        Swag.require(fill == colors.surface)
-
-        prompt.applyPadding(highlight.prompt.padding)
+        // The invitation keeps its contrast on a ground of its own.
+        let image = host.renderSettled()
+        let chip  = Math.Rectangle{120, 86, 80, 28}
+        let fill  = image.pixelColor(160, 90)
         var contrast: f32
-        for y in cast(s32, prompt.y) until cast(s32, prompt.bottom())
+        for y in cast(s32, chip.y) until cast(s32, chip.bottom())
         {
-            for x in cast(s32, prompt.x) until cast(s32, prompt.right())
+            for x in cast(s32, chip.x) until cast(s32, chip.right())
             {
                 contrast = Math.max(contrast, image.pixelColor(x, y).contrastRatio(fill))
             }
         }
 
-        Swag.require(contrast >= 4.5)
+        Swag.require(highlight.label == "Drop a file" and contrast >= 4.5)
 
-        highlight.hide()
+        highlight.leave()
+        Swag.require(not highlight.isLocallyVisible())
         let baseline = host.renderSettled()
         let cell     = Math.Rectangle{20, 25, 100, 80}
         highlight.showTargetIn(cell)
         let marked = host.renderSettled()
-        Swag.require(highlight.position == cell)
-        Swag.require(marked.pixelColor(70, 25 + border) == Voltage)
-        Swag.require(marked.pixelColor(20 + border, 25 + border) != Voltage)
-        Swag.require(marked.pixelColor(70, 60) == baseline.pixelColor(70, 60))
+        Swag.require(highlight.target == cell and highlight.label.isEmpty())
+        Swag.require(marked.pixelColor(70, 60) != baseline.pixelColor(70, 60))
+        Swag.require(marked.pixelColor(200, 60) == baseline.pixelColor(200, 60))
 
         highlight.showTarget(true)
         parent.resize(280, 180)
-        Swag.require(highlight.position == parent.clientRect())
+        Swag.require(highlight.position == parent.clientRect() and highlight.target == parent.clientRect())
     }
+}
+
+// The wash glides inside one area, fades between two areas, and comes back from what is on screen.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 200)
+    host.setReducedMotion(false)
+    let highlight = FileDropHighlight.create(ref host.root, "")
+    let left      = Math.Rectangle{0, 0, 160, 200}
+    let right     = Math.Rectangle{160, 0, 160, 200}
+    let half      = Math.Rectangle{0, 0, 80, 200}
+    highlight.aim(left, left)
+    host.finishAnimations()
+    Swag.require(highlight.shown == left and highlight.shownAlpha == 1)
+
+    highlight.aim(left, half)
+    host.advanceAnimations(0.05)
+    Swag.require(highlight.shown.width > half.width and highlight.shown.width < left.width)
+    host.finishAnimations()
+    Swag.require(highlight.shown == half)
+
+    highlight.aim(right, right)
+    Swag.require(highlight.shown == right and highlight.ghost == half and highlight.ghostAlpha == 1)
+    host.finishAnimations()
+    Swag.require(highlight.ghostAlpha == 0 and highlight.shownAlpha == 1)
+
+    // A drag that passes to another control leaves and comes back at once.
+    highlight.leave()
+    highlight.aim(right, right)
+    Swag.require(highlight.isLocallyVisible() and highlight.presentationOpacity == 1 and highlight.shownAlpha == 1)
 }
 
 // A drop reaches the window under the pointer, with the payload it carries.

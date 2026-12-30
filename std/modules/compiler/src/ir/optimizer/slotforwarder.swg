@@ -407,9 +407,8 @@ private impl SlotForwarder
     mtd rewrite(function: *IrFunction)
     {
         .code.clear()
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst = function.code[at]
@@ -428,11 +427,7 @@ private impl SlotForwarder
                     deref append(ref .code) = inst
                 }
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 }
 

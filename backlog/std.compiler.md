@@ -530,7 +530,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   teaches, what it needs, what it writes or opens, and how to check it. Then list, show, copy and run them.
 - Done when: without a network, a newcomer finds a language rule, a function of `core` and an example of the same
   version as the compiler, and gets from an empty directory to a program with a test.
-- Related: std.compiler.054, std.compiler.067, std.compiler.070, language.design.049
+- Related: std.compiler.054, std.compiler.067, std.compiler.070
 
 ### std.compiler.070 — Compile the examples of the documentation comments
 

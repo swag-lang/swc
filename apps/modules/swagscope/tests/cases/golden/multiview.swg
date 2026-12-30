@@ -575,8 +575,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     assertScopeImageGolden(ref image, "scene.tabs.layouts.paper")
 }
 
-// The narrow side targets use matching short labels and stay inside their pane.
-// The lower target is available on a single pane only.
+// An edge takes a new pane once the pointer rests on it, and until then the pane takes the file
+// whole. The lower edge is available on a single pane only.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -607,9 +607,10 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
         host.surface.surfaceToScreen(ref point)
         Swag.require(host.dragFilesOver(point, [file.toString()]) == .Copy)
         let zones = unwrap workspace.dropZones
-        Swag.require(zones.hot == zone and zones.isLocallyVisible())
-        Swag.require(zones.labels[2] == "À gauche" and zones.labels[3] == "À droite")
-        Swag.require(zones.clientRect().contains(zones.areas[cast(u32, zone)]))
+        Swag.require(zones.hot == .Centre and zones.target == area and zones.isLocallyVisible())
+        host.fireTimer(workspace.dropEdge.timer)
+        Swag.require(zones.hot == zone)
+        Swag.require(area.contains(zones.target) and (zone == .Centre or zones.target != area))
     }
 
     let image = host.renderSettled(ref host.surfaceWnd)

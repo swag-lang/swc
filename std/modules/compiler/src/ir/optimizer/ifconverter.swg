@@ -571,7 +571,8 @@ private impl IfConverter
                 .writeResults(function, choice)
                 let bit     = function.compute(ref .code, IrInst{.ExtendU, .I32, NoValue, choice.dst, NoValue, pos})
                 let shifted = function.compute(ref .code, IrInst{.Shl, .I32, NoValue, history, one, pos})
-                .code.add(IrInst{.Or, .I32, history, shifted, bit, pos})
+                // The low bit is free. Adding it can share the shift in one address calculation.
+                .code.add(IrInst{.Add, .I32, history, shifted, bit, pos})
                 target = IrInst{op: .Jump, a: next, dst: NoValue, position: pos}
             }
             else if index == block

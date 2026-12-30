@@ -870,7 +870,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 51 | |
+  | `runtime` | 28 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 77 of 328 |
@@ -916,7 +916,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
-  return the terminator index, checked by the native numeric text tests.
+  return the terminator index, checked by the native numeric text tests. Decimal integer output
+  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
+  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants

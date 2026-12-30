@@ -86,6 +86,20 @@ func buildBounds(b: *IrBuilder, seed: u64)
     b.ret(.I64, b.binary(.Add, .I64, total, count))
 }
 
+// Ends a block on whether `sum + part`, which gave `total`, overflows 16 bits.
+private func branchOverflow(b: *IrWriter, total, sum, part: u32, isSigned: bool, stop, next: u32)
+{
+    if isSigned
+    {
+        let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
+        b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
+    }
+    else
+    {
+        b.branch(b.op(.LtU, .I16, total, sum), stop, next)
+    }
+}
+
 #test
 {
     for seed in seedCount(1500)
@@ -906,15 +920,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             let item  = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
             let part  = b.op(isSigned ? .ExtendS : .ExtendU, .I16, item)
             let total = b.op(.Add, .I16, sum, part)
-            if isSigned
-            {
-                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
-                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
-            }
-            else
-            {
-                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
-            }
+            branchOverflow(ref b, total, sum, part, isSigned, stop, next)
 
             b.begin(next)
             b.copy(sum, total)
@@ -1130,15 +1136,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.begin(cell)
             let part  = b.op(signed ? .ExtendS : .ExtendU, .I16, 0)
             let total = b.op(.Add, .I16, sum, part)
-            if signed
-            {
-                let signs = b.op(.And, .I16, b.op(.Xor, .I16, total, sum), b.op(.Xor, .I16, total, part))
-                b.branch(b.op(.LtS, .I16, signs, b.integer(.I16, 0)), stop, next)
-            }
-            else
-            {
-                b.branch(b.op(.LtU, .I16, total, sum), stop, next)
-            }
+            branchOverflow(ref b, total, sum, part, signed, stop, next)
 
             b.begin(next)
             b.copy(sum, total)

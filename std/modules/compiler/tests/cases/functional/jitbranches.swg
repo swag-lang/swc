@@ -310,7 +310,7 @@ private alias CheckedChain = func(s64, s64)->s64
     let program = expect JitProgram.compile(ref module)
 
     // A short JO to a long JO must occur in this chain.
-    let code  = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    let code  = machineCodeOf(ref program)
     var found = false
     for i in Swag.min(code.count - 1, 192_u64) where code[i] == 0x70 and code[i + 1] >= 128
     {

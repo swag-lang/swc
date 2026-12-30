@@ -511,7 +511,7 @@ alias SampleProduct = func(s64, s64)->s64
     Swag.require(run(0x7FFF_FFFF, 1) == 0x7FFF_FFFE)
     Swag.require(run(0x8000_0000, 0x8000_0000) == 0)
 
-    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    let code    = machineCodeOf(ref program)
     var hasSign = false
     for i in code.count - 2 where code[i] == 0x03 and code[i + 1] >= 0xC0
     {

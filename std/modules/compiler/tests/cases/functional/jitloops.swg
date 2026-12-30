@@ -182,6 +182,41 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// Every byte product in each half of a word. The other half holds different factors.
+#test
+{
+    var a, b, out: [514] u8
+    for factor in [0_u32, 3, 5, 113]
+    {
+        var module: IrModule
+        buildLoop(ref module, 1, func|factor|(w, offset)
+        {
+            let x = w.op(.Load, .I8, w.op(.Add, .I64, 1, offset))
+            let y = factor ? w.integer(.I8, factor) : w.op(.Load, .I8, w.op(.Add, .I64, 2, offset))
+            w.store(.I8, w.op(.Add, .I64, 0, offset), w.op(.Mul, .I8, x, y))
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for k in (factor ? 1_u32 : 256)
+        {
+            for i in 513_u32
+            {
+                a[i] = cast(u8, (i >> 1) & 255) ^ (i & 1 ? 0xD5_u8 : 0)
+                b[i] = factor ? cast(u8, factor) : cast(u8, k) ^ (i & 1 ? 0xBF_u8 : 0)
+            }
+
+            cast(Loop, program.address(0))(ref out, ref a, ref b, 513)
+            for i in 513
+            {
+                Swag.require(out[i] == a[i] * #wrap b[i])
+            }
+
+            Swag.require(out[513] == 0)
+        }
+    }
+}
+
 // A negative divisor changes only the quotient. Compare every lane with the scalar IR.
 #test
 {

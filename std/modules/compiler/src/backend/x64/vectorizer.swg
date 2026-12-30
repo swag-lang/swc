@@ -1853,7 +1853,7 @@ private impl Vectorizer
     // for a product of 32 bits, and has none of 64 bits.
     mtd productOp(type: IrType, a: u32, factor: u64)->u32
     {
-        if factor == 0 or type != .I32 and type != .I64
+        if factor == 0 or type != .I8 and type != .I32 and type != .I64
         {
             return NoValue
         }
@@ -1981,6 +1981,11 @@ private impl Vectorizer
 
         if type == .I8
         {
+            if op == .Shl and amount == 1
+            {
+                return .binaryOp(.Add, type, a, a)
+            }
+
             if op == .ShrS and amount == 7
             {
                 return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(.LtS, type), a: .constantOp(type, 0), b: a})
@@ -2050,8 +2055,34 @@ private impl Vectorizer
                .body().vectorOps[op.b].max <= greatestSigned(type)
     }
 
+    // A word product has the correct low byte. For the other byte, zero the
+    // low half of one factor and copy the high byte of the other to its low half.
+    mtd byteProduct(a, b: u32)->u32
+    {
+        let lowMask = .byteTable(.I8, 0x00FF_00FF_00FF_00FF, 0)
+        let product = vectorCodeOf(.Mul, .I16)
+        let pair    = .addOp(VectorOp{shape: .Binary, type: .I8, code: product, a: a, b: b})
+        let low     = .binaryOp(.And, .I8, pair, lowMask)
+        let odd     = .addOp(VectorOp{shape: .Binary, type: .I8, code: VectorCode{.P66, .Op0F, 0xDF}, a: lowMask, b: a})
+        var factor  = b
+        let other   = ref .body().vectorOps[b]
+        if other.shape != .Constant and other.shape != .Broadcast
+        {
+            let places = .byteTable(.I8, 0x0707_0505_0303_0101, 8)
+            factor = .addOp(VectorOp{shape: .Binary, type: .I8, code: VectorCode{.P66, .Op0F38, 0x00}, a: b, b: places})
+        }
+
+        let high = .addOp(VectorOp{shape: .Binary, type: .I8, code: product, a: odd, b: factor})
+        return .binaryOp(.Or, .I8, low, high)
+    }
+
     mtd addBinary(dst: u32, type: IrType, op: IrOp, a, b: u32)->bool
     {
+        if op == .Mul and type == .I8
+        {
+            return .setVector(dst, .byteProduct(a, b))
+        }
+
         var code = vectorCodeOf(op, type)
         if op == .Mul and type == .I64
         {

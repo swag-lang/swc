@@ -4,28 +4,6 @@
 
 using Core, Core.Math
 
-// Multiplies the alpha of `target` by the alpha or the luminance that `mask` painted.
-private func applyMask(target: *Image, mask: *const Image, alphaOnly: bool)
-{
-    for y in cast(u64, target.height)
-    {
-        let output = target.pixels.storage() + y * cast(u64, target.rowStride)
-        let source = mask.pixels.storage() + y * cast(u64, mask.rowStride)
-        for x in cast(u64, target.width)
-        {
-            let pixel    = cast(*Color, output + x * 4)
-            let color    = deref cast(*const Color, source + x * 4)
-            var coverage = cast(f32, color.a)
-            if not alphaOnly
-            {
-                coverage *= (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255
-            }
-
-            pixel.a = cast(u8, pixel.a * coverage / 255 + 0.5)
-        }
-    }
-}
-
 impl Drawing
 {
     // Paints a masked range. Reports false when this painter cannot mask it.

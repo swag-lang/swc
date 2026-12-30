@@ -873,6 +873,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   analysis for Linux and Windows. Pixel now supplies bounded SIMD views at the stroke calls.
   The Windows printer backend reads the spooler strings at its native boundary before classifying
   the port names in strict code.
+- Evidence: the foreign-call fixture checks each ABI's result diagnostic. System V passes
+  the two-word pair in registers and detects an undeclared source. Windows passes the pair by
+  address and reports that the result could escape the caller's copy. Both targeted checks
+  pass in Release and Release Safe. The Linux corpus passes 475 sources and eight test bodies
+  in both configurations.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
   expected ended view. `allocator_runs` misses two diagnostics and `closure_stored` one.
@@ -936,8 +941,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 109 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 490 | 98 of 487 |
-  | `gpu` | 64 of 171 | 26 of 173 |
+  | `pixel` | 43 of 492 | 98 of 487 |
+  | `gpu` | 64 of 172 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 487 of 569 | 353 of 415 |
@@ -954,6 +959,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: symbol lookup and string extraction are strict after the table is validated. The
   returned name and path borrow the mapped bytes. The native lookup fixture checks the exclusive
   end address and truncated entries. Mapping and the raw native adapter stay in `symbols.swg`.
+- Evidence: SVG filter planning and evaluation and SVG mask coverage are strict. All 226 SVG
+  tests pass natively in each Release configuration. The full Pixel test tree checks on Linux and
+  Windows with the counted-pointer gate. Paint orchestration still needs renderer image aliases
+  and wait effects.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
   The full transform selection passes 50 tests natively in Release and Release Safe.
@@ -1074,6 +1083,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   operations use bounded texels and the four public raw adapters keep their signatures. The
   RGBA8 and RGBA32F paired measurements preserved checksums and had at most 3.3 percent
   slowdown among the measured write, fetch and linear-sampling cases.
+- Evidence: the SoftGpu non-atomic SPIR-V Int64 diagnostic and definedness check uses bounded
+  instruction and lane slices. All 267 native tests retain their order and results in both Release
+  configurations. The benchmark matches 624 output words and the retired instruction counts.
+  Paired timings also varied in the untouched path, so the run does not establish a throughput
+  change. Execution and atomic adapters still need their own migration.
 - Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
@@ -1640,13 +1654,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 570 of 579. All three module
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
+  reading API tests pass natively in both Release configurations and check for Windows. The
+  Linux Release application also builds.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

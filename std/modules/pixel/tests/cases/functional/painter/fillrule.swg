@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Builds a square with a square hole, winding each contour as asked.
@@ -259,14 +261,16 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
 
         Swag.require(triangles != 0)
         let last   = normalized.at(normalized.paths.count - 1)
-        let cached = last.triangles.vertices.buffer
+        let cached = cast(u64, last.triangles.vertices.buffer)
 
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.Zero))
         painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .EvenOdd)
         painter.end()
-        Swag.require(last.triangles.vertices.buffer == cached)
+        let reused = paths.normalizedFill(.EvenOdd, byDirection: false)
+        let reusedLast = reused.at(reused.paths.count - 1)
+        Swag.require(cast(u64, reusedLast.triangles.vertices.buffer) == cached)
     }
 
     let image = renderCpu(40, 40, ref painter)

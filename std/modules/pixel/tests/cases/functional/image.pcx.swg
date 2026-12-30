@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 private func makePcxHeader(width, height, planeBytes, bits, planes: u8, encoding = 1_u8)->Array!{u8}
@@ -38,7 +40,7 @@ private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
     const Expected: [18] u8 = [
         1, 90, 4, 2, 8, 5, 3, 9, 6,
         10, 30, 200, 20, 40, 60, 20, 50, 60]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     let probe = expect Image.decode("rgb.pcx", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 3 and probe.height == 2 and probe.pixelFormat == .RGB8)
@@ -64,7 +66,7 @@ private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
     data[palette + 8 * 3 + 2]   = 190
     let image = expect Image.decode("indexed.pcx", data.toSlice())
     const Expected: [6] u8 = [17, 31, 127, 50, 80, 190]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     data[130] = 0xC1
     requirePcxFailure(data.toSlice())
@@ -85,17 +87,18 @@ private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
     }
 
     var planar = makePcxHeader(3, 1, 2, 1, 3, encoding: 0)
-    Memory.copy(planar.storage() + 16, packed.storage() + 16, 48)
+    Slice.copy(planar.toSlice()[16 until 64], packed.toSlice()[16 until 64])
     const Packed: [2] u8 = [0x12, 0x70]
     const Planar: [6] u8 = [0xA0, 0, 0x60, 0, 0x20, 0]
     packed.add(Packed)
     planar.add(Planar)
     const Expected: [9] u8 = [1, 2, 3, 2, 4, 6, 7, 14, 21]
-    for bytes in [packed.toSlice(), planar.toSlice()]
+    for usePlanes in [false, true]
     {
+        let bytes = usePlanes ? planar.toSlice() : packed.toSlice()
         let image = expect Image.decode("legacy.pcx", bytes)
         Swag.require(image.pixelFormat == .RGB8)
-        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     }
 }
 
@@ -108,7 +111,7 @@ private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
     let monochrome = expect Image.decode("mono.pcx", mono.toSlice())
     const MonoExpected: [3] u8 = [255, 0, 255]
     Swag.require(monochrome.pixelFormat == .Gray8)
-    Swag.require(Memory.compare(monochrome.pixels.storage(), MonoExpected.buffer, MonoExpected.count) == 0)
+    Swag.require(Slice.equals(monochrome.pixels.toSlice(), MonoExpected))
 
     var gray = makePcxHeader(3, 1, 4, 8, 1, encoding: 0)
     gray[68] = 2
@@ -116,7 +119,7 @@ private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
     gray.add(Gray)
     let grayscale = expect Image.decode("gray.pcx", gray.toSlice())
     Swag.require(grayscale.pixelFormat == .Gray8)
-    Swag.require(Memory.compare(grayscale.pixels.storage(), Gray.buffer, 3) == 0)
+    Swag.require(Slice.equals(grayscale.pixels.toSlice(), Gray[until 3]))
 }
 
 // Reject zero runs, row overruns, truncated packets, and invalid geometry before writing.

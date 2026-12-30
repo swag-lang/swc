@@ -1,6 +1,22 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
+
+func expectSccImage(path: string, id: Guid128)->Image
+{
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    return expect SccImage.read(ref reader, id)
+}
+
+func requireSccByteLimit(path: string, id: Guid128)
+{
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    requireError(try SccImage.read(ref reader, id, maxBytes: 15), Errors.InvalidFormatError)
+}
 
 #test
 {
@@ -21,22 +37,21 @@ using Core
     let id = expect SccImage.add(ref writer, ref image, {codecId: Scc.deflateCodecId()})
     expect writer.saveAtomic(path)
 
+    writer.initialize(kind)
     var reader: Scc.Reader
     expect reader.initialize(path)
-    let restored = expect SccImage.read(ref reader, id)
-    Swag.require(restored.pixelFormat == image.pixelFormat and restored.alphaMode == image.alphaMode)
-    Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
-    Swag.require(restored.metadata.count == 1 and restored.metadata[0].opCompare(image.metadata[0]) == 0)
-
-    requireError(try SccImage.read(ref reader, id, maxBytes: 15), Errors.InvalidFormatError)
-
-    writer.initialize(kind)
     let descriptor = expect reader.readStoredChunk(id)
     expect writer.addStoredChunk(descriptor.toSlice(), unwrap reader.findChunk(id))
     expect writer.saveAtomic(incomplete)
     reader.close()
     expect reader.initialize(incomplete)
     requireError(try SccImage.read(ref reader, id), Errors.InvalidFormatError)
+
+    let restored = expectSccImage(path, id)
+    Swag.require(restored.pixelFormat == image.pixelFormat and restored.alphaMode == image.alphaMode)
+    Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
+    Swag.require(restored.metadata.count == 1 and restored.metadata[0].opCompare(image.metadata[0]) == 0)
+    requireSccByteLimit(path, id)
 }
 
 // The pixels of a large image take several blocks, and the last one is shorter.

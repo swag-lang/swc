@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -80,24 +82,24 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     }
 
     var result: #returntype
-    writer = ByteStream.openWrite(ref result)
-    writer.writeLittleEndian(0x4949_u16)
-    writer.writeLittleEndian(legacy ? 0x5352_u16 : 0x4F52_u16)
-    writer.writeLittleEndian(8_u32)
-    writer.writeLittleEndian(2_u16)
-    writeOrfEntry(ref writer, 0x0112, 3, 1, 8, true)
-    writeOrfEntry(ref writer, 0x8769, 4, 1, ExifOffset, true)
-    writer.writeLittleEndian(0_u32)
-    writer.writeLittleEndian(1_u16)
-    writeOrfEntry(ref writer, 0x927C, 7, cast(u32, note.count), NoteOffset, true)
-    writer.writeLittleEndian(0_u32)
-    writer.writeBytes(note.toSlice())
+    var output = ByteStream.openWrite(ref result)
+    output.writeLittleEndian(0x4949_u16)
+    output.writeLittleEndian(legacy ? 0x5352_u16 : 0x4F52_u16)
+    output.writeLittleEndian(8_u32)
+    output.writeLittleEndian(2_u16)
+    writeOrfEntry(ref output, 0x0112, 3, 1, 8, true)
+    writeOrfEntry(ref output, 0x8769, 4, 1, ExifOffset, true)
+    output.writeLittleEndian(0_u32)
+    output.writeLittleEndian(1_u16)
+    writeOrfEntry(ref output, 0x927C, 7, cast(u32, note.count), NoteOffset, true)
+    output.writeLittleEndian(0_u32)
+    output.writeBytes(note.toSlice())
     if legacy
     {
-        writer.writeBytes(thumb)
+        output.writeBytes(thumb)
         for _ in LegacySlot - thumbBytes
         {
-            writer.writeLittleEndian(0xFF_u8)
+            output.writeLittleEndian(0xFF_u8)
         }
     }
 

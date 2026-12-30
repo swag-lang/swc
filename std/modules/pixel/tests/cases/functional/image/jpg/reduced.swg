@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core, Core.Errors
 
 // The reduced IDCT keeps each output edge even when a JPEG ends inside an MCU.
@@ -20,7 +22,7 @@ using Swag, Core, Core.Errors
             if name == "h2v1.jpg"
             {
                 // Compare the clipped top-right pixel with libjpeg-turbo at the same scale.
-                let corner = image.pixels.storage() + image.byteCount - 3
+                let corner = image.pixels.toSlice()[image.byteCount - 3 to]
                 let blue   = factor == 4 ? 110 : 121
                 let green  = factor == 4 ? 119 : 130
                 let red    = factor == 4 ? 106 : 117
@@ -42,20 +44,20 @@ using Swag, Core, Core.Errors
 #test
 {
     var existing = Image.create(1, 1, .BGR8)
-    let storage  = existing.pixels.buffer
+    let storage  = cast(u64, existing.pixels.buffer)
     for name in ["progh1v1.jpg", "cmyk.jpg"]
     {
         let bytes     = expect File.readAllBytes(getTestFixturePath(name))
         let supported = expect Jpg.decodeReduced(ref existing, bytes.toSlice(), 4, {})
-        Swag.require(not supported and existing.pixels.buffer == storage)
+        Swag.require(not supported and cast(u64, existing.pixels.buffer) == storage)
     }
 
     let bytes = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
     Swag.require(not (expect Jpg.decodeReduced(ref existing, bytes.toSlice(), 2, {})))
-    Swag.require(existing.pixels.buffer == storage)
+    Swag.require(cast(u64, existing.pixels.buffer) == storage)
 
     requireError(try Jpg.decodeReduced(ref existing, bytes.toSlice()[until bytes.count - 2], 4, {}), InvalidFormatError)
-    Swag.require(existing.pixels.buffer == storage)
+    Swag.require(cast(u64, existing.pixels.buffer) == storage)
 
     var geometry: Image
     Swag.require(expect Jpg.decodeReduced(ref geometry, bytes.toSlice(), 4, {decodePixels: false, decodeMetadata: false}))
@@ -65,7 +67,7 @@ using Swag, Core, Core.Errors
     Swag.require(expect Jpg.decodeReduced(ref geometry, bytes.toSlice(), 4, {maxPixels: PreviewPixels}))
     Swag.require(geometry.pixels.count == PreviewPixels * 3)
     requireError(try Jpg.decodeReduced(ref existing, bytes.toSlice(), 4, {maxPixels: PreviewPixels - 1}), UnsupportedFormatError)
-    Swag.require(existing.pixels.buffer == storage)
+    Swag.require(cast(u64, existing.pixels.buffer) == storage)
 }
 
 // A reduced preview also preserves the samples of a subsampled JPEG when requested.

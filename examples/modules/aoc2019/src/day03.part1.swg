@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 3: Crossed Wires ---
 The gravity assist was successful, and you're well on your way to the Venus refuelling station. During the rush back on Earth, the fuel management system wasn't completely installed, so that's next on the priority list.
@@ -49,18 +51,17 @@ func day3A()
     day3A1()
 }
 
-internal const S = 20000
-internal var grid: [S, S] bool
-internal var total = Swag.S32.Max
-
 func day3A0()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day03.txt"))
 
-    func trace(idx: s32, line: string)
+    var visited: HashSet!{u64}
+    var total = Swag.S32.Max
+    for index in 2
     {
-        var x, y   = S / 2
-        var dx, dy = 0
+        let line = lines[index].toString()
+        var x, y:   s32
+        var dx, dy: s32
         for v in Tokenize.split(line, ','_u8)
         {
             switch v[0]
@@ -87,22 +88,20 @@ func day3A0()
             {
                 x = x + dx
                 y = y + dy
-                if idx == 0
+                // Store each signed coordinate in its own half of the key.
+                let point = (cast(u64, cast #bit(u32, x)) << 32) | cast #bit(u32, y)
+                if index == 0
                 {
-                    grid[x, y] = true
+                    visited.add(point)
                 }
-
-                if idx == 1 and grid[x, y]
+                else if visited.contains(point)
                 {
-                    let d = Math.abs(x - S / 2) + Math.abs(y - S / 2)
-                    total = Math.min(total, d)
+                    let distance = Math.abs(x) + Math.abs(y)
+                    total = Math.min(total, distance)
                 }
             }
         }
     }
-
-    trace(0, lines[0])
-    trace(1, lines[1])
 
     Swag.assert(total == 303)
 }

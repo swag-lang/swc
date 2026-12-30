@@ -1245,7 +1245,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 218 of the 315 tracked example sources or scripts still lack the file attribute. The existing
+- Evidence: 197 of the 315 tracked example sources or scripts still lack the file attribute. The existing
   reference describes safety guards and borrow checks separately. The strict guarantee and its tested
   conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the

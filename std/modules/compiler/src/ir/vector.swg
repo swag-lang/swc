@@ -81,12 +81,13 @@ enum IrVector: u8
     Sha1Rounds     // With the function that `selector` tells
     Sha256Schedule1
     Sha256Schedule2
-    Sha256Rounds     // t = two rounds on state t and a, with words b
-    CpuId            // The four 32-bit registers of `cpuid`, for the leaf and the subleaf in the first two lanes of t
-    ReadXcr0         // The 32-bit integer at t is the state that the system saves
-    Extract          // Only on values: lane `selector` of a
-    Insert           // Only on values: a with b as lane `selector`
-    Constant         // Only on values: the vector at address a, in data that never changes
+    Sha256Rounds      // t = two rounds on state t and a, with words b
+    CpuId             // The four 32-bit registers of `cpuid`, for the leaf and the subleaf in the first two lanes of t
+    ReadXcr0          // The 32-bit integer at t is the state that the system saves
+    Extract           // Only on values: lane `selector` of a
+    Insert            // Only on values: a with b as lane `selector`
+    Constant          // Only on values: the vector at address a, in data that never changes
+    ShiftEachLeft     // Shifts each 32-bit or 64-bit lane of a left by its count in b. A count at least the lane width gives zero.
 }
 
 // The selector of an `Add`, a `Sub` or a `Mul` of floats that [[Compiler.contractFloats]] leaves alone.
@@ -179,7 +180,7 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     case .Div, .Ge, .Ne, .Sqrt, .Floor, .Ceil, .Trunc, .MulAdd:        return isFloat
     case .MulHighU, .MulHighS, .MulHighRound:                          return type == .I16
     case .AddSatU, .AddSatS, .SubSatU, .SubSatS, .AverageU:            return type == .I8 or type == .I16
-    case .ShiftEachU:                                                  return type == .I32 or type == .I64
+    case .ShiftEachU, .ShiftEachLeft:                                  return type == .I32 or type == .I64
     case .MinU, .MaxU, .Abs, .ApplySign:                               return isInt and type != .I64
     case .MinS, .MaxS:                                                 return isInt and type != .I64 or isFloat
     case .Shl, .ShrU:                                                  return isInt and type != .I8
@@ -215,4 +216,4 @@ func isOptional(inst: *const IrInst)->bool
 }
 
 // Tells whether the operand `b` of an operation is not read.
-func isUnary(op: IrVector)->bool => op >= .Splat and op <= .SignMask or op == .AesInverseMix or op >= .CpuId and op != .Insert
+func isUnary(op: IrVector)->bool => op >= .Splat and op <= .SignMask or op == .AesInverseMix or op >= .CpuId and op <= .Extract or op == .Constant

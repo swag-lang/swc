@@ -49,7 +49,6 @@ private struct PlaceAccess
 
 private struct HeldPlace
 {
-    loop:   u32
     load:   u32     // One of the loads
     base:   u32     // Instruction that gives the address of the object
     offset: u64     // Place in the object
@@ -285,7 +284,7 @@ private impl PlaceKeeper
                 continue
             }
 
-            .kept.add(HeldPlace{loop, access.at, .finder.homes[access.base], access.place.offset, function.addValue(access.type), .landing[loop]})
+            .kept.add(HeldPlace{access.at, .finder.homes[access.base], access.place.offset, function.addValue(access.type), .landing[loop]})
             .landing[loop] = cast(u32, .kept.count) - 1
             for ref other in .accesses where isInside(graph, other.loop, loop) and isSamePlace(access, other)
             {

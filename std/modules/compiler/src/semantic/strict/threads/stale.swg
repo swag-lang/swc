@@ -13,7 +13,6 @@ struct GuardedUse
 {
     place: ThreadPlace
     size:  u64
-    at:    u32     // Instruction that names it
     taken: u32     // Instruction that takes the lock, or `NoValue` when the caller has it
     name:  NameId
 }

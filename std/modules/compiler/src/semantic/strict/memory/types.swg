@@ -311,7 +311,6 @@ internal struct TypeStep
 // Holds an address of a type that can lead to an object of another one.
 struct TypeWay
 {
-    word:     AddressWord
     isShown:  bool     // It can show the object, or something that has it
     isPassed: bool     // The addresses behind it can lead there
     isExact:  bool     // What it shows is the object, and nothing else in it can be
@@ -1669,7 +1668,6 @@ impl MemoryTypes
         let isAny  = goal == Native.Invalid or word.target == Native.Invalid
         let isGoal = word.target == (goal == TextBytes ? Native.U8 : goal)
         return {
-            word,
             word.use != .Owned and
             (isAny or
              isGoal or

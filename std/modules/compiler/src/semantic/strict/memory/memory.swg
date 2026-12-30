@@ -377,7 +377,6 @@ struct MemoryChecker
     quiet:        QuietCalls
     codeSearch:   CodeSearch
     calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
-    isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each

@@ -90,7 +90,6 @@ private struct FunctionFrame
     start: u32
     end:   u32
     info:  Native.LinkedPlace
-    last:  s64     // Distance of the end from the start, for the field
 }
 
 private struct ByteRange

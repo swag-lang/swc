@@ -108,10 +108,10 @@ impl LosslessFrame
         with shape
         {
             let frameBits = reader.read(5) + 1
-            .byteSize = reader.read(frameBits) + 1
+            shape.byteSize = reader.read(frameBits) + 1
             let sets = reader.read(4) + 1
             .segments   = 1_u32 << reader.read(4)
-            .samples    = 1_u32 << reader.read(4)
+            shape.samples    = 1_u32 << reader.read(4)
             .sizeBits   = reader.read(5) + 1
             .checksums  = reader.read(2)
             .hasLowBits = reader.readFlag()
@@ -121,22 +121,22 @@ impl LosslessFrame
                 .fixedLowBits = reader.read(4)
             }
 
-            if .byteSize < headerBytes
+            if shape.byteSize < headerBytes
             {
                 fail InvalidFormatError{"DTS lossless frame is smaller than its header"}
             }
 
-            if .segments * .samples > MaxFrameSamples
+            if .segments * shape.samples > MaxFrameSamples
             {
                 fail InvalidFormatError{"DTS lossless frame has too many samples"}
             }
 
-            me.byteSize = .byteSize
-            me.samples  = .segments * .samples
+            me.byteSize = shape.byteSize
+            me.samples  = .segments * shape.samples
             var offset = headerBytes
             for index in sets
             {
-                offset += try me.readSet(bytes[offset until Math.max(offset, Math.min(.byteSize, bytes.count))], index, sets, isSpeakerFeed, shape)
+                offset += try me.readSet(bytes[offset until Math.max(offset, Math.min(shape.byteSize, bytes.count))], index, sets, isSpeakerFeed, shape)
             }
 
             return offset

@@ -302,7 +302,7 @@ impl ISource for Source
                 }
             }
 
-            with job.stored
+            with let stored = ref job.stored
             {
                 .resource       = String.from(me.path)
                 .offset         = span.offset
@@ -310,7 +310,7 @@ impl ISource for Source
                 .outputSize     = span.size
                 .destination    = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
                 .owner          = cast(*void, job)
-                .transientFile  = me.transientFile
+                stored.transientFile  = me.transientFile
                 .profileCapture = read.profileCapture
                 .profileAsset   = read.profileAsset
                 .profileType    = read.profileType

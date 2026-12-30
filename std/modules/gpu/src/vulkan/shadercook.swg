@@ -844,7 +844,7 @@ impl VulkanDevice
         with pipeline
         {
             .live             = true
-            .name             = state.name
+            pipeline.name             = state.name
             .cullMode         = state.cullMode
             .frontFace        = state.frontFace
             .depthTest        = state.depthTest

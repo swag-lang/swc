@@ -982,7 +982,7 @@ impl MemoryChecker
                     let inner = deref types.get(types.plainOf(field.type))
                     let use   = .signatures!.structs.useOf(i)
                     .graph.steps += 1
-                    if inner.kind == .Pointer or inner.kind == .BlockPointer
+                    if TypeTable.isPointer(inner.kind)
                     {
                         if use == .View or use == .None
                         {

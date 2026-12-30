@@ -680,7 +680,7 @@ func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, l
 private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, count: Operand, node, countNode: NodeId)->Operand
 {
     let kind = body.kindOf(count.type)
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         return rejectOperands(body, value, count, node, node, countNode)
     }

@@ -798,6 +798,9 @@ impl TypeTable
         // Returns whether a kind is an integer with a size.
         func isInteger(kind: TypeKind)->bool => kind >= .S8 and kind <= .U64
 
+        // Returns whether a kind is an integer, a constant that adapts to its context included.
+        func isAnyInteger(kind: TypeKind)->bool => isInteger(kind) or kind == .IntegerLiteral
+
         // Returns whether a kind is a signed integer with a size.
         func isSigned(kind: TypeKind)->bool => kind >= .S8 and kind <= .S64
 
@@ -819,11 +822,13 @@ impl TypeTable
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Closure
 
+        // Returns whether a kind is the address of a value, or that of several ones.
+        func isPointer(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
+
         // Returns whether a kind is a single address.
         func isAddress(kind: TypeKind)->bool
         {
-            return kind == .Pointer or
-                   kind == .BlockPointer or
+            return isPointer(kind) or
                    kind == .CString or
                    kind == .Function or
                    kind == .Null

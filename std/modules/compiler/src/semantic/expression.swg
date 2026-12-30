@@ -421,7 +421,7 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
                      value.isValue() and
                      value.kind != .Constant and
                      not (value.flags & .Checked) and
-                     (body.kindOf(type) == body.kindOf(value.type) or isAddressKind(body.kindOf(type)) and isAddressKind(body.kindOf(value.type))) and
+                     (body.kindOf(type) == body.kindOf(value.type) or TypeTable.isPointer(body.kindOf(type)) and TypeTable.isPointer(body.kindOf(value.type))) and
                      not types.allowsNull(type)
     if modifiers == 0 and
        not isDynamic and

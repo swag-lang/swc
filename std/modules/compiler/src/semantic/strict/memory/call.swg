@@ -634,7 +634,7 @@ impl MemoryChecker
                 {
                     let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
-                    let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
+                    let isSet = (TypeTable.isPointer(kind) or kind == .Slice) and
                                 not other.isConst and
                                 not (types.get(types.get(other.type).element).flags & .Const) and
                                 not (types.get(other.type).flags & .Const)
@@ -1272,7 +1272,7 @@ impl MemoryChecker
         let types = ref .program!.types
         var first = object
         let kind  = types.kindOf(types.plainOf(object.type))
-        if kind == .Slice or kind == .Pointer or kind == .BlockPointer
+        if kind == .Slice or TypeTable.isPointer(kind)
         {
             let shown = .graph.words[.graph.wordAt(object.region, object.first, ref .types)]
             first     = {region: shown.target, first: shown.shift, type: types.get(types.plainOf(object.type)).element}

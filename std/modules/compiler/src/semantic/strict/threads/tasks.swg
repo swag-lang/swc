@@ -651,7 +651,7 @@ private impl TaskChecker
             let param  = origin.root == .Value ? paramAt(program, function.info, origin.index) : NoValue
             let type   = program.types.plainOf(param == NoValue ? sent.type : program.params[function.info.firstParam + param].type)
             let kind   = program.types.kindOf(type)
-            let object = kind == .Pointer or kind == .BlockPointer or kind == .Slice ? program.types.get(type).element : 0_u32
+            let object = TypeTable.isPointer(kind) or kind == .Slice ? program.types.get(type).element : 0_u32
             if object == 0 or not signatures.isView(program, object)
             {
                 continue
@@ -1450,7 +1450,7 @@ func canPutView(program: *const Program, signatures: *const StrictSignatures, in
 {
     let param  = paramAt(program, info, index)
     let record = param == NoValue ? null : program.types.get(program.types.plainOf(program.params[info.firstParam + param].type))
-    if record == null or record.kind != .Pointer and record.kind != .BlockPointer and record.kind != .Slice
+    if record == null or not TypeTable.isPointer(record.kind) and record.kind != .Slice
     {
         return true
     }
@@ -1499,7 +1499,7 @@ private func viewsHeld(program: *const Program, signatures: *const StrictSignatu
             {
                 waiting.add(program.types.fields[i].type)
             }
-            else if (field.kind == .Pointer or field.kind == .BlockPointer) and (use == .None or use == .Owned)
+            else if TypeTable.isPointer(field.kind) and (use == .None or use == .Owned)
             {
                 let isView = signatures.isView(program, field.element)
                 result.isAny    = result.isAny or isView

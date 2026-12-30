@@ -921,7 +921,7 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
 private func returnsPointer(program: *const Program, type: TypeId)->bool
 {
     let kind = program.types.storageKind(type)
-    return kind == .Pointer or kind == .BlockPointer
+    return TypeTable.isPointer(kind)
 }
 
 private func isComplete(function: *const IrFunction)->bool

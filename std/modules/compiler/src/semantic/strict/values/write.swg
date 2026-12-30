@@ -238,7 +238,7 @@ private impl WriteReader
         let callee = program.owners[inst.a]
         let info   = ref program.functions[callee]
         let result = ref program.types.records[program.types.plainOf(info.returnType)]
-        if result.kind != .Pointer and result.kind != .BlockPointer or .signatures!.isView(program, result.element)
+        if not TypeTable.isPointer(result.kind) or .signatures!.isView(program, result.element)
         {
             return false
         }
@@ -289,7 +289,7 @@ private impl WriteReader
         }
 
         let shown = ref program.types.records[program.types.plainOf(field.type)]
-        return (shown.kind == .Pointer or shown.kind == .BlockPointer) and not .signatures!.isView(program, shown.element)
+        return TypeTable.isPointer(shown.kind) and not .signatures!.isView(program, shown.element)
     }
 
     // Returns whether a variable only ever holds what calls made for it. What it owns is then new too.

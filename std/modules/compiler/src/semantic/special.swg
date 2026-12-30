@@ -1160,7 +1160,7 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
     {
         let index = site.arguments[1].value
         let kind  = body.kindOf(index.type)
-        if index.isValue() and not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+        if index.isValue() and not TypeTable.isAnyInteger(kind)
         {
             return body.reject(.SemaErrIndexNotInt, indices[0], {"type", body.program.typeName(index.type)})
         }

@@ -148,6 +148,10 @@ Write 'catch e orelse V' to supply 'V' when 'e' fails. 'V' converts to the resul
 type of 'e' and runs only on failure, so 'catch e as name orelse V' can read 'name'. The fallback can
 be a non-null pointer or an explicit default such as zero or an empty record.
 
+The fallback can also exit with 'return', 'break', 'continue' or 'fail'.
+The same destinations, error binding and cleanup apply as in a catch handler
+with that statement.
+
 A successful nullable result stays nullable. Parenthesize the 'catch' expression
 before writing a second 'orelse' to supply a value for a successful null.
 
@@ -161,7 +165,8 @@ func safeCount(name: maybe string)->u64
 
 func countOrCode(name: maybe string)->u64
 {
-    return catch count(name) as e orelse cast(u64, assume cast(MyError, e).code)
+    let value = catch count(name) as e orelse return cast(u64, assume cast(MyError, e).code)
+    return value
 }
 
 #test
@@ -300,13 +305,7 @@ func blockCatchCode()->s32
         discard try count(null)
     } into errOutcome
 
-    let err = errOutcome.value()
-
-    if err == null
-    {
-        return -1
-    }
-
+    let err = errOutcome.value() orelse return -1
     return assume cast(MyError, err).code
 }
 

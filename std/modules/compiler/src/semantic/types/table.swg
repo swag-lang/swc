@@ -164,6 +164,7 @@ struct StructLayout
     isDynamic:     bool              // Its values tell the type of the whole they are in
     ownsIdentity:  bool              // It holds the word that tells it, and not one of its parts
     holdsIdentity: bool              // A value inside it tells such a type, or itself
+    hasTag:        bool              // Its declaration names a tag, even while the layout is waiting
     identity:      u32               // Offset of the first word that tells it
     tag:           TypeId            // Enum that tells which field a tagged union holds, or `Invalid`
     firstCase:     u32               // First of its cases in [[Compiler.Semantic.TypeTable.cases]], one for each value of the tag

@@ -270,7 +270,16 @@ impl ImageRect
             .app().renderer.removeTexture(ref texture)
         }
 
+        // The new movie plays the way this window was told to, for the listeners it already has.
         swap(ref .movie, ref movie)
+        swap(ref .movie.sigFrameChanged, ref movie.sigFrameChanged)
+        swap(ref .movie.sigDecodeFailed, ref movie.sigDecodeFailed)
+        .movie.loops                = movie.loops
+        .movie.usesEncodedLoops     = movie.usesEncodedLoops
+        .movie.usesFrameDurations   = movie.usesFrameDurations
+        .movie.frameDurationSeconds = movie.frameDurationSeconds
+        .movie.cachesFrames         = movie.cachesFrames
+        .movie.maxCacheBytes        = movie.maxCacheBytes
         .uploadedTexture = uploaded
         .invalidate()
     }

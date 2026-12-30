@@ -321,6 +321,18 @@ private struct InfoShape
     record: string     // Struct of the runtime
 }
 
+// The first compiler in a bootstrap can still have the older reflection declarations.
+#static if #defined(Swag.TypeUnionInfo)
+{
+    private const UnionInfoSize = #sizeof(Swag.TypeUnionInfo)
+    private const UnionInfoFlag = Swag.TypeInfoFlags.TaggedUnion
+}
+else
+{
+    private const UnionInfoSize = 0_u64
+    private const UnionInfoFlag = Swag.TypeInfoFlags.Zero
+}
+
 private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
 {
     let record = types.get(type)
@@ -342,6 +354,10 @@ private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
 
     case .Array:
         return {.Array, #sizeof(Swag.TypeInfoArray), "TypeInfoArray"}
+
+    case .Struct where types.structOf(type).hasTag:
+        // Keep the layout of the struct descriptor shared by all clients.
+        return {.Struct, #sizeof(Swag.TypeInfoStruct) + UnionInfoSize, "TypeInfoStruct"}
 
     case .Struct, .Record:
         return {.Struct, #sizeof(Swag.TypeInfoStruct), "TypeInfoStruct"}
@@ -678,6 +694,7 @@ private func completeInfo(program: *Program, key: u64)
     flags |= record.flags & .Maybe ? .Nullable : .Zero
     flags |= isStrict ? .Strict : .Zero
     flags |= record.kind == .Record ? record.flags & .Tuple ? .Tuple : .Record : .Zero
+    flags |= not isStrict and record.kind == .Struct and types.structOf(type).tag != Native.Invalid ? UnionInfoFlag : .Zero
     flags |= isInfo ? .PointerTypeInfo : .Zero
     flags |= needsValue(ref body, type) ? .RequiresExplicitInit : .Zero
     let lifetime = lifetimeOf(program, type)
@@ -873,6 +890,12 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
 
     let fields = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.fields), all, Size)
     let usings = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.usingFields), lent, Size)
+    var reflected: Array!{u32}
+    if UnionInfoSize != 0 and layout.tag != Native.Invalid
+    {
+        reflected.resize(layout.fieldCount)
+    }
+
     lent = 0
     all  = 0
     for i in layout.fieldCount
@@ -884,11 +907,61 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         }
 
         all += 1
+        if not reflected.isEmpty()
+        {
+            reflected[i] = cast(u32, all)
+        }
+
         writeField(program, fields + (all - 1) * Size, ref field, false, types.kindOf(type) == .Record)
         if field.isUsing
         {
             writeField(program, usings + lent * Size, ref field, true)
             lent += 1
+        }
+    }
+
+    #static if #defined(Swag.TypeUnionInfo)
+    {
+        if layout.tag != Native.Invalid
+        {
+            writeUnionInfo(program, offset + #sizeof(Swag.TypeInfoStruct), ref layout, reflected.toSlice())
+        }
+    }
+}
+
+#static if #defined(Swag.TypeUnionInfo)
+{
+    // Writes a case for each distinct tag value whose field appears in reflection.
+    private func writeUnionInfo(program: *Program, offset: u64, layout: *const StructLayout, reflected: [..] const u32)
+    {
+        const Size = #sizeof(Swag.TypeUnionCase)
+        let types  = ref program.types
+        let tag    = layout.tag
+        let labels = deref types.enumOf(tag)
+        let width  = types.sizeOf(tag)
+        program.relocate(offset + #offsetof(Swag.TypeUnionInfo.tag), describe(program, tag))
+
+        var count: u64
+        for i in labels.memberCount
+        {
+            let field = types.cases[layout.firstCase + i]
+            count += field != 0 and reflected[field - 1] != 0 ? 1 : 0
+        }
+
+        let list = reserveList(program, offset + #offsetof(Swag.TypeUnionInfo.cases), count, Size)
+        var next = list
+        for i in labels.memberCount
+        {
+            let field = types.cases[layout.firstCase + i]
+            if field == 0 or reflected[field - 1] == 0
+            {
+                continue
+            }
+
+            let bits = types.members[labels.firstMember + i].bits
+            program.writeData(next + #offsetof(Swag.TypeUnionCase.bits), width, bits)
+            program.writeData(next + #offsetof(Swag.TypeUnionCase.fieldIndex), #sizeof(u32), reflected[field - 1] - 1)
+            next += Size
         }
     }
 }

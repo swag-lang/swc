@@ -1161,3 +1161,106 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     Swag.require(rich.size > plain.size)
     Swag.require(menu.position.width > width)
 }
+
+// Closing a menu before its hover delay ends keeps the submenu closed.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(440, 320)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
+    sub.addItem("Open", Menu_Open)
+    popup.addPopup("More", sub)
+    var pressed: bool
+    host.app.sigFrame += func|host = ref host, popup, pressed = ref pressed|(_)
+    {
+        if not deref pressed
+        {
+            deref pressed = true
+            host.moveMouse(popup.localToSurface(popup.itemRect(popup.itemAt(0))).center())
+            Swag.require(popup.timer != null)
+            host.keyPress(.Escape)
+        }
+    }
+
+    Swag.require(popup.doModal({40, 40}) == null)
+    Swag.require(pressed)
+    host.fireTimers()
+    Swag.require(popup.subVisible == null and sub.isHidden())
+    Swag.require(host.app.mouseCaptureWnd == null)
+
+    // The next opening starts with nothing chosen.
+    host.app.sigFrame.clear()
+    host.app.sigFrame += func|popup|(_)
+    {
+        Swag.require(popup.hotIdx == Swag.U32.Max)
+        popup.setEndModal(null)
+    }
+
+    discard popup.doModal({40, 40})
+}
+
+// Choosing an entry closes the submenu that stands open below it, under a menu bar too.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(440, 320)
+    let bar  = MenuCtrl.createBar(ref host.root, {0, 0, 400, 0})
+    let file = MenuCtrl.createPopup(ref host.root)
+    let deep = MenuCtrl.createPopup(ref host.root)
+    deep.addItem("Deep", "menu.deep")
+    file.addPopup("More", deep)
+    file.addItem("Open", Menu_Open)
+    bar.addPopup("File", file)
+    bar.computeLayoutBar()
+    host.click(Math.Point{bar.itemAt(0).pos + 4, bar.position.height * 0.5})
+    Swag.require(bar.subVisible == file)
+    file.hotIdx = 0
+    file.showHotPopup()
+    Swag.require(file.subVisible == deep and not deep.isHidden())
+    file.setEndModal(Menu_Open)
+    Swag.require(file.isHidden() and deep.isHidden() and file.subVisible == null)
+    Swag.require(host.app.mouseCaptureWnd == null)
+}
+
+// A disabled submenu entry stays closed under the pointer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(440, 320)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
+    sub.addItem("Open", Menu_Open)
+    popup.addPopup("More", sub).disabled = true
+    popup.computeLayoutPopup()
+    popup.hotIdx = 0
+    popup.showHotPopup()
+    Swag.require(popup.subVisible == null and sub.isHidden())
+}
+
+// Separators show only between two entries: hiding entries leaves no line and no gap behind.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(440, 320)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    popup.addItem("First", "menu.first")
+    popup.addSeparator()
+    popup.addItem("Middle", "menu.middle")
+    popup.addSeparator()
+    popup.addItem("Last", "menu.last")
+    let alone = MenuCtrl.createPopup(ref host.root)
+    alone.addItem("Middle", "menu.middle")
+    alone.computeLayoutPopup()
+    popup.items[0]!.hidden = true
+    popup.items[4]!.hidden = true
+    popup.computeLayoutPopup()
+    Swag.require(popup.items[2]!.pos == alone.items[0]!.pos)
+    Swag.require(popup.position.height == alone.position.height)
+
+    popup.items[0]!.hidden = false
+    popup.items[2]!.hidden = true
+    popup.items[4]!.hidden = false
+    popup.computeLayoutPopup()
+    Swag.require(popup.items[1]!.collapsed != popup.items[3]!.collapsed)
+}

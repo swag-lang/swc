@@ -104,3 +104,22 @@ using Swag, Core
     Swag.require(big.pixelColor(126, 94).a == 255)
     Swag.require(big.pixelColor(1, 1).argb != big.pixelColor(126, 94).argb)
 }
+
+// A vertical gradient grows from top to bottom, whatever the pixel format, and lightness keeps
+// the saturation that it is given.
+#test
+{
+    let color = Color.fromHsl(0.6, 0.5, 0.5)
+    for format in [PixelFormat.RGBA8, .BGRA8, .RGBAF32]
+    {
+        var lightness = Image.create(1, 4, format)
+        lightness.fillHsl(.LightnessVert, color)
+        Swag.require(lightness.pixelColor(0, 0) == Argb.Black)
+        Swag.require(lightness.pixelColor(0, 2) == color)
+
+        var saturation = Image.create(1, 4, format)
+        saturation.fillHsl(.SaturationVert, color)
+        Swag.require(saturation.pixelColor(0, 0) == Color.fromHsl(0.6, 0, 0.5))
+        Swag.require(saturation.pixelColor(0, 2) == color)
+    }
+}

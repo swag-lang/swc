@@ -604,6 +604,12 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         capture: tree.child(node, Slot.ErrorManagementExpr.Capture),
         handler: tree.child(node, Slot.ErrorManagementExpr.Handler),
         name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
+    let exits = isFallbackExit(tree.kindOf(guard.handler))
+    if exits and body.function == NoValue
+    {
+        return body.reject(.SemaErrOrelseExitOutsideBody, guard.handler)
+    }
+
     if isDiscarded and guard.word == .KwdCatch and tree.kindOf(guard.operand) == .StructLiteral
     {
         // Braces can hold the only expression of a `catch` without a value.
@@ -634,7 +640,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.isAssuming     = guard.word == .KwdAssume
 
     // A failure leaves nothing in the place of the result, which the fallback can then fill.
-    let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
+    let isFallback = guard.handler != 0 and not exits and tree.kindOf(guard.handler) != .EmbeddedBlock
     let started    = body.defers.count
     let firstCode  = builder.target.code.count
     body.destination.flags |= isFallback and body.destination.kind == .Place ? .Loose : .Zero

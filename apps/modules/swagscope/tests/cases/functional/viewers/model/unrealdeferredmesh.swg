@@ -46,38 +46,39 @@ func addAttribute!{T}(bytes: *Array!{u8}, name: string, kind, extent: u32, value
     bytes.resize(bytes.count + #sizeof(T) + 4)     // Default value and flags.
 }
 
-// A grid of quads whose right half uses a second material, and whose corners are all separate.
-func gridDescription(whiteColors: bool)->Array!{u8}
+// A grid of quads whose corners are all separate. The right half uses a second material, or the last
+// rows with `byRows`, so that both materials cover long runs of triangles.
+func gridDescription(whiteColors: bool, side: u32 = Side, byRows = false)->Array!{u8}
 {
-    var positions, normals: Array!{Vector3}
-    var uv:                 Array!{Vector2}
-    var colors:             Array!{Vector4}
+    var positions, normals:        Array!{Vector3}
+    var uv:                        Array!{Vector2}
+    var colors:                    Array!{Vector4}
     var vertices, corners, groups: Array!{u32}
-    for y in Side + 1
+    for y in side + 1
     {
-        for x in Side + 1
+        for x in side + 1
         {
             positions.add({cast(f32, x) * 100, cast(f32, y) * 100, cast(f32, (x * y) % 7)})
         }
     }
 
-    for y in Side
+    for y in side
     {
-        for x in Side
+        for x in side
         {
-            let at = y * (Side + 1) + x
-            for vertex in [at, at + 1, at + Side + 2, at, at + Side + 2, at + Side + 1]
+            let at = y * (side + 1) + x
+            for vertex in [at, at + 1, at + side + 2, at, at + side + 2, at + side + 1]
             {
                 corners.add(cast(u32, vertices.count))
                 vertices.add(vertex)
                 normals.add({0, 0, 1})
-                uv.add({cast(f32, vertex % (Side + 1)) / Side, cast(f32, vertex / (Side + 1)) / Side})
+                uv.add({cast(f32, vertex % (side + 1)) / side, cast(f32, vertex / (side + 1)) / side})
                 colors.add(whiteColors ? Vector4{1, 1, 1, 1} : {0.5, 1, 1, 1})
             }
 
             for _ in 2
             {
-                groups.add(x < Side / 2 ? 0 : 1)
+                groups.add((byRows ? y < side / 3 : x < side / 2) ? 0 : 1)
             }
         }
     }
@@ -91,7 +92,7 @@ func gridDescription(whiteColors: bool)->Array!{u8}
     addAttribute(ref result, "Normal", 1, 1, normals.toSlice())
     addAttribute(ref result, "TextureCoordinate", 2, 1, uv.toSlice())
     addAttribute(ref result, "Color", 0, 1, colors.toSlice())
-    beginElement(ref result, "Triangles", Quads * 2, 2)
+    beginElement(ref result, "Triangles", side * side * 2, 2)
     addAttribute(ref result, "VertexInstanceIndex", 4, 3, corners.toSlice())
     addAttribute(ref result, "PolygonGroupIndex", 4, 1, groups.toSlice())
     beginElement(ref result, "PolygonGroups", 2, 0)
@@ -129,18 +130,23 @@ func compressedBuffer(raw: [..] const u8)->Array!{u8}
     return result
 }
 
-func meshPackage(raw: [..] const u8)->Package
+// `properties` are those of the mesh, whose names follow the three of the package.
+func meshPackage(raw: [..] const u8, properties: [..] const u8 = [])->Package
 {
     var result = Package{version: 1017}
-    for name in ["None", "Grid", "StaticMeshDescriptionBulkData"]
+    for name in ["None", "Grid", "StaticMeshDescriptionBulkData", "ExtendedBounds", "Origin", "BoxExtent", "StructProperty",
+                 "SourceModels", "ArrayProperty", "BuildSettings", "BuildScale3D"]
     {
         result.names.add(String.from(name))
     }
 
+    let start = 9 + properties.count
     result.imports.add({nameIndex: 2})
-    result.exports.add({nameIndex: 1, size: 9})
-    result.exports.add({classIndex: -1, outer: 1, nameIndex: 2, offset: 9, size: 69})
-    result.data.resize(9 + 13 + 40)
+    result.exports.add({nameIndex: 1, size: start})
+    result.exports.add({classIndex: -1, outer: 1, nameIndex: 2, offset: start, size: 69})
+    result.data.add(0)
+    result.data.add(properties)
+    result.data.resize(start + 13 + 40)
     result.data.addLittleEndian(raw.count)
     result.data.addLittleEndian(result.data.count + 8)
     result.data.add(compressedBuffer(raw).toSlice())
@@ -211,4 +217,122 @@ func meshPackage(raw: [..] const u8)->Package
     var failed = false
     catch { try reader.skip(raw.count) } { failed = true }
     Swag.require(failed)
+}
+
+func addProperty(bytes: *Array!{u8}, name, kind: u32, data: [..] const u8)
+{
+    for word in [name, 0, kind, 0, 0, cast(u32, data.count)]
+    {
+        bytes.addLittleEndian(word)
+    }
+
+    bytes.add(0)
+    bytes.add(data)
+}
+
+func vectorBytes(x, y, z: f64)->Array!{u8}
+{
+    var result: #returntype
+    for value in [x, y, z]
+    {
+        result.addLittleEndian(cast #bit(u64, value))
+    }
+
+    return result
+}
+
+// The properties of a mesh with a stored box, and the build scale of its first source when it is not one.
+func boxProperties(scale: f64)->Array!{u8}
+{
+    var box, build, model, models, result: Array!{u8}
+    addProperty(ref box, 4, 6, vectorBytes(4800, 4800, 0).toSlice())
+    addProperty(ref box, 5, 6, vectorBytes(5000, 5000, 100).toSlice())
+    box.addLittleEndian(0_u64)     // The end of the properties.
+    addProperty(ref result, 3, 6, box.toSlice())
+    if scale != 1
+    {
+        addProperty(ref build, 10, 6, vectorBytes(scale, scale, scale).toSlice())
+        build.addLittleEndian(0_u64)     // The end of the properties.
+        addProperty(ref model, 9, 6, build.toSlice())
+        model.addLittleEndian(0_u64)     // The end of the properties.
+        models.addLittleEndian(1_u32)
+        models.add(model.toSlice())
+        addProperty(ref result, 7, 8, models.toSlice())
+    }
+
+    return result
+}
+
+// The box that the editor stored replaces a scan of the positions, unless the build scaled them.
+#test
+{
+    let root = Gui.Testing.tempFilePath("scope-ue-box-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let raw = gridDescription(true)
+    for scale in [1_f64, 2]
+    {
+        var package = meshPackage(raw.toSlice(), boxProperties(scale).toSlice())
+        let whole   = expect readMesh(ref package, 0)
+        package.path = Path.combine(root, "Box.uasset")
+        expect File.writeAllBytes(package.path, package.data.toSlice())
+        let left = expect readMesh(ref package, 0)
+        let box  = left.mesh.primitives[0].deferred.bounds
+        if scale == 1
+        {
+            Swag.require(box.min.isEqualEpsilon({-2, -1, -2}, 1e-4) and box.max.isEqualEpsilon({98, 1, 98}, 1e-4))
+        }
+        else
+        {
+            Swag.require(box.min == whole.mesh.bounds().min and box.max == whole.mesh.bounds().max)
+        }
+
+        Swag.require(left.mesh.primitives[0].deferred.indexCount == Quads * 3)
+    }
+}
+
+// Blocks stored alike are known from the first of them, and long runs of one material are counted exactly.
+#test
+{
+    const Wide = 256_u32
+    let raw      = gridDescription(true, Wide, byRows: true)
+    let packed   = compressedBuffer(raw.toSlice())
+    var reader   = expect PayloadReader.open(packed.toSlice(), raw.count)
+    let block    = 1_u64 << BlockLog2
+    var repeated = 0_u64
+    for index in 1 until raw.count / block
+    {
+        reader.offset = index * block
+        let end = reader.repeatedUntil((index - 1) * block, raw.count)
+        Swag.require(end >= reader.offset and end <= raw.count)
+        for at in index until end / block
+        {
+            Swag.require(raw.toSlice()[at * block until (at + 1) * block] == raw.toSlice()[(index - 1) * block until index * block])
+            repeated += 1
+        }
+
+        // A block read in part says nothing of the next one.
+        Swag.require(reader.repeatedUntil((index - 1) * block + 1, raw.count) == reader.offset)
+        Swag.require(reader.repeatedUntil((index - 1) * block, (index + 1) * block - 1) == reader.offset)
+    }
+
+    Swag.require(repeated > 8)
+
+    let root = Gui.Testing.tempFilePath("scope-ue-runs-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    var package = meshPackage(raw.toSlice())
+    package.path = Path.combine(root, "Runs.uasset")
+    expect File.writeAllBytes(package.path, package.data.toSlice())
+    let left = expect readMesh(ref package, 0)
+    Swag.require(left.slots.toSlice() == [0_u32, 1])
+    let first = cast(u64, Wide / 3) * Wide * 6
+    Swag.require(left.mesh.primitives[0].deferred.indexCount == first)
+    Swag.require(left.mesh.primitives[1].deferred.indexCount == cast(u64, Wide) * Wide * 6 - first)
+    for ref primitive in left.mesh.primitives
+    {
+        let range   = primitive.deferred.ranges[0]
+        let decoded = expect primitive.deferred.decode([package.data.toSlice()[range.offset until range.offset + range.size]])
+        Swag.require(decoded.indices.count == primitive.deferred.indexCount and decoded.colors.isEmpty())
+    }
 }

@@ -484,7 +484,7 @@ private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched,
     if place.kind == .Nothing
     {
         let held = isLink ? boxWhole(body, state.value, label) : state.value
-        place = testDynamic(body, held, isInfo ? body.typeOf(found.type).element : found.type, isBound)
+        place = testDynamic(body, held, isInfo ? body.typeOf(found.type).element : found.type, isBound, label)
     }
 
     let present = testNonZero(body, place)

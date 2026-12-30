@@ -238,7 +238,7 @@ private impl BranchFlattener
     // Returns the only instruction that writes `value`, or `NoValue`, as for those that the new code adds.
     mtd homeOf(value: u32)->u32
     {
-        return value >= .definitions!.isVariable.count or .definitions.isVariable[value] ? NoValue : .definitions.at[value]
+        return value >= .definitions!.isVariable.count ? NoValue : .definitions.homeOf(value)
     }
 
     // Finds the terms of the address of the load or of the store `inst`, and tells whether this could be done.

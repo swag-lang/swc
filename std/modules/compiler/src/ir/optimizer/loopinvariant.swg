@@ -449,13 +449,10 @@ private impl LoopInvariantMover
         deref inst = IrInst{op: .And, type: inst.type, dst: inst.dst, a: isFirst ? inst.b : inst.a, b: mask, position: inst.position}
     }
 
-    mtd isZero(function: *const IrFunction, value: u32)->bool
+    mtd isZero(function: *IrFunction, value: u32)->bool
     {
-        let at = .definitions!.at[value]
-        return not .definitions.isVariable[value] and
-               at != NoValue and
-               function.code[at].op == .Const and
-               (function.code[at].imm & maskOf(function.values[value])) == 0
+        let inst = .definitions!.constantOf(function, value)
+        return inst != null and (inst.imm & maskOf(function.values[value])) == 0
     }
 
     // Returns a new value, which an instruction that leaves the loop of `block` writes and which is read once.

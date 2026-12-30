@@ -14,16 +14,15 @@ struct SlotPromoter
 
     private
     {
-        writes:     Array!{u32}
-        definition: Array!{u32}            // Last instruction that writes each value
-        origins:    Array!{SlotOrigin}     // Slot each value points into
-        slots:      Array!{SlotState}
-        pieces:     Array!{SlotPiece}
-        copies:     Array!{u32}     // Instructions that copy from or to a slot
-        code:       Array!{IrInst}
-        function:   maybe *IrFunction     // The one being rewritten
-        position:   u32
-        hasHalves:  bool     // The two halves of a vector are written one after the other
+        writes:    ValueWrites
+        origins:   Array!{SlotOrigin}     // Slot each value points into
+        slots:     Array!{SlotState}
+        pieces:    Array!{SlotPiece}
+        copies:    Array!{u32}     // Instructions that copy from or to a slot
+        code:      Array!{IrInst}
+        function:  maybe *IrFunction     // The one being rewritten
+        position:  u32
+        hasHalves: bool     // The two halves of a vector are written one after the other
     }
 }
 
@@ -101,31 +100,20 @@ private impl SlotPromoter
     // Finds the values that always hold the address of the same byte of a slot.
     mtd findOrigins(function: *IrFunction)
     {
-        reset(ref .writes, function.values.count, 0)
-        reset(ref .definition, function.values.count, NoValue)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst, i in function.code where writesValue(inst)
-        {
-            .writes[inst.dst]     += 1
-            .definition[inst.dst] = cast(u32, i)
-        }
+        .writes.find(function, function.code.toSlice())
 
         .origins.clear()
         .origins.resize(function.values.count)
         for ref inst in function.code
         {
-            if inst.op == .SlotAddress and (.writes[inst.dst] == 1 or .isForDevice)
+            if inst.op == .SlotAddress and (.writes.counts[inst.dst] == 1 or .isForDevice)
             {
                 .origins[inst.dst] = {inst.a, inst.imm}
             }
         }
 
         // Both ways of a choice can compute the same address, which then follows the choice.
-        for ref inst in function.code where .isForDevice and writesValue(inst) and .writes[inst.dst] != 1
+        for ref inst in function.code where .isForDevice and writesValue(inst) and .writes.counts[inst.dst] != 1
         {
             let origin = ref .origins[inst.dst]
             if inst.op != .SlotAddress or inst.a != origin.slot or inst.imm != origin.offset
@@ -136,7 +124,7 @@ private impl SlotPromoter
 
         // An address computed from another one comes after it, except around a loop, where it is
         // enough not to know it.
-        for ref inst in function.code where writesValue(inst) and .writes[inst.dst] == 1
+        for ref inst in function.code where writesValue(inst) and .writes.counts[inst.dst] == 1
         {
             switch inst.op
             {
@@ -144,18 +132,18 @@ private impl SlotPromoter
                 .origins[inst.dst] = .origins[inst.a]
 
             case .Add, .Sub:
-                if .origins[inst.a].slot != NoValue and .isConstant(function, inst.b)
+                if .origins[inst.a].slot != NoValue and .writes.isConstant(function.code.toSlice(), inst.b)
                 {
-                    let offset = function.code[.definition[inst.b]].imm
+                    let offset = function.code[.writes.last[inst.b]].imm
                     let origin = .origins[inst.a]
                     .origins[inst.dst] = {origin.slot, inst.op == .Add ? origin.offset + #wrap offset : origin.offset - #wrap offset}
                 }
                 else if inst.op == .Add and
                         .origins[inst.b].slot != NoValue and
-                        .isConstant(function, inst.a)
+                        .writes.isConstant(function.code.toSlice(), inst.a)
                 {
                     let origin = .origins[inst.b]
-                    .origins[inst.dst] = {origin.slot, origin.offset + #wrap function.code[.definition[inst.a]].imm}
+                    .origins[inst.dst] = {origin.slot, origin.offset + #wrap function.code[.writes.last[inst.a]].imm}
                 }
 
             default:
@@ -164,21 +152,15 @@ private impl SlotPromoter
         }
     }
 
-    mtd isConstant(function: *IrFunction, value: u32)->bool
-    {
-        return .writes[value] == 1 and
-               .definition[value] != NoValue and
-               function.code[.definition[value]].op == .Const
-    }
-
     mtd isConstantData(function: *IrFunction, value: u32)->bool
     {
-        if .writes[value] != 1 or .definition[value] == NoValue
+        let home = .writes.homeOf(value)
+        if home == NoValue
         {
             return false
         }
 
-        let inst = ref function.code[.definition[value]]
+        let inst = ref function.code[home]
         return inst.op == .GlobalAddress and inst.detail != 0
     }
 

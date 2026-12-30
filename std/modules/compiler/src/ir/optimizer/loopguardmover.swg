@@ -1023,9 +1023,8 @@ private impl LoopGuardMover
 
     func isNumber(function: *IrFunction, defs: *const Definitions, value: u32, bits: u64)->bool
     {
-        return defs.isConstant[value] and
-               not defs.isVariable[value] and
-               function.code[defs.at[value]].imm == bits
+        let inst = defs.constantOf(function, value)
+        return inst != null and inst.imm == bits
     }
 
     // Version a sliding sum of unsigned bytes. For at most eight terms,

@@ -76,7 +76,7 @@ private impl DifferenceTester
     // Returns the instruction of `block` that alone writes `value`, or `NoValue`.
     mtd homeIn(function: *IrFunction, value, block: u32)->u32
     {
-        let at    = .definitions!.isVariable[value] ? NoValue : .definitions.at[value]
+        let at    = .definitions!.homeOf(value)
         let range = function.blocks[block]
         return at != NoValue and at >= range.first and at < range.first + range.count ? at : NoValue
     }
@@ -101,7 +101,7 @@ private impl DifferenceTester
             return
         }
 
-        let zero    = .definitions!.isVariable[test.b] ? NoValue : .definitions.at[test.b]
+        let zero    = .definitions!.homeOf(test.b)
         let value   = test.a
         let place   = .homeIn(function, value, block)
         let isTried = place != NoValue and

@@ -272,25 +272,7 @@ private impl LanePacker
         .isFound = false
         reset(ref .homes, function.values.count, NoValue)
         reset(ref .taken, function.values.count, 0_u32)
-        reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-
-            if writesValue(inst)
-            {
-                .writes[inst.dst] += 1
-            }
-        }
+        countUses(function, ref .reads, ref .writes)
     }
 
     // A row's first lane can be split by checks on the indices it reads.
@@ -1412,7 +1394,7 @@ private impl LanePacker
 
             case .Row:
                 let load = .instOf(function, node.lanes[0])
-                node.result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+                node.result = function.compute(ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
 
             case .Apart where node.isNarrow:
                 node.result = .widen(function, node.lanes, position)
@@ -1476,7 +1458,7 @@ private impl LanePacker
 
         case .Shl:
             let count = .constantOf(function, inst.b)
-            next.b      = .emit(function, IrInst{op: .Const, type: .I64, dst: NoValue, imm: count!.imm & 31, position: inst.position})
+            next.b      = function.compute(ref .packed, IrInst{op: .Const, type: .I64, dst: NoValue, imm: count!.imm & 31, position: inst.position})
             next.detail = packedDetail(.Shl, .I32, false)
 
         case .Select:
@@ -1514,7 +1496,7 @@ private impl LanePacker
             }
         }
 
-        return .emit(function, next)
+        return function.compute(ref .packed, next)
     }
 
     mtd isNegated(function: *IrFunction, node: *const LaneNode)->bool
@@ -1551,7 +1533,7 @@ private impl LanePacker
             next.detail = packedDetail(.Gt, .I32, false)
         }
 
-        return .emit(function, next)
+        return function.compute(ref .packed, next)
     }
 
     func roundedOf(inst: *const IrInst)->u8 => isRounded(inst) ? RoundedLanes : 0
@@ -1559,7 +1541,7 @@ private impl LanePacker
     // Returns a vector whose lanes all have the bits `bits`.
     mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
     {
-        return .emit(function, IrInst{op: .Const, type: .V128, dst: NoValue, imm: bits | bits << 32, position: position})
+        return function.compute(ref .packed, IrInst{op: .Const, type: .V128, dst: NoValue, imm: bits | bits << 32, position: position})
     }
 
     // Returns `value` as a lane: a float, or an integer of 32 bits.
@@ -1567,7 +1549,7 @@ private impl LanePacker
     {
         let type = function.values[value]
         return type == .F32 or type == .I32 ? value
-               : .emit(function, IrInst{op: .ExtendU, type: .I32, dst: NoValue, a: value, position: position})
+               : function.compute(ref .packed, IrInst{op: .ExtendU, type: .I32, dst: NoValue, a: value, position: position})
     }
 
     // Returns a vector whose every lane is `value`.
@@ -1580,7 +1562,7 @@ private impl LanePacker
         }
 
         let lane = .laneOf(function, value, position)
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: lane, b: lane, imm: lane, detail: packedDetail(.Splat, function.values[lane], false), position: position})
+        return function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: lane, b: lane, imm: lane, detail: packedDetail(.Splat, function.values[lane], false), position: position})
     }
 
     // Returns a vector whose lanes are `lanes`.
@@ -1592,11 +1574,11 @@ private impl LanePacker
         {
             let lane   = .laneOf(function, lanes[i], position)
             let detail = packedDetail(.Insert, function.values[lane], false, cast(u8, i))
-            result = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: lane, imm: result, detail: detail, position: position})
+            result = function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: lane, imm: result, detail: detail, position: position})
         }
 
         // The low half again, for what reads it.
-        return isTwice and .width == Lanes ? .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
+        return isTwice and .width == Lanes ? function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
     }
 
     // Returns the vector of floats that the integers of a narrow row become.
@@ -1610,12 +1592,12 @@ private impl LanePacker
         var result: u32
         if bytes == 16
         {
-            result = .emit(function, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+            result = function.compute(ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
         }
         else
         {
             let type: IrType = bytes == 8 ? .I64 : bytes == 4 ? .I32 : .I16
-            let whole        = .emit(function, IrInst{op: .Load, type: type, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
+            let whole        = function.compute(ref .packed, IrInst{op: .Load, type: type, dst: NoValue, a: load.a, imm: load.imm, position: load.position})
             result = .change(function, whole, packedDetail(.Splat, type, false), position)
         }
 
@@ -1631,16 +1613,7 @@ private impl LanePacker
     // Returns the vector that an operation makes of `value` alone.
     mtd change(function: *IrFunction, value, detail, position: u32)->u32
     {
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: detail, position: position})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .packed.add(inst)
-        .packed.backPtr().dst = value
-        return value
+        return function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: detail, position: position})
     }
 }
 
@@ -2213,7 +2186,7 @@ private impl LanePacker
             node.result = node.kind == .Shared ? .spread(function, node.lanes[0], position) : .gather(function, node.lanes, position)
             if node.kind == .Turn
             {
-                node.result = .emit(function, IrInst{op: .Copy, type: .V128, dst: NoValue, a: node.result, position: position})
+                node.result = function.compute(ref .packed, IrInst{op: .Copy, type: .V128, dst: NoValue, a: node.result, position: position})
             }
         }
 

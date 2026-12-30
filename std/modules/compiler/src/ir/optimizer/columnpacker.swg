@@ -256,7 +256,7 @@ private impl ColumnPacker
         if sum.op == .Copy
         {
             .next = sum.a
-            sum   = indices.definitionOf(function, sum.a) orelse sum
+            sum   = indices.definitions!.instructionOf(function, sum.a) orelse sum
         }
 
         for ref block, i in function.blocks where i != .block
@@ -281,7 +281,7 @@ private impl ColumnPacker
 
         var step: u64
         let last = function.terminatorOf(.block)
-        let test = indices.definitionOf(function, last.dst)
+        let test = indices.definitions!.instructionOf(function, last.dst)
         if sum.op != .Add or
            sum.a != .counter or
            .growth < .lastStore or

@@ -88,7 +88,10 @@ impl TwinPacker
             return false
         }
 
-        .count(function)
+        reset(ref .homes, function.values.count, NoValue)
+        reset(ref .touches, function.values.count, NoValue)
+        reset(ref .used, function.values.count, 0_u32)
+        countUses(function, ref .reads, ref .writes)
         .code.clear()
         .code.reserve(function.code.count + function.code.count / 2)
         var isChanged = false
@@ -132,32 +135,6 @@ impl TwinPacker
         }
 
         return isChanged
-    }
-
-    private mtd count(function: *IrFunction)
-    {
-        reset(ref .homes, function.values.count, NoValue)
-        reset(ref .touches, function.values.count, NoValue)
-        reset(ref .used, function.values.count, 0_u32)
-        reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-
-            if writesValue(inst)
-            {
-                .writes[inst.dst] += 1
-            }
-        }
     }
 }
 
@@ -940,12 +917,12 @@ private impl TwinPacker
                 next.detail = packedDetail(.Sqrt, .F64, false)
 
             default:
-                next.b      = .emit(function, IrInst{op: .Const, type: .V128, dst: NoValue, imm: 1_u64 << 63, position: inst.position})
+                next.b      = function.compute(ref .code, IrInst{op: .Const, type: .V128, dst: NoValue, imm: 1_u64 << 63, position: inst.position})
                 next.detail = packedDetail(.Xor, .I64, false)
             }
         }
 
-        let vector = .emit(function, next)
+        let vector = function.compute(ref .code, next)
         .twins[number].vector = vector
         for dst, k in [inst.dst, other.dst]
         {
@@ -986,10 +963,10 @@ private impl TwinPacker
 
         let a      = lanes[0]
         let b      = lanes[1]
-        var vector = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: a, imm: a, detail: packedDetail(.Splat, .F64, false), position: position})
+        var vector = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: a, imm: a, detail: packedDetail(.Splat, .F64, false), position: position})
         if a != b and not .isSameLoad(function, lanes)
         {
-            vector = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: vector, b: b, imm: vector, detail: packedDetail(.Insert, .F64, false, 1), position: position})
+            vector = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: vector, b: b, imm: vector, detail: packedDetail(.Insert, .F64, false, 1), position: position})
         }
 
         // A value that changes gives another vector later.
@@ -999,14 +976,5 @@ private impl TwinPacker
         }
 
         return vector
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
     }
 }

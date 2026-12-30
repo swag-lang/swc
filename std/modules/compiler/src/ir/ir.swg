@@ -262,6 +262,18 @@ impl IrFunction
         .blocks[block].first = cast(u32, .code.count)
     }
 
+    // Adds to `code` an instruction that computes a new value, and returns this value.
+    internal mtd compute(code: *Array!{IrInst}, inst: IrInst)->IrValue
+        where ends .values
+        where ends code
+    {
+        let value = .addValue(inst.type)
+        let added = append(code)
+        deref added = inst
+        added.dst   = value
+        return value
+    }
+
     // Gives back the storage that its lists do not use, once nothing is to be added for long.
     //
     // A list grows to twice its size, and an optimized function is often a small part of what was copied in it.

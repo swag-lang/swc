@@ -189,13 +189,13 @@ private impl LoadForwarder
 
     mtd constantOf(function: *IrFunction, value: u32, bits: *u64)->bool
     {
-        let at = .definitions!.at[value]
-        if .definitions.isVariable[value] or at == NoValue or function.code[at].op != .Const
+        let inst = .definitions!.constantOf(function, value)
+        if not inst
         {
             return false
         }
 
-        deref bits = function.code[at].imm
+        deref bits = inst.imm
         return true
     }
 
@@ -561,37 +561,27 @@ private impl LoadForwarder
             switch part.kind
             {
             case .Value:    break
-            case .Unsigned: term = .emit(function, IrInst{.ExtendU, .I64, NoValue, part.value, NoValue, position})
-            case .Signed:   term = .emit(function, IrInst{.ExtendS, .I64, NoValue, part.value, NoValue, position})
-            case .Slot:     term = .emit(function, IrInst{.SlotAddress, .I64, NoValue, part.value, NoValue, position})
-            case .Data:     term = .emit(function, IrInst{.GlobalAddress, .I64, NoValue, WholeData, NoValue, position})
+            case .Unsigned: term = function.compute(ref .code, IrInst{.ExtendU, .I64, NoValue, part.value, NoValue, position})
+            case .Signed:   term = function.compute(ref .code, IrInst{.ExtendS, .I64, NoValue, part.value, NoValue, position})
+            case .Slot:     term = function.compute(ref .code, IrInst{.SlotAddress, .I64, NoValue, part.value, NoValue, position})
+            case .Data:     term = function.compute(ref .code, IrInst{.GlobalAddress, .I64, NoValue, WholeData, NoValue, position})
             }
 
             if part.factor != 1
             {
-                let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: part.factor})
-                term = .emit(function, IrInst{.Mul, .I64, NoValue, term, factor, position})
+                let factor = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: part.factor})
+                term = function.compute(ref .code, IrInst{.Mul, .I64, NoValue, term, factor, position})
             }
 
-            sum = sum == NoValue ? term : .emit(function, IrInst{.Add, .I64, NoValue, sum, term, position})
+            sum = sum == NoValue ? term : function.compute(ref .code, IrInst{.Add, .I64, NoValue, sum, term, position})
         }
 
         if sum == NoValue
         {
-            sum = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position})
+            sum = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position})
         }
 
         .code.add(IrInst{.Load, it.start.type, it.value, sum, NoValue, position, imm: it.start.offset})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = cast(u32, function.values.count)
-        function.values.add(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
     }
 }
 

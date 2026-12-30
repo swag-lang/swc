@@ -141,12 +141,9 @@ private func hasCall(function: *const IrFunction, block: u32)->bool
 
 private impl EdgeSplitter
 {
-    // Returns the only instruction that writes `value`, or `NoValue`.
-    mtd const homeOf(value: u32)->u32 => .definitions!.isVariable[value] ? NoValue : .definitions.at[value]
-
     mtd isConstant(function: *IrFunction, value: u32, bits: *s64)->bool
     {
-        let at = .homeOf(value)
+        let at = .definitions!.homeOf(value)
         if at == NoValue or function.code[at].op != .Const or not isInteger(function.values[value])
         {
             return false
@@ -166,7 +163,7 @@ private impl EdgeSplitter
     mtd readLoop(function: *IrFunction, graph: *const FlowGraph, it: *EdgeLoop)->bool
     {
         let last = function.terminatorOf(it.header)
-        it.test = .homeOf(last.dst)
+        it.test = .definitions!.homeOf(last.dst)
         if it.test == NoValue or not .isInside(function, it.header, it.test)
         {
             return false
@@ -181,8 +178,8 @@ private impl EdgeSplitter
         it.type     = test.type
         it.isSigned = test.op == .LtS
         it.limit    = test.b
-        let home = .homeOf(it.limit)
-        if .definitions!.isVariable[it.limit] or home != NoValue and .isInside(function, it.header, home)
+        let home = .definitions.homeOf(it.limit)
+        if .definitions.isVariable[it.limit] or home != NoValue and .isInside(function, it.header, home)
         {
             return false
         }
@@ -198,7 +195,7 @@ private impl EdgeSplitter
                 continue
             }
 
-            let sum = inst.op == .Copy ? .homeOf(inst.a) : at
+            let sum = inst.op == .Copy ? .definitions.homeOf(inst.a) : at
             if sum == NoValue or not .isInside(function, it.header, sum)
             {
                 continue
@@ -295,10 +292,10 @@ private impl EdgeSplitter
     mtd baseOf(function: *IrFunction, value: u32, bits: *s64)->u32
     {
         deref bits = 0
-        let at = .homeOf(value)
+        let at = .definitions!.homeOf(value)
         if at == NoValue or
            function.code[at].op != .Add or
-           .definitions!.isVariable[function.code[at].a]
+           .definitions.isVariable[function.code[at].a]
         {
             return value
         }
@@ -361,7 +358,7 @@ private impl EdgeSplitter
     // Tells whether `value` is the counter and a constant, `distance`.
     mtd isMoving(function: *IrFunction, it: *const EdgeLoop, value: u32, distance: *s64)->bool
     {
-        let at = .homeOf(value)
+        let at = .definitions!.homeOf(value)
         return at != NoValue and
                .isInside(function, it.header, at) and
                function.code[at].op == .Add and

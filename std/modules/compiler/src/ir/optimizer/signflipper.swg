@@ -215,7 +215,7 @@ private impl SignFlipper
     // Finds the bit whose value is `condition`, when it can become the sign of a number of type `type`.
     mtd findBit(function: *IrFunction, condition: u32, type: IrType, bit: *SignBit)->bool
     {
-        var test = .single(function, condition)
+        var test = .definitions!.instructionOf(function, condition)
         if not test
         {
             return false
@@ -225,7 +225,7 @@ private impl SignFlipper
         if (test.op == .Ne or test.op == .Eq) and .isNumber(function, test.b, 0)
         {
             bit.isClear = test.op == .Eq
-            test        = .single(function, test.a)
+            test        = .definitions.instructionOf(function, test.a)
         }
 
         if not test or test.op != .And
@@ -233,7 +233,7 @@ private impl SignFlipper
             return false
         }
 
-        let mask = .single(function, test.b)
+        let mask = .definitions.instructionOf(function, test.b)
         if not mask or mask.op != .Const
         {
             return false
@@ -250,16 +250,9 @@ private impl SignFlipper
         return bit.place < sizeOf(type) * 8
     }
 
-    // Returns the only instruction that writes `value`, when what it gives is still there.
-    mtd single(function: *IrFunction, value: u32)->maybe *const IrInst
-    {
-        let at = .definitions!.at[value]
-        return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
-    }
-
     mtd isNumber(function: *IrFunction, value: u32, number: u64)->bool
     {
-        let inst = .single(function, value)
+        let inst = .definitions!.instructionOf(function, value)
         return inst and inst.op == .Const and (inst.imm & maskOf(inst.type)) == number
     }
 
@@ -301,33 +294,24 @@ private impl SignFlipper
         var sign  = flip.bit.value
         if from != whole
         {
-            sign = .emit(function, IrInst{op: sizeOf(from) < sizeOf(whole) ? .ExtendU : .Truncate, type: whole, dst: NoValue, a: sign, position: position})
+            sign = function.compute(ref .code, IrInst{op: sizeOf(from) < sizeOf(whole) ? .ExtendU : .Truncate, type: whole, dst: NoValue, a: sign, position: position})
         }
 
         if flip.bit.place < top
         {
-            let count = .emit(function, IrInst{op: .Const, type: whole, dst: NoValue, imm: top - flip.bit.place, position: position})
-            sign = .emit(function, IrInst{op: .Shl, type: whole, dst: NoValue, a: sign, b: count, position: position})
+            let count = function.compute(ref .code, IrInst{op: .Const, type: whole, dst: NoValue, imm: top - flip.bit.place, position: position})
+            sign = function.compute(ref .code, IrInst{op: .Shl, type: whole, dst: NoValue, a: sign, b: count, position: position})
         }
 
         if flip.bit.isClear
         {
-            let mask = .emit(function, IrInst{op: .Const, type: whole, dst: NoValue, imm: 1_u64 << top, position: position})
-            sign = .emit(function, IrInst{op: .Xor, type: whole, dst: NoValue, a: sign, b: mask, position: position})
+            let mask = function.compute(ref .code, IrInst{op: .Const, type: whole, dst: NoValue, imm: 1_u64 << top, position: position})
+            sign = function.compute(ref .code, IrInst{op: .Xor, type: whole, dst: NoValue, a: sign, b: mask, position: position})
         }
 
-        let bits  = .emit(function, IrInst{op: .BitCast, type: whole, dst: NoValue, a: flip.result, position: position})
-        let other = .emit(function, IrInst{op: .Xor, type: whole, dst: NoValue, a: bits, b: sign, position: position})
+        let bits  = function.compute(ref .code, IrInst{op: .BitCast, type: whole, dst: NoValue, a: flip.result, position: position})
+        let other = function.compute(ref .code, IrInst{op: .Xor, type: whole, dst: NoValue, a: bits, b: sign, position: position})
         .code.add(IrInst{op: .BitCast, type: type, dst: flip.result, a: other, position: position})
         .code.add(IrInst{op: .Jump, dst: NoValue, a: flip.join, position: position})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
     }
 }

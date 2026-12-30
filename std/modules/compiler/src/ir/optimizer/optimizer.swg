@@ -370,6 +370,13 @@ internal impl Optimizer
             discard .forwardSlots(module, function)
         }
 
+        if level == .Full and .guards.foldByteShifts(function, ref .graph, module.data.toSlice(), .plan.places.toSlice())
+        {
+            changed = true
+            .graph.forgetValues()
+            discard .cfg.run(function)
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true

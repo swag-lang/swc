@@ -478,6 +478,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Measured by importing the map without a renderer: no image of the scene was compared.
   [Material translation](../apps/modules/swagscope/src/viewers/model/unreal/material.swg)
   · [Graph reader](../apps/modules/swagscope/src/viewers/model/unreal/materialsource.swg)
+- Evidence: the computed images are not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
+  evaluation, without the specular maps, had one frame of 18 s and frames of 3 to 5 s. Two without it stayed at 1 to
+  2.9 s. That is too few to name a cause; the compilation of the pipelines took only 0.2 s of a whole trial.
 - Next: trace one material instance through its parent, function outputs and texture parameters.
   Use Treatment Station's layered material and a two-UV roughness/metallic fixture to identify
   the first unsupported expression feeding each visible input. Check masked and blended variants.

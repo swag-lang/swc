@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #[Swag.TestTag("stress")]
@@ -6,10 +7,10 @@ using Swag, Core
     const Width  = 769
     const Height = 687
     var rgba   = Image.create(Width, Height, .RGBA8)
-    let source = rgba.pixels.storage()
+    let source = rgba.pixels.toSlice()
     for i in Width * Height
     {
-        let pixel = source + i * 4
+        let pixel = source[i * 4 until source.count]
         let level = i % Width < 389 ? 0_u8 : 255_u8
         pixel[0], pixel[1], pixel[2] = level
         pixel[3] = cast(u8, (i & 255))

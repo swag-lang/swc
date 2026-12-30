@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -126,7 +127,7 @@ func requirePixel(image: *const Image, x, y: s32, red, green, blue: u8)
     var bytes = expect File.readAllBytes(getTestFixturePath("composite-cmyk-lut16.psd"))
 
     // The signature of the lookup table is the only text of its kind.
-    for index in bytes.count - 4 where Memory.compare(bytes.storage() + index, "mft2".buffer, 4) == 0
+    for index in bytes.count - 4 where Slice.equals(bytes.toSlice()[index until index + 4], Slice.asBytes("mft2")[0 until 4])
     {
         bytes[index] = 'x'
     }
@@ -149,12 +150,12 @@ func requirePixel(image: *const Image, x, y: s32, red, green, blue: u8)
     const Gray: [4] u16 = [0x9FFF, 0xFFFF, 0x8000, 0x8000]
     let gray = expect Image.decode("gray.psd", nnBytes(wordDocument(1, "", marked, Gray, 2).toSlice()))
     Swag.require(gray.pixelFormat == .GrayAlpha16)
-    let samples = cast([*] const u16, gray.pixels.storage())
+    let samples = pixelValues!{u16}(gray.pixels.toSlice())
     Swag.require(samples[0] == 0x4000 and samples[1] == 0x8000 and samples[2] == 0xFFFF)
 
     // Without the block, an unnamed plane is alpha and its colors stay as stored.
     let plain = expect Image.decode("plain.psd", nnBytes(wordDocument(1, "", "", Gray, 2).toSlice()))
-    Swag.require(cast([*] const u16, plain.pixels.storage())[0] == 0x9FFF)
+    Swag.require(pixelValues!{u16}(plain.pixels.toSlice())[0] == 0x9FFF)
 
     // A named plane is a selection, which does not cut the picture.
     var names: ConcatBuffer

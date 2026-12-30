@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -5,10 +6,10 @@ using Swag, Core
     const Width  = 647
     const Height = 193
     var image = Image.create(Width, Height, .RGB8)
-    let data  = image.pixels.storage()
+    let data  = image.pixels.toSlice()
     for y in Height
     {
-        let row = data + y * image.rowStride
+        let row = data[y * image.rowStride until data.count]
         for x in Width
         {
             row[3 * x]     = cast(u8, ((x + (x * y / 64) % 32 + 3 * y) & 255))
@@ -25,5 +26,5 @@ using Swag, Core
     let decoded = expect Image.decode("horizontal.webp", encoded.toSlice())
     let rgb     = decoded.convertedTo(.RGB8)
     Swag.require(rgb.width == Width and rgb.height == Height)
-    Swag.require(Memory.compare(rgb.pixels.storage(), data, image.byteCount) == 0)
+    Swag.require(Slice.equals(rgb.pixels.toSlice()[0 until image.byteCount], data[0 until image.byteCount]))
 }

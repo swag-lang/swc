@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func checkRgbToRgba(width: s32, sourceFormat, destinationFormat: PixelFormat)
@@ -8,7 +9,7 @@ func checkRgbToRgba(width: s32, sourceFormat, destinationFormat: PixelFormat)
         let red   = cast(u8, (x * 13 + 11))
         let green = cast(u8, (x * 9 + 53))
         let blue  = cast(u8, (x * 7 + 97))
-        let pixel = source.pixels.storage() + cast(u64, x) * 3
+        let pixel = source.pixels.toSlice()[cast(u64, x) * 3 until source.pixels.count]
         if sourceFormat == .RGB8
         {
             pixel[0] = red
@@ -29,7 +30,7 @@ func checkRgbToRgba(width: s32, sourceFormat, destinationFormat: PixelFormat)
         let red   = cast(u8, (x * 13 + 11))
         let green = cast(u8, (x * 9 + 53))
         let blue  = cast(u8, (x * 7 + 97))
-        let pixel = converted.pixels.storage() + cast(u64, x) * 4
+        let pixel = converted.pixels.toSlice()[cast(u64, x) * 4 until converted.pixels.count]
         if destinationFormat == .RGBA8
         {
             Swag.require(pixel[0] == red and pixel[1] == green and pixel[2] == blue)
@@ -43,7 +44,7 @@ func checkRgbToRgba(width: s32, sourceFormat, destinationFormat: PixelFormat)
     }
 
     let restored = converted.convertedTo(sourceFormat)
-    Swag.require(Memory.compare(source.pixels.storage(), restored.pixels.storage(), source.byteCount) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), restored.pixels.toSlice()))
 }
 
 #test

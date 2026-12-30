@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -14,14 +15,14 @@ using Swag, Core, Core.Errors
     var lookup: Raw.PanasonicC8Lookup
     expect Raw.buildPanasonicC8Lookup(ref lookup, ref codes)
     var decoded: [16] u16
-    expect Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, Swag.makeSlice(ref tile, 1), ref lookup, ref seeds, 65535)
-    Swag.require(Memory.compare(decoded.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    expect Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, [tile], ref lookup, ref seeds, 65535)
+    Swag.require(Slice.equals(Slice.asBytes(decoded), Slice.asBytes(Expected)))
 
     tile.bits -= 1
-    requireError(try Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, Swag.makeSlice(ref tile, 1), ref lookup, ref seeds, 65535), InvalidFormatError)
+    requireError(try Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, [tile], ref lookup, ref seeds, 65535), InvalidFormatError)
     tile.bits += 1
     tile.x    = 2
-    requireError(try Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, Swag.makeSlice(ref tile, 1), ref lookup, ref seeds, 65535), InvalidFormatError)
+    requireError(try Raw.decodePanasonicC8Tiles(decoded, Encoded, 4, 4, [tile], ref lookup, ref seeds, 65535), InvalidFormatError)
 }
 
 #test

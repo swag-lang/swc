@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -22,7 +23,7 @@ using Swag, Core, Core.Errors
 
     var samples: [12] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice(), 4, 3, 12, false)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, Expected.count * 2) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 
     requireError(try Raw.decodeNikonHuffman(samples, Entropy[until 2], metadata.toSlice(), 4, 3, 12, false), InvalidFormatError)
     requireError(try Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice()[until 15], 4, 3, 12, false), InvalidFormatError)
@@ -45,7 +46,7 @@ using Swag, Core, Core.Errors
     metadata[562] = 1
     var samples: [12] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice(), 4, 3, 14, true)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, Expected.count * 2) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 }
 
 #test
@@ -55,7 +56,7 @@ using Swag, Core, Core.Errors
     var note:    [10] u8 = [0x46, 0x30, 0, 1, 0x0F, 0xFE, 2, 0, 4, 0]
     var samples: [8] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 
     note[3] = 0
     requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false), InvalidFormatError)
@@ -71,7 +72,7 @@ using Swag, Core, Core.Errors
     var note:    [10] u8 = [0x46, 0x30, 0, 1, 0x3F, 0xFE, 2, 0, 4, 0]
     var samples: [8] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 
     note[3] = 0
     requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false), InvalidFormatError)
@@ -98,6 +99,6 @@ using Swag, Core, Core.Errors
     note[563] = 1
     var samples: [4] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, note.toSlice(), 2, 2, 12, false)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
     requireError(try Raw.decodeNikonHuffman(samples, Invalid, note.toSlice(), 2, 2, 12, false), InvalidFormatError)
 }

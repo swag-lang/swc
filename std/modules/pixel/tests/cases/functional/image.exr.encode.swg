@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -8,7 +9,7 @@ const LosslessMethods: [6] Exr.Compression = [.Rle, .Zips, .Zip, .Piz, .Pxr24, .
 func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
 {
     var image    = Image.create(width, height, format)
-    let words    = cast([*] u16, image.pixels.storage())
+    let words    = pixelValues!{u16}(image.pixels.toSlice())
     let channels = cast(u64, image.bytesPerPixel) / 2
     var state    = 0x2545_F491_u32
     for index in image.byteCount / 2
@@ -46,7 +47,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
                     let decoded = expect Image.decode("packed.exr", encoded.toArray().toSlice())
                     assertImage(decoded, size[0], size[1], format)
                     Swag.require(encoded.count() <= stored.count() + cast(u64, size[1]) * 8)
-                    Swag.require(Memory.compare(decoded.pixels.storage(), original.pixels.storage(), original.byteCount) == 0)
+                    Swag.require(Slice.equals(decoded.pixels.toSlice(), original.pixels.toSlice()))
                 }
             }
         }
@@ -64,7 +65,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
         let decoded = expect Image.decode("large.exr", encoded.toArray().toSlice())
         assertImage(decoded, 700, 401, .RGBF16)
         Swag.require(encoded.count() < bytes)
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), bytes) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice()[0 until bytes], image.pixels.toSlice()[0 until bytes]))
     }
 }
 
@@ -92,8 +93,8 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
     let decoded = expect Image.decode("fixed.exr", encoded.toArray().toSlice())
     assertImage(decoded, 62, 45, .RGBAF16)
     Swag.require(encoded.count() < smooth.byteCount / 2 + 600)
-    let source = cast([*] const u16, smooth.pixels.storage())
-    let output = cast([*] const u16, decoded.pixels.storage())
+    let source = pixelValues!{u16}(smooth.pixels.toSlice())
+    let output = pixelValues!{u16}(decoded.pixels.toSlice())
     for index in smooth.byteCount / 2
     {
         Swag.require(Math.abs(halfToFloat(source[index]) - halfToFloat(output[index])) <= 0.004)
@@ -122,7 +123,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
     let precise = exrTestImage(20, 9, .RGBF32, 2)
     let stored  = expect Exr.encode(precise, {compression: .B44A})
     let same    = expect Image.decode("stored.exr", stored.toArray().toSlice())
-    Swag.require(Memory.compare(same.pixels.storage(), precise.pixels.storage(), precise.byteCount) == 0)
+    Swag.require(Slice.equals(same.pixels.toSlice(), precise.pixels.toSlice()))
 }
 
 // Options of another codec are refused.
@@ -149,7 +150,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
                 let x     = cast(f32, index / channels % cast(u64, size[0]))
                 let y     = cast(f32, index / channels / cast(u64, size[0]))
                 let value = 0.2 + x / 90 + y / 200 + cast(f32, index % channels) * 0.1 + (x > 40 ? 1.5_f32 : 0.0_f32)
-                cast([*] f32, source.pixels.storage())[index] = value
+                pixelValues!{f32}(source.pixels.toSlice())[index] = value
             }
 
             let image    = source.convertedTo(format)
@@ -167,8 +168,8 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
 
                     // Alpha is the last channel.
                     let result = decoded.convertedTo(formats[0])
-                    let actual = cast([*] const f32, result.pixels.storage())
-                    let wanted = cast([*] const f32, original.pixels.storage())
+                    let actual = pixelValues!{f32}(result.pixels.toSlice())
+                    let wanted = pixelValues!{f32}(original.pixels.toSlice())
                     for index in result.byteCount / 4
                     {
                         let alpha = format.hasAlpha() and index % channels == channels - 1
@@ -184,7 +185,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
     // Integer and depth channels are exact, and invalid levels are refused.
     let depth:    [6] f32               = [1.5, 2.25, 1000000, 3, -7, 0.001]
     let ids:      [6] u32               = [1, 0xFFFF_FFFF, 3, 70000, 5, 6]
-    let channels: [2] Exr.ChannelSource = [{"Z", .Float, Swag.makeSlice(cast([*] const u8, depth.buffer), 24)}, {"id", .Uint, Swag.makeSlice(cast([*] const u8, ids.buffer), 24)}]
+    let channels: [2] Exr.ChannelSource = [{"Z", .Float, Slice.asBytes(depth)[0 until 24]}, {"id", .Uint, Slice.asBytes(ids)[0 until 24]}]
     let part:     [1] Exr.PartSource    = [{"", {{0, 0, 2, 1}, {0, 0, 2, 1}}, channels, {compression: .Dwaa}}]
     let reader                          = expect Exr.ChannelReader.decode((expect Exr.encodeChannels(part)).toArray().toSlice())
     let read                            = expect reader.read(0, ["Z", "id"])

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -8,7 +9,7 @@ func findChunk(encoded: [..] const u8, kind: string)->struct { offset, length: u
     var offset = 8_u64
     while offset + 12 <= encoded.count
     {
-        let length = cast(u64, Math.bigEndianToNative(deref cast(*const u32, encoded.buffer + offset)))
+        let length = cast(u64, Math.bigEndianToNative(Slice.loadAt!{u32}(encoded, offset)))
         if Slice.equals(encoded[offset + 4 until offset + 8], cast([..] const u8, kind))
         {
             return {offset + 8, length}
@@ -30,7 +31,7 @@ func checkPalette(encoded: [..] const u8, bitDepth: u8, colors, translucents: u6
 
 func setPixel(image: *Image, x, y: u32, color: [4] u8)
 {
-    Memory.copy(image.pixels.storage() + (y * image.width + x) * 4, color, 4)
+    Slice.copy(image.pixels.toSlice()[(y * image.width + x) * 4 until (y * image.width + x) * 4 + 4], color[0 until 4])
 }
 
 func paintColors(width, height, colors: u32, format: PixelFormat)->Image

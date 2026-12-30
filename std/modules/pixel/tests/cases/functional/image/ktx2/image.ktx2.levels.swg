@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -71,8 +72,8 @@ using Swag, Core
     for field in [GlobalRange, FirstLevel]
     {
         var file = expect File.readAllBytes(getTestFixturePath("bc7-srgb-clipped.ktx2"))
-        Math.writeLittleEndian!{u64}(file.storage() + field, Swag.U64.Max - 8)
-        Math.writeLittleEndian!{u64}(file.storage() + field + 8, 64)
+        Math.writeLittleEndian!{u64}(file.toSlice(), field, Swag.U64.Max - 8)
+        Math.writeLittleEndian!{u64}(file.toSlice(), field + 8, 64)
 
         requireError(try Ktx2Levels.parse(file.toSlice()), Errors.InvalidFormatError)
     }

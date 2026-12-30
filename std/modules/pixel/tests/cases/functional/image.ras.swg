@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, map: maybe [..] const u8 = null)->Array!{u8}
@@ -12,7 +13,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
 
     var bytes: Array!{u8}
     bytes.resize(32)
-    Memory.copy(bytes.storage(), words.buffer, 32)
+    Slice.copy(bytes.toSlice()[0 until 32], Slice.asBytes(words))
     bytes.add(map)
     bytes.add(raster)
     return #move bytes
@@ -27,7 +28,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     Swag.require(Image.canLoad("test.ras") and Image.canLoad("test.SUN") and Image.canLoad("test.sunras"))
     let image = expect Image.decode("odd.RAS", bytes.toSlice())
     Swag.require(image.width == 1 and image.height == 2 and image.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     let probe = expect Image.decode("odd.ras", bytes.toSlice(), DecodeOptions{decodePixels: false})
     Swag.require(probe.width == 1 and probe.height == 2 and probe.pixelFormat == .RGB8)
@@ -45,7 +46,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
         let image = expect Image.decode("truecolor.ras", bytes.toSlice())
         let expectedFormat = kind == 3 ? PixelFormat.RGB8 : PixelFormat.BGR8
         Swag.require(image.width == 2 and image.height == 1 and image.pixelFormat == expectedFormat)
-        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     }
 }
 
@@ -57,7 +58,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     let monoBytes = rasterFile(5, 1, 1, 1, Mono)
     let mono      = expect Image.decode("mono.sun", monoBytes.toSlice())
     Swag.require(mono.pixelFormat == .Gray8)
-    Swag.require(Memory.compare(mono.pixels.storage(), ExpectedMono.buffer, ExpectedMono.count) == 0)
+    Swag.require(Slice.equals(mono.pixels.toSlice(), ExpectedMono))
 
     const Map:      [9] u8 = [201, 22, 19, 39, 101, 193, 13, 33, 93]
     const Indices4: [2] u8 = [0x20, 0x1F]
@@ -69,7 +70,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     {
         let image = expect Image.decode("palette.sunras", bytes)
         Swag.require(image.pixelFormat == .RGB8 and image.width == 3 and image.height == 1)
-        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     }
 }
 
@@ -81,7 +82,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     let bytes = rasterFile(3, 2, 8, 2, Samples)
     let image = expect Image.decode("rle.ras", bytes.toSlice())
     Swag.require(image.width == 3 and image.height == 2 and image.pixelFormat == .Gray8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Encoded files often declare the size of the decoded raster, which can be above or below the encoded one.
@@ -90,13 +91,13 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     const Long:  [3] u8 = [0x80, 5, 9]
     const Short: [9] u8 = [0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 9]
     var bytes = rasterFile(6, 1, 8, 2, Long)
-    deref cast(*u32, bytes.storage() + 16) = Math.nativeToBigEndian(6_u32)
+    Slice.storeAt(bytes.toSlice(), 16, cast(u32, Math.nativeToBigEndian(6_u32)))
     let image = expect Image.decode("long.ras", bytes.toSlice())
     Swag.require(image.pixels.count == 6 and image.pixels[0] == 9 and image.pixels[5] == 9)
 
     bytes = rasterFile(5, 1, 8, 2, Short)
     bytes.add(0_u8)
-    deref cast(*u32, bytes.storage() + 16) = Math.nativeToBigEndian(6_u32)
+    Slice.storeAt(bytes.toSlice(), 16, cast(u32, Math.nativeToBigEndian(6_u32)))
     let escaped = expect Image.decode("short.ras", bytes.toSlice())
     Swag.require(escaped.pixels.count == 5 and escaped.pixels[3] == 0x80 and escaped.pixels[4] == 9)
 }
@@ -112,7 +113,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 128, 17, 18, 19]
     let bytes = rasterFile(20, 2, 8, 2, Samples)
     let image = expect Image.decode("literal-blocks.ras", bytes.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Geometry must fit configured limits, and incomplete or oversized runs must fail without an image.

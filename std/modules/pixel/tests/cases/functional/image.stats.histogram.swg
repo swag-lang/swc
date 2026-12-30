@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -10,8 +11,8 @@ using Core
     image.fill(Argb.White)
     let bottom: [8] u8 = [0, 0, 0, 255, 100, 100, 100, 128]
     let top:    [8] u8 = [255, 255, 255, 255, 0, 0, 255, 255]
-    Memory.copy(image.pixels.storage(), bottom.buffer, 8)
-    Memory.copy(image.pixels.storage() + 8, top.buffer, 8)
+    Slice.copy(image.pixels.toSlice()[0 until 8], bottom[0 until 8])
+    Slice.copy(image.pixels.toSlice()[8 until 8 + 8], top[0 until 8])
 
     let whole = image.histogram()
     let red   = whole.channel(.Red)
@@ -36,7 +37,7 @@ using Core
 #test
 {
     let samples: [4] u16 = [0x8000, 0x8001, 0xFFFE, 0xFFFF]
-    let image            = Image.create(4, 1, .Gray16, Swag.makeSlice(cast(*const u8, samples.buffer), 8))
+    let image            = Image.create(4, 1, .Gray16, Slice.asBytes(samples)[0 until 8])
     let histogram        = image.histogram()
     let gray             = histogram.channel(.Luminance)
     Swag.require(gray.bins.count == 65536 and gray.bins[0x8000] == 1 and gray.bins[0x8001] == 1)
@@ -48,7 +49,7 @@ using Core
 #test
 {
     let samples: [4] f32 = [-0.5, 0.25, 3.5, Swag.F32.Inf]
-    let image            = Image.create(4, 1, .GrayF32, Swag.makeSlice(cast(*const u8, samples.buffer), 16))
+    let image            = Image.create(4, 1, .GrayF32, Slice.asBytes(samples)[0 until 16])
     let histogram        = image.histogram()
     let gray             = histogram.channel(.Luminance)
     Swag.require(histogram.minimum == -0.5 and histogram.maximum == 3.5)
@@ -114,7 +115,7 @@ using Core
 #test
 {
     let samples: [2] u16 = [0xFFF0, 0xFFFF]
-    let image  = Image.create(2, 1, .Gray16, Swag.makeSlice(cast(*const u8, samples.buffer), 4))
+    let image  = Image.create(2, 1, .Gray16, Slice.asBytes(samples)[0 until 4])
     let marked = image.inspected({rendition: .Luminance, markClipping: true})
     Swag.require(marked.pixelColor(0, 0) == Color.fromRgb(255, 255, 255))
     Swag.require(marked.pixelColor(1, 0) == ImageInspection{}.highlightColor)

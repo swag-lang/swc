@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func storeXwdWord(data: [..] u8, offset: u64, value: u32)
@@ -52,7 +53,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     let image = expect Image.decode("packed.xwd", data.toSlice())
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGB8)
     const Expected: [12] u8 = [7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     let probe = expect Image.decode("packed.xwd", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 2 and probe.height == 2 and probe.pixelFormat == .RGB8)
@@ -64,7 +65,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     data[31] = 0
     let little = expect Image.decode("packed-bgr.xwd", data.toSlice())
     Swag.require(little.pixelFormat == .BGR8)
-    Swag.require(Memory.compare(little.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(little.pixels.toSlice(), Expected))
 }
 
 // Pixel byte order governs the payload independently of the big-endian header.
@@ -79,7 +80,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
 
     let image = expect Image.decode("rgb565.xwd", data.toSlice())
     const Expected: [9] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Indexed pixels refer to stored color numbers, independent of their order in the file.
@@ -94,7 +95,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     data.add(Row)
     let image = expect Image.decode("indexed.xwd", data.toSlice())
     const Expected: [6] u8 = [10, 20, 30, 40, 50, 60]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     data[128] = 7
     requireXwdFailure(data.toSlice())
@@ -118,7 +119,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     data.add(Row)
     let image = expect Image.decode("bgrx.xwd", data.toSlice())
     const Expected: [15] u8 = [210, 100, 40, 17, 32, 64, 19, 11, 5, 16, 14, 12, 82, 85, 88]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     data[66] = 0xFF
     requireXwdFailure(data.toSlice())
@@ -137,7 +138,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
 #test
 {
     var image  = Image.create(1, 2, .RGB8)
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
 
     // Image storage is bottom-up; serialized XWD rows are top-down.
     pixels[0] = 10
@@ -170,7 +171,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
     let decoded = expect Image.decode("out.xwd", encoded.toSlice())
     Swag.require(decoded.width == 1 and decoded.height == 2 and decoded.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(decoded.pixels.storage(), pixels, 6) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice()[0 until 6], pixels[0 until 6]))
 }
 
 // Gray and BGR inputs are normalized into the same masked TrueColor layout.
@@ -195,7 +196,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     let bgrBytes   = expect bgr.encodeToBytes("bgr.xwd")
     let decodedBgr = expect Image.decode("bgr.xwd", bgrBytes.toSlice())
     const BgrExpected: [6] u8 = [10, 20, 30, 40, 50, 60]
-    Swag.require(Memory.compare(decodedBgr.pixels.storage(), BgrExpected.buffer, BgrExpected.count) == 0)
+    Swag.require(Slice.equals(decodedBgr.pixels.toSlice(), BgrExpected))
 
     let alpha = Image.create(1, 1, .RGBA8)
     requireError(try alpha.encodeToBytes("alpha.xwd"), UnsupportedFormatError)
@@ -214,5 +215,5 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     let decoded = expect Image.decode("roundtrip.xwd", encoded.toSlice())
     Swag.require(decoded.width == original.width and decoded.height == original.height)
     Swag.require(decoded.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(decoded.pixels.storage(), original.pixels.storage(), original.byteCount) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), original.pixels.toSlice()))
 }

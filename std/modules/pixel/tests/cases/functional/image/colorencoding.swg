@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -10,7 +11,7 @@ func linearImage(format = PixelFormat.RGBF32, alphaMode = AlphaMode.Straight)->I
 {
     // Below black, middle gray, brighter than the diffuse white, and undefined.
     const Light: [16] f32 = [-0.5, 0, 0.0021, 1, MiddleGray, MiddleGray, MiddleGray, 1, 4, 1, 0.5, 1, Swag.F32.NaN, 1, 0, 1]
-    var image = Image.create(4, 1, .RGBAF32, Swag.makeSlice(cast([*] const u8, Light.buffer), 64))
+    var image = Image.create(4, 1, .RGBAF32, Slice.asBytes(Light)[0 until 64])
     image.setColorEncoding(.Linear)
     var result: #returntype = image.convertedTo(format)
     if format.hasAlpha()
@@ -70,7 +71,7 @@ func requireShown(image: *const Image)
 #test
 {
     var image = Image.create(1, 1, .GrayF32)
-    cast([*] f32, image.pixels.storage())[0] = MiddleGray
+    pixelValues!{f32}(image.pixels.toSlice())[0] = MiddleGray
     Swag.require(image.colorEncoding == .Unspecified and image.pixelColor(0, 0).r == 46)
     Swag.require(image.convertedTo(.Gray8).pixels[0] == 46)
     image.setColorEncoding(.Linear)
@@ -84,7 +85,7 @@ func requireShown(image: *const Image)
 {
     var image = Image.create(1, 1, .RGBAF32)
     image.setColorEncoding(.Linear)
-    let samples = cast([*] f32, image.pixels.storage())
+    let samples = pixelValues!{f32}(image.pixels.toSlice())
     samples[0] = MiddleGray
     samples[1] = MiddleGray
     samples[2] = MiddleGray
@@ -102,7 +103,7 @@ func requireShown(image: *const Image)
     image.convertColorEncoding(.Srgb)
     Swag.require(image.pixelFormat == .RGBF32 and image.colorEncoding == .Srgb)
     requireShown(ref image)
-    let samples = cast([*] const f32, image.pixels.storage())
+    let samples = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(Math.abs(samples[6] - 1) < 1e-5)
     image.convertColorEncoding(.Linear)
     Swag.require(image.colorEncoding == .Linear and Math.abs(samples[3] - MiddleGray) < 1e-5)

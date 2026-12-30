@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -111,7 +112,7 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     Swag.require(reader.info.frames.count == 4 and reader.info.frames[0].pixelFormat == .RGBAF16)
     let color = expect reader.read(0)
     assertImage(color, 29, 23, .RGBAF16)
-    let colors = cast([*] const u16, color.pixels.storage())
+    let colors = pixelValues!{u16}(color.pixels.toSlice())
     var depth: Image
     for index in 1_u32 until 4
     {
@@ -122,7 +123,7 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     }
 
     assertImage(depth, 29, 23, .GrayF32)
-    let depths = cast([*] const f32, depth.pixels.storage())
+    let depths = pixelValues!{f32}(depth.pixels.toSlice())
     const Components: [4] string = ["R", "G", "B", "A"]
     for y in 23_u64
     {
@@ -155,7 +156,7 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     // Without opacity, the nearest sample hides the others.
     let opaque = expect Image.load(getTestFixturePath("exr-deep-ripmap.exr"))
     assertImage(opaque, 29, 23, .RGBF32)
-    let nearest = cast([*] const f32, opaque.pixels.storage())
+    let nearest = pixelValues!{f32}(opaque.pixels.toSlice())
     Swag.require(nearest[2] == (deepCount(0, 22, 1) ? deepValue("B", 0, 22, 0, 2) : 0))
 }
 
@@ -166,7 +167,7 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     var offset = 8_u64
     var part   = expect Exr.Part.parse(bytes.toSlice(), ref offset, false, false, {})
     discard expect part.readChunkTable(bytes.count, offset)
-    let chunk = Math.readLittleEndian!{u64}(bytes.storage() + part.tableOffset)
+    let chunk = Math.readLittleEndian!{u64}(bytes.toSlice(), part.tableOffset)
 
     // Fields: row, table size, packed size, unpacked size, then the table itself.
     const Edits: [5] u64 = [0, 6, 14, 20, 30]

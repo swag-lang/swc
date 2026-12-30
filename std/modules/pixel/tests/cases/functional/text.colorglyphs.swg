@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -58,6 +59,6 @@ func renderBungeeSpecimen(font: *Font, palette = 0_u16, colorGlyphs = true)->Ima
 
         // An unavailable palette leaves the monochrome run, including its positioning, intact.
         let fallback = renderBungeeSpecimen(font, palette: 1)
-        Swag.require(Memory.compare(original.pixels.storage(), fallback.pixels.storage(), original.byteCount) == 0)
+        Swag.require(Slice.equals(original.pixels.toSlice(), fallback.pixels.toSlice()))
     }
 }

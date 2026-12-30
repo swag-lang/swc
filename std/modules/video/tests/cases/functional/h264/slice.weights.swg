@@ -1,15 +1,15 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
 private func assertInvalidChromaOffset(payload: [..] const u8)
 {
+    var bits: BitReader
+    bits.init(payload)
+    let header = H264.SliceHeader{type: H264.SliceTypeP, refCount: [1_u32, 0]}
     var slice: H264.Slice
-    slice.header.type        = H264.SliceTypeP
-    slice.header.refCount[0] = 1
-    slice.bits.init(payload)
-
-    requireError(try slice.parseWeights(hasChroma: true), InvalidFormatError)
+    requireError(try slice.parseWeights(ref bits, ref header, hasChroma: true), InvalidFormatError)
 }
 
 // Both weighted chroma offsets use the same signed range as luma offsets.
@@ -38,13 +38,13 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
     decoder.spsSet.add(H264.Sps{chromaArrayType: 1, pocType: 2, log2MaxFrameNum: 4, frameMbsOnly: true})
     decoder.ppsSet.add(H264.Pps{valid: true, defaultRefCount: [2_u32, 1], weightedPred: true, initQp: 26})
 
-    decoder.rbsp.add(Swag.makeSlice(ref Weighted[0], Weighted.count))
+    decoder.rbsp.add(Weighted)
     let weightedHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
     Swag.require(weightedHeader and slice.useWeights and slice.hasNonDefaultUniWeight and not slice.useImplicit)
     Swag.require(slice.refs[0, 0].crOffset == 0 and slice.refs[0, 1].crOffset == 1)
 
     decoder.rbsp.clear()
-    decoder.rbsp.add(Swag.makeSlice(ref ExplicitDefault[0], ExplicitDefault.count))
+    decoder.rbsp.add(ExplicitDefault)
     let defaultHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
     Swag.require(defaultHeader and slice.useWeights and not slice.hasNonDefaultUniWeight)
     Swag.require(slice.refs[0, 0].lumaWeight == 64 and slice.refs[0, 1].crWeight == 128)
@@ -52,7 +52,7 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
 
     decoder.ppsSet[0].weightedPred = false
     decoder.rbsp.clear()
-    decoder.rbsp.add(Swag.makeSlice(ref Plain[0], Plain.count))
+    decoder.rbsp.add(Plain)
     let plainHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
     Swag.require(plainHeader and
                  not slice.useWeights and
@@ -62,7 +62,7 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
 
     decoder.ppsSet[0].weightedBipredIdc = 2
     decoder.rbsp.clear()
-    decoder.rbsp.add(Swag.makeSlice(ref Implicit[0], Implicit.count))
+    decoder.rbsp.add(Implicit)
     let implicitHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
     Swag.require(implicitHeader and
                  not slice.useWeights and

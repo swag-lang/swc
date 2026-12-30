@@ -904,6 +904,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 551 | 350 of 396 |
 
+- Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
+  The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
+  The file fixtures check LF, CRLF and preservation of lone CR while formatting.
 - Waiting in the compiler formatter: `Model` still retains the formatter option markers.
   Separate their lifetime from the reusable text buffer. The option line parser uses bounded
   views of names and values in strict code. The formatter options still need typed reflection

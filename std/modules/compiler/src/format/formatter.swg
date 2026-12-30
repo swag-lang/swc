@@ -65,7 +65,7 @@ impl Formatter
             .arrange()
         }
 
-        return Swag.makeString(.output.storage(), .output.count)
+        return cast(string, .output.toSlice())
     }
 
     // Applies unambiguous syntax edits before laying out the corrected source.
@@ -108,7 +108,7 @@ impl Formatter
     private mtd formatRewritten(source: *const SourceFile, options: *const Options)
     {
         .model.render(ref .output)
-        let rewritten = SourceFile.fromText("", Swag.makeString(.output.storage(), .output.count))
+        let rewritten = SourceFile.fromText("", cast(string, .output.toSlice()))
         .rewritten.parse(ref rewritten, {allowReserved: true, neverSkip: true})
         if .rewritten.diagnostics.hasErrors()
         {

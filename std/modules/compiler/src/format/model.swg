@@ -226,7 +226,7 @@ struct Model
         text:          TextBuffer     // The source, a run of spaces, then the texts of the passes
         sourceLength:  u32
         prefixLength:  u32          // Byte order mark
-        eol:           string = "\n"
+        eol:           SourceLineEnding
         newlineLimit:  u32     // Line breaks kept in a gap
         trailingLimit: u32
         leadingLimit:  u32
@@ -268,7 +268,7 @@ impl Model
         .sourceLength = cast(u32, bytes.count)
 
         .splitPieces(tokens)
-        .detectEol()
+        .eol = .text.lineEnding(.sourceLength)
         .markFrozenRegions()
         .computeBrackets()
 
@@ -366,7 +366,7 @@ impl Model
 
     // Returns the first line ending of the source.
     mtd const lineEnding()->string
-        where result from nothing => .eol
+        where result from nothing => .eol.toText()
 
     // Returns the byte at `index` of a span.
     #[Swag.Inline]
@@ -815,24 +815,6 @@ private impl Model
         }
 
         return end
-    }
-
-    mtd detectEol()
-    {
-        .eol = "\n"
-        for i in .sourceLength
-        {
-            if .text[i] == '\n'
-            {
-                return
-            }
-
-            if .text[i] == '\r'
-            {
-                .eol = i + 1 < .sourceLength and .text[i + 1] == '\n' ? "\r\n" : "\r"
-                return
-            }
-        }
     }
 
     mtd markFrozenRegions()

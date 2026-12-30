@@ -895,7 +895,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 400 | 75 of 331 |
+  | `core` | 61 of 401 | 75 of 331 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -945,6 +945,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   descriptor of a nested `Array` and reject null, fixed arrays and other generic structs.
   Reflected mutation still needs a checked storage contract. `PriorityQueue` still needs the
   array descriptor to stay live across growth and removal of elements with borrowed fields.
+- Evidence: the `NameMatcher`, `NameTerm` and `NameFilter` constructors are strict.
+  The matcher still needs a contract for the compiled expression and the subject it borrows
+  when matching. The focused name and filter fixtures pass on Linux and in Windows semantic checks.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

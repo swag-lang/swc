@@ -73,6 +73,7 @@ struct View
     // Whether the pointer rests on the focused row. Like a menu, the sheet grounds a row under the
     // pointer or under the keyboard, and leaves the focused row bare otherwise.
     pointerOnRow: bool
+    hotStep:      s32     // Part of that row under the pointer, as in `HitPart.step`.
 
     // Geometry, in the local coordinates of the sheet.
     body:              Math.Rectangle        // Visible part of the ground, which holds the pages.
@@ -256,12 +257,13 @@ impl IWnd for View
             }
 
             let onRow = hit.row != NoRow
-            if onRow == .pointerOnRow and (not onRow or hit.row == .focusRow)
+            if onRow == .pointerOnRow and hit.step == .hotStep and (not onRow or hit.row == .focusRow)
             {
                 break
             }
 
             .pointerOnRow = onRow
+            .hotStep      = hit.step
             if onRow
             {
                 .focusRow = hit.row
@@ -1196,10 +1198,10 @@ private impl View
                 }
                 else if row.kind == .Segments
                 {
-                    let segments = .segmentTrack(.rowRect(list, y, height))
-                    if segments.contains(pos)
+                    let part = .choiceStrip(row, .rowRect(list, y, height)).partAt(pos)
+                    if part != Swag.U32.Max
                     {
-                        result.step = Math.min(cast(s32, row.segments.count), 1 + cast(s32, (pos.x - segments.x) * cast(f32, row.segments.count) / segments.width))
+                        result.step = cast(s32, part + 1)
                     }
                 }
 
@@ -1376,15 +1378,18 @@ private impl View
             return
         }
 
+        // The words of an exclusive choice answer the pointer one by one, never as a whole row.
+        if row.kind == .Segments
+        {
+            let keyboard = hot and not .pointerOnRow
+            let pointed  = hot and not keyboard and .hotStep > 0 ? cast(u32, .hotStep - 1) : Swag.U32.Max
+            .choiceStrip(row, rect).paint(me, painter, {selected: row.selected, hot: pointed, keyboard: keyboard, opacity: opacity})
+            return
+        }
+
         if hot
         {
             theme.drawSubRect(painter, rect, ref rects.menuPopup_HotBk, fadeColor(colors.optionSheet_HotBk, opacity))
-        }
-
-        if row.kind == .Segments
-        {
-            .paintSegments(painter, row, rect, opacity)
-            return
         }
 
         let textColor   = fadeColor(row.disabled ? colors.popupItem_DisabledText : (row.critical ? colors.critical : (hot ? colors.popupItem_HotText : colors.popupItem_Text)), opacity)
@@ -1486,35 +1491,17 @@ private impl View
         }
     }
 
-    mtd segmentTrack(rect: Math.Rectangle)->Math.Rectangle
+    // Returns the values of an exclusive choice, placed in the ground of its row.
+    internal mtd choiceStrip(row: *const Row, rect: Math.Rectangle)->ChoiceStrip
     {
-        let inset  = .themeMetrics().optionSheet_RowPadding
-        let height = Math.round(rect.height * 0.8)
-        return {rect.x + inset, Math.round(rect.vertCenter() - height * 0.5), Math.max(0, rect.width - 2 * inset), height}
-    }
-
-    mtd paintSegments(painter: *Painter, row: *const Row, rect: Math.Rectangle, opacity: f32)
-    {
-        let colors = .themeColors()
-        let rects  = .themeRects()
-        let theme  = .theme()
-        let track  = .segmentTrack(rect)
-        theme.drawSubRect(painter, track, ref rects.tabBar_RoundBk, fadeColor(colors.tabBar_RoundBk, opacity))
-        let span = track.width / cast(f32, row.segments.count)
-        let font = unwrap .font().regular
-        for name, index in row.segments
+        var strip: #returntype
+        for name in row.segments
         {
-            let part     = Math.Rectangle{track.x + span * cast(f32, index) + 1, track.y + 1, span - 2, track.height - 2}
-            let selected = index == row.selected
-            if selected
-            {
-                theme.drawSubRect(painter, part, ref rects.tabItem_RoundSelected, fadeColor(colors.tabItem_RoundSelected, opacity))
-            }
-
-            let ink  = fadeColor(selected ? colors.tabItem_SelectedText : colors.tabItem_HotText, opacity)
-            let text = Painter.elideString(deref name, font, Math.max(span - 10, 0), .deviceScale())
-            painter.drawStringCenter(part.horzCenter(), part.vertCenter(), text, font, ink)
+            strip.values.add({name: name.toString()})
         }
+
+        strip.layout(me, rect)
+        return strip
     }
 
     // Writes trailing text before `right`, and returns where it starts.

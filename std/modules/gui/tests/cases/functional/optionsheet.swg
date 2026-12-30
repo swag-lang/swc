@@ -651,3 +651,35 @@ impl IWnd for SheetCommandTarget
     Swag.require(driven)
     host.shutdown()
 }
+
+// The values of an exclusive choice are as wide as their words, start under their heading, and
+// stay inside the row when they are too long for it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 520)
+    defer host.shutdown()
+
+    let button = IconButton.create(ref host.root, host.theme.icon(.Settings, 20), {300, 440, 40, 36})
+    let sheet  = OptionSheet.View.create(button, func(page)
+    {
+        page.addSegments("Theme", ["Sombre", "Clair", "Système", "Document"], 0, func(_) {})
+        page.addSegments("Long", ["A very long first value", "Short", "Another quite long value"], 0, func(_) {})
+    })
+    sheet.refresh()
+
+    let metrics = sheet.themeMetrics()
+    let row     = Math.Rectangle{0, 0, metrics.optionSheet_Width - 2 * metrics.optionSheet_Inset, metrics.optionSheet_RowHeight}
+    let short   = sheet.choiceStrip(ref sheet.page.rows[0], row).parts
+    Swag.require(short.count == 4 and short[1].width < short[0].width and short[1].width < short[3].width)
+    for index in 2_u64
+    {
+        let parts = sheet.choiceStrip(ref sheet.page.rows[index], row).parts
+        for i in 1 until parts.count
+        {
+            Swag.require(parts[i].x >= parts[i - 1].right())
+        }
+
+        Swag.require(parts[0].x >= row.x and parts.back().right() <= row.right() + 0.5)
+    }
+}

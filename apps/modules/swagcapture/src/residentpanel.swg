@@ -16,7 +16,7 @@ struct ResidentPanel
     placement:      ResidentPanelPlacement
     anchor:         Math.Point
     listSize:       Math.Point
-    pictureChoices: maybe *StackLayoutCtrl
+    pictureChoices: maybe *ComboBox
     watch:          maybe *Gui.Timer
     floating:       bool     // Whether the panel owns its surface.
     wasActive:      bool     // Whether the detached menu has had desktop focus.
@@ -405,38 +405,18 @@ impl ResidentPanel
         let labels  = [texts.prop_PictureClipboard, texts.prop_PictureInPlace, texts.ui_SectionEditor]
         .menu.addLabel(texts.ui_AfterPictureCapture)
 
-        with let choices = StackLayoutCtrl.create(.menu, .HorizontalCenter)
+        with let choices = ComboBox.create(.menu, flags: .Segmented)
         {
-            .backgroundStyle = .Transparent
-            .spacing         = metrics.menuPopup_SpaceLines
-            .hookOnEvent     = func|panel = me|(_, evt)->bool
+            .focusPolicy    = .None
+            .segmentContent = .GlyphsAndWords
+            for id, index in PictureChoiceCommands
             {
-                if evt is KeyEvent as key where key.kind == .Pressed and (key.key == .Left or key.key == .Right)
-                {
-                    panel.stepPictureChoice(key.key == .Right)
-                    key.accepted = true
-                    return true
-                }
-
-                return false
+                var icon = main.sendComputeCommandStateEvent(id).icon
+                icon.sizeX, icon.sizeY = metrics.menuPopup_IconSize
+                discard .addItem(labels[index], icon: icon)
             }
-        }
 
-        for id, index in PictureChoiceCommands
-        {
-            let state       = main.sendComputeCommandStateEvent(id)
-            with let button = IconButton.create(choices, state.icon, {0, 0, 0, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines * 0.75}, flags: .Radio)
-            {
-                .preferredSize.x = 0
-                .padding         = metrics.btnIcon_Padding * 0.5
-                .setIconSize(metrics.menuPopup_IconSize, metrics.menuPopup_IconSize)
-                .setText(labels[index])
-                .setTextPosition(.Right)
-                .setForm(.RoundedRectangle)
-                .setCheckIndicator(.Frame)
-                .toolTip = state.name
-                .sigCheckedChanged += func|main, id|(_) { main.sendCommandEvent(id) }
-            }
+            .sigChanged += func|main|(_, index) { main.sendCommandEvent(PictureChoiceCommands[index]) }
         }
 
         .pictureChoices = choices
@@ -448,22 +428,10 @@ impl ResidentPanel
     {
         if let choices = .pictureChoices
         {
-            for id, index in PictureChoiceCommands
+            for id, index in PictureChoiceCommands where ActionCapture.destination(id).value == .main.captureOptions.pictureDestination
             {
-                let button = assume cast(*IconButton, choices.children[index])
-                button.setChecked(ActionCapture.destination(id).value == .main.captureOptions.pictureDestination)
+                choices.setSelectedIndex(cast(u32, index), notify: false)
             }
-        }
-    }
-
-    private mtd stepPictureChoice(forward: bool)
-    {
-        let count: u64 = PictureChoiceCommands.count
-        for id, index in PictureChoiceCommands where ActionCapture.destination(id).value == .main.captureOptions.pictureDestination
-        {
-            let next = (index + (forward ? 1 : count - 1)) % count
-            .main.sendCommandEvent(PictureChoiceCommands[next])
-            return
         }
     }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Day 6: Probably a Fire Hazard ---
 Because your neighbors keep defeating you in the holiday house decorating contest year after year, you've decided to deploy one million lights in a 1000x1000 grid.
@@ -37,9 +38,6 @@ internal struct Day6Instruction
     y1:     u16
 }
 
-internal var day6InstructionsLoaded = false
-internal var day6Instructions: Array!{Day6Instruction}
-
 internal func day6ParseNumber(line: string, cursorPtr: *u64)->u16
 {
     var cursor = deref cursorPtr
@@ -61,17 +59,13 @@ internal func day6ParseNumber(line: string, cursorPtr: *u64)->u16
     return result
 }
 
-internal func day6EnsureInstructions()
+internal func day6ReadInstructions()->Array!{Day6Instruction}
 {
-    if day6InstructionsLoaded
-    {
-        return
-    }
-
     let dataPath = Path.combine(Path.directoryName(#file), "6.txt")
     let lines    = expect File.readAllLines(dataPath)
 
-    day6Instructions.reserve(lines.count)
+    var instructions: Array!{Day6Instruction}
+    instructions.reserve(lines.count)
     for line in lines
     {
         var cursor = 0_u64
@@ -94,28 +88,27 @@ internal func day6EnsureInstructions()
         instruction.y0 = day6ParseNumber(deref line, ref cursor)
         instruction.x1 = day6ParseNumber(deref line, ref cursor)
         instruction.y1 = day6ParseNumber(deref line, ref cursor)
-        day6Instructions.add(instruction)
+        instructions.add(instruction)
     }
 
-    day6InstructionsLoaded = true
+    return instructions
 }
 
-func day6A()
+func day6A(instructions: [..] const Day6Instruction)
 {
-    day6A0()
-    day6A1()
-    day6A2()
+    day6A0(instructions)
+    day6A1(instructions)
+    day6A2(instructions)
 }
 
-func day6A0()
+func day6A0(instructions: [..] const Day6Instruction)
 {
     // Time.Stopwatch.scopeMeasure()
 
-    day6EnsureInstructions()
     var lights: HashSet!{u32}
     lights.reserve(DAY6_GRID_SIZE * DAY6_GRID_SIZE)
 
-    for instruction in day6Instructions
+    for instruction in instructions
     {
         let x0         = cast(u32, instruction.x0)
         let y0         = cast(u32, instruction.y0)
@@ -162,16 +155,15 @@ func day6A0()
     Swag.assert(lights.count == 377891)
 }
 
-func day6A1()
+func day6A1(instructions: [..] const Day6Instruction)
 {
     // Time.Stopwatch.scopeMeasure()
 
-    day6EnsureInstructions()
     var lights: Array!{bool}
     lights.resize(DAY6_GRID_SIZE * DAY6_GRID_SIZE)
-    let lightsBuf = lights.storage()
+    let cells = lights.toSlice()
 
-    for instruction in day6Instructions
+    for instruction in instructions
     {
         let x0         = cast(u64, instruction.x0)
         let y0         = cast(u64, instruction.y0)
@@ -183,33 +175,30 @@ func day6A1()
         case .TurnOn:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    scan[0] = true
-                    scan    += 1
+                    deref cell = true
                 }
             }
 
         case .TurnOff:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    scan[0] = false
-                    scan    += 1
+                    deref cell = false
                 }
             }
 
         case .Toggle:
             for y in y0 to y1
             {
-                var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for _ in writeCount
+                let first = y * DAY6_GRID_SIZE + x0
+                for ref cell in cells[first until first + writeCount]
                 {
-                    scan[0] = not scan[0]
-                    scan    += 1
+                    deref cell = not deref cell
                 }
             }
         }
@@ -224,15 +213,14 @@ func day6A1()
     Swag.assert(total == 377891)
 }
 
-func day6A2()
+func day6A2(instructions: [..] const Day6Instruction)
 {
     // Time.Stopwatch.scopeMeasure()
 
-    day6EnsureInstructions()
     var lights: BitArray
     lights.resize(DAY6_GRID_SIZE * DAY6_GRID_SIZE)
 
-    for instruction in day6Instructions
+    for instruction in instructions
     {
         let x0         = cast(u64, instruction.x0)
         let y0         = cast(u64, instruction.y0)

@@ -380,14 +380,6 @@ private func settings(from: *Surface, kind: ContentKind, devices: [..] const Pri
     orientation.addItem(tr.print_Landscape)
     orientation.setSelectedIndex(options.setup.landscape ? 1 : 0, notify: false)
 
-    // The trailing choice is measured at its natural width, so each segment needs its own share.
-    let face = unwrap orientation.font().regular
-    let pad  = 2 * orientation.themeMetrics().comboBox_Padding
-    var widths: Array!{f32}
-    widths.add(Math.ceil(Painter.measureString(tr.print_Portrait, face).width + pad))
-    widths.add(Math.ceil(Painter.measureString(tr.print_Landscape, face).width + pad))
-    orientation.setSegmentWidths(widths)
-
     let margin = dlg.form.addTextField(tr.print_Margins, Format.toString("%", cast(u32, Math.round(options.setup.margin * MillimetersPerInch / PointsPerInch))))
     margin.setUnsignedIntegerRange(0, 75)
     margin.setUnit("mm")

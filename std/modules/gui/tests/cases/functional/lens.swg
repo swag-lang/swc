@@ -604,7 +604,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.open()
 
     let combo = lens.inlineChoices[0].combo
-    Swag.require(combo.glyphSegments and combo.items[1]!.name.text == "Folder, linked folder and file")
+    Swag.require(combo.segmentContent == .Glyphs and combo.items[1]!.name.text == "Folder, linked folder and file")
     Swag.require(combo.isVisible() and combo.position.width < lens.body().width * 0.5)
 
     var point = combo.localToSurface(Math.Point{combo.position.width * 0.75, combo.position.height * 0.5})

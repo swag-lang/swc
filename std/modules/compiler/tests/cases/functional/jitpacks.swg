@@ -406,3 +406,52 @@ private func buildComplex(module: *IrModule, isConjugate: bool)
         }
     }
 }
+
+// A signed double word can be saturated to a byte in a packed store.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "clamp", .Void, [.I64, .I64])
+    let zero = b.integer(.I32, 0)
+    let top  = b.integer(.I32, 255)
+    var words: [4] u32
+    for ref word, i in words
+    {
+        deref word = b.op(.Load, .I32, 1, imm: i * 8)
+    }
+
+    for word, i in words
+    {
+        let above = b.op(.LtS, .I32, top, word)
+        let high  = b.op(.Select, .I32, top, word, imm: above)
+        let below = b.op(.LtS, .I32, word, zero)
+        let limit = b.op(.Select, .I32, zero, high, imm: below)
+        b.store(.I8, 0, b.op(.Truncate, .I8, limit), i)
+    }
+
+    b.retVoid()
+    Swag.require(verifyModule(ref module).isValid())
+    var body: X64.Body
+    body.build(ref module, 0)
+    var isPacked: bool
+    for ref op in body.packOps where op.shape == .Narrow and op.imm != 0
+    {
+        isPacked = true
+    }
+
+    Swag.require(isPacked)
+    let program = expect JitProgram.compile(ref module)
+    #[Swag.CallingConvention(.C)]
+    alias Clamp = func(*u8, *s32)
+    let call = cast(Clamp, program.address(0))
+    var out: [4] u8
+    for start in [-1, 252]
+    {
+        var input: [8] s32 = [Swag.S32.Min, 0, start, 0, start + 4, 0, Swag.S32.Max, 0]
+        call(ref out[0], ref input[0])
+        for value, i in out
+        {
+            Swag.require(value == cast(u8, Swag.max(0, Swag.min(input[i * 2], 255))))
+        }
+    }
+}

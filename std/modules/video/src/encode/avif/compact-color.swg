@@ -1,5 +1,6 @@
 #global namespace Avif
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -89,7 +90,7 @@ private func addMoment(moment: *PaletteMoment, blue, red: u32)
     moment.squares += blue * blue + red * red
 }
 
-private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, samples: [*] const Sample, indexes: [*] u8, colors: u32)
+private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, samples: [..] const Sample, indexes: [..] u8, colors: u32)
 {
     #static if Chroma
     {
@@ -109,8 +110,8 @@ private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, sa
             centers[2 * index + 1] = centers[2 * token - 1]
         }
 
-        let first  = Math.Simd.load(centers)
-        let second = Math.Simd.load(ref centers[8])
+        let first  = Slice.loadAt!{Math.Simd.S16x8}(centers)
+        let second = Slice.loadAt!{Math.Simd.S16x8}(centers, 8)
         for index in 64
         {
             indexes[index] = nearestChroma(first, second, samples[index])
@@ -128,7 +129,7 @@ private func refineGroups!{Chroma: bool, Sample}(moments: *[8] PaletteMoment, sa
         mapPalette(ref palette, samples, indexes)
     }
 
-    Memory.clear(moments, #sizeof(deref moments))
+    Slice.clear(deref moments)
     for index in 64
     {
         let sample = samples[index]
@@ -185,7 +186,7 @@ private func buildCandidateThresholds(plan: *ColorPlan, rates: *[7] u32)
     plan.count = kept
 }
 
-private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [*] const Sample, palette: [*] const u16, map: [*] const u8, colors, paletteCost: u32)->u32
+private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [..] const Sample, palette: [..] const u16, map: [..] const u8, colors, paletteCost: u32)->u32
 {
     var moments:       [8] PaletteMoment
     var originalError: u32
@@ -211,8 +212,8 @@ private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [*]
     {
         plan.count = 1
         plan.candidates[0].error = originalError
-        Memory.copy(plan.candidates[0].values, palette, 8 * #sizeof(u16))
-        Memory.copy(plan.indexes, map, 64)
+        Slice.copy(plan.candidates[0].values, palette[until plan.candidates[0].values.count])
+        Slice.copy(plan.indexes, map[until plan.indexes.count])
         return originalError
     }
 
@@ -362,7 +363,7 @@ private func selectDistortionWeight(plans: [..] const ColorPlan, maximum: u64)->
 
 // A chosen candidate maps the prior colors to at most eight new values.
 // Sort and number those values directly without reconstructing the pixels.
-private func remapCompactColors!{Chroma: bool}(plan: *const ColorPlan, candidate: *const ColorCandidate, values: [*] u16, indexes: [*] u8)->u32
+private func remapCompactColors!{Chroma: bool}(plan: *const ColorPlan, candidate: *const ColorCandidate, values: [..] u16, indexes: [..] u8)->u32
 {
     var count: u32
     for index in 8 where plan.used & (1_u32 << index)

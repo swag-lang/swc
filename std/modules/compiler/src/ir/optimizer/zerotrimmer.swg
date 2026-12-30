@@ -318,7 +318,7 @@ private impl ZeroTrimmer
 
         let test = .instOf(function, last.dst, block.first, end)
         if test == null or
-           not (test.op == .LtU or test.op == .LtS or test.op == .Ne) or
+           not (isIntegerLess(test.op) or test.op == .Ne) or
            sizeOf(test.type) < 4
         {
             return FillCounter{}

@@ -2074,7 +2074,7 @@ func wordAt(address: u64)->u64 => deref cast(*const u64, address)
 // Finds the token where an evaluation stopped, unless it is in a library of the compiler.
 func stopPlace(program: *Program, position: u32)->StopPlace
 {
-    for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+    for ref unit, i in program.units where not unit.isOwn and unit.contains(position)
     {
         for ref token, j in unit.syntax.tokens.items where token.start == position - unit.base
         {

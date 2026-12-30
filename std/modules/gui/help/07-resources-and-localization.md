@@ -19,7 +19,7 @@ var app: Application
 
     let surface = try app.createSurface(100, 100, 640, 420)
     surface.show()
-    return app.run()
+    app.run()
 }
 ```
 
@@ -98,7 +98,7 @@ Give a label a function with [[Gui.Label.setLocalizedText]] so it asks for its t
 after each language change, without a label-specific notification handler:
 
 ```swag
-let cancel = Gui.Label.create(parent)
+let cancel = Gui.Label.create(parent, "")
 cancel.setLocalizedText(func()->string => Gui.strings().dlg_Cancel)
 ```
 
@@ -152,12 +152,13 @@ segment, heading, note, unit and enumeration entry the grid builds passes
 through it:
 
 ```swag
-Properties.setTextResolver(func(key: string)->string?
+Properties.setTextResolver(func(key: string)->maybe string
 {
     switch key
     {
     case "Thickness": return appStrings().propThickness
     }
+
     return null
 })
 ```

@@ -107,13 +107,6 @@ private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDe
     return result
 }
 
-// One ISO descriptor nested in an `esds` box.
-private struct Descriptor
-{
-    tag: u8
-    end: u64
-}
-
 // One track, with what the pictures and the text of a movie need beside what every track has.
 struct Track
 {
@@ -220,46 +213,6 @@ func readFrameSetup(source: *ByteSource, samples: [..] const SampleEntry, maxSiz
         try source.seek(samples[0].offset)
         try source.readExact(config.toSlice())
     }
-}
-
-// Reads an ISO descriptor tag and its base-128 length.
-private func readDescriptor(source: *ByteSource, parentEnd: u64)->Descriptor fail
-{
-    if source.position() >= parentEnd
-    {
-        fail InvalidFormatError{"MP4 descriptor header runs past its parent descriptor"}
-    }
-
-    let tag  = try source.readByte()
-    var size = 0_u64
-    var complete: bool
-    for _ in 4
-    {
-        if source.position() >= parentEnd
-        {
-            fail InvalidFormatError{"MP4 descriptor length runs past its parent descriptor"}
-        }
-
-        let value = try source.readByte()
-        size = (size << 7) | cast(u64, (value & 0x7F))
-        if not (value & 0x80)
-        {
-            complete = true
-            break
-        }
-    }
-
-    if not complete
-    {
-        fail InvalidFormatError{"MP4 descriptor length exceeds four bytes"}
-    }
-
-    if size > parentEnd - source.position()
-    {
-        fail InvalidFormatError{"MP4 descriptor runs past its parent descriptor"}
-    }
-
-    return Descriptor{tag, source.position() + size}
 }
 
 // Reads the file-type payload without allowing a diagnostic to change track selection.
@@ -868,68 +821,16 @@ impl Track
         }
 
         discard readFullBox(source)
-        let es = readDescriptor(source, end)
-        if es.tag != 3 or 3 > es.end - source.position()
+        var bytes: Array!{u8}
+        bytes.resize(end - source.position())
+        source.readExact(bytes.toSlice())
+        var descriptor = Audio.readElementaryStreamDescriptor(bytes.toSlice())
+        if not descriptor.decoderConfig.isEmpty()
         {
-            fail InvalidFormatError{"MP4 elementary-stream descriptor is truncated"}
+            .videoConfig = #move descriptor.decoderConfig
         }
 
-        source.skip(2)
-        let flags = source.readByte()
-        if flags & 0x80
-        {
-            .skipDescriptorBytes(source, es.end, 2)
-        }
-
-        if flags & 0x40
-        {
-            if source.position() >= es.end
-            {
-                fail InvalidFormatError{"MP4 elementary-stream URL length is truncated"}
-            }
-
-            let urlSize = source.readByte()
-            .skipDescriptorBytes(source, es.end, urlSize)
-        }
-
-        if flags & 0x20
-        {
-            .skipDescriptorBytes(source, es.end, 2)
-        }
-
-        let decoder = readDescriptor(source, es.end)
-        if decoder.tag != 4 or source.position() >= decoder.end
-        {
-            fail InvalidFormatError{"MP4 decoder-configuration descriptor is truncated"}
-        }
-
-        // Buffer size and bit rates separate the object type from the codec's own setup, which is
-        // optional.
-        const RateFieldsSize = 12_u64
-        let objectType = source.readByte()
-        if decoder.end - source.position() > RateFieldsSize
-        {
-            source.skip(RateFieldsSize)
-            let specific = readDescriptor(source, decoder.end)
-            if specific.tag == 5 and specific.end > source.position()
-            {
-                .videoConfig.resize(specific.end - source.position())
-                source.readExact(.videoConfig.toSlice())
-            }
-        }
-
-        return objectType
-    }
-
-    // Skips bytes without leaving their descriptor.
-    mtd skipDescriptorBytes(source: *ByteSource, end: u64, count: u64) fail
-    {
-        if source.position() > end or count > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 elementary-stream descriptor is truncated"}
-        }
-
-        try source.skip(count)
+        return cast(u8, descriptor.objectType)
     }
 
     // Returns the exact frame rate of a constant-duration track, and the exact average rate

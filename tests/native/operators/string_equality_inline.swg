@@ -21,6 +21,14 @@ func equal(left, right: string)->bool => left == right
 #[Swag.NoInline]
 func different(left, right: string)->bool => left != right
 
+#[Swag.NoInline]
+func runtimeEqual(left, right: maybe string)->bool
+{
+    // Taking its address requires the embedded declaration even if direct calls have an intrinsic fallback.
+    let compare = ref Swag.stringCmp
+    return compare(left, right)
+}
+
 // Equal and unequal lengths, a shared buffer, separate buffers, and the empty string, across
 // every size class the byte comparison handles (1 to 3, 4 to 7, 8 to 15, 16 to 32, over 32).
 #test
@@ -32,6 +40,7 @@ func different(left, right: string)->bool => left != right
 
         // Separate buffers with the same bytes.
         Swag.require(equal(left, right))
+        Swag.require(runtimeEqual(left, right))
         Swag.require(not different(left, right))
         Swag.require(left == right)
         Swag.require(not (left != right))
@@ -46,6 +55,7 @@ func different(left, right: string)->bool => left != right
             let shorter = Swag.makeString(ref g_BufferB[0], count - 1)
             Swag.require(not equal(left, shorter))
             Swag.require(different(shorter, left))
+            Swag.require(not runtimeEqual(shorter, left))
             Swag.require(shorter != left)
             Swag.require(not (shorter == left))
         }
@@ -56,6 +66,7 @@ func different(left, right: string)->bool => left != right
             g_BufferB[at] ^= 0x20
             Swag.require(not equal(left, right))
             Swag.require(different(left, right))
+            Swag.require(not runtimeEqual(left, right))
             Swag.require(left != right)
             Swag.require(not (left == right))
             g_BufferB[at] ^= 0x20
@@ -76,6 +87,7 @@ func different(left, right: string)->bool => left != right
     Swag.require(equal(empty, other))
     Swag.require(equal(empty, nothing))
     Swag.require(equal(nothing, other))
+    Swag.require(runtimeEqual(null, other))
     Swag.require(not different(empty, other))
     Swag.require(not equal(empty, word))
     Swag.require(different(word, nothing))

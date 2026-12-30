@@ -707,3 +707,16 @@ acting on an entry that proposes a boundary change.
 - Next: measure what the longer encodings of the orbits of `k` and `s` cost the scans of an ASCII
   pattern, then choose between full orbits and the present two spellings.
 - Done when: the relation is symmetric, documented with the flag, and tested both ways.
+
+### std.core.098 — Strict code cannot call `Encoder.writeAll`
+
+- Tags: #api #safety #serialization
+- Evidence: in a file with `Swag.StrictSafety`, `encoder.writeAll(ref output, value)` with two local variables is refused, whatever
+  their order: `strict_err_shared_argument` on `ref output`, then `strict_err_ended_view` on `output`. Every caller of the
+  repository is outside strict code.
+- Evidence: the clauses `.serializer keeps result` and `.serializer.output keeps result` give the first error, though the call
+  has no more use of the buffer when it returns. With both removed, `ends any ConcatBuffer.firstBucket` gives the second.
+- Next: end the hold of the serializers on their output in `end`, so that `writeAll` keeps nothing. Then see whether
+  `ends result` is enough, since the output is the only buffer that `IEncoder` reaches.
+- Done when: a strict test encodes a record to JSON, XML and TagBin, and reads it back.
+- Related: design.safety.008.

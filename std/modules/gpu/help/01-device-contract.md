@@ -159,6 +159,7 @@ const Tint = """
         let image = Swag.Shader.texture2D(0, 0, push.image)
         return Swag.Shader.sample(image, Swag.Shader.sampler(0, 1, push.sampler), input.at) * push.color
     }
+
     """
 ```
 

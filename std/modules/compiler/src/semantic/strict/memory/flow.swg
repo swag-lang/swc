@@ -1214,17 +1214,13 @@ impl MemoryChecker
         var next = returnsInMemory(program, info.returnType) ? 1_u64 : 0
         for ref param in program.paramsOf(info)
         {
-            let type   = types.plainOf(param.type)
-            let kind   = types.storageKind(type)
-            let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
+            let type = types.plainOf(param.type)
             if next < args.count and .isAddress(args[next])
             {
-                let isOne = TypeTable.isAggregate(kind) or kind == .Pointer
-                let size  = isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
-                .readReachable(at, .regionOf[args[next]], .shiftOf[args[next]], size, .nameOf[args[next]])
+                .readReachable(at, .regionOf[args[next]], .shiftOf[args[next]], .types.sizeShown(type), .nameOf[args[next]])
             }
 
-            next += TypeTable.isPair(kind) ? 2_u64 : 1
+            next += TypeTable.isPair(types.storageKind(type)) ? 2_u64 : 1
         }
     }
 
@@ -1513,6 +1509,6 @@ impl MemoryChecker
     private mtd placeOfRead(at, position: u32)->u32
     {
         let unit = ref .program!.units[.info!.unit]
-        return position >= unit.base and position - unit.base < unit.source.count() and position != 0 ? position : .positionAt(at)
+        return unit.contains(position) and position != 0 ? position : .positionAt(at)
     }
 }

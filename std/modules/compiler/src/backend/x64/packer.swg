@@ -132,6 +132,7 @@ struct Packer
         groups:       Array!{StoreGroup}
         accesses:     Array!{PackAccess}
         firstOp:      u32
+        gathersWords: bool
         shared:       u32             // Vectors of the first groups that the last one also needs
         known:        u32             // Operations of the first groups
         place:        u32             // Position of the pack
@@ -723,8 +724,77 @@ private impl Packer
 
         var op = PackOp{shape: .Narrow, type: .I8, count: .count}
         setValues(ref op, lanes)
-        op.a = .pack(ref wide, .I32, 1)
+        var unclamped = wide
+        for k in .count
+        {
+            let lane  = ref wide.items[k]
+            let value = lane.kind == .Value ? .clampedByte(lane.value) : NoValue
+            if value == NoValue
+            {
+                unclamped = wide
+                break
+            }
+
+            unclamped.items[k] = .laneOf(value, lane.at)
+            if k + 1 == .count
+            {
+                op.imm = 1
+            }
+        }
+
+        .gathersWords = op.imm != 0
+        op.a = .pack(ref unclamped, .I32, 1)
+        .gathersWords = false
         return op.a == NoValue ? NoValue : .add(ref op)
+    }
+
+    // Finds min(value, 255) chosen only when value is nonnegative.
+    mtd clampedByte(value: u32)->u32
+    {
+        let lower = .localDef(value)
+        if not lower or lower.op != .Select or lower.flags != .Fused or lower.form != .None
+        {
+            return NoValue
+        }
+
+        let upper = .localDef(lower.b)
+        if not upper or upper.op != .Select or upper.flags != .Fused or upper.form != .None
+        {
+            return NoValue
+        }
+
+        let input = upper.b
+        return .body().values[input].defs == 1 and
+               .byteLimit(lower, input, 0, true) and .byteLimit(upper, input, 255, false) ? input : NoValue
+    }
+
+    mtd byteLimit(choice: *const Inst, input: u32, bound: u64, isLower: bool)->bool
+    {
+        var bits: u64
+        if not .body().constantOf(choice.a, ref bits) or bits != bound
+        {
+            return false
+        }
+
+        let test = ref .body().insts[choice.c]
+        if test.op != .LtS or test.type != .I32 or test.form != .None or
+           (test.flags & ~(InstFlags.Fused | .ImmB | .Swapped)) != .Zero
+        {
+            return false
+        }
+
+        let first = isLower != ((test.flags & .Swapped) != .Zero)
+        if first
+        {
+            if test.a != input
+            {
+                return false
+            }
+
+            return test.flags & .ImmB ? test.imm == bound : .body().constantOf(test.b, ref bits) and bits == bound
+        }
+
+        return not (test.flags & .ImmB) and test.b == input and .body().constantOf(test.a, ref bits) and bits == bound
     }
 
     // Packs lanes that are neighbor bytes in memory.
@@ -973,7 +1043,7 @@ private impl Packer
     // Puts lanes that come from different places in one vector.
     mtd gather(lanes: *const LaneSet, type: IrType)->u32
     {
-        if not isFloat(type) or not .isAllHeld(lanes)
+        if (not isFloat(type) and (type != .I32 or not .gathersWords)) or not .isAllHeld(lanes)
         {
             return NoValue
         }
@@ -1617,6 +1687,7 @@ private impl Packer
             case .BroadcastLoad: cost += 1
             case .Load:          cost += op.isFolded ? 1 : 2
             case .Gather:        cost += op.count * 2 - 1
+            case .Narrow:        cost += op.imm ? 4 : 2
             default:             cost += 2
             }
 
@@ -1644,6 +1715,27 @@ private impl Packer
 
                 .taken[value] = IsRemoved
                 gain += 2
+                if op.shape == .Narrow and op.imm
+                {
+                    let lower = .localDef(def.a)
+                    if not lower or .body().values[def.a].uses != 1
+                    {
+                        continue
+                    }
+
+                    // Each removed select also removes its comparison. Each
+                    // comparison reads the original word, as does the upper
+                    // select. The ordinary operand accounting takes one read.
+                    gain += 4
+                    if .body().values[lower.b].uses == 1
+                    {
+                        let source = .packOp(op.a).values[k]
+                        gain += 4
+                        .take(source)
+                        .take(source)
+                    }
+                }
+
                 if not isOperation
                 {
                     continue
@@ -1856,8 +1948,17 @@ impl Emitter
             asm.byte(cast(u8, op.imm))
 
         case .Narrow:
-            const LowBytes = 0x8080_8080_0C08_0400_u64
-            asm.vex(false, .P66, .Op0F38, 0x00, dst, ops[op.a].reg, memOperand(.poolVector([LowBytes, LowBytes, LowBytes, LowBytes])))
+            if op.imm
+            {
+                let from = ops[op.a].reg
+                asm.vex(false, .P66, .Op0F, 0x6B, dst, from, regOperand(from))
+                asm.vex(false, .P66, .Op0F, 0x67, dst, dst, regOperand(dst))
+            }
+            else
+            {
+                const LowBytes = 0x8080_8080_0C08_0400_u64
+                asm.vex(false, .P66, .Op0F38, 0x00, dst, ops[op.a].reg, memOperand(.poolVector([LowBytes, LowBytes, LowBytes, LowBytes])))
+            }
 
         case .Gather:
             .emitPackGather(op)
@@ -1919,10 +2020,30 @@ impl Emitter
     {
         let asm    = ref .asm
         let isWide = op.type == .F64
+        if op.type == .I32 and op.count == 4 and .gatherSpills(op)
+        {
+            return
+        }
+
         var low    = op.reg
         for k in op.count
         {
             let from = op.sources[k] != NoValue ? .source(op.sources[k], R10) : memOperand(.addressOf(op.addresses[k]))
+            if op.type == .I32
+            {
+                if k == 0
+                {
+                    asm.vex(false, .P66, .Op0F, 0x6E, op.reg, NoReg, from)
+                }
+                else
+                {
+                    asm.vex(false, .P66, .Op0F3A, 0x22, op.reg, op.reg, from, trail: 1)
+                    asm.byte(cast(u8, k))
+                }
+
+                continue
+            }
+
             if k == 0
             {
                 if from.reg != NoReg
@@ -1949,6 +2070,37 @@ impl Emitter
 
             low = op.reg
         }
+    }
+
+    // Each spill occupies eight bytes. Four consecutive spills can be read
+    // in two halves, keeping only the low word of each slot.
+    private mtd gatherSpills(op: *const PackOp)->bool
+    {
+        let source = op.sources[0]
+        if source == NoValue
+        {
+            return false
+        }
+
+        let place = .allocator.places[source]
+        if place < SpillBase or place >= LoadedBase - 3
+        {
+            return false
+        }
+
+        for k in 4_u32
+        {
+            let value = op.sources[k]
+            if value == NoValue or .body.values[value].remat or .allocator.places[value] != place + k
+            {
+                return false
+            }
+        }
+
+        .asm.vex(false, .None, .Op0F, 0x10, op.reg, NoReg, memOperand(.homeOf(place)))
+        .asm.vex(false, .None, .Op0F, 0xC6, op.reg, op.reg, memOperand(.homeOf(place + 2)), trail: 1)
+        .asm.byte(0x88)
+        return true
     }
 
     // Computes `a * b + c`, one of which can be in memory.

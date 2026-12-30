@@ -228,20 +228,18 @@ private struct DecoderPlanSlot
     plan:       maybe *const Plan
 }
 
-/*
-Decodes reflected Swag values through a format backend such as [[Core.Serialization.Read.TagBin]] or [[Core.Serialization.Read.Json]].
-
-[[Core.Serialization.Decoder.readAll]] returns a new value that the caller releases:
-
-```swag
-using Core.Serialization
-
-let bytes   = try File.readAllBytes(fileName)
-var decoder: Decoder!{Read.TagBin}
-let value   = try decoder.readAll!{MyStruct}(bytes.toSlice())
-defer Memory.delete(value)
-```
-*/
+// Decodes reflected Swag values through a format backend such as [[Core.Serialization.Read.TagBin]] or [[Core.Serialization.Read.Json]].
+//
+// [[Core.Serialization.Decoder.readAll]] returns a new value that the caller releases:
+//
+// ```swag
+// using Core.Serialization
+//
+// let bytes   = try File.readAllBytes(fileName)
+// var decoder: Decoder!{Read.TagBin}
+// let value   = try decoder.readAll!{MyStruct}(bytes.toSlice())
+// defer Memory.delete(value)
+// ```
 struct Decoder!{T}
 {
     public

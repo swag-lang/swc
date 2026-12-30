@@ -205,7 +205,7 @@ impl DateTime
     // Parses a date, optionally followed by a time, at the start of `str` and returns it with the number of bytes consumed.
     //
     // The date is either `YYYY-MM-DD` or `DAYOFWEEK MONTH DAY YYYY` with English names. An
-    // optional time follows after one space as `HH:MM`, optionally with `:SS` and a fractional
+    // optional time follows after one space, or `T` for the first layout, as `HH:MM`, optionally with `:SS` and a fractional
     // part. One or more fractional digits may follow the minutes or seconds; the first three are
     // used as milliseconds, fewer digits are padded with zeroes, and extras are consumed but
     // ignored. These are the layouts [[Core.Time.DateTime.toString]] writes with three digits.
@@ -222,6 +222,7 @@ impl DateTime
             fail SyntaxError{}
         }
 
+        let isIso = hasLayout(buf, "0000-00-00")
         if Latin1.isLetter(buf[0])
         {
             let dayOfWeek = DayOfWeekValues[try parseName(ref buf, DayOfWeekNames, ref result.eat)]
@@ -240,7 +241,7 @@ impl DateTime
                 fail SyntaxError{}
             }
         }
-        else if hasLayout(buf, "0000-00-00")
+        else if isIso
         {
             result.value.year = try parseU16(ref buf, ref result.eat)
             try parseSep(ref buf, '-', ref result.eat)
@@ -253,9 +254,9 @@ impl DateTime
             fail SyntaxError{}
         }
 
-        if hasLayout(buf, " 00:00")
+        if hasLayout(buf, " 00:00") or (isIso and hasLayout(buf, "T00:00"))
         {
-            try parseSep(ref buf, ' ', ref result.eat)
+            try parseSep(ref buf, buf[0], ref result.eat)
         }
 
         // Time
@@ -372,14 +373,21 @@ impl DateTime
 
 impl Serialization.ISerialize for DateTime
 {
-    // Reads the value from the text written by `write`; a binary decoder reads the fields instead.
+    // Reads the value from a whole text that [[Core.Time.DateTime.parse]] accepts, such as the one written by `write`; a
+    // binary decoder reads the fields instead. The date that no one has set, whose components are all zero, is read too.
     mtd impl read(decoder: Serialization.IDecoder)->bool fail
         where ends decoder
     {
         if decoder.isTextual()
         {
-            let val = try decoder.readString()
-            deref me = try parse(val).value
+            let text   = try decoder.readString()
+            let parsed = try parse(text, checkDate: false)
+            if parsed.eat != text.count or (not parsed.value.isValid() and parsed.value != {})
+            {
+                fail SyntaxError{}
+            }
+
+            deref me = parsed.value
             return true
         }
 

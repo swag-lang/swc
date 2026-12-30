@@ -1679,7 +1679,7 @@ private impl LanePacker
            copy.a != step.dst or
            step.a != copy.dst or
            .writes[copy.dst] != 2 or
-           (test.op != .LtS and test.op != .LtU) or
+           not isIntegerLess(test.op) or
            test.type != .I64 or
            test.a != step.dst or
            function.code[at].dst != test.dst

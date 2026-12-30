@@ -295,3 +295,12 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
     let parsed = expect Time.DateTime.parse(first.toString(.DateTimeIsoMs).toString())
     Swag.require(parsed.value == first)
 }
+
+// An ISO date and its time can be joined by `T`, as RFC 3339 and XML do.
+#test
+{
+    let joined = expect Time.DateTime.parse("2024-02-29T01:02:03.456Z")
+    assertDateTime(joined.value, 2024, 2, 29, 1, 2, 3, 456)
+    Swag.require(joined.eat == 23)
+    Swag.require((expect Time.DateTime.parse("Thursday February 29 2024T01:02")).eat == 25)
+}

@@ -353,7 +353,7 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
 {
     let avif     = kind == Av1ItemId
     let explicitComponents = kind == UncompressedId and not profile
-    let fileType = try startBox(sink, FileTypeId)
+    let fileType = try Mp4.beginBox(sink, FileTypeId)
     try sink.writeBigEndian(avif ? AvifBrand : StillImageBrand)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(StillImageBrand)
@@ -364,14 +364,14 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
         try sink.writeBigEndian(channels == 1 ? AvifBaselineBrand : AvifAdvancedBrand)
     }
 
-    try finishBox(sink, fileType)
+    try Mp4.endBox(sink, fileType)
 
-    let meta = try startBox(sink, MetadataId)
+    let meta = try Mp4.beginBox(sink, MetadataId)
     try sink.writeBigEndian(0_u32)     // Full box version and flags.
     try writeItemDirectory(sink, kind)
     let dimensions = try writeItemProperties(sink, width, height, channels, profile, depth, avif, av1Level, compression, explicitComponents, yuv, patches)
 
-    let location = try startBox(sink, LocationId)
+    let location = try Mp4.beginBox(sink, LocationId)
     try sink.writeBigEndian(0_u32)          // Version 0, absolute extents in this file.
     try sink.writeBigEndian(0x4400_u16)     // Four-byte offset and length, no base offset.
     try sink.writeBigEndian(1_u16)          // One located item.
@@ -381,8 +381,8 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
     let extent = sink.position()
     try sink.writeBigEndian(0_u32)     // Filled once the directory size is known.
     try sink.writeBigEndian(size)
-    try finishBox(sink, location)
-    try finishBox(sink, meta)
+    try Mp4.endBox(sink, location)
+    try Mp4.endBox(sink, meta)
 
     if patches
     {
@@ -393,12 +393,12 @@ private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size
 
     try sink.writeBigEndian(size + 8)
     try sink.writeBigEndian(MediaDataId)
-    try patchWord(sink, extent, cast(u32, sink.position()))
+    try Mp4.patchU32(sink, extent, cast(u32, sink.position()))
 }
 
 private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
 {
-    let handler = try startBox(sink, ImageHandlerId)
+    let handler = try Mp4.beginBox(sink, ImageHandlerId)
     try sink.writeBigEndian(0_u32)     // Version and flags.
     try sink.writeBigEndian(0_u32)     // Predefined field.
     try sink.writeBigEndian(PictureTypeId)
@@ -406,39 +406,39 @@ private func writeItemDirectory(sink: *ByteSink, kind: u32) fail
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(0_u32)
     try sink.writeNative(0_u8)     // Empty handler name.
-    try finishBox(sink, handler)
+    try Mp4.endBox(sink, handler)
 
-    let primary = try startBox(sink, PrimaryItemId)
+    let primary = try Mp4.beginBox(sink, PrimaryItemId)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(PrimaryImageItem)
-    try finishBox(sink, primary)
+    try Mp4.endBox(sink, primary)
 
-    let info = try startBox(sink, ItemInfoId)
+    let info = try Mp4.beginBox(sink, ItemInfoId)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u16)     // One item information entry.
-    let entry = try startBox(sink, ItemEntryId)
+    let entry = try Mp4.beginBox(sink, ItemEntryId)
     try sink.writeBigEndian(0x0200_0000_u32)     // Version 2 uses 16-bit item IDs.
     try sink.writeBigEndian(PrimaryImageItem)
     try sink.writeBigEndian(0_u16)     // No protection.
     try sink.writeBigEndian(kind)
     try sink.writeNative(0_u8)     // Empty item name.
-    try finishBox(sink, entry)
-    try finishBox(sink, info)
+    try Mp4.endBox(sink, entry)
+    try Mp4.endBox(sink, info)
 }
 
 private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: u8, profile: u32, depth: u8, avif: bool, av1Level: u8, compression: u32, explicitComponents: bool, yuv: maybe *const EncodedYuvProperties, patches: maybe *HeaderPatches)->u64 fail
 {
-    let properties = try startBox(sink, PropertiesId)
-    let list       = try startBox(sink, PropertyIdsId)
+    let properties = try Mp4.beginBox(sink, PropertiesId)
+    let list       = try Mp4.beginBox(sink, PropertyIdsId)
 
-    let extents = try startBox(sink, ExtentsId)
+    let extents = try Mp4.beginBox(sink, ExtentsId)
     try sink.writeBigEndian(0_u32)
     let dimensions = sink.position()
     try sink.writeBigEndian(width)
     try sink.writeBigEndian(height)
-    try finishBox(sink, extents)
+    try Mp4.endBox(sink, extents)
 
-    let precision = try startBox(sink, PixelInfoId)
+    let precision = try Mp4.beginBox(sink, PixelInfoId)
     try sink.writeBigEndian(0_u32)
     try sink.writeNative(channels)
     for _ in channels
@@ -446,7 +446,7 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
         try sink.writeNative(depth)
     }
 
-    try finishBox(sink, precision)
+    try Mp4.endBox(sink, precision)
     if avif
     {
         try writeAv1Properties(sink, av1Level, channels == 3, depth)
@@ -457,15 +457,15 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     }
     else if profile
     {
-        let config = try startBox(sink, UncompressedConfigId)
+        let config = try Mp4.beginBox(sink, UncompressedConfigId)
         try sink.writeBigEndian(0x01000000_u32)     // Version 1 names the packed profile.
         try sink.writeBigEndian(profile)
-        try finishBox(sink, config)
+        try Mp4.endBox(sink, config)
     }
 
     if yuv
     {
-        let colorBox = try startBox(sink, ColorId)
+        let colorBox = try Mp4.beginBox(sink, ColorId)
         try sink.writeBigEndian(NclxId)
         try sink.writeBigEndian(2_u16)     // Color primaries are unspecified.
         try sink.writeBigEndian(2_u16)     // Transfer characteristics are unspecified.
@@ -476,21 +476,21 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
 
         try sink.writeBigEndian(yuv.matrix)
         try sink.writeNative(yuv.fullRange ? 128_u8 : 0_u8)
-        try finishBox(sink, colorBox)
+        try Mp4.endBox(sink, colorBox)
     }
 
     if compression
     {
-        let genericCompression = try startBox(sink, ItemCompressionId)
+        let genericCompression = try Mp4.beginBox(sink, ItemCompressionId)
         try sink.writeBigEndian(0_u32)     // Version and flags.
         try sink.writeBigEndian(compression)
         try sink.writeNative(0_u8)     // The entire item is one compressed unit.
-        try finishBox(sink, genericCompression)
+        try Mp4.endBox(sink, genericCompression)
     }
 
-    try finishBox(sink, list)
+    try Mp4.endBox(sink, list)
 
-    let associations = try startBox(sink, AssociationsId)
+    let associations = try Mp4.beginBox(sink, AssociationsId)
     try sink.writeBigEndian(0_u32)
     try sink.writeBigEndian(1_u32)     // One item with properties.
     try sink.writeBigEndian(PrimaryImageItem)
@@ -522,33 +522,33 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
         try sink.writeNative(0x80_u8 | (propertiesCount + 1))
     }
 
-    try finishBox(sink, associations)
-    try finishBox(sink, properties)
+    try Mp4.endBox(sink, associations)
+    try Mp4.endBox(sink, properties)
     return dimensions
 }
 
 private func writeAv1Properties(sink: *ByteSink, level: u8, color: bool, depth: u8) fail
 {
-    let config = try startBox(sink, Av1ConfigurationId)
+    let config = try Mp4.beginBox(sink, Av1ConfigurationId)
     try sink.writeNative(0x81_u8)     // Configuration record marker and version.
     let profile = color ? 0x20_u8 : depth == 12 ? 0x40_u8 : 0_u8
     try sink.writeNative(profile | level)     // Profile and level index.
     try sink.writeNative(color ? 0x00_u8 : depth == 12 ? 0x7C_u8 : depth == 10 ? 0x5C_u8 : 0x1C_u8)     // Identity RGB8 or monochrome.
     try sink.writeNative(0_u8)     // No initial presentation delay.
-    try finishBox(sink, config)
+    try Mp4.endBox(sink, config)
 
-    let colorBox = try startBox(sink, ColorId)
+    let colorBox = try Mp4.beginBox(sink, ColorId)
     try sink.writeBigEndian(NclxId)
     try sink.writeBigEndian(cast(u16, Avif.ColorPrimaries))
     try sink.writeBigEndian(cast(u16, Avif.TransferCharacteristics))
     try sink.writeBigEndian(color ? 0_u16 : cast(u16, Avif.MatrixCoefficients))
     try sink.writeNative(0x80_u8)     // Full sample range.
-    try finishBox(sink, colorBox)
+    try Mp4.endBox(sink, colorBox)
 }
 
 private func writeComponentConfiguration(sink: *ByteSink, channels, depth: u8, yuv: maybe *const EncodedYuvProperties) fail
 {
-    let config = try startBox(sink, UncompressedConfigId)
+    let config = try Mp4.beginBox(sink, UncompressedConfigId)
     try sink.writeBigEndian(0_u32)     // Version 0 describes each component.
     try sink.writeBigEndian(0_u32)     // No compact profile.
     try sink.writeBigEndian(cast(u32, channels))
@@ -565,33 +565,14 @@ private func writeComponentConfiguration(sink: *ByteSink, channels, depth: u8, y
         try sink.writeBigEndian(0_u32)     // No padding and one tile.
     }
 
-    try finishBox(sink, config)
+    try Mp4.endBox(sink, config)
 
-    let definitions = try startBox(sink, ComponentDefinitionId)
+    let definitions = try Mp4.beginBox(sink, ComponentDefinitionId)
     try sink.writeBigEndian(cast(u32, channels))
     for channel in channels
     {
         try sink.writeBigEndian(cast(u16, yuv ? 1 + channel : channels == 1 ? 0 : 4 + channel))
     }
 
-    try finishBox(sink, definitions)
-}
-
-private func startBox(sink: *ByteSink, kind: u32)->u64 fail
-{
-    let start = sink.position()
-    try sink.writeBigEndian(0_u32)
-    try sink.writeBigEndian(kind)
-    return start
-}
-
-private func finishBox(sink: *ByteSink, start: u64) fail
-{
-    try patchWord(sink, start, cast(u32, sink.position() - start))
-}
-
-private func patchWord(sink: *ByteSink, offset: u64, value: u32) fail
-{
-    let stored = Math.nativeToBigEndian(value)
-    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u32)))
+    try Mp4.endBox(sink, definitions)
 }

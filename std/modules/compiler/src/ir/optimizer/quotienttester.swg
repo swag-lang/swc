@@ -189,7 +189,7 @@ private impl QuotientTester
                     return
                 }
 
-                let isStrict = test.op == .LtU or test.op == .LtS
+                let isStrict = isIntegerLess(test.op)
                 count += isLeft != isStrict ? 1 : 0
             }
 

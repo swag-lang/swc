@@ -1464,12 +1464,7 @@ impl MemoryChecker
     // Returns how much of what it receives a parameter of a type can read at this place.
     mtd const shownSizeOf(type: TypeId)->u64
     {
-        let types  = ref .program!.types
-        let item   = types.plainOf(type)
-        let kind   = types.storageKind(item)
-        let target = TypeTable.isAggregate(kind) ? item : .types.targetOf(item)
-        let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
-        let size   = isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+        let size = .types.sizeShown(.program!.types.plainOf(type))
         return size != 0 ? size : WholeSize
     }
 

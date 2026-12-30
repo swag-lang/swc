@@ -199,11 +199,7 @@ private func evaluateTypeName(body: *Body, node: NodeId)->Operand
 func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     let tree = body.tree()
-    var item = node
-    while tree.kindOf(item) == .ParenExpr
-    {
-        item = tree.slot(item, 0)
-    }
+    let item = insideParens(tree, node)
 
     body.asksPlace = tree.kindOf(item) == .IndexExpr or tree.kindOf(item) == .IndexListExpr
     return evaluate(body, node, expected)

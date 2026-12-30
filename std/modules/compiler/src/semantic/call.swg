@@ -59,11 +59,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         callee        = tree.child(callee, Slot.GenericArgListExpr.What)
     }
 
-    var inner = callee
-    while tree.kindOf(inner) == .ParenExpr
-    {
-        inner = tree.slot(inner, 0)
-    }
+    let inner = insideParens(tree, callee)
 
     callee         = tree.kindOf(inner) == .MemberAccessExpr ? inner : callee
     site.arguments = body.program.takeArguments()

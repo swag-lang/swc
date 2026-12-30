@@ -525,6 +525,11 @@ func atomicStore(addr: *u64, value: u64)
     func vecNarrowSatS(low, high: #simd [16] s16)->#simd [32] s8
     func vecNarrowSatS(low, high: #simd [4] s32)->#simd [8] s16
     func vecNarrowSatS(low, high: #simd [8] s32)->#simd [16] s16
+
+    // Alternates the lanes of 'value1' and 'value2', from the low or the high half of each.
+    //
+    // A 32-byte vector does so inside each of its sixteen-byte halves: the low lanes of the result come
+    // from the low halves of the sources, and its high lanes from their high halves.
     func vecInterleaveLo(value1, value2: #simd [16] u8)->#simd [16] u8
     func vecInterleaveLo(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecInterleaveLo(value1, value2: #simd [8] u16)->#simd [8] u16

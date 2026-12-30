@@ -1669,6 +1669,28 @@ private func parallelHardwareDecision(profile: *const ComputeProfile, state: Par
     return chooseCompute(.Auto, work, profile)
 }
 
+// Records that a device cannot run a loop, and returns the answer that makes the caller run its native closure.
+private func refuseLoop(trace: maybe *ParallelPlacementTrace)->bool
+{
+    if trace
+    {
+        trace.decision.reason = .Unsupported
+    }
+
+    return false
+}
+
+// Records that a loop has no element, and returns the answer that tells the caller that nothing is left to run.
+private func finishEmptyRange(trace: maybe *ParallelPlacementTrace)->bool
+{
+    if trace
+    {
+        trace.decision.reason = .SmallHostWork
+    }
+
+    return true
+}
+
 private func recordAutoDecision(trace: maybe *ParallelPlacementTrace, decision: ComputeDecision)->bool
 {
     let usesGpu = decision.placement == .Gpu
@@ -1752,43 +1774,23 @@ internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, fac
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     var past: u64
     catch { past = try parallelComputeEnd(values.count, begin, end, inclusive) } as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     if past != begin and cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     if past == begin
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     g_ParallelComputeLock.lock()
@@ -1884,26 +1886,7 @@ public func registerParallelTransformProvider(provider: ParallelTransformProvide
 #[Swag.NoDoc]
 internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, begin, end: u64, inclusive: bool, scalar: u32) fail
 {
-    let count = values.count < source.count ? values.count : source.count
-    let past  = try parallelComputeEnd(count, begin, end, inclusive)
-    if past == begin
-    {
-        return
-    }
-
-    let read  = source[begin until past]
-    let write = values[begin until past]
-    try checkParallelTransform(read, write)
-
-    g_ParallelComputeLock.lock()
-    let provider = g_ParallelTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
-
-    try provider(kernel, write, read, cast(u32, begin), scalar)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelTransformProvider)
 }
 
 private alias ParallelAutoTransformStatus = func(*const ShaderCode)->ParallelAutoFillState
@@ -1934,45 +1917,25 @@ internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..]
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     var past: u64
     catch { past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive) } as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     if past == begin
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     let read  = source[begin until past]
     let write = values[begin until past]
     catch checkParallelTransform(read, write) as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     g_ParallelComputeLock.lock()
@@ -2045,46 +2008,26 @@ private func tryAutoFloatMap(kernel: *const ShaderCode, values: [..] f32, source
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let limit = binary ? Swag.min(source.count, other.count) : source.count
     var past: u64
     catch { past = try parallelComputeEnd(Swag.min(values.count, limit), begin, end, inclusive) } as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     if past == begin
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     let read  = source[begin until past]
     let write = values[begin until past]
     catch checkParallelTransform(read, write) as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     var right = other[until 0]
@@ -2093,12 +2036,7 @@ private func tryAutoFloatMap(kernel: *const ShaderCode, values: [..] f32, source
         right = other[begin until past]
         catch checkParallelTransform(right, write) as error
         {
-            if trace
-            {
-                trace.decision.reason = .Unsupported
-            }
-
-            return false
+            return refuseLoop(trace)
         }
     }
 
@@ -2220,25 +2158,7 @@ public func registerParallelFloatTransformProvider(provider: ParallelFloatTransf
 #[Swag.NoDoc]
 internal func __parallelFloatTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32, begin, end: u64, inclusive: bool, scalar: f32) fail
 {
-    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
-    if past == begin
-    {
-        return
-    }
-
-    let read  = source[begin until past]
-    let write = values[begin until past]
-    try checkParallelTransform(read, write)
-
-    g_ParallelComputeLock.lock()
-    let provider = g_ParallelFloatTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
-
-    try provider(kernel, write, read, cast(u32, begin), scalar)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelFloatTransformProvider)
 }
 
 private func dispatchUnaryTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, begin, end: u64, inclusive: bool, scalar: T, slot: *F) fail
@@ -2510,45 +2430,25 @@ private func tryAutoGridMap!{T, F, S}(kernel: *const ShaderCode, values: [..] T,
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let count = cast(u64, width) * height
     if count == 0
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     if count > U32.Max or count > source.count or count > values.count
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let read  = source[until count]
     let write = values[until count]
     catch checkParallelTransform(read, write) as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     g_ParallelComputeLock.lock()
@@ -2602,8 +2502,7 @@ public func registerParallelGridTransformProvider(provider: ParallelGridTransfor
     g_ParallelGridTransformProvider = provider
 }
 
-#[Swag.NoDoc]
-internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+private func dispatchGridTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, width, height: u32, scalar: T, slot: *F) fail
 {
     let count = cast(u64, width) * height
     if count == 0
@@ -2621,7 +2520,7 @@ internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u3
     try checkParallelTransform(read, write)
 
     g_ParallelComputeLock.lock()
-    let provider = g_ParallelGridTransformProvider
+    let provider = deref slot
     g_ParallelComputeLock.unlock()
     if not provider
     {
@@ -2629,6 +2528,12 @@ internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u3
     }
 
     try provider(kernel, write, read, width, height, scalar)
+}
+
+#[Swag.NoDoc]
+internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+{
+    try dispatchGridTransform(kernel, values, source, width, height, scalar, ref g_ParallelGridTransformProvider)
 }
 
 private alias ParallelBinaryGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32, u32) fail
@@ -2687,33 +2592,18 @@ private func tryAutoBinaryGridMap!{T, F, S}(kernel: *const ShaderCode, values: [
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let count = cast(u64, width) * height
     if count == 0
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     if count > U32.Max or count > left.count or count > right.count or count > values.count
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let readLeft  = left[until count]
@@ -2726,12 +2616,7 @@ private func tryAutoBinaryGridMap!{T, F, S}(kernel: *const ShaderCode, values: [
     }
         as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     g_ParallelComputeLock.lock()
@@ -2805,8 +2690,7 @@ private func checkedBinaryGridCount!{T}(values: [..] T, left, right: [..] const 
     return count
 }
 
-#[Swag.NoDoc]
-internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32, width, height: u32) fail
+private func dispatchBinaryGridTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, left, right: [..] const T, width, height: u32, slot: *F) fail
 {
     let count = try checkedBinaryGridCount(values, left, right, width, height)
     if count == 0
@@ -2815,7 +2699,7 @@ internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [
     }
 
     g_ParallelComputeLock.lock()
-    let provider = g_ParallelBinaryGridTransformProvider
+    let provider = deref slot
     g_ParallelComputeLock.unlock()
     if not provider
     {
@@ -2823,6 +2707,12 @@ internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [
     }
 
     try provider(kernel, values[until count], left[until count], right[until count], width, height)
+}
+
+#[Swag.NoDoc]
+internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32, width, height: u32) fail
+{
+    try dispatchBinaryGridTransform(kernel, values, left, right, width, height, ref g_ParallelBinaryGridTransformProvider)
 }
 
 private alias ParallelFloatBinaryGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, u32) fail
@@ -2840,21 +2730,7 @@ public func registerParallelFloatBinaryGridTransformProvider(provider: ParallelF
 #[Swag.NoDoc]
 internal func __parallelFloatBinaryGridTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32, width, height: u32) fail
 {
-    let count = try checkedBinaryGridCount(values, left, right, width, height)
-    if count == 0
-    {
-        return
-    }
-
-    g_ParallelComputeLock.lock()
-    let provider = g_ParallelFloatBinaryGridTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
-
-    try provider(kernel, values[until count], left[until count], right[until count], width, height)
+    try dispatchBinaryGridTransform(kernel, values, left, right, width, height, ref g_ParallelFloatBinaryGridTransformProvider)
 }
 
 private alias ParallelFloatGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, f32) fail
@@ -2872,30 +2748,7 @@ public func registerParallelFloatGridTransformProvider(provider: ParallelFloatGr
 #[Swag.NoDoc]
 internal func __parallelFloatGridTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32, width, height: u32, scalar: f32) fail
 {
-    let count = cast(u64, width) * height
-    if count == 0
-    {
-        return
-    }
-
-    if count > values.count or count > source.count or count > U32.Max
-    {
-        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
-    }
-
-    let read  = source[until count]
-    let write = values[until count]
-    try checkParallelTransform(read, write)
-
-    g_ParallelComputeLock.lock()
-    let provider = g_ParallelFloatGridTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
-
-    try provider(kernel, write, read, width, height, scalar)
+    try dispatchGridTransform(kernel, values, source, width, height, scalar, ref g_ParallelFloatGridTransformProvider)
 }
 
 private alias ParallelVolumeProvider = func(*const ShaderCode, [..] u32, u32, u32, u32) fail
@@ -2965,8 +2818,7 @@ private func checkedVolumeTransformCount!{T}(values: [..] T, source: [..] const 
     return count
 }
 
-#[Swag.NoDoc]
-internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, depth, scalar: u32) fail
+private func dispatchVolumeTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, width, height, depth: u32, scalar: T, slot: *F) fail
 {
     let count = try checkedVolumeTransformCount(values, source, width, height, depth)
     if count == 0
@@ -2975,7 +2827,7 @@ internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] 
     }
 
     g_ParallelComputeLock.lock()
-    let provider = g_ParallelVolumeTransformProvider
+    let provider = deref slot
     g_ParallelComputeLock.unlock()
     if not provider
     {
@@ -2983,6 +2835,12 @@ internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] 
     }
 
     try provider(kernel, values[until count], source[until count], width, height, depth, scalar)
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, depth, scalar: u32) fail
+{
+    try dispatchVolumeTransform(kernel, values, source, width, height, depth, scalar, ref g_ParallelVolumeTransformProvider)
 }
 
 private alias ParallelFloatVolumeTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, u32, f32) fail
@@ -3000,21 +2858,7 @@ public func registerParallelFloatVolumeTransformProvider(provider: ParallelFloat
 #[Swag.NoDoc]
 internal func __parallelFloatVolumeTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32, width, height, depth: u32, scalar: f32) fail
 {
-    let count = try checkedVolumeTransformCount(values, source, width, height, depth)
-    if count == 0
-    {
-        return
-    }
-
-    g_ParallelComputeLock.lock()
-    let provider = g_ParallelFloatVolumeTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
-
-    try provider(kernel, values[until count], source[until count], width, height, depth, scalar)
+    try dispatchVolumeTransform(kernel, values, source, width, height, depth, scalar, ref g_ParallelFloatVolumeTransformProvider)
 }
 
 private alias ParallelFloatBinaryVolumeTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, u32, u32) fail
@@ -3095,43 +2939,23 @@ private func tryAutoFloatVolumeMap(kernel: *const ShaderCode, values: [..] f32, 
 
     if __isInterpreted != 0
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     var count: u64
     catch { count = try checkedVolumeTransformCount(values, left, width, height, depth) } as error
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     if count == 0
     {
-        if trace
-        {
-            trace.decision.reason = .SmallHostWork
-        }
-
-        return true
+        return finishEmptyRange(trace)
     }
 
     if binary and count > right.count
     {
-        if trace
-        {
-            trace.decision.reason = .Unsupported
-        }
-
-        return false
+        return refuseLoop(trace)
     }
 
     let output    = values[until count]
@@ -3140,12 +2964,7 @@ private func tryAutoFloatVolumeMap(kernel: *const ShaderCode, values: [..] f32, 
     {
         catch checkParallelTransform(readRight, output) as error
         {
-            if trace
-            {
-                trace.decision.reason = .Unsupported
-            }
-
-            return false
+            return refuseLoop(trace)
         }
     }
 

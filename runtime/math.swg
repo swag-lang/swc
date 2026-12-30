@@ -538,7 +538,7 @@ namespace __Math
     {
         let shifted    = fma(x, ExpInvStep, Rounder)
         let count      = shifted - Rounder
-        let r          = fma(count, -ExpStepLow, fma(count, -ExpStep, x))
+        let r          = reduceExp(x, count)
         let index      = toBits(shifted)
         let opposite   = 0_u64 - #wrap index
         let square     = r * r
@@ -563,7 +563,7 @@ namespace __Math
 
         let shifted   = fma(x, ExpInvStep, Rounder)
         let count     = shifted - Rounder
-        let r         = fma(count, -ExpStepLow, fma(count, -ExpStep, x))
+        let r         = reduceExp(x, count)
         let index     = toBits(shifted)
         let entry     = 2 * (index & 127)
         let square    = r * r

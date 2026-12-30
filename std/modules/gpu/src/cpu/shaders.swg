@@ -305,7 +305,8 @@ impl CpuDevice
     // Returns the SPIR-V of the fragment stage of `desc`.
     mtd loadFragment(desc: PipelineDesc)->StageWords fail
     {
-        let stage = try requiredStage(desc.shaders.fragment)
+        var text: String
+        let stage = wholeStage(try requiredStage(desc.shaders.fragment), ref text)
         return try .loadStage(stageRequest(stage, .Fragment, "fragment"), desc.shaders.name)
     }
 
@@ -371,7 +372,8 @@ impl CpuDevice
             }
         }
 
-        let vertexStage = try requiredStage(desc.shaders.vertex)
+        var vertexText: String
+        let vertexStage = wholeStage(try requiredStage(desc.shaders.vertex), ref vertexText)
         var vertex      = try .loadStage(stageRequest(vertexStage, .Vertex, "vertex"), desc.shaders.name)
         var fragment    = try .loadFragment(desc)
         try checkShaderFloat32Controls(vertex.toSlice(), .caps)
@@ -392,8 +394,9 @@ impl CpuDevice
     mtd createCompute(given: ComputePipelineDesc)->PipelineHandle fail
         where ends .pipelines
     {
+        var text: String
         let desc  = try given.resolved()
-        let stage = try requiredStage(desc.shaders.compute)
+        let stage = wholeStage(try requiredStage(desc.shaders.compute), ref text)
         return try .createComputeOf(desc, try .loadStage(stageRequest(stage, .Compute, "compute"), desc.shaders.name))
     }
 

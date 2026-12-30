@@ -107,18 +107,18 @@ impl VisibilityTiles
 
     // Vertex stage of the resolves, whose file has the push constants of both stages.
     const SwagFile      = #run swagFile("visibilitytiles.swg", #include("shaders/visibilitytiles.swg"))
-    const PlaceTileSwag = #run kept(swagStage("placeVisibilityTile", [SwagCommon, SwagFrame, SwagFile]))
+    const PlaceTileSwag = #run stageOf("placeVisibilityTile", [SwagCommon, SwagFrame, SwagFile])
 
     // The clear, the classification, then the lists.
     private const SwagClassify = #run swagFile("visibilityclassify.swg", #include("shaders/visibilityclassify.swg"))
-    private const ClearSwag    = #run kept(swagStage("clearVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
-    private const ClassifySwag = #run kept(swagStage("classifyVisibilityTile", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
-    private const ListSwag     = #run kept(swagStage("listVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify]))
+    private const ClearSwag    = #run stageOf("clearVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify])
+    private const ClassifySwag = #run stageOf("classifyVisibilityTile", [SwagCommon, SwagVisibilityDraws, SwagClassify])
+    private const ListSwag     = #run stageOf("listVisibilityTiles", [SwagCommon, SwagVisibilityDraws, SwagClassify])
 
     // Returns pipeline `index`: the clear, the classification, then the lists.
     func desc(index: u32)->ComputePipelineDesc
     {
-        let swag: [3] string = [ClearSwag, ClassifySwag, ListSwag]
+        let swag: [3] StageSource = [ClearSwag, ClassifySwag, ListSwag]
         return {shaders: {compute: swag[index], name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityTilePush))}
     }
 

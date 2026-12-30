@@ -448,8 +448,9 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
         }
 
         Swag.require(not capture.fragment.isEmpty())
-        let clearText = (unwrap device.shaderStore()).specializeCompute(Renderer.AlphaClearShaders.compute.text,
-                                                                        gpu.features().maxStorageBufferBytes, false)
+        let clearText = (unwrap device.shaderStore()).specializeCompute(Renderer.AlphaClearShaders.compute.wholeText(),
+                                                                        gpu.features().maxStorageBufferBytes,
+                                                                        false)
         let stages: [2] ShaderTextSource = [{clearText, .Compute}, {capture.fragment.toString(), .Fragment}]
         let cache = shadersOf(device)
         for stage, index in stages

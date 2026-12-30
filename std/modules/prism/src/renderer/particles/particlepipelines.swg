@@ -63,8 +63,8 @@ impl ParticlePipelines
     {
         const Particle = #run swagFile("particle.swg", #include("shaders/particle.swg"))
         const Layers   = #run swagFile("particlelayers.swg", #include("shaders/particlelayers.swg"))
-        const Reduce   = #run kept(swagStage("reduceParticlePaneTiles", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers]))
-        const Classify = #run kept(swagStage("classifyParticlePaneLayers", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers]))
+        const Reduce   = #run stageOf("reduceParticlePaneTiles", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers])
+        const Classify = #run stageOf("classifyParticlePaneLayers", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle, Layers])
         return {compute: tiles ? Reduce : Classify,
                 name: tiles ? "particle-pane-tiles.comp" : "particle-pane-masks.comp"}
     }
@@ -76,8 +76,8 @@ impl ParticlePipelines
             return
         }
 
-        const Reset = #run kept(swagStage("resetGpuParticleDraw", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-        const Compact = #run kept(swagStage("compactGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
+        const Reset   = #run stageOf("resetGpuParticleDraw", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
+        const Compact = #run stageOf("compactGpuParticles", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
         let bytes = #sizeof(Shading.GpuParticleCull)
         let reset = try gpuParticlePipeline(device, Reset, "particle-draw-reset", bytes)
         defer #fail device.destroyPipeline(reset)
@@ -92,9 +92,9 @@ impl ParticlePipelines
             return
         }
 
-        const Measure = #run kept(swagStage("measureGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-        const Prefix  = #run kept(swagStage("prefixGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource]))
-        let bytes = #sizeof(Shading.GpuParticleCull)
+        const Measure = #run stageOf("measureGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
+        const Prefix  = #run stageOf("prefixGpuParticleCoverage", [SwagCommon, GpuParticleWindSource, ParticleRecordSource, GpuParticleSource])
+        let bytes   = #sizeof(Shading.GpuParticleCull)
         let measure = try gpuParticlePipeline(device, Measure, "particle-coverage-measure", bytes)
         defer #fail device.destroyPipeline(measure)
         .gpuPrefix  = try gpuParticlePipeline(device, Prefix, "particle-coverage-prefix", bytes)

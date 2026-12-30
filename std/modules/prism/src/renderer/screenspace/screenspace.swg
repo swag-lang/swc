@@ -260,18 +260,18 @@ const SwagScreenSpace = #run swagFile("screenspace.swg", #include("shaders/scree
 // Returns the text of a stage whose function `entry` uses what the screen-space passes share.
 //
 // Call it through `#run`, as [[shaderText]].
-func screenShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->string
+func screenShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->StageSource
 {
-    return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, swagFile(name, source)], arguments))
+    return stageOf(entry, [SwagCommon, SwagScreenSpace, swagFile(name, source)], arguments)
 }
 
 // Only the screen resolve and hybrid screen trace need the previous radiance sampler.
 const SwagHitHistory = #run swagFile("hithistory.swg", #include("shaders/hithistory.swg"))
 
-private func screenResolveShader(diffuse: u64)->string
+private func screenResolveShader(diffuse: u64)->StageSource
 {
     let resolve = swagFile("resolve.swg", #include("shaders/resolve.swg"))
-    return kept(swagStage("resolveScreenRays", [SwagCommon, SwagScreenSpace, SwagHitHistory, resolve], [diffuse]))
+    return stageOf("resolveScreenRays", [SwagCommon, SwagScreenSpace, SwagHitHistory, resolve], [diffuse])
 }
 
 impl ScreenSpaceLighting
@@ -303,7 +303,7 @@ impl ScreenSpaceLighting
                features.maxBindlessBuffers >= 32
     }
 
-    private const DepthCopySwag = #run kept(swagStage("copyDepth", [SwagCommon, SwagDepthCopy]))
+    private const DepthCopySwag = #run stageOf("copyDepth", [SwagCommon, SwagDepthCopy])
     private const DebugViewSwag = #run screenShader("showScreenSignal", "debugview.swg", #include("shaders/debugview.swg"))
     const CutShaders            = ShaderSources{compute: #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg")), name: "cut.comp"}
     const OpaqueCopyShaders     = ShaderSources{compute: #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg")), name: "opaquecopy.comp"}
@@ -318,30 +318,30 @@ impl ScreenSpaceLighting
     const DiffuseTraceShaders   = ShaderSources{compute: #run traceShader(isDiffuse: true), name: "trace.comp"}
     const DiffuseResolveShaders = ShaderSources{compute: #run screenResolveShader(1), name: "resolve.comp"}
 
-    const GatherFilterShaders     = ShaderSources{compute: #run kept(swagStage("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))])), name: "gatherfilter.comp"}
+    const GatherFilterShaders     = ShaderSources{compute: #run stageOf("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))]), name: "gatherfilter.comp"}
     private const SwagGatherProbe = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
 
     private const SwagGatherPoint = #run swagFile("gatherpoint.swg", #include("shaders/gatherpoint.swg"))
     private const SwagWorldGather = #run swagFile("worldgather.swg", #include("shaders/worldgather.swg"))
-    const WorldGatherShaders      = ShaderSources{compute: #run kept(swagStage("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather])), name: "worldgather.comp"}
-    const GatherPlaceShaders      = ShaderSources{compute: #run kept(swagStage("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))])), name: "gatherplace.comp"}
+    const WorldGatherShaders      = ShaderSources{compute: #run stageOf("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather]), name: "worldgather.comp"}
+    const GatherPlaceShaders      = ShaderSources{compute: #run stageOf("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]), name: "gatherplace.comp"}
 
     // The traced occlusion and the traced shadow, for a device without ray queries and for one that has them.
-    private const TracedOcclusionSwag: [2] string = [#run occlusionShader(.None), #run occlusionShader(.Top)]
-    private const TracedShadowSwag:    [2] string = [#run shadowShader(.None), #run shadowShader(.Top)]
+    private const TracedOcclusionSwag: [2] StageSource = [#run occlusionShader(.None), #run occlusionShader(.Top)]
+    private const TracedShadowSwag:    [2] StageSource = [#run shadowShader(.None), #run shadowShader(.Top)]
 
     // The rays of the final gather and the refresh of its cells, then the check of the probes, in the same two variants.
-    private const FinalGatherSwag:   [2] string = [#run gatherShader("traceGather", .None), #run gatherShader("traceGather", .TopOnly)]
-    private const GatherRefreshSwag: [2] string = [#run gatherShader("refreshGather", .None), #run gatherShader("refreshGather", .TopOnly)]
-    private const ProbeVerifySwag:   [2] string = [#run gatherShader("verifyProbes", .None), #run gatherShader("verifyProbes", .Top)]
+    private const FinalGatherSwag:   [2] StageSource = [#run gatherShader("traceGather", .None), #run gatherShader("traceGather", .TopOnly)]
+    private const GatherRefreshSwag: [2] StageSource = [#run gatherShader("refreshGather", .None), #run gatherShader("refreshGather", .TopOnly)]
+    private const ProbeVerifySwag:   [2] StageSource = [#run gatherShader("verifyProbes", .None), #run gatherShader("verifyProbes", .Top)]
 
-    private func gatherShader(entry: string, mode: Shading.TraceMode)->string
+    private func gatherShader(entry: string, mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
                      swagFile("gathersurface.swg", #include("shaders/gathersurface.swg")),
                      swagFile("finalgather.swg", #include("shaders/finalgather.swg")),
                      swagFile("probeverify.swg", #include("shaders/probeverify.swg"))]
-        return kept(swagStage(entry, files, [cast(u64, mode | .Panes | .Shells)]))
+        return stageOf(entry, files, [cast(u64, mode | .Panes | .Shells)])
     }
 
     // Returns the final gather, or the refresh of its cells, for the materials of a scene.
@@ -386,16 +386,16 @@ impl ScreenSpaceLighting
         return {compute: FinalGatherSwag[variant], name: "finalgather.comp"}
     }
 
-    private func occlusionShader(mode: Shading.TraceMode)->string
+    private func occlusionShader(mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, swagFile("tracedocclusion.swg", #include("shaders/tracedocclusion.swg"))]
-        return kept(swagStage("traceOcclusion", files, [cast(u64, mode)]))
+        return stageOf("traceOcclusion", files, [cast(u64, mode)])
     }
 
-    private func shadowShader(mode: Shading.TraceMode)->string
+    private func shadowShader(mode: Shading.TraceMode)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, swagFile("tracedshadow.swg", #include("shaders/tracedshadow.swg"))]
-        return kept(swagStage("traceShadow", files, [cast(u64, mode | .Panes)]))
+        return stageOf("traceShadow", files, [cast(u64, mode | .Panes)])
     }
 
     // Returns the stage of the traced occlusion.
@@ -417,10 +417,10 @@ impl ScreenSpaceLighting
     const DiffuseTemporalShaders    = ShaderSources{compute: #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Diffuse)]), name: "temporal.comp"}
     const GatherTemporalShaders     = ShaderSources{compute: #run screenShader("accumulateGather", "temporal.swg", SwagTemporal), name: "temporal.comp"}
 
-    private func traceShader(isDiffuse: bool)->string
+    private func traceShader(isDiffuse: bool)->StageSource
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, swagFile("trace.swg", #include("shaders/trace.swg"))]
-        return kept(swagStage("traceScreenRays", files, [isDiffuse ? 1_u64 : 0]))
+        return stageOf("traceScreenRays", files, [isDiffuse ? 1_u64 : 0])
     }
 
     private func compute(device: IDevice, shaders: ShaderSources)->PipelineHandle fail

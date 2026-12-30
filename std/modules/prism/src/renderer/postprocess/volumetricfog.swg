@@ -24,19 +24,19 @@ func fogSharesReach(variant: u64)->bool => variant == FogReachPipeline or
                                            variant == FogCachedMarkPipeline
 
 // The stages of the pipelines, in the order of the constants above.
-const FogSwag: [FogVariantCount] string = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
-                                                fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
-                                                fogCellShader(false, true), fogCellShader(true, true)]
+const FogSwag: [FogVariantCount] StageSource = #run [fogColumnShader("measureColumns"), fogCellShader(false, false), fogColumnShader("integrateColumns", [0]),
+                                                     fogColumnShader("dilateColumns"), fogCellShader(true, false), fogColumnShader("integrateColumns", [1]),
+                                                     fogCellShader(false, true), fogCellShader(true, true)]
 
-private func fogColumnShader(entry: string, arguments: [..] const u64 = [])->string
+private func fogColumnShader(entry: string, arguments: [..] const u64 = [])->StageSource
 {
-    return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, SwagFog], arguments))
+    return stageOf(entry, [SwagCommon, SwagScreenSpace, SwagFog], arguments)
 }
 
-private func fogCellShader(isDilated, onlyMarks: bool)->string
+private func fogCellShader(isDilated, onlyMarks: bool)->StageSource
 {
     let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagLightShadows, SwagFog, SwagFogTail, swagFile("foglight.swg", #include("shaders/foglight.swg"))]
-    return kept(swagStage("lightCells", files, [isDilated ? 1_u64 : 0, onlyMarks ? 1_u64 : 0]))
+    return stageOf("lightCells", files, [isDilated ? 1_u64 : 0, onlyMarks ? 1_u64 : 0])
 }
 
 // Returns the stage of a compute variant of the fog.
@@ -45,7 +45,7 @@ func fogShaders(variant: u64)->ShaderSources => {compute: FogSwag[variant], name
 const SwagFog = #run swagFile("fog.swg", #include("shaders/fog.swg"))
 
 // The stage that composes the fog over the scene.
-const FogComposeSwag = #run kept(swagStage("composeFog", [SwagCommon, SwagScreenSpace, SwagLightShadows, SwagFog, SwagFogTail, swagFile("fogcompose.swg", #include("shaders/fogcompose.swg"))]))
+const FogComposeSwag = #run stageOf("composeFog", [SwagCommon, SwagScreenSpace, SwagLightShadows, SwagFog, SwagFogTail, swagFile("fogcompose.swg", #include("shaders/fogcompose.swg"))])
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32

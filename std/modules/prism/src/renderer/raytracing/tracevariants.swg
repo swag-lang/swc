@@ -56,11 +56,12 @@ impl TraceVariants
     }
 }
 
-// The stage of a pass for some materials, whose text is made when a pipeline needs it: the program only has the widest one.
+// The stage of a pass for some materials, whose first line is made when a pipeline needs it: the program only has the widest one.
 struct TraceStage
 {
-    text: String
-    name: string
+    text:  String     // Its first line
+    files: [..] const string     // Those of the widest one
+    name:  string
 }
 
 impl TraceStage
@@ -77,9 +78,9 @@ impl TraceStage
         case .Panes:  wanted |= panes
         }
 
-        return {text: stageWith(shaders.compute.text, [cast(u64, wanted)]), name: shaders.name}
+        return {text: stageWith(shaders.compute.text, [cast(u64, wanted)]), files: shaders.compute.files, name: shaders.name}
     }
 
     // Returns the stage for a pipeline. It borrows the text.
-    mtd const sources()->ShaderSources => {compute: .text.toString(), name: .name}
+    mtd const sources()->ShaderSources => {compute: {text: .text.toString(), files: .files}, name: .name}
 }

@@ -170,7 +170,7 @@ impl FontFaces
         var key = String.from("svg-font:")
         for value in Hash.Sha256.compute(bytes.toSlice())
         {
-            key += Format.toString("%{x02}", value)
+            key += Format.toString("%{X02}", value)
         }
 
         return catch TypeFace.create(key.toString(), bytes.toSlice()) { return null }

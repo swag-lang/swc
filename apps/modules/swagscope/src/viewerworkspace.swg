@@ -2063,7 +2063,7 @@ impl ViewerWorkspace
             return false
         }
 
-        if .vacancy and evt.kind == .DoubleClick and (child == .vacancy or .vacancy.isOwnerOf(child))
+        if .vacancy and evt.kind == .DoubleClick and not (child is Button) and (child == .vacancy or .vacancy.isOwnerOf(child))
         {
             .vacancy.chooseFile()
             return true

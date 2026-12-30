@@ -360,7 +360,14 @@ private impl TwinPacker
             }
         }
 
-        let isFound = .twins.count != 0 and .breakCycles(function) and .leaveLosses(function) and
+        if .twins.count
+        {
+            .pairProducts(function)
+        }
+
+        let isFound = .twins.count != 0 and
+                      .breakCycles(function) and
+                      .leaveLosses(function) and
                       (not isLoop or not .hasWholePairs(function))
         for k in .count
         {
@@ -410,6 +417,40 @@ private impl TwinPacker
         }
 
         return true
+    }
+
+    // A sum of two products can use both lanes already computed for
+    // other users. Take the lanes out after the multiplication instead.
+    mtd pairProducts(function: *IrFunction)
+    {
+        for k in .count
+        {
+            let sum = ref function.code[.first + k]
+            if sum.op != .AddF or sum.type != .F64
+            {
+                continue
+            }
+
+            let one   = .homes[sum.a]
+            let other = .homes[sum.b]
+            if one == NoValue or
+               other == NoValue or
+               .steps[one].twins != NoValue or
+               .steps[other].twins != NoValue
+            {
+                continue
+            }
+
+            let a = ref function.code[.first + one]
+            let b = ref function.code[.first + other]
+            if a.op == .MulF and
+               b.op == .MulF and
+               .sourceOf([a.a, b.a]) != NoValue and
+               .sourceOf([a.b, b.b]) != NoValue
+            {
+                discard .pair(function, one, other)
+            }
+        }
     }
 
     // Finds the next store that writes the number after the one of store `k`, or before.
@@ -924,9 +965,12 @@ private impl TwinPacker
 
         let vector = function.compute(ref .code, next)
         .twins[number].vector = vector
-        for dst, k in [inst.dst, other.dst]
+
+        // The high lane needs a shuffle. Read it first, so that the
+        // low lane can keep the register of the vector.
+        for dst, k in [other.dst, inst.dst]
         {
-            let detail = packedDetail(.Extract, .F64, false, cast(u8, k))
+            let detail = packedDetail(.Extract, .F64, false, cast(u8, 1 - k))
             .code.add(IrInst{op: .Packed, type: .F64, dst: dst, a: vector, b: vector, imm: vector, detail: detail, position: inst.position})
         }
     }

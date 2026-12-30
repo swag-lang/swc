@@ -469,7 +469,7 @@ private func continues(body: *Body, block: NodeId)->bool
         return false
 
     case .IntrinsicCall, .IntrinsicCallExpr:
-        return stopsFlow(body, node) == false
+        return not stopsFlow(body, node)
 
     case .CallExpr:
         return not callsNoReturn(body, tree.child(node, Slot.CallExpr.Callee))

@@ -97,9 +97,8 @@ private func elementCount(body: *Body, type: TypeId)->u64
     return record.flags & .Joined ? record.count * elementCount(body, record.element) : record.count
 }
 
-func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
+func bufferOf(body: *Body, value: Operand)->Operand
 {
-    discard node
     let types  = ref body.program.types
     let record = deref types.get(value.type)
     if record.kind == .Array

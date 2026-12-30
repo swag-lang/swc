@@ -35,7 +35,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         break
 
     case .CompilerInject:
-        return evaluateInject(body, node, 0)
+        return evaluateInject(body, node)
 
     case .CompilerSafety, .CompilerSanity:
         var checks: SafetyChecks

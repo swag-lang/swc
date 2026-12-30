@@ -695,3 +695,15 @@ acting on an entry that proposes a boundary change.
   truncation tests on Linux and Windows without a native library. Other codecs report a distinct
   unsupported mode. Corrupt input cannot silently switch decoders.
 - Related: app.scope.model.038, std.prism.import.044.
+
+### std.core.097 — Decide whether caseless patterns follow the Unicode folding orbits
+
+- Tags: #conformance #design #i18n
+- Evidence: `RuneClass.foldCase` adds the simple upper and lower case of a scalar value, once.
+  Compared with RE2 on 40 000 random caseless patterns, every difference comes from a letter with
+  a third spelling: `(?i)σ` refuses the final sigma, `(?i)θ` refuses the theta symbol, `(?i)s`
+  refuses the long s although `(?i)ſ` accepts `s`. Tests pin that `[^k]` accepts the Kelvin sign.
+  Without the caseless flag, 54 772 patterns with Unicode classes gave identical spans.
+- Next: measure what the longer encodings of the orbits of `k` and `s` cost the scans of an ASCII
+  pattern, then choose between full orbits and the present two spellings.
+- Done when: the relation is symmetric, documented with the flag, and tested both ways.

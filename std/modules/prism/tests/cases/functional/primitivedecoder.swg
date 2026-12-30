@@ -94,6 +94,26 @@ func describe(path: string, offset, size: u64, version: u64 = 1, colors = true, 
                                          #move ranges, {texCoordSets: 1, hasColors: colors}, paintedQuad().bounds(), 4, 6)
 }
 
+impl IPrimitivePreviewDecoder for BarePrimitiveDecoder
+{
+    mtd impl decodePrimitivePreview(_: [..] const u8, _: [..] const u8, _: Bounds, _: u32, _: maybe *const Swag.AtomicFlag)->Primitive fail
+    {
+        return paintedQuad()
+    }
+}
+
+// Preview admission keeps the largest grid that fits and never discounts the source.
+#test
+{
+    var file = describe("preview", 0, 4096)
+    file.vertexCount = 1000000
+    let budget = meshPreviewBytes(ref file, 12)
+    Swag.require(budget > 4096 and budget < meshPreviewBytes(ref file))
+    Swag.require(meshPreviewGrid(ref file, budget) == 12)
+    Swag.require(meshPreviewGrid(ref file, budget - 1) == 11)
+    Swag.require(meshPreviewBytes(ref file, meshPreviewGrid(ref file, 4096)) > 4096)
+}
+
 // Geometry in the middle of a file of another format draws what the same arrays draw in memory.
 #test
 {

@@ -1218,7 +1218,8 @@ internal impl MeshStreaming
     // or publishing a degraded result under the key of the full mesh.
     mtd loadPreview(index: u32, file: *const PrimitiveFile, limit: u64, cooking: bool)->bool
     {
-        let bytes = meshPreviewBytes(file)
+        let grid = meshPreviewGrid(file, limit)
+        let bytes = meshPreviewBytes(file, grid)
         if not bytes or bytes > limit
         {
             return false
@@ -1248,12 +1249,12 @@ internal impl MeshStreaming
         }
 
         trackViewCook(ref desc, activity, .Meshes, false, generation)
-        desc.decode = func|file, activity, generation, asset, cooking|(context: *Streaming.DecodeContext) fail
+        desc.decode = func|file, activity, generation, asset, cooking, grid|(context: *Streaming.DecodeContext) fail
         {
             reportViewActivity(activity, .Meshes, generation: generation)
             reportViewCook(activity, .Meshes, .Started, generation: generation)
             defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
-            try decodeMeshPreview(context, file, cooking)
+            try decodeMeshPreview(context, file, cooking, grid)
             reportViewCook(activity, .Meshes, .Failed, generation: generation)
             reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.", generation: generation)
         }

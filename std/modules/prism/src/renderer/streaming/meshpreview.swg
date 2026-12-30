@@ -8,7 +8,7 @@ private const PreviewFaces = 128 * 1024_u64
 
 // A temporary first mesh for external decoders or plain static glTF triangles.
 // An occupied cell keeps only one source vertex. No preview enters the cache.
-func meshPreviewBytes(file: *const PrimitiveFile)->u64
+func meshPreviewBytes(file: *const PrimitiveFile, grid: u32 = 0)->u64
 {
     if not file.decoder.isEmpty()
     {
@@ -18,7 +18,7 @@ func meshPreviewBytes(file: *const PrimitiveFile)->u64
             return 0
         }
 
-        let side = cast(u64, previewSide(file))
+        let side = cast(u64, grid ? grid : previewSide(file))
         // Charge the mapped input, decoder workspace, the worst case vertex and face
         // streams, their hash tables and both copies of the geometric level series.
         let input = Cook.addWorkingBytes(file.decoder.workingBytes, file.ranges[0].size, 1)
@@ -152,9 +152,27 @@ private func previewCell(position: Vector3, bounds: Bounds)->u32
     return (z * PreviewGrid + y) * PreviewGrid + x
 }
 
-func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cooking: bool) fail
+// Reduce the grid before giving up on a mesh. The source and decoder charge
+// stays intact. The same side must be used for admission and every decode step.
+func meshPreviewGrid(file: *const PrimitiveFile, limit: u64)->u32
 {
-    let primitive = try buildMeshPreview(context, file)
+    if file.decoder.isEmpty()
+    {
+        return 0
+    }
+
+    var side = previewSide(file)
+    while side > 2 and meshPreviewBytes(file, side) > limit
+    {
+        side -= 1
+    }
+
+    return side
+}
+
+func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cooking: bool, grid: u32) fail
+{
+    let primitive = try buildMeshPreview(context, file, grid)
     let streams = GeometryStreams.build(ref primitive)
     let head = geometryHead(ref primitive, streams)
     let view = streams.view(primitive.indices.toSlice())
@@ -173,7 +191,7 @@ func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const Primitive
     {
         // A temporary mesh can itself be instanced thousands of times. Deliver its
         // distant cut first, with the measured deviation driving normal refinement.
-        var side = previewSide(file)
+        var side = grid
         while side > 3 and delivery.levels.count < MeshCook.MaxLevels
         {
             if context.isCancelled()
@@ -210,14 +228,14 @@ private func previewSide(file: *const PrimitiveFile)->u32
     return cast(u32, side)
 }
 
-private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *const PrimitiveFile)->Primitive fail
+private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *const PrimitiveFile, grid: u32)->Primitive fail
 {
     if not file.decoder.isEmpty()
     {
         let range = ref file.ranges[0]
         var source = try File.MappedFile.open(range.path, share: .Read | .Delete)
         let region = try source.map(range.offset, range.size)
-        return try file.decodePreview(region.bytes(), previewSide(file), context.cancellationFlag())
+        return try file.decodePreview(region.bytes(), grid, context.cancellationFlag())
     }
 
     let source = ref file.recipe.primitive

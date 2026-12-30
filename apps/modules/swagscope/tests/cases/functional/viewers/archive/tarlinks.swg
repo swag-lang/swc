@@ -367,7 +367,10 @@ func buildTarLinks(longTarget: string)->Array!{u8}
         Swag.require(member.modified == Time.DateTime{2024, 1, 1, 0, 0, 1, 500}.toLocal())
     }
 
-    for path in ["blank.txt", "invalid.txt", "base-256.txt"]
+    // GNU writes a number that does not fit in octal in base 256: this one is one second.
+    Swag.require((unwrap listing.archive.tryFindEntry("base-256.txt")).modified == Time.DateTime{1970, 1, 1, 0, 0, 1}.toLocal())
+
+    for path in ["blank.txt", "invalid.txt"]
     {
         let member = unwrap listing.archive.tryFindEntry(path)
         Swag.require(not member.modified.year)

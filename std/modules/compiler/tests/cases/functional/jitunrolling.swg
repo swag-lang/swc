@@ -407,8 +407,8 @@ func addPasses(b: *IrBuilder, use: CounterUse)
     }
 }
 
-// Returns a loop that adds the numbers of the sequence `s * factor + 7`, or `s * factor + previous` when `isMixed`.
-func addSequence(b: *IrBuilder, factor: u64, isMixed: bool)
+// Folds a sequence into a checksum. The last addend can depend on that checksum.
+func addSequence(b: *IrBuilder, factor: u64, isMixed: bool, twice = false)
 {
     discard b.begin("sequence", .I64, [.I64, .I64, .I64, .I64])
     let index = b.value(.I64)
@@ -421,7 +421,15 @@ func addSequence(b: *IrBuilder, factor: u64, isMixed: bool)
     let done = b.newBlock()
     b.jump(loop)
     b.enter(loop)
-    let product = b.binary(.Mul, .I32, state, b.constant(.I32, factor))
+    var input = state
+    if twice
+    {
+        let first = b.binary(.Mul, .I32, state, b.constant(.I32, factor + 2))
+        input = b.binary(.Add, .I32, first, b.constant(.I32, 13))
+        b.copy(total, b.binary(.Xor, .I32, total, input))
+    }
+
+    let product = b.binary(.Mul, .I32, input, b.constant(.I32, factor))
     b.copy(state, b.binary(.Add, .I32, product, isMixed ? total : b.constant(.I32, 7)))
     b.copy(total, b.binary(.Xor, .I32, total, state))
     b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
@@ -459,6 +467,21 @@ func holds(program: *const JitProgram, mark: u32)->bool
         let program = expect JitProgram.compile(ref b.module)
         Swag.require(holds(ref program, cast(u32, Factor)))
         Swag.require(holds(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
+    }
+}
+
+// Each copy advances by the product of both factors, even with different addends.
+#test
+{
+    const Factor = 1664525_u64
+    for isMixed in [false, true]
+    {
+        var b: IrBuilder
+        addSequence(ref b, Factor, isMixed, twice: true)
+        Swag.require(checkModule(ref b.module))
+        let program = expect JitProgram.compile(ref b.module)
+        let step    = cast #wrap(u32, (Factor + 2) * Factor)
+        Swag.require(holds(ref program, step * #wrap step) != isMixed)
     }
 }
 

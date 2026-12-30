@@ -1285,10 +1285,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Options, for the owner:
   - The rules of step 3 (design.safety.004, language.design.074): `Arena` with `withArena`, a call in its block gives the arena to what it
     returns or can write, `never allocates` frees a call from it, and a function that lets an owner of the program grow does it under
-    `Memory.useProcessAllocator()`. It closes both shapes, and needs the new notation. The number of functions that the last rule refuses is
-    not measured.
-  - A read of `.allocator` in the context shows the context, as its address does. No new notation, but each container that keeps the
-    allocator of the context would need a way to say that it may, and the owners that a callee fills are still not seen. Not enough alone.
+    `Memory.useProcessAllocator()`. It needs the new library surface. As written it closes only the growth shape: a kept `IAllocator` is
+    not an owner, so the rule must also count it as one. Measured on 2026-12-30 with a static prototype (approximate): the growth rule
+    refuses 7 places today, the arena rules none, since no code uses `withArena`.
+  - A read of `.allocator` in the context shows the context, as its address does. No new notation, but it refuses 21 of the 27 reads of strict files, mostly
+    containers that keep the allocator, and the owners that a callee fills are still not seen. Not enough alone.
   - Keep it as it is, and say in the design that a trusted block which installs an allocator answers for what every function called in it
     keeps.
 - Next: the owner chooses; the first option is the one that the design already has.

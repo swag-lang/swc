@@ -2,6 +2,25 @@
 
 using Core, Core.Math
 
+// Shared cells choose the outer sample. Discard collapsed faces and cyclic
+// duplicates but preserve an explicitly reversed triangle.
+#test
+{
+    var vertices: [4] Vertex
+    vertices[0].position = {-1, -1, 0}
+    vertices[1].position = {1, -1, 0}
+    vertices[2].position = {0, 1, 0}
+    vertices[3].position = {-0.75, -1, 0}
+    let indices: [12] u32 = [3, 1, 2, 1, 2, 0, 3, 0, 2, 2, 1, 0]
+    let proxy = DistantMesh.build(GeometryView{vertices: vertices, indices: indices}, {})
+    let expected: [6] u32 = [0, 1, 2, 2, 1, 0]
+    Swag.require(proxy.error == 0.25 and proxy.indices.count == expected.count)
+    for index, i in proxy.indices
+    {
+        Swag.require(index == expected[i])
+    }
+}
+
 // Adds the edges of `geometry` to `edges`, its vertices named by position in `vertices`, so that
 // an edge two clusters share counts twice.
 func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{#type [3] u32, u32}, edges: *HashTable!{u64, u32})

@@ -2682,14 +2682,16 @@ impl Renderer
     //
     // Each gate has a feedback ([[Shading.CutFeedback]]), read back after the wanted indices of the views. A bit of its masks for the
     // same level of two lights is conservative.
-    mtd const addGateRecord(world: *const RenderWorld, words: *Array!{u32}, primitive, classicFirst, feedback, room, ordinal: u32)
+    mtd const addGateRecord(world: *const RenderWorld, words: *Array!{u32}, primitive, classicFirst, feedback, room, ordinal: u32, camera = false)
         where ends words
     {
         let streaming = unwrap .meshStreaming
         let gpu       = ref .primitives[primitive]
         let levels    = streaming.meshes[streaming.byPrimitive[primitive]].levels.toSlice()
         let box       = world.primitiveBoxes[primitive]
-        let gate      = Shading.CutGate{levels: cast(u32, levels.count), resident: gpu.levelResident, classic: classicFirst,
+        let distant = camera and gpu.levelCount and .meshLevels[gpu.levelFirst + gpu.levelCount - 1].distantCount != 0
+        let extra = distant ? 1_u32 : 0_u32
+        let gate      = Shading.CutGate{levels: cast(u32, levels.count) + extra, resident: gpu.levelResident, classic: classicFirst + extra,
                                         feedback: feedback * cast(u32, GpuClusterCut.FeedbackWords), room: room, ordinal: ordinal,
                                         center: numbersOf(box.center), extent: numbersOf(box.extent)}
         words.add(wordsOf(ref gate))
@@ -2697,6 +2699,13 @@ impl Renderer
         {
             let drawn  = ref .meshLevels[gpu.levelFirst + number]
             let record = Shading.CutLevel{error: level.error, measure: level.indexCount, indices: drawn.indexCount, first: drawn.firstIndex}
+            words.add(wordsOf(ref record))
+        }
+
+        if distant
+        {
+            let base = ref .meshLevels[gpu.levelFirst + gpu.levelCount - 1]
+            let record = Shading.CutLevel{error: base.distantError, measure: base.distantCount, indices: base.distantCount, first: base.indexCount}
             words.add(wordsOf(ref record))
         }
     }
@@ -2992,7 +3001,9 @@ impl Renderer
             {
                 let pipelines = gate.pipelines[mirrored]
                 classicFirsts.add(cast(u64, gate.primitive) * 2 + mirrored, cast(u32, buckets.count))
-                for level in gpu.levelCount
+                let base = gpu.levelFirst + gpu.levelCount - 1
+                let extra = .meshLevels[base].distantCount ? 1_u32 : 0_u32
+                for level in gpu.levelCount + extra
                 {
                     let entry    = gpu.levelFirst + level
                     let resident = level >= gpu.levelResident and .meshLevels[entry].indices.isValid()
@@ -3224,7 +3235,7 @@ impl Renderer
                     record.mesh       = meshIndex
                     record.visibility = visibility[mesh]
                     record.classicSlot = primitive - .meshFirst[mesh]
-                    if gated and .primitives[primitive].levelCount > 1
+                    if gated and .primitives[primitive].levelCount
                     {
                         seeds.classicStride = Math.max(seeds.classicStride, record.classicSlot + 1)
                     }
@@ -3315,7 +3326,7 @@ impl Renderer
                 }
 
                 let room = cast(u32, Math.min(gate.room, cast(u64, Swag.U32.Max - 1)))
-                .addGateRecord(world, ref gateWords, gate.primitive, 0, casterFeedback + cast(u32, ordinal), room, cast(u32, ordinal))
+                .addGateRecord(world, ref gateWords, gate.primitive, 0, casterFeedback + cast(u32, ordinal), room, cast(u32, ordinal), camera: true)
                 feedback.add({gate.primitive, room, true})
             }
 

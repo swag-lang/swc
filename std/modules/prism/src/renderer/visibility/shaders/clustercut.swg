@@ -1848,7 +1848,8 @@ private impl ClusterCutPush
         }
 
         discard Swag.Shader.atomicMax(ref feedback.texels, cast #bit (u32, record.texels))
-        discard Swag.Shader.atomicMax(ref feedback.level, gate.levels - level)
+        let finest = isCaster ? gate.levels - level : Swag.max(1_u32, gate.levels - level - gate.classic)
+        discard Swag.Shader.atomicMax(ref feedback.level, finest)
         if isCaster and level != 0 and level == gate.resident
         {
             discard Swag.Shader.atomicOr(ref feedback.lacksLevels, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)

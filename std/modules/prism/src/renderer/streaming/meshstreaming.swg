@@ -242,6 +242,8 @@ internal struct GpuMeshLevel
     error:      f32      // How far its surface may lie from level zero, in the primitive's local units.
     bytes:      u64      // Bytes of its buffers.
     drawBounds: WorldBox
+    distantCount: u32
+    distantError: f32
     cone:       Vector4     // Normal cone of a cluster ([[CookedCluster.cone]]); a zero axis for none.
     visibility: VisibilityStorage     // Storage entries of its buffers, once a visibility-buffer resolve shaded a draw of it.
 }
@@ -2440,7 +2442,9 @@ internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.So
         reads.add(requestMeshCluster(loader, pack, ref clusters[cluster], priority, asset))
     }
 
-    let merge = func(context: *Streaming.DecodeContext) fail
+    let distant = prepareBounds and groups.count and drawn.count and drawn.count == groups[groups.count - 1].childCount and
+                  drawn[0] == groups[groups.count - 1].firstChild
+    let merge = func|distant|(context: *Streaming.DecodeContext) fail
     {
         var parts: Array!{#type [..] const u8}
         parts.reserve(context.dependencyCount())
@@ -2449,7 +2453,7 @@ internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.So
             parts.add(context.dependency(part))
         }
 
-        try ClusterLevel.merge(ref context.output, parts.toSlice())
+        try ClusterLevel.merge(ref context.output, parts.toSlice(), distant)
     }
 
     let result = loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: asset,
@@ -3268,6 +3272,13 @@ internal impl Renderer
             result.level = coarsestWithin(levels, gpu.levelResident, scale, .meshLevelError)
         }
 
+        let last = ref levels[gpu.levelCount - 1]
+        if result.next == NoLevel and result.level + 1 == gpu.levelCount and last.distantCount and
+           .meshLevelError > 0 and last.distantError * scale <= .meshLevelError
+        {
+            result.level += 1
+        }
+
         result.level += gpu.levelFirst
         if result.next != NoLevel
         {
@@ -3388,11 +3399,12 @@ internal impl Renderer
         if gpu.levelCount != count
         {
             .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0)
-            if gpu.levelCapacity < count
+            let capacity = count + (streamed.clusters.isEmpty() ? 0_u32 : 1_u32)
+            if gpu.levelCapacity < capacity
             {
                 gpu.levelFirst    = cast(u32, .meshLevels.count)
-                gpu.levelCapacity = count
-                .meshLevels.resize(.meshLevels.count + count)
+                gpu.levelCapacity = capacity
+                .meshLevels.resize(.meshLevels.count + capacity)
             }
 
             gpu.levelCount    = count
@@ -3400,6 +3412,11 @@ internal impl Renderer
         }
 
         let slot = ref .meshLevels[gpu.levelFirst + level]
+        if slot.distantCount
+        {
+            .releaseLevel(ref .meshLevels[gpu.levelFirst + level + 1])
+        }
+
         .releaseLevel(slot)
         slot.vertices   = buffers.vertices
         slot.extras     = buffers.extras
@@ -3493,6 +3510,7 @@ internal impl Renderer
             .meshLevelBytes -= slot.bytes
         }
 
+        slot.distantCount = 0
         slot.vertices = {}
         slot.extras   = {}
         slot.indices  = {}
@@ -3588,6 +3606,11 @@ internal impl Renderer
             return
         }
 
+        if streamed.target == gpu.levelCount and .meshLevels[gpu.levelFirst + gpu.levelCount - 1].distantCount
+        {
+            .releaseLevel(ref .meshLevels[gpu.levelFirst + gpu.levelCount])
+        }
+
         for level in streamed.resident until streamed.target
         {
             .releaseLevel(ref .meshLevels[gpu.levelFirst + level])
@@ -3617,6 +3640,11 @@ internal impl Renderer
         }
 
         let gpu = ref .primitives[primitive]
+        if gpu.levelCount and .meshLevels[gpu.levelFirst + gpu.levelCount - 1].distantCount
+        {
+            .releaseLevel(ref .meshLevels[gpu.levelFirst + gpu.levelCount])
+        }
+
         for level in gpu.levelCount
         {
             .releaseLevel(ref .meshLevels[gpu.levelFirst + level])
@@ -3808,7 +3836,8 @@ internal impl Renderer
         if delivery.level != MeshStreaming.Whole
         {
             let slot     = ref streamed.levels[delivery.level]
-            let geometry = try geometryOf(streaming.loader.data(slot.request))
+            let data = streaming.loader.data(slot.request)
+            let geometry = try geometryOf(data)
             if delivery.level < streamed.proxy and
                ((streaming.planner and delivery.level < streamed.target) or
                 not .admitMeshRefinement(streaming, streamed, delivery, delivery.level, geometry.view.byteCount()))
@@ -3816,12 +3845,38 @@ internal impl Renderer
                 return
             }
 
-            let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent, urgent)
+            var upload = geometry.view
+            var deviation = 0_f32
+            if streaming.prepareBounds and not streamed.clusters.isEmpty() and delivery.level + 1 == streamed.levels.count
+            {
+                let start = cast(u64, upload.indices.buffer) - cast(u64, data.buffer)
+                let end = start + upload.indices.count * #sizeof(u32)
+                if data.count > end + #sizeof(f32)
+                {
+                    Memory.copy(ref deviation, data.buffer + data.count - #sizeof(f32), #sizeof(f32))
+                    upload.indices = Swag.makeSlice(upload.indices.buffer, (data.count - start - #sizeof(f32)) / #sizeof(u32))
+                }
+            }
+
+            let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, upload, spent, urgent)
             if buffers.vertices.isValid()
             {
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(slot.request) : null
                 let profile = streaming.loader.readyProfile(slot.request, "Publish streamed mesh level")
                 .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds, ref streaming.loader, slot.request)
+                let gpu = ref .primitives[streamed.primitive]
+                let base = ref .meshLevels[gpu.levelFirst + delivery.level]
+                base.distantCount = cast(u32, upload.indices.count - geometry.view.indices.count)
+                base.distantError = base.error + deviation
+                if base.distantCount and gpu.levelCapacity > gpu.levelCount
+                {
+                    .meshLevels[gpu.levelFirst + gpu.levelCount] = GpuMeshLevel{vertices: base.vertices, extras: base.extras, indices: base.indices,
+                        indexCount: base.distantCount, firstIndex: base.indexCount, error: base.distantError, drawBounds: base.drawBounds}
+                }
+                else
+                {
+                    base.distantCount = 0
+                }
                 profile.finish()
                 streaming.forget(slot.request)
                 slot.request = {}

@@ -1610,6 +1610,15 @@ window samples the scene texture directly. Headless callers can request CPU read
     window showed 1.83 ms peak sampled placement work compared with 55 ms. Median
     total frame time was still 266 ms, with a 1.10 s spike. Do not equate this CPU
     saving with a faster frame or a complete view.
+  - The Vulkan cluster merge prepares a distant camera index range with its root.
+    Both CPU and GPU camera selection test the added displacement in projected pixels.
+    The original root stays resident for close instances, shadows and tracing. On the
+    same fixed view, 25–45 s, the median G-buffer dropped from 161.5 M triangles and
+    95.1 ms to 29.6 M and 21.6 ms. Median frame time fell from 345 to 71 ms. These
+    are warm, still incomplete views with different residency. Shadow rows alone
+    still reached 563 ms during startup. This is per-mesh LOD, not a cell HLOD.
+    Check thin surfaces, disconnected foliage and silhouettes against a complete
+    reference. Cold deliveries without a cluster merge still lack this range.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

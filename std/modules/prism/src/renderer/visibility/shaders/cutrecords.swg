@@ -105,7 +105,7 @@ struct CutGate
 {
     levels:   u32
     resident: u32         // Finest level that is on the GPU.
-    classic:  u32         // First of its classic buckets in those of a shadow view, zero for the camera.
+    classic:  u32         // First classic bucket of a shadow view, or number of extra camera ranges.
     feedback: u32         // Its feedback, in the cut buffer.
     room:     u32         // Draws that each of its buckets of clusters holds in a view.
     ordinal:  u32         // Its place among the seeded primitives of a view, or among the gated primitives of the camera.

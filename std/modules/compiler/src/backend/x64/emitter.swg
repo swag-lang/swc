@@ -173,7 +173,7 @@ struct Emitter
         zeroReg:    Reg             // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
         equalValue: u32     // Result of the comparison of memory that the flags tell, or `NoValue`
-        heldValue:  u32     // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
+        heldValue:  u32     // Value just moved between a slot and `heldReg`, up to offset `heldEnd` of the code
         heldReg:    Reg
         heldEnd:    u32
         carryAt:    u32     // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
@@ -588,6 +588,7 @@ private impl Emitter
             {
                 let place = .allocator.places[transfer.value]
                 .loadOperand(transfer.reg, memOperand(.homeOf(place)), .typeOf(transfer.value))
+                .remember(transfer.value, transfer.reg)
             }
             else
             {
@@ -1299,7 +1300,7 @@ private impl Emitter
         return place < 32 ? regOperand(cast(u8, place)) : memOperand(.homeOf(place))
     }
 
-    // Returns `operand`, where `value` is, or the scratch register that still holds it when it just went to the stack.
+    // Returns `operand`, where `value` is, or the register that still holds it after a stack transfer.
     //
     // Reading it back would wait for the memory. No instruction may come between this call and the use of the result.
     mtd const kept(operand: Operand, value: u32)->Operand
@@ -1404,7 +1405,7 @@ private impl Emitter
         }
         else if .heldEnd == .asm.size() and .heldValue == value and isXmm(.heldReg) == isXmm(dst)
         {
-            // Reading back what the last instruction wrote waits for the memory.
+            // The last stack transfer already put the value in a register.
             .moveReg2(dst, .heldReg, .typeOf(value))
         }
         else
@@ -1441,10 +1442,17 @@ private impl Emitter
 
         if place >= 32
         {
-            .heldValue = value
-            .heldReg   = src
-            .heldEnd   = .asm.size()
+            .remember(value, src)
         }
+    }
+
+    // The following instruction can use the register instead of
+    // reading the slot again, including a test that enters a loop.
+    mtd remember(value: u32, reg: Reg)
+    {
+        .heldValue = value
+        .heldReg   = reg
+        .heldEnd   = .asm.size()
     }
 
     mtd moveReg2(dst, src: Reg, type: IrType)

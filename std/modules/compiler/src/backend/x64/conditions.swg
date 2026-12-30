@@ -77,6 +77,12 @@ private impl Emitter
         var left = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R10)
         if inst.flags & .ImmB
         {
+            // A register can use test against itself for zero.
+            if not inst.imm and not (inst.flags & .MemA)
+            {
+                left = .kept(left, inst.a)
+            }
+
             let imm = cast(s32, cast #bit(s64, inst.imm))
             if inst.form == .None and
                inst.op == (swap ? .LtU : .LeU) and
@@ -96,7 +102,9 @@ private impl Emitter
             else if not imm and left.reg != NoReg
             {
                 // Only the sign flag matters for a comparison with zero, even when the sum overflowed.
-                if size == .zeroSize and inst.op == (swap ? .LeS : .LtS) and .hasZeroFlag(inst.a, left.reg)
+                if size == .zeroSize and
+                   inst.op == (swap ? .LeS : .LtS) and
+                   .hasZeroFlag(inst.a, left.reg)
                 {
                     return FlagTest{swap ? .NoSign : .Sign, .Ignored}
                 }

@@ -166,11 +166,17 @@ impl NearbyIndex
         let start   = framing.start + (Math.max(position, framing.start) - framing.start) / framing.stride * framing.stride
         var packets = PacketReader{framing: framing, storedSize: Math.min(end, start + ProbeBytes), position: start, chunkBytes: ProbeChunkBytes}
         var payload: PayloadReader
-        var packet:  Packet
-        var span:    PayloadSpan
-        let pid     = index.layout.lastPid()
-        while try packets.next(source, ref packet)
+        let pid = index.layout.lastPid()
+        for
         {
+            let next = try packets.next(source)
+            if not next.hasPacket
+            {
+                break
+            }
+
+            let packet = next.packet
+            var span: PayloadSpan
             if packet.pid == pid and
                payload.accept(ref packet, packets.resyncs, ref span) and
                span.startsUnit and

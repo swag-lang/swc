@@ -3,6 +3,7 @@
 //! Not supported: Descrambling and parity correction.
 //! Role: This file turns stored bytes into packets, and the packets of one identifier into elementary stream bytes.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -83,12 +84,14 @@ struct Packet
     discontinuity: bool     // The counter and the clock may legitimately jump here.
     hasClock:      bool
     clock:         u64     // Program clock base, 33 bits.
+    #[Swag.View]
     payload:       [..] const u8 = []     // Payload, empty when the packet has none.
 }
 
 impl Packet
 {
     func parse(bytes: [..] const u8, position: u64)->Packet
+        where result from bytes
     {
         with var result: #returntype
         {
@@ -151,8 +154,9 @@ struct PacketReader
 impl PacketReader
 {
     // Reads the next intact packet. It borrows the buffer until the next call.
-    mtd next(source: *ByteSource, packet: *Packet)->bool fail
-        where packet.payload keeps me
+    mtd next(source: *ByteSource)->struct {hasPacket: bool, packet: Packet} fail
+        where ends .chunk
+        where result from .chunk
     {
         let stride = .framing.stride
         while .position < .storedSize and .storedSize - .position >= PacketBytes
@@ -164,16 +168,15 @@ impl PacketReader
             // one puts it, and the end of the payload is not to be trusted.
             if bytes[0] == SyncByte and (bytes.count <= stride or bytes[stride] == SyncByte)
             {
-                .position    += stride
-                deref packet = Packet.parse(bytes, start)
-                return true
+                .position += stride
+                return {true, Packet.parse(bytes, start)}
             }
 
             .resyncs += 1
             try .resynchronize(source)
         }
 
-        return false
+        return {false, Packet{}}
     }
 
     // Reports whether the stored bytes end inside a packet.
@@ -211,16 +214,17 @@ impl PacketReader
     }
 
     private mtd bytesAt(source: *ByteSource, start, count: u64)->[..] const u8 fail
+        where ends .chunk
+        where result from .chunk
     {
         let isHeld = start >= .chunkStart and start + count <= .chunkStart + .chunk.count
         if not isHeld
         {
             let size = Math.min(Math.max(.chunkBytes, count), .storedSize - start)
-            .chunk.clear()
-            .chunk.reserve(size)
-            try source.readStored(start, Swag.makeSlice(.chunk.storage(), size))
-            .chunk.count = size
-            .chunkStart  = start
+            .chunk.resize(size)
+            defer #fail .chunk.clear()
+            try source.readStored(start, .chunk.toSlice())
+            .chunkStart = start
         }
 
         let offset = start - .chunkStart
@@ -241,6 +245,7 @@ const UnboundedPayload = Swag.U32.Max
 // Elementary stream bytes delivered by one packet.
 struct PayloadSpan
 {
+    #[Swag.View]
     bytes:      [..] const u8 = []
     resumeAt:   u64      // Packet from which a new walk delivers these bytes again.
     remaining:  u32      // Payload left in the PES packet before that packet.
@@ -284,7 +289,8 @@ impl PayloadReader
 
     // Takes one packet of the stream and reports whether it delivers bytes.
     mtd accept(packet: *const Packet, resyncs: u32, span: *PayloadSpan)->bool
-        where span.bytes keeps packet
+        where span keeps packet.payload
+        where span.bytes keeps packet.payload
     {
         if resyncs != .seenResyncs
         {
@@ -324,7 +330,7 @@ impl PayloadReader
         .hasPrevious   = true
         .continuity    = packet.continuity
         .previousCount = packet.payload.count
-        Memory.copy(ref .previous[0], packet.payload.buffer, packet.payload.count)
+        Slice.copy(.previous[until packet.payload.count], packet.payload)
 
         if packet.isScrambled
         {
@@ -382,7 +388,7 @@ impl PayloadReader
     }
 
     private mtd const repeatsPrevious(payload: [..] const u8)->bool =>
-        payload.count == .previousCount and Memory.compare(payload.buffer, ref .previous[0], payload.count) == 0
+        Slice.equals(payload, .previous[until .previousCount])
 
     // Records a loss. A PES header with a hole in it cannot be read any further.
     private mtd interrupt()
@@ -452,7 +458,7 @@ impl PayloadReader
                 return false
             }
 
-            Memory.copy(ref .header[.headerCount], source.buffer, count)
+            Slice.copy(.header[.headerCount until .headerCount + count], source[until count])
             .headerCount += count
             deref bytes  = source[count until source.count]
             if .headerCount == FixedBytes

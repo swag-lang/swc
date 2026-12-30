@@ -846,6 +846,20 @@ impl Assembler
         .op(0, 0x1B6 + (sign ? 8_u32 : 0) + sizeLog2, wide ? 0x48 : byteRex, dst, src)
     }
 
+    // Extends bits 8 to 15 with zeros when the register pair needs no REX prefix.
+    mtd extendHighByte(dst, src: Reg)->bool
+        where ends .fixups
+    {
+        if dst >= R8 or src > Rbx
+        {
+            return false
+        }
+
+        // Without a REX prefix the byte codes 4 through 7 name AH, CH, DH and BH.
+        .op(0, 0x1B6, 0, dst, regOperand(src + 4))
+        return true
+    }
+
     // `dst = src` sign-extended from 32 to 64 bits.
     mtd extendDword(dst: Reg, src: Operand)
         where ends .fixups

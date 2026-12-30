@@ -156,7 +156,7 @@ private func buildShape(module: *IrModule, shape: Shape)
 
         var body: X64.Body
         body.build(ref module, 0)
-        let isKept = shape >= .MixedProduct
+        let isKept = shape >= .FloatSum
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
         if shape >= .NarrowSquares and shape <= .BitCount

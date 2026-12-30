@@ -132,6 +132,101 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     }
 }
 
+// After the loop writes its final position once, both exits give the
+// checked index of the first nonblank byte. The read can reuse that fact.
+#test
+{
+    const Scan = """
+        var data: [64] u8
+        var pos: s64
+        #[Swag.Inline]
+        func skip()
+        {
+            while data[pos] == 32 or data[pos] == 9 or data[pos] == 10 or data[pos] == 13
+            {
+                pos += 1
+            }
+        }
+        func take()->u8
+        {
+            pos += 1
+            return data[pos - 1]
+        }
+        func run()->u8
+        {
+            skip()
+            return take()
+        }
+        """
+    requireStops(Scan, 2)
+    expectOutput(Format.toString("%\n#main { pos = 62\n data[62] = 32\n data[63] = 42\n Swag.print(run(), pos) }", Scan), "4264")
+    expectTrap(Format.toString("%\n#main { pos = 63\n data[63] = 9\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+    expectTrap(Format.toString("%\n#main { pos = -1\n Swag.print(run()) }", Scan), .Bounds, 6, 16)
+}
+
+// When the position and its successor arrive together, the bounds check
+// on the position leaves room for one increment. Both edges must agree.
+#test
+{
+    for first in [2_s64, 3]
+    {
+        for second in [1_s64, 2]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "advance", .I64, [.I64, .I64, .I64, .I64])
+            let left  = b.addBlock()
+            let right = b.addBlock()
+            let join  = b.addBlock()
+            let check = b.addBlock()
+            let done  = b.addBlock()
+            let bad   = b.addBlock()
+            let index = b.value(.I64)
+            let after = b.value(.I64)
+            let one   = b.integer(.I64, 1)
+            let limit = b.integer(.I64, 64)
+            b.branch(b.op(.LtU, .I64, 2, 3), left, right)
+            b.begin(left)
+            b.copy(index, b.op(.Add, .I64, 0, one))
+            b.copy(after, b.op(.Add, .I64, 0, b.integer(.I64, first)))
+            b.jump(join)
+            b.begin(right)
+            b.copy(index, 1)
+            b.copy(after, b.op(.Add, .I64, 1, b.integer(.I64, second)))
+            b.jump(join)
+            b.begin(join)
+            b.branch(b.op(.LeU, .I64, limit, index), bad, check)
+            b.begin(check)
+            b.branch(b.op(.LtU, .I64, limit, after), bad, done)
+            b.begin(bad)
+            b.trap(.Bounds)
+            b.begin(done)
+            b.ret(after)
+            Swag.require(verifyModule(ref source).isValid())
+            var module   = source
+            let function = ref module.functions[0]
+            var optimizer: Optimizer
+            optimizer.graph.build(function)
+            Swag.require(optimizer.guards.run(function, ref optimizer.graph) == (first == 2 and second == 1))
+            requireSame(724, ref source, ref module)
+        }
+    }
+}
+
+// Each word fits its signed type and is nonnegative, so the difference
+// fits as well. Both conversions still have to trap on a set sign bit.
+#test
+{
+    const Difference = "func run(a, b: u32)->s32 => cast(s32, a) - cast(s32, b)"
+    requireStops(Difference, 2)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(0, 2147483647)) }", Difference), "-2147483647")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648, 0)) }", Difference), .Overflow, 1, 29)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(0, 2147483648)) }", Difference), .Overflow, 1, 44)
+
+    // Allowing the sign bit itself admits the most negative signed word.
+    const Wider = "func run(a: u32)->s32\n{ if a > 2147483648 { return 0 }\n    return cast #bit(s32, a) - 1 }"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(2147483648)) }", Wider), .Overflow, 3, 30)
+}
+
 // The test of a loop is the one of its index.
 #test
 {
@@ -539,6 +634,23 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(32, 31)) }", Read), "9")
     expectTrap(Format.toString("%\n#main { Swag.print(run(32, 32)) }", Read), .Bounds, 2, 33)
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
+}
+
+// An unsigned test chooses the element. On the other edge, a negative
+// index still traps at the read and an index past the end returns 42.
+#test
+{
+    const Read = "var data: [64] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    let program = optimized(Read, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .LtU) == 1, printFunction(ref program.module, program.run).toString())
+    Swag.require(countOf(ref program.module, program.run, .LeU) == 0)
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 1)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(63), run(64), run(Swag.S32.Max)) }", Read), "94242")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(-1)) }", Read), .Bounds, 2, 39)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Read), .Bounds, 2, 39)
+
+    const Different = "var data: [63] u8\nfunc run(x: s32)->u8 => x < 64 ? data[x] : 42"
+    expectTrap(Format.toString("%\n#main { Swag.print(run(63)) }", Different), .Bounds, 2, 39)
 }
 
 // A checked scale and offset have a common boundary, with two distinct failure positions.

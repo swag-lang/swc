@@ -943,7 +943,8 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
-        if .places.run(function, .plan.places.toSlice(), ref .graph)
+        let kept = .places.run(function, .plan.places.toSlice(), ref .graph)
+        if kept
         {
             .graph.forgetValues()
             discard .cfg.run(function)
@@ -953,12 +954,25 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
-        if .delayer.run(function, .plan.places.toSlice(), ref .graph)
+        let sunk = .delayer.run(function, .plan.places.toSlice(), ref .graph)
+        if sunk
         {
             .graph.forgetValues()
             discard .cfg.run(function)
             .numberValues(module, function)
             discard .cfg.run(function)
+        }
+
+        // A kept value can expose a checked position inside the loop.
+        // The final store can expose the same position after the loop.
+        let checked = (kept or sunk) and GuardProver.hasStop(function)
+        if checked
+        {
+            .removeGuards(module, function)
+        }
+
+        if sunk or checked
+        {
             .graph.build(function)
             .graph.findLoops()
         }

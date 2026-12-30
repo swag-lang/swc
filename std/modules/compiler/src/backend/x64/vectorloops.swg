@@ -817,6 +817,13 @@ private impl Emitter
             return
         }
 
+        if op.type == .F64
+        {
+            let fromFloat = op.from == .F32
+            .asm.vex(not .isHalfStep, fromFloat ? .None : .PF3, .Op0F, fromFloat ? 0x5A : 0xE6, dst, NoReg, memOperand(mem))
+            return
+        }
+
         .emitExtension(op, dst, memOperand(mem))
     }
 

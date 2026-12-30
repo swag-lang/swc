@@ -440,6 +440,17 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "4C 89 54 24 08")     // mov [rsp+8],r10
     asm.storeImm(3, Mem{base: R13, index: Rdx, scale: 3, disp: -4}, 7)
     require(ref asm, "49 C7 44 D5 FC 07 00 00 00")     // mov qword ptr [r13+rdx*8-4],7
+    Swag.require(not asm.extendHighByte(R8, Rcx))
+    Swag.require(not asm.extendHighByte(Rax, Rsp))
+    Swag.require(not asm.extendHighByte(Rax, NoReg))
+    Swag.require(asm.extendHighByte(Rax, Rax))
+    require(ref asm, "0F B6 C4")     // movzx eax,ah
+    Swag.require(asm.extendHighByte(Rsi, Rcx))
+    require(ref asm, "0F B6 F5")     // movzx esi,ch
+    Swag.require(asm.extendHighByte(Rbx, Rdx))
+    require(ref asm, "0F B6 DE")     // movzx ebx,dh
+    Swag.require(asm.extendHighByte(Rdi, Rbx))
+    require(ref asm, "0F B6 FF")     // movzx edi,bh
     asm.extend(false, 0, false, Rdx, regOperand(Rcx))
     require(ref asm, "0F B6 D1")     // movzx edx,cl
     asm.extend(false, 0, false, Rdx, regOperand(Rdi))

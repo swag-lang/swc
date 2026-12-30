@@ -142,6 +142,110 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A conversion that consumes a load can take the four singles directly from memory.
+// It must leave the single-precision input intact when a second operation reads it.
+#test
+{
+    var input: [68] f32
+    for i in 68_u32
+    {
+        input[i] = cast(f32, i) * 0.125 - 2
+    }
+
+    input[0] = cast #bit(f32, 0x8000_0000_u32)
+    input[1] = cast #bit(f32, 1_u32)
+    input[2] = cast #bit(f32, 0x7F7F_FFFF_u32)
+    input[3] = cast #bit(f32, 0xFF80_0000_u32)
+    input[4] = cast #bit(f32, 0x7FC0_1234_u32)
+    for reuse in [false, true]
+    {
+        var module: IrModule
+        buildLoop(ref module, 4, func|reuse|(b, offset)
+        {
+            let input = b.op(.Load, .F32, b.op(.Add, .I64, 1, offset))
+            let into  = b.op(.Add, .I64, 0, b.op(.Add, .I64, offset, offset))
+            let wide  = b.op(.FloatToFloat, .F64, input)
+            b.store(.F64, into, wide)
+            if reuse
+            {
+                b.store(.F32, b.op(.Add, .I64, 2, offset), input)
+            }
+        })
+
+        Swag.require(reuse or isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in [1_u64, 4, 7, 8, 15, 16, 33, 67]
+        {
+            var out:  [68] f64
+            var copy: [68] f32
+            cast(Loop, program.address(0))(ref out, ref input, ref copy, count)
+            for i in count
+            {
+                Swag.require(cast #bit(u64, out[i]) == cast #bit(u64, cast(f64, input[i])))
+                Swag.require(not reuse or cast #bit(u32, copy[i]) == cast #bit(u32, input[i]))
+            }
+
+            Swag.require(out[count] == 0 and copy[count] == 0)
+        }
+    }
+}
+
+// Every signed or unsigned input of up to 32 bits has an exact double, including
+// the two values on each side of the bit where the sign changes.
+#test
+{
+    var dice = IrDice{79}
+    for type in [IrType.I8, .I16, .I32]
+    {
+        let size = cast(s64, sizeOf(type))
+        var bytes: [1040] u8
+        var raw:   [259] u64
+        for i in 259
+        {
+            raw[i] = dice.next() & maskOf(type)
+        }
+
+        raw[0] = 0
+        raw[1] = maskOf(type)
+        raw[2] = maskOf(type) >> 1
+        raw[3] = raw[2] + 1
+        for x, i in raw
+        {
+            for j in size
+            {
+                bytes[i * cast(u64, size) + cast(u64, j)] = cast(u8, (x >> cast(u32, j * 8)) & 255)
+            }
+        }
+
+        for op in [IrOp.IntToFloatS, .IntToFloatU]
+        {
+            var module: IrModule
+            buildLoop(ref module, size, func|op, type, size|(b, offset)
+            {
+                let x    = b.op(.Load, type, b.op(.Add, .I64, 1, offset))
+                let into = b.op(.Mul, .I64, offset, b.integer(.I64, 8 / size))
+                b.store(.F64, b.op(.Add, .I64, 0, into), b.op(op, .F64, x))
+            })
+
+            Swag.require(isVectorized(ref module), Format.toString("% %", op, type).toString())
+            let program = expect JitProgram.compile(ref module)
+            for count in [1_u64, 7, 8, 15, 16, 31, 32, 33, 259]
+            {
+                var out: [260] f64
+                cast(Loop, program.address(0))(ref out, ref bytes, ref bytes, count)
+                for i in count
+                {
+                    let below    = op == .IntToFloatS and raw[i] > maskOf(type) >> 1
+                    let expected = cast(f64, cast(s64, raw[i]) - (below ? cast(s64, maskOf(type) + 1) : 0))
+                    Swag.require(cast #bit(u64, out[i]) == cast #bit(u64, expected))
+                }
+
+                Swag.require(out[count] == 0)
+            }
+        }
+    }
+}
+
 // A shift of a byte must keep even the set bits of its neighbor out of its result.
 #test
 {
@@ -177,6 +281,110 @@ private func isVectorized(module: *const IrModule)->bool
                 }
 
                 Swag.require(out[count] == 0)
+            }
+        }
+    }
+}
+
+// A byte store needs no wider lanes for a product or a shift of an unsigned byte.
+// The high bits of a product shifted to the right, however, cannot be discarded.
+#test
+{
+    var input, out: [259] u8
+    for i in 259_u32
+    {
+        input[i] = cast(u8, (i + 127) & 255)
+    }
+
+    for mode in 4_u32
+    {
+        var module: IrModule
+        buildLoop(ref module, 1, func|mode|(w, offset)
+        {
+            let x     = w.op(.Load, .I8, w.op(.Add, .I64, 1, offset))
+            var value = w.op(.ExtendU, .I32, x)
+            if mode >= 2
+            {
+                value = w.op(.Mul, .I32, value, w.integer(.I32, 113))
+            }
+
+            if mode != 2
+            {
+                value = w.op(mode == 0 ? .Shl : .ShrU, .I32, value, w.integer(.I32, 3))
+            }
+
+            w.store(.I8, w.op(.Add, .I64, 0, offset), w.op(.Truncate, .I8, value))
+        })
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count != 0)
+        var narrow: bool
+        for op in body.vectorOps where op.shape == .Store
+        {
+            narrow = op.type == .I8
+        }
+
+        Swag.require(mode == 3 or narrow, Format.toString("mode %", mode).toString())
+
+        let program = expect JitProgram.compile(ref module)
+        cast(Loop, program.address(0))(ref out, ref input, ref input, 259)
+        for i in 259
+        {
+            let x        = cast(u32, input[i])
+            let value    = mode >= 2 ? x * 113 : x
+            let expected = mode == 2 ? value : mode == 0 ? value << 3 : value >> 3
+            Swag.require(out[i] == cast(u8, expected & 255))
+        }
+    }
+}
+
+// A full product keeps both cross terms. Squares share one and small factors lose one.
+#test
+{
+    var dice = IrDice{107}
+    var a, b: [68] u64
+    for i in 68
+    {
+        a[i] = dice.next()
+        b[i] = dice.next()
+    }
+
+    a[0] = Swag.U64.Max
+    b[0] = Swag.U64.Max
+    a[1] = 0x8000_0000_0000_0000
+    b[1] = 3
+    for mode in 4_u32
+    {
+        var module: IrModule
+        buildLoop(ref module, 8, func|mode|(w, offset)
+        {
+            var x = w.op(.Load, .I64, w.op(.Add, .I64, 1, offset))
+            var y = mode == 1 ? x : w.op(.Load, .I64, w.op(.Add, .I64, 2, offset))
+            if mode == 2
+            {
+                x = w.op(.And, .I64, x, w.integer(.I64, 0xFFFF_FFFF))
+            }
+
+            if mode == 3
+            {
+                y = w.op(.And, .I64, y, w.integer(.I64, 0xFFFF_FFFF))
+            }
+
+            w.store(.I64, w.op(.Add, .I64, 0, offset), w.op(.Mul, .I64, x, y))
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until 68
+        {
+            var out: [68] u64
+            cast(Loop, program.address(0))(ref out, ref a, ref b, count)
+            for i in 68
+            {
+                let x = mode == 2 ? a[i] & 0xFFFF_FFFF : a[i]
+                let y = mode == 1 ? x : mode == 3 ? b[i] & 0xFFFF_FFFF : b[i]
+                Swag.require(out[i] == (i < count ? x * #wrap y : 0))
             }
         }
     }

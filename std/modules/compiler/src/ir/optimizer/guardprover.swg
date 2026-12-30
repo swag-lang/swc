@@ -2,6 +2,9 @@
 
 using Core
 
+// A signed division or remainder with a strictly positive divisor.
+const PositiveDivisor = 0x8000_0000_u32
+
 // Removes the tests that lead to a trap when what comes before shows that they always pass, divides as unsigned numbers the
 // ones that are never negative, computes on 64 bits the indices of 32 bits that never wrap, and takes the only side that a
 // selection in a loop can give.
@@ -318,7 +321,7 @@ impl GuardProver
             .indexReads.clear()
             for block in graph.order
             {
-                if .combineOverflows(function, graph, block, hasLong or .hasDivided)
+                if .combineChecks(function, graph, block, hasLong or .hasDivided)
                 {
                     changed = true
                 }
@@ -334,23 +337,28 @@ impl GuardProver
         return changed or .passes.count != 0 or .hasDivided
     }
 
-    // For x * k + c, the last x whose product fits may be the first whose sum does not.
-    // Test that single boundary once and distinguish the two trap sites only on failure.
-    mtd combineOverflows(function: *IrFunction, graph: *FlowGraph, block: u32, onlyDigits: bool)->bool
+    // Combine a pair of checks when one test suffices on the common path.
+    mtd combineChecks(function: *IrFunction, graph: *FlowGraph, block: u32, onlyDigits: bool)->bool
     {
         let range = function.blocks[block]
         let end   = range.first + range.count - 1
         let first = function.code[end]
-        if first.op != .Branch or
-           range.count < 2 or
-           function.blocks[first.a].count != 1 or
-           not isStop(function, first.a)
+        if first.op != .Branch or range.count < 2
         {
             return false
         }
 
         let compare = function.code[end - 1]
-        if compare.op != .LtU or
+        if compare.op == .LtS and compare.type == .I32 and compare.dst == first.dst
+        {
+            return .checkedChoice(function, graph, end, first)
+        }
+
+        // For x * k + c, the last x whose product fits may be the first whose sum does not.
+        // Test that single boundary once and distinguish the two trap sites only on failure.
+        if function.blocks[first.a].count != 1 or
+           not isStop(function, first.a) or
+           compare.op != .LtU or
            compare.dst != first.dst or
            compare.dst == compare.a or
            compare.dst == compare.b
@@ -532,6 +540,63 @@ impl GuardProver
         f.code.add(IrInst{op: .Const, type: type, dst: max, imm: rest, position: branch.position})
         f.code.add(IrInst{op: .LtU, type: type, dst: bad, a: max, b: digit, position: branch.position})
         f.code.add(IrInst{op: .Branch, dst: bad, a: branch.a, b: first.b, position: branch.position})
+        return true
+    }
+
+    // In x < n ? items[x] : fallback, one unsigned comparison both
+    // selects the item and checks its index. Only the other path needs
+    // to distinguish a negative index from a request for the fallback.
+    mtd checkedChoice(f: *IrFunction, graph: *FlowGraph, end: u32, first: IrInst)->bool
+    {
+        let after = f.blocks[first.a]
+        if first.a == first.b or after.count < 3 or after.count > 5 or graph.predecessorsOf(first.a).count != 1
+        {
+            return false
+        }
+
+        let at   = after.first + (f.code[after.first].op == .GlobalAddress ? 1_u32 : 0)
+        let last = after.first + after.count - 1
+        if at + 2 != last and (at + 3 != last or f.code[at + 1].op != .Const)
+        {
+            return false
+        }
+
+        let wide = .code[at]
+        let test = .code[last - 1]
+        let next = f.code[last]
+        if wide.op != .ExtendS or
+           wide.type != .I64 or
+           wide.a != .code[end - 1].a or
+           f.code[at].op != .ExtendS or
+           test.op != .LeU or
+           test.b != wide.dst or
+           next.op != .Branch or
+           .code[last].dst != test.dst or
+           not isIndexStop(f, next.a)
+        {
+            return false
+        }
+
+        let limit = .constantOf(.code[end - 1].b)
+        let count = .constantOf(test.a)
+        if not limit.isKnown or limit.bits > 0x7FFF_FFFF or not count.isKnown or count.bits != limit.bits
+        {
+            return false
+        }
+
+        let compare = f.code[end - 1]
+        let cold    = f.addBlock()
+        let zero    = f.addValue(.I32)
+        let bad     = f.addValue(.I8)
+        f.code[end - 1].op = .LtU
+        f.code[end].b      = cold
+        f.code[at].op      = .ExtendU
+        f.code[last - 1]   = {op: .Const, type: .I8, dst: next.dst, position: test.position}
+        f.code[last]       = {op: .Jump, dst: NoValue, a: next.b, position: next.position}
+        f.blocks[cold]     = {cast(u32, f.code.count), 3}
+        f.code.add(IrInst{op: .Const, type: .I32, dst: zero, position: compare.position})
+        f.code.add(IrInst{op: .LtS, type: .I32, dst: bad, a: compare.a, b: zero, position: compare.position})
+        f.code.add(IrInst{op: .Branch, dst: bad, a: next.a, b: first.b, position: first.position})
         return true
     }
 
@@ -788,7 +853,22 @@ private impl GuardProver
             {
                 let inst     = ref .code[at]
                 let constant = .constantOf(inst.b)
-                let isSign   = inst.op == .ShrS and constant.bits == sizeOf(inst.type) * 8 - 1
+                if not constant.isKnown and
+                   inst.op != .ShrS and
+                   not inst.detail and
+                   (inst.type == .I32 or inst.type == .I64)
+                {
+                    .beginProof(MaxSteps)
+                    if .prove({inst.b, NoValue, isSigned: true, isBaseSigned: true, isLeast: true, offset: Wide{1}}, {block}, MaxDepth)
+                    {
+                        // Only the backend reads this fact. The operands and the graph stay the same.
+                        function.code[at].detail = PositiveDivisor
+                    }
+
+                    continue
+                }
+
+                let isSign = inst.op == .ShrS and constant.bits == sizeOf(inst.type) * 8 - 1
                 if not constant.isKnown or
                    (inst.op == .ShrS and not isSign) or
                    constant.bits == 0 or
@@ -1679,9 +1759,88 @@ private impl GuardProver
         return NoValue
     }
 
+    // A rotated loop may carry both a checked index and its successor.
+    // Match the same unit difference on every incoming edge, modulo the
+    // word size. The strict unsigned test rules out wrapping on this edge.
+    mtd boundSuccessor(index: u32, limit: u64, block, from: u32)
+    {
+        let start = .names[index]
+        if .graph!.predecessorsOf(start.block).count != 2
+        {
+            return
+        }
+
+        var merge = .placer.head[start.block]
+        for _ in 8
+        {
+            if merge == NoValue
+            {
+                return
+            }
+
+            let next = .mergeNames[merge]
+            merge = .placer.merges[merge].next
+            if .names[next].type != start.type or next == index
+            {
+                continue
+            }
+
+            let other = .names[next].input
+            if .follows(.inputs[start.input], .inputs[other]) and .follows(.inputs[start.input + 1], .inputs[other + 1])
+            {
+                .addFact(next, .AtMostU, NoValue, limit, block, from)
+            }
+        }
+    }
+
+    mtd follows(first, second: u32)->bool
+    {
+        let input = .beforeCopy(first)
+        let next  = .definitionOf(.beforeCopy(second))
+        if input == NoValue or not next or next.op != .Add
+        {
+            return false
+        }
+
+        let k = .constantOf(next.b)
+        if not k.isKnown
+        {
+            return false
+        }
+
+        if next.a == input
+        {
+            return k.bits == 1
+        }
+
+        let base = .definitionOf(input)
+        if not base or base.op != .Add or base.a == NoValue or base.a != next.a
+        {
+            return false
+        }
+
+        let offset = .constantOf(base.b)
+        return offset.isKnown and offset.bits + #wrap 1 == k.bits
+    }
+
     // Reads `x - first <= last - first`, which tells both ends of `x`.
     mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
     {
+        // An unsigned upper bound below the sign bit also gives a signed lower bound of zero.
+        if limit.isKnown and (relation == .BelowU or relation == .AtMostU)
+        {
+            let most = maskOf(.names[name].type) >> 1
+            if limit.bits <= most or relation == .BelowU and limit.bits == most + 1
+            {
+                .addFact(name, .AtLeastS, NoValue, 0, block, from)
+            }
+        }
+
+        if limit.isKnown and relation == .BelowU and .names[name].input != NoValue
+        {
+            .boundSuccessor(name, limit.bits, block, from)
+        }
+
         let def = .definitionOf(name)
         if not limit.isKnown or not def or def.op != .Add
         {

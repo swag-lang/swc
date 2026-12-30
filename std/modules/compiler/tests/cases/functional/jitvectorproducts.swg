@@ -27,14 +27,14 @@ private func buildProducts(module: *IrModule, type: IrType, factor: s64)
 }
 
 // Runs the loop on integers of a type and checks each product.
-private func checkProducts!{T}(type: IrType, factor: s64, isVector: bool)
+private func checkProducts!{T}(type: IrType, factor: s64)
 {
     var module: IrModule
     buildProducts(ref module, type, factor)
     Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
     var body: X64.Body
     body.build(ref module, 0)
-    Swag.require((body.vectorLoops.count == 1) == isVector, Format.toString("% %", type, factor).toString())
+    Swag.require(body.vectorLoops.count == 1, Format.toString("% %", type, factor).toString())
 
     var from, into: [Count] T
     for i in Count
@@ -52,19 +52,14 @@ private func checkProducts!{T}(type: IrType, factor: s64, isVector: bool)
     }
 }
 
-// A product by the sum or the difference of two powers of two is a shift and a sum. No instruction multiplies 64 bits.
+// A shift and a sum cover factors adjacent to powers of two. Other 64-bit factors need cross products.
 #test
 {
-    for factor in [2_s64, 3, 4, 5, 7, 9, 15, 17, 1024, 0x3FFF_FFFF, 0x4000_0000, 0x4000_0001]
+    for factor in [0_s64, 1, 2, 3, 4, 5, 7, 9, 11, 15, 17, 1024, 1000003, 0x3FFF_FFFF, 0x4000_0000, 0x4000_0001, -1, -3, -0x8000_0000]
     {
-        checkProducts!{u32}(.I32, factor, true)
-        checkProducts!{u64}(.I64, factor, true)
+        checkProducts!{u32}(.I32, factor)
+        checkProducts!{u64}(.I64, factor)
     }
 
-    for factor in [0_s64, 1, 11, -1, -3, 1000003, -0x8000_0000]
-    {
-        checkProducts!{u32}(.I32, factor, true)
-    }
-
-    checkProducts!{u64}(.I64, 11, false)
+    checkProducts!{u64}(.I64, 0x7FFF_FFFF_1234_5678)
 }

@@ -638,3 +638,64 @@ private alias IncrementRow = func(u32, u32, u32)
         Swag.require(data[i] == Swag.U32.Max)
     }
 }
+
+// The high word, a separate pair and the addend of a fused square all
+// contribute to the same test. No vector is needed in the gaps.
+#test
+{
+    const Base  = 64_u64
+    const Bytes = 512_u64
+    var b: IrBuilder
+    b.module.data.resize(Base + Bytes)
+    b.module.variables.add(IrVariable{Base, Bytes, 8, false})
+    discard b.begin("sparseLengths", .Void, [])
+    var steps: [4] u32
+    for ref step in steps
+    {
+        deref step = b.newBlock()
+    }
+
+    let failure = b.newBlock()
+    let base    = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base)
+    let zero    = b.float64(0)
+    let no      = b.constant(.I8, 0)
+    for next, i in steps
+    {
+        let x     = b.load(.F64, base, i * 8)
+        let y     = b.load(.F64, base, 63 * 8)
+        let z     = b.binary(.SubF, .F64, b.load(.F64, base, 20 * 8), b.load(.F64, base, 21 * 8))
+        let xx    = b.binary(.MulF, .F64, x, x)
+        let yy    = b.binary(.MulF, .F64, y, y)
+        let sum   = b.emit(.MulAddF, .F64, .F64, z, z, b.binary(.AddF, .F64, xx, yy))
+        let valid = b.compare(.LeF, .F64, zero, sum)
+        b.branch(b.compare(.Eq, .I8, valid, no), failure, next)
+        b.enter(next)
+        b.store(.F64, base, b.unary(.SqrtF, .F64, sum), 32 + i * 8)
+    }
+
+    b.retVoid()
+    b.enter(failure)
+    b.trap(.Domain)
+    var guard: DomainGuard
+    let function = ref b.module.functions[0]
+    Swag.require(guard.run(function, [KeptPlace{Base, Bytes}]))
+    Swag.require(verifyModule(ref b.module).isValid())
+    let entry = function.blocks[0]
+    var loads = 0
+    for at in entry.first until entry.first + entry.count where function.code[at].op == .Load
+    {
+        loads += 1
+    }
+
+    Swag.require(loads == 3)
+    let program = expect JitProgram.compile(ref b.module)
+    let run     = cast(MeasureLengths, program.address(0))
+    let data    = Swag.makeSlice(cast(*f64, program.dataAddress(Base)), 64)
+    for word in [0, 3, 20, 21, 63, 40]
+    {
+        data[word] = Swag.F64.NaN
+        run()
+        Swag.require(word == 40 ? program.trap().reason == .None : program.trap().code == .Domain)
+        data[word] = 0
+    }
+}

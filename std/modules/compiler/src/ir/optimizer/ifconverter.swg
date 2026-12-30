@@ -336,7 +336,10 @@ private impl IfConverter
                 }
                 else if inst.op != .Copy and inst.op != .Const
                 {
-                    computed += 1
+                    if inst.op != .Select or at == it.first or not isExtreme(inst, ref function.code[at - 1])
+                    {
+                        computed += 1
+                    }
                 }
 
                 if .definitions[inst.dst] > 1
@@ -373,6 +376,16 @@ private impl IfConverter
         let limit       = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
         let maxComputed = not hasFloat ? MaxComputed : isMasked ? MaxMasked : 0
         return computed <= maxComputed and results <= limit ? kind : Conversion.None
+    }
+
+    // A strict comparison immediately selecting one of its operands
+    // becomes a single minimum or maximum. The comparison already counts.
+    func isExtreme(choice, test: *const IrInst)->bool
+    {
+        return test.op == .LtF and
+               test.dst == choice.imm and
+               test.type == choice.type and
+               (choice.a == test.a and choice.b == test.b or choice.a == test.b and choice.b == test.a)
     }
 
     // Returns the type of the floats that the condition of `branch` compares, or `Void`.

@@ -1682,6 +1682,9 @@ private impl Vectorizer
             let sum  = .binaryOp(.AddF, inst.type, a, half)
             return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: roundCodeOf(inst.type), a: sum, imm: roundModeOf(.TruncF)}))
 
+        case .FloatToFloat:
+            return .convertLoad(inst, at, .F32)
+
         case .IntToFloatS, .IntToFloatU:
             return .classifyIntToFloat(inst, at)
 
@@ -1979,7 +1982,38 @@ private impl Vectorizer
         return total
     }
 
-    // Converts integers of at most 32 bits to floats of 32 bits.
+    // The conversion to doubles takes exactly half a vector from memory.
+    mtd convertLoad(inst: *const Inst, at: u32, from: IrType)->bool
+    {
+        if inst.type != .F64 or .fields != 1 or .body().values[inst.a].uses != 1
+        {
+            return false
+        }
+
+        let load = .body().onlyDef(inst.a)
+        if not load or load.op != .Load or load.type != from
+        {
+            return false
+        }
+
+        let fact = .factOf(inst.a, at)
+        if fact.kind != .Vector
+        {
+            return false
+        }
+
+        let op = ref .body().vectorOps[fact.index]
+        return op.shape == .Load and
+               op.from == from and
+               op.type == from and
+               not op.isRead and
+               op.c == NoValue and
+               .setField(fact.field) and
+               .extendLoad(fact.index, .F64, false) and
+               .setVector(inst.dst, fact.index)
+    }
+
+    // Converts integers of at most 32 bits to floats.
     mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
     {
         const Convert   = VectorCode{.None, .Op0F, 0x5B}
@@ -1988,16 +2022,30 @@ private impl Vectorizer
         const BothStart = 0x5300_0080_u64     // Their sum
 
         let from = .body().values[inst.a].type
-        if inst.type != .F32 or from == .I64
+        if from == .I64
         {
             return false
         }
 
+        if inst.op == .IntToFloatS and from == .I32 and .convertLoad(inst, at, .I32)
+        {
+            return true
+        }
+
         let isSigned = inst.op == .IntToFloatS
-        let a        = .widen(.operand(inst.a, from, at), .I32, isSigned)
+        let a        = .widen(.operand(inst.a, from, at), inst.type == .F64 ? .I64 : .I32, isSigned)
         if a == NoValue
         {
             return false
+        }
+
+        if inst.type == .F64
+        {
+            // At 2^52 each bit pattern advances by one. The extra 2^31 covers
+            // negative inputs, so both signed and unsigned sums stay in that range.
+            let bias = .constantOp(.I64, 0x4330_0000_8000_0000)
+            let bits = .binaryOp(.Add, .I64, a, bias)
+            return .setVector(inst.dst, .binaryOp(.SubF, .F64, bits, bias))
         }
 
         if isSigned or .body().vectorOps[a].max <= greatestSigned(.I32)
@@ -2118,6 +2166,32 @@ private impl Vectorizer
         return .binaryOp(.Or, .I8, low, high)
     }
 
+    mtd lowProduct(a, b: u32)->u32
+    {
+        return .addOp(VectorOp{shape: .Binary, type: .I64, code: wideProductCode(false), a: a, b: b})
+    }
+
+    // Only the two cross products contribute beyond the product of low halves.
+    // The high halves multiplied together start at bit 64 and disappear.
+    mtd fullProduct(a, b: u32)->u32
+    {
+        let low   = .lowProduct(a, b)
+        let most  = maskOf(.I32)
+        var cross = NoValue
+        if .body().vectorOps[a].max > most
+        {
+            cross = .lowProduct(.shiftOp(.ShrU, .I64, a, 32), b)
+        }
+
+        if a != b and .body().vectorOps[b].max > most
+        {
+            let other = .lowProduct(a, .shiftOp(.ShrU, .I64, b, 32))
+            cross = cross == NoValue ? other : .binaryOp(.Add, .I64, cross, other)
+        }
+
+        return .binaryOp(.Add, .I64, low, .shiftOp(.Shl, .I64, cross, a == b ? 33 : 32))
+    }
+
     mtd addBinary(dst: u32, type: IrType, op: IrOp, a, b: u32)->bool
     {
         if op == .Mul and type == .I8
@@ -2137,6 +2211,10 @@ private impl Vectorizer
             else if .fitsSignedDword(a) and .fitsSignedDword(b)
             {
                 code = wideProductCode(true)
+            }
+            else
+            {
+                return .setVector(dst, .fullProduct(a, b))
             }
         }
 

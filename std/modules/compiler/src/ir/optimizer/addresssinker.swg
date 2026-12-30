@@ -26,7 +26,7 @@ struct AddressSinker
 private struct AddressSum
 {
     value: u32     // The address
-    base:  u32
+    base:  u32     // NoValue for just the scaled index
     index: u32
     shift: u32 = NoValue     // Value that holds the count
 }
@@ -81,7 +81,7 @@ private impl AddressSinker
 
         // Most functions have no such value.
         var found = false
-        for ref inst in function.code where inst.op == .Add and inst.type == .I64 and .writes[inst.dst] > 1
+        for ref inst in function.code where (inst.op == .Add or inst.op == .Shl) and inst.type == .I64 and .writes[inst.dst] > 1
         {
             found = true
             break
@@ -109,7 +109,7 @@ private impl AddressSinker
                 if .writes[inst.dst] > 1 and inst.type == .I64
                 {
                     var sum: AddressSum
-                    let isSum = .readSum(function, inst, block.first, ref sum)
+                    let isSum = .readSum(function, inst, block.first, i, ref sum)
                     let known = .bit[inst.dst]
                     if known == NoValue
                     {
@@ -151,8 +151,12 @@ private impl AddressSinker
             }
 
             let mask = 1_u64 << kept
+            if sum.base != NoValue
+            {
+                .changes[sum.base] |= mask
+            }
+
             .bit[sum.value]     = kept
-            .changes[sum.base]  |= mask
             .changes[sum.index] |= mask
             .sums[kept]         = sum
             kept                += 1
@@ -167,9 +171,57 @@ private impl AddressSinker
         return kept != 0
     }
 
-    // Reads the sum that `inst`, in the block that starts at `first`, writes.
-    mtd readSum(function: *IrFunction, inst: *const IrInst, first: u32, sum: *AddressSum)->bool
+    // A scaled index can serve several arrays. Each sum can include the shift.
+    mtd readScale(function: *IrFunction, inst: *const IrInst, first, i: u32, sum: *AddressSum)->bool
     {
+        var shift = inst
+        var index = inst.a
+        if inst.op == .Copy
+        {
+            // The loop can start with copies of both the index and its shift.
+            // Consecutive definitions keep them in the same block, so they agree on every path.
+            let at = .at[inst.a]
+            if not at or .writes[inst.a] != 1 or i == first
+            {
+                return false
+            }
+
+            shift = ref function.code[at - 1]
+            let copy = ref function.code[i - 1]
+            if shift.op != .Shl or
+               copy.op != .Copy or
+               copy.a != shift.a or
+               .writes[shift.a] != 1 or
+               .at[shift.a] + 1 != at
+            {
+                return false
+            }
+
+            index = copy.dst
+        }
+
+        let at = .at[shift.b]
+        if index != inst.dst and
+           .writes[shift.b] == 1 and
+           at and
+           function.code[at - 1].op == .Const and
+           function.code[at - 1].imm <= 3
+        {
+            deref sum = {value: inst.dst, base: NoValue, index: index, shift: shift.b}
+            return true
+        }
+
+        return false
+    }
+
+    // Reads the sum that `inst`, in the block that starts at `first`, writes.
+    mtd readSum(function: *IrFunction, inst: *const IrInst, first, i: u32, sum: *AddressSum)->bool
+    {
+        if inst.op == .Shl or inst.op == .Copy
+        {
+            return .readScale(function, inst, first, i, sum)
+        }
+
         if inst.op != .Add or inst.a == inst.dst or inst.b == inst.dst
         {
             return false
@@ -260,9 +312,13 @@ private impl AddressSinker
                 visitReads(function, inst)
                 {
                     let bit = .bit[deref operand]
-                    if bit != NoValue and (not isAccess or operand != ref inst.a or held & 1_u64 << bit == 0)
+                    if bit != NoValue
                     {
-                        kept |= 1_u64 << bit
+                        let fits = .sums[bit].base == NoValue ? inst.op == .Add : isAccess and operand == ref inst.a
+                        if not fits or held & 1_u64 << bit == 0
+                        {
+                            kept |= 1_u64 << bit
+                        }
                     }
                 }
 
@@ -282,7 +338,21 @@ private impl AddressSinker
             for i in block.first until block.first + block.count
             {
                 var inst = function.code[i]
-                if (inst.op == .Load or inst.op == .Store) and .bit[inst.a] != NoValue
+                if inst.op == .Add and inst.type == .I64
+                {
+                    visitReads(function, ref inst)
+                    {
+                        let bit = .bit[deref operand]
+                        if bit != NoValue and .sums[bit].base == NoValue
+                        {
+                            let sum    = .sums[bit]
+                            let scaled = function.addValue(.I64)
+                            .code.add(IrInst{op: .Shl, type: .I64, dst: scaled, a: sum.index, b: sum.shift, position: inst.position})
+                            deref operand = scaled
+                        }
+                    }
+                }
+                else if (inst.op == .Load or inst.op == .Store) and .bit[inst.a] != NoValue
                 {
                     let sum   = .sums[.bit[inst.a]]
                     var index = sum.index

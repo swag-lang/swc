@@ -291,7 +291,7 @@ private impl Vectorizer
 
         case .Shift:
 
-            // A shift to the right needs every bit, and bytes have no shift.
+            // A right shift must keep the high bits that can enter the result.
             let isLeft = op.b == 6
             let high   = isLeft or type != .I16 ? NoValue : .highProduct(op.a, op.imm, op.b)
             if high != NoValue
@@ -300,8 +300,7 @@ private impl Vectorizer
             }
 
             let most = zeroExtend(type, Swag.U64.Max) >> (op.b == 4 ? 1_u32 : 0)
-            if type == .I8 or
-               op.imm >= 8_u32 << sizeLog2(type) or
+            if op.imm >= 8_u32 << sizeLog2(type) or
                (not isLeft and .body().vectorOps[op.a].max > most)
             {
                 return NoValue
@@ -314,16 +313,19 @@ private impl Vectorizer
             for known in [IrOp.Add, .Sub, .Mul, .And, .Or, .Xor]
             {
                 let code = vectorCodeOf(known, op.type)
-                if code.opcode != op.code.opcode or
-                   code.map != op.code.map or
-                   not vectorCodeOf(known, type).opcode
+                if code.opcode != op.code.opcode or code.map != op.code.map
                 {
                     continue
                 }
 
                 let a = .computeLow(op.a, type, steps)
                 let b = a == NoValue ? NoValue : .computeLow(op.b, type, steps)
-                return b == NoValue ? NoValue : .binaryOp(known, type, a, b)
+                if b == NoValue
+                {
+                    return NoValue
+                }
+
+                return known == .Mul and type == .I8 ? .byteProduct(a, b) : .binaryOp(known, type, a, b)
             }
 
             return NoValue

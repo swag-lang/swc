@@ -61,8 +61,10 @@ struct UpdateStatus
 // }
 //
 // let status = try Net.checkForUpdate(source, "1.4.2")
-// if status.isNewer do
+// if status.isNewer
+// {
 //     Console.println(status.release.pageUrl)
+// }
 // ```
 func checkForUpdate(source: ReleaseSource, installed: string, compare: maybe VersionCompare = null)->UpdateStatus fail
 {

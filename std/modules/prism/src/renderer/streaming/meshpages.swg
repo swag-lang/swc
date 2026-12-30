@@ -292,6 +292,17 @@ impl MeshClusterDag
         return true
     }
 
+    // Reports whether any child of group `group` is resident.
+    mtd const hasResidentChild(group: u32)->bool
+    {
+        for cluster in .childrenOf(group) where cluster.resident
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns the screen pixels the error of what `group` produced covers at the point of its
     // children nearest to the eye, or zero when its children are out of view.
     mtd const projectedError(group: MeshClusterGroup, view: MeshClusterView)->f32
@@ -745,6 +756,34 @@ private impl Renderer
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
+    // Asks for the root of the hierarchy of streamed primitive `meshIndex`, where a local unit of
+    // `item` covers `scale` pixels. False when the primitive has no hierarchy to cut, or when its
+    // coarsest classic level is within the error and needs no cut.
+    internal mtd demandClusterRoot(item: DrawItem, meshIndex: u32, scale: f32)->bool
+    {
+        let streaming = unwrap .meshStreaming
+        let streamed  = ref streaming.meshes[meshIndex]
+        let dag       = ref streamed.clusters
+        let coarsest  = streamed.levels.back()
+        if not streamed.pack or
+           streamed.clustersFailed or
+           .materials[.primitives[item.primitive].material].transparent or
+           dag.groups[dag.root()].poolBytes + coarsest.bytes > .meshMemoryBudget or
+           (streaming.levelError > 0 and coarsest.error * scale <= streaming.levelError)
+        {
+            return false
+        }
+
+        let root     = dag.groups[dag.root()]
+        let priority = MeshClusterDag.RootPriority * streamed.priority
+        for number in root.firstChild until root.firstChild + root.childCount
+        {
+            streaming.wantCluster(meshIndex, cast(u32, number), priority)
+        }
+
+        return true
+    }
+
     // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside
     // `frustum` ([[MeshClusterDag.demand]]), its wanted cut being in `.meshClusterRefine`, and its
     // resident cut in `.meshClusterResident`.
@@ -771,6 +810,20 @@ private impl Renderer
         if dag.isEmpty()
         {
             return false
+        }
+
+        // The cut visits every group for each instance. Before the root is resident it can only
+        // lead to the root, which every instance of the primitive asks for alike.
+        if draw
+        {
+            if not dag.hasResidentChild(dag.root())
+            {
+                return false
+            }
+        }
+        else if not dag.isGroupResident(dag.root())
+        {
+            return .demandClusterRoot(item, meshIndex, scale)
         }
 
         let transform = world.transforms[item.instance]
@@ -1069,7 +1122,7 @@ private impl Renderer
 
         while streaming.retiringCount and streaming.liveWanted < streaming.liveClusters.count
         {
-            if bounded and (visited >= 256 or dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+            if bounded and (visited >= streaming.slice(256) or dropped >= streaming.slice(32) or clock.elapsedMicroseconds() >= streaming.slice(500))
             {
                 break
             }

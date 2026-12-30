@@ -1394,7 +1394,7 @@ private func nameOfOrigin(function: *const StrictFunction, origin: *const Thread
 // Returns whether an access reaches what a loan has.
 private func meets(loan: *const Loan, origin: *const ThreadOrigin, offset, size: u64)->bool
 {
-    if loan.root == .Unknown or loan.root != origin.root or loan.index != origin.index
+    if loan.root == .Unknown or not loan.sharesRoot(origin.place)
     {
         return false
     }

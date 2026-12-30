@@ -1,0 +1,258 @@
+#global internal
+
+using Core
+
+// Separate the recurrence s = k*s + x into independent chains over wrapping
+// integers. Each step of a chain uses k^width. Seed only the last chain with
+// the incoming sum, so its contribution after folding is s * k^count.
+struct PolynomialSplit
+{
+    private
+    {
+        code:    Array!{IrInst}
+        counter: RowCounter
+        width:   u32
+        sum:     u32
+        factor:  u64
+        product: u32
+    }
+}
+
+impl PolynomialSplit
+{
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where ends .code
+        where ends function.code
+    {
+        if function.blocks.count < 3
+        {
+            return false
+        }
+
+        for h in 1 until cast(u32, function.blocks.count)
+        {
+            let tail = function.terminatorOf(h)
+            if tail.op != .Branch or tail.a != h or tail.b == 0 or tail.b == h or tail.b == h - 1
+            {
+                continue
+            }
+
+            if .matches(function, graph, h, tail.b)
+            {
+                .replace(function, h, tail.b)
+                return true
+            }
+        }
+
+        return false
+    }
+}
+
+private impl PolynomialSplit
+{
+    const MaxWidth = 8
+
+    mtd matches(function: *IrFunction, graph: *FlowGraph, h, done: u32)->bool
+    {
+        let start = function.terminatorOf(h - 1)
+        let body  = function.blocks[h]
+        if start.op != .Jump or start.a != h or body.count < 6 or body.count > 16
+        {
+            return false
+        }
+
+        var hasProduct = false
+        for at in body.first until body.first + body.count - 3
+        {
+            if function.code[at].op == .Mul and function.code[at].type == .I64
+            {
+                hasProduct = true
+                break
+            }
+        }
+
+        if not hasProduct
+        {
+            return false
+        }
+
+        // Each added lane copies the body without the final test and branch,
+        // starts at zero and contributes two operations to the fold. Use fewer
+        // lanes if the added code could prevent inlining a local function.
+        let growth = (MaxWidth - 1) * (body.count + 1) + 4
+        .width = MaxWidth
+        if function.isLocal and
+           function.code.count <= MaxOnlySize and
+           function.code.count + growth > MaxOnlySize
+        {
+            .width /= 2
+        }
+
+        graph.build(function)
+        graph.forgetValues()
+        let defs = graph.describeValues(function)
+
+        // The condition must be local: the first width-1 comparisons go away.
+        if graph.predecessorsOf(h).count != 2 or
+           graph.predecessorsOf(done).count != 1 or
+           defs.isVariable[function.terminatorOf(h).dst] or
+           not .counter.find(function, defs, h, h, 1_u64 << 32) or
+           .counter.limit < 1024 or
+           .counter.limit % .width != 0
+        {
+            return false
+        }
+
+        let last   = .counter.step - 1
+        let update = function.code[last]
+        let index  = last - (update.op == .Copy ? 1 : 0)
+        let add    = function.code[index]
+        .sum = update.dst
+        if add.op != .Add or
+           add.type != .I64 or
+           .sum == .counter.value or
+           (index != last and (update.a != add.dst or defs.writes[add.dst] != 1)) or
+           defs.writes[add.a] != 1 or
+           defs.block[add.a] != h
+        {
+            return false
+        }
+
+        .product = defs.at[add.a]
+        let mul = function.code[.product]
+        if mul.op != .Mul or mul.a != .sum or mul.type != .I64 or .product >= index or add.b == add.a
+        {
+            return false
+        }
+
+        // An odd multiplier never discards the older terms modulo 2^64.
+        .factor = defs.numberOf(function, mul.b, 0)
+        if .factor <= 1 or (.factor & 1) == 0
+        {
+            return false
+        }
+
+        // Every other result must be local to one iteration, except for
+        // the final copies which still describe the last scalar iteration.
+        for at in body.first until .counter.step
+        {
+            let inst = function.code[at]
+            switch inst.op
+            {
+            case .Load, .Copy, .Add, .Sub, .Mul, .Xor, .And, .Or, .ExtendU, .Shl, .ShrU:
+                if at != last and (inst.dst == .sum or defs.isVariable[inst.dst])
+                {
+                    return false
+                }
+
+            default:
+                return false
+            }
+        }
+
+        // The intermediate product is different even on the last iteration.
+        // Restore both names of the sum when the final copy has live users.
+        for ref inst, at in function.code
+        {
+            let inside = at >= body.first and at < body.first + body.count
+            var bad    = false
+            visitReads(function, inst)
+            {
+                let v = deref operand
+                if (v == mul.dst and at != index) or
+                   (add.dst != .sum and v == add.dst and inside and at != last) or
+                   (v == .sum and inside and at != .product)
+                {
+                    bad = true
+                }
+            }
+
+            if bad
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd replace(function: *IrFunction, h, done: u32)
+        where ends .code
+        where ends function.code
+    {
+        .code.clear()
+        var lanes: [MaxWidth] u32
+        var power = 1_u64
+        for i in .width
+        {
+            power    = power * #wrap .factor
+            lanes[i] = i == .width - 1 ? .sum : function.addValue(.I64)
+        }
+
+        var scale = NoValue
+        rewriteBlocks(function, ref .code)
+        {
+            let pos = function.code[block.first].position
+            let end = block.first + block.count
+            if index == h
+            {
+                // The exact count is a multiple of the width. Keep the loads and
+                // counter steps in order, testing only after the last lane.
+                for lane in .width
+                {
+                    for at in block.first until end - (lane == .width - 1 ? 0 : 2)
+                    {
+                        var inst = function.code[at]
+                        if at == .product
+                        {
+                            inst.a = lanes[lane]
+                            inst.b = scale
+                        }
+
+                        if at == .counter.step - 1
+                        {
+                            inst.dst = lanes[lane]
+                        }
+
+                        .code.add(inst)
+                    }
+                }
+            }
+            else
+            {
+                if index == done
+                {
+                    // Combine in order with the original factor.
+                    let k      = function.constant(ref .code, .I64, .factor, pos)
+                    var result = lanes[0]
+                    for i in 1 until .width
+                    {
+                        let p = function.compute(ref .code, IrInst{op: .Mul, type: .I64, a: result, b: k, position: pos})
+                        result = function.compute(ref .code, IrInst{op: .Add, type: .I64, a: p, b: lanes[i], position: pos})
+                    }
+
+                    .code.add(IrInst{op: .Copy, type: .I64, a: result, dst: .sum, position: pos})
+                    let update = function.code[.counter.step - 1]
+                    if update.op == .Copy
+                    {
+                        .code.add(IrInst{op: .Copy, type: .I64, a: result, dst: update.a, position: pos})
+                    }
+                }
+
+                for at in block.first until end
+                {
+                    if index == h - 1 and at == end - 1
+                    {
+                        scale = function.constant(ref .code, .I64, power, pos)
+                        for i in .width - 1
+                        {
+                            .code.add(IrInst{op: .Const, type: .I64, dst: lanes[i], imm: 0, position: pos})
+                        }
+                    }
+
+                    .code.add(function.code[at])
+                }
+            }
+        }
+    }
+}

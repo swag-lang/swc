@@ -383,6 +383,7 @@ internal struct StreamedMesh
     proxyBound:       f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
     proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
+    rootBytes:        u64                              // Pool bytes of the root of `clusters`, zero without one.
     cuts:             bool                             // Whether its levels are cuts of `clusters`, read from the clusters they draw: its pack holds no other.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
     clustersFailed:   bool                             // A bad cluster falls back to the classic mesh.
@@ -479,6 +480,7 @@ internal struct MeshStreaming
     newClusterHeaders: Array!{u32}                 // Hierarchies installed since the GPU topology was last published.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
+    pace:            f64 = 1                       // How much a slow frame stretches the time slices ([[StreamingFrameBudget.paceOf]]).
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     matchingClusterDemand: u64                    // Rows identical to a finished plan with no pending work.
     matchedClusterCapture: u32                    // Capture whose rows the current batch matches.
@@ -1549,6 +1551,7 @@ internal impl MeshStreaming
         if mesh.cuts and mesh.clusters.isEmpty()
         {
             mesh.clusters    = #move header.clusters
+            mesh.rootBytes   = mesh.clusters.groups[mesh.clusters.root()].poolBytes
             .hasClusters     = true
             .clusterRevision += 1
             .newClusterHeaders.add(index)
@@ -1941,6 +1944,9 @@ internal impl MeshStreaming
         .addClusterDemand(.shadowClusters.toSlice())
         .shadowClusters.clear()
     }
+
+    // Returns a time or count limit of one frame, `amount` at the target frame rate.
+    mtd const slice(amount: u64)->u64 => cast(u64, cast(f64, amount) * .pace)
 
     // Adds `demands` to the clusters the plan to come needs.
     mtd addClusterDemand(demands: [..] const MeshClusterDemand)

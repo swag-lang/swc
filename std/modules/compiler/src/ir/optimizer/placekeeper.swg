@@ -187,7 +187,7 @@ private impl PlaceKeeper
 
         // Fewer than 2^16 steps of less than 2^16 bytes cannot wrap either 64-bit counter.
         let test = function.code[at]
-        if (test.op != .LtS and test.op != .LtU) or
+        if not isIntegerLess(test.op) or
            test.type != .I64 or
            not .isSmall(function, test.b) or
            .startOf(function, test.a, entry, head, latch, at) == NoValue

@@ -20,7 +20,8 @@ struct RowPairs
     }
 }
 
-private struct RowCounter
+// A counter initialized just before the loop and incremented by one at the end.
+struct RowCounter
 {
     value: u32
     block: u32
@@ -28,9 +29,9 @@ private struct RowCounter
     limit: u64
 }
 
-private impl RowCounter
+impl RowCounter
 {
-    mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32)->bool
+    mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32, maximum: u64 = 1 << 20)->bool
     {
         let end = function.blocks[tail]
         if end.count < 3
@@ -40,7 +41,7 @@ private impl RowCounter
 
         let at   = end.first + end.count - 2
         let test = function.code[at]
-        if (test.op != .LtS and test.op != .LtU) or
+        if not isIntegerLess(test.op) or
            test.type != .I64 or
            test.dst != function.terminatorOf(tail).dst
         {
@@ -48,7 +49,7 @@ private impl RowCounter
         }
 
         .limit = defs.numberOf(function, test.b, 0)
-        if .limit == 0 or .limit > 1 << 20
+        if .limit == 0 or .limit > maximum
         {
             return false
         }

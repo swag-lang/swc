@@ -509,6 +509,7 @@ impl VulkanDevice
     }
 
     mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
+        where result from .heaps
     {
         if let record = findResource(ref .heaps, handle.id) where record.kind == kind
         {

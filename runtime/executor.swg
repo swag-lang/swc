@@ -24,7 +24,8 @@
 // defer renderer.close()
 //
 // task.submit(func()->u32 => 42, executor: ref renderer)
-// Swag.assert((try task.take()) == 42)
+// let answer = try task.take()
+// Swag.assert(answer == 42)
 // ```
 #[Swag.NoCopy]
 struct Executor

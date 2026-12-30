@@ -63,9 +63,11 @@ impl AdaptiveCdf
     }
 }
 
+const PartitionContextCount = 4_u32
+
 struct TileCdfs
 {
-    partitions:        [4][4] AdaptiveCdf
+    partitions:        [4 * PartitionContextCount] AdaptiveCdf
     skip:              [3] AdaptiveCdf
     lumaMode:          AdaptiveCdf
     chromaMode:        AdaptiveCdf
@@ -85,12 +87,12 @@ const ChromaZeroCdf = [9961_u16, 32768]
 private func buildTileCdfs()->TileCdfs
 {
     var result: TileCdfs
-    for ctx in 4
+    for ctx in PartitionContextCount
     {
-        result.partitions[0][ctx] = AdaptiveCdf.from(Partition8[ctx])
-        result.partitions[1][ctx] = AdaptiveCdf.from(Partition16[ctx])
-        result.partitions[2][ctx] = AdaptiveCdf.from(Partition32[ctx])
-        result.partitions[3][ctx] = AdaptiveCdf.from(Partition64[ctx])
+        result.partitions[ctx] = AdaptiveCdf.from(Partition8[ctx])
+        result.partitions[PartitionContextCount + ctx]     = AdaptiveCdf.from(Partition16[ctx])
+        result.partitions[2 * PartitionContextCount + ctx] = AdaptiveCdf.from(Partition32[ctx])
+        result.partitions[3 * PartitionContextCount + ctx] = AdaptiveCdf.from(Partition64[ctx])
     }
 
     for ctx in 3

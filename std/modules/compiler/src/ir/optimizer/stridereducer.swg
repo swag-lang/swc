@@ -429,7 +429,7 @@ private impl StrideReducer
 
         let step = function.code[walk.step]
         let test = function.code[end - 1]
-        if (test.op != .LtS and test.op != .LtU) or
+        if not isIntegerLess(test.op) or
            test.type != .I64 or
            test.dst != branch.dst or
            (test.a != walk.counter and (step.op != .Copy or test.a != step.a))

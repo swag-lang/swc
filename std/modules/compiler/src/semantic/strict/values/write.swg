@@ -321,7 +321,7 @@ private impl WriteReader
             }
 
             let target = inst.op == .Store or inst.op == .MemCopy or inst.op == .MemZero ? .addresses.placeOf(inst.a) : AddressPlace{}
-            if target.root == place.root and target.index == place.index
+            if target.sharesRoot(place)
             {
                 if inst.op == .Store or inst.op == .MemCopy and (target.offset != 0 or not .isFresh(.addresses.placeOf(inst.b)))
                 {
@@ -339,7 +339,7 @@ private impl WriteReader
             for i in cast(u32, inst.imm)
             {
                 let given = .addresses.placeOf(code.arguments[inst.b + i])
-                if given.root != place.root or given.index != place.index
+                if not given.sharesRoot(place)
                 {
                     continue
                 }

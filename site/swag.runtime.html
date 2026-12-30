@@ -5563,7 +5563,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegInf</span>    = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">f64</span>, <span class="SNum">0xFFF0000000000000</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/os.win32.swg#L722">src</a></div>
+<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/os.win32.swg#L690">src</a></div>
 <p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
 <p>RtlCaptureContext and RtlRestoreContext need a 16-byte aligned CONTEXT, so the storage leaves room to align one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">1360</span> + <span class="SNum">15</span></span></div>
@@ -6277,7 +6277,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">region</span>()-&gt;<span class="SCst"><a href="#Swag_AllocatorRegion">AllocatorRegion</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/os.win32.swg#L493">src</a></div>
+<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/os.win32.swg#L458">src</a></div>
 <p>Releases a whole reservation, of which only the first <span class="code-inline">committedSize</span> bytes can still be borrowed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorHostPageRelease</span>(address: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, reservedSize, committedSize: <span class="STpe">u64</span>)</span></div>
 </section>
@@ -8424,7 +8424,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <span class="SKwd">attr</span> <span class="SFct">StrictSafety</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_stringCmp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.stringCmp</span> <a class="api-item-permalink" href="#Swag_stringCmp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L130">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_stringCmp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.stringCmp</span> <a class="api-item-permalink" href="#Swag_stringCmp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/stringcompare.swg#L6">src</a></div>
 <p>Compares two strings, and returns <span class="code-inline">true</span> if they are equal.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">stringCmp</span>(str1: <span class="SKwd">maybe</span> <span class="STpe">string</span>, str2: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>

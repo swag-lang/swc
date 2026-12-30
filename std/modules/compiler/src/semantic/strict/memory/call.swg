@@ -458,7 +458,7 @@ impl MemoryChecker
                 place.region = .regionOf[args[at]]
                 place.first  = .shiftOf[args[at]]
                 place.base   = .baseOf[args[at]]
-                place.size   = (isHeld or kind == .Pointer) and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+                place.size   = .types.sizeShown(type)
                 if kind == .Pointer and place.first == AnyOffset and place.size != 0 and place.size != WholeSize
                 {
                     .readIndexedSpan(ref place, args[at])

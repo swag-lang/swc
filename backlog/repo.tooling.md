@@ -130,3 +130,16 @@ being compiled by it.
   in `core/tests/cases/integration/thread/event.linux.swg`.
 - Next: take the cases that decide a result first (timed overlaps, clock reads), then the coverage gaps.
 - Done when: no test result depends on elapsed time, the date or what is installed, unless the test says that it skips.
+
+### repo.tooling.019 — Compile the code samples of the documentation
+
+- Tags: #docs #test #tooling
+- Evidence: nothing compiles the `swag` fences of the documentation comments and of `std/modules/*/help`. A pass by hand
+  over the 260 samples of the runtime and of the modules that the applications use found fifteen that no longer compiled:
+  a removed `do`, `for count` without a binding, `->string?`, `Encoder!{Serialization}.Write.Xml`, `return` in `#main`, an
+  ambiguous `Point`, samples of another type.
+- Evidence: a sample often starts from names of its context (`view`, `painter`), so half of them need declarations to
+  compile. Unused results are normal in a sample.
+- Next: let a fence state its context, for example as hidden lines that the generator leaves out, then have
+  `tools/tool.py docs` give each fence to `swc sema`.
+- Done when: a sample that stops compiling fails the generation of the documentation, and names its file and line.

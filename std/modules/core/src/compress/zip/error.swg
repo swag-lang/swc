@@ -26,7 +26,7 @@ enum Fault
     MultiDiskEntry          // An entry starts on another disk.
     TooManyEntries          // The directory lists more entries than the caller accepts.
     Encrypted               // The entry is encrypted.
-    Method                  // The entry is neither stored nor deflated.
+    Method                  // The entry uses a compression method that is not supported.
     TooLarge                // The entry exceeds the size the caller accepts.
     LocalOutside            // The local header lies outside the archive.
     LocalTruncated          // The local header is truncated.

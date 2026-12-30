@@ -480,7 +480,7 @@ private impl ClosureUses
         }
 
         let place = .places.placeOf(value)
-        return place.root == step.place.root and place.index == step.place.index
+        return place.sharesRoot(step.place)
     }
 
     // Returns whether one of the arguments of a call is an address in the object of a step.

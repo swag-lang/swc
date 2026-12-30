@@ -131,7 +131,7 @@ impl MeshHeaderQueue
             return
         }
 
-        while .next < .batch.count and clock.elapsedMicroseconds() < 850
+        while .next < .batch.count and clock.elapsedMicroseconds() < streaming.slice(850)
         {
             let header = ref .batch[.next]
             .next += 1

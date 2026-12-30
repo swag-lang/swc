@@ -295,11 +295,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   In that fixture the first insertion sees a summarized region already shared by the pending item
   and the items the list can end. A freshness rule needs to keep the prospective owner separate
   until the insertion links it to the list.
-- Refused though right: a call ends what a variable of the program shows, then the function stores its new object in this variable
-  (`tests/strict/open/memory.stored_after.swg`). What the variable shows is one region for the whole function, so that a view of the new object
-  ends too. The order of the calls and the stores is known only for the objects that others reach after a store.
-  Naming `ends g_Box.items` leaves the later-store case refused. Preserve the order of the store and
-  the recorded end when refining the global region.
+- Evidence: a direct call with a named global end and no arguments leaves a local object
+  that is only published later (`memory.stored_after.swg`). The graph still accounts for the
+  existing contents of the global. A possible earlier store into shared storage keeps the
+  conservative verdict, including publication through a helper or a previous loop turn.
 - Evidence: an object that a call made, and that shows something, goes in a list that owns it: `result keeps x` says that it is new
   (`memory.given_new.swg`).
 - Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source
@@ -852,9 +851,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: the 12 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
-  Seven still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
-  `stored_after`, `tied_locals` and `two_lists` account for seven refusals, and `tree_views` adds 16
+- Evidence: the 11 fixtures in `tests/strict/open` give the same verdicts on Linux and Windows.
+  Six still produce unexpected refusals. `borrowed_interface`, `list_own_bytes`, `made_after_list`,
+  `tied_locals` and `two_lists` account for five refusals, and `tree_views` adds 16
   beside its expected ended view. `allocator_runs` misses two diagnostics, `closure_stored` four and
   `given_count` one. `arena.later` and `pin.later` still depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
@@ -892,19 +891,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 54 | |
+  | `runtime` | 26 of 56 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 401 | 75 of 332 |
   | `net` | 3 of 28 | 4 of 20 |
-  | `truetype` | 0 of 39 | 1 of 31 |
+  | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 163 | 28 of 170 |
-  | `video` | 104 of 316 | 138 of 203 |
-  | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 514 of 557 | 354 of 400 |
+  | `pixel` | 43 of 487 | 113 of 485 |
+  | `gpu` | 72 of 166 | 28 of 170 |
+  | `video` | 101 of 318 | 138 of 205 |
+  | `gui` | 210 of 283 | 337 of 364 |
+  | `compiler` | 515 of 559 | 356 of 402 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -923,9 +922,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the private formatter passes are strict. A scoped intermediate buffer keeps
   the previous output intact until the final render. The reuse fixture borrows the
   format markers from that output and verifies they still freeze the rewritten source.
-- Waiting in the compiler formatter: the option fields read and written by address
-  still need typed reflection. The public entry needs a checked output borrow
-  contract that permits reading markers from the previous output before replacing it.
+- Evidence: the formatter reads and writes its configuration through typed field references.
+  The field order is checked against the declared options at compile time. Enum cases are
+  copied from compiler metadata at compile time, and `Options.load` states that it borrows
+  the option text. The complete styles round-trip, and the dumped configuration and formatted
+  corpus keep the same bytes.
+- Waiting in the compiler formatter: the public entry needs a checked output borrow contract
+  that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
@@ -938,10 +941,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   usable views. The fixtures cover a typed deletion, an independent reader and a holder
   refreshed and returned after its earlier views expire. The Vulkan probe now accepts
   ending the device's own `.caps.identity` view when closing the device.
-- Waiting in GPU: the Vulkan `open` family still needs checked ownership and retained-view
-  contracts. The close-contract probe states ownership for headless results and passes
-  the Windows slot check. Linux still ends a concrete device view across `IDevice.createHeap`,
-  whose signature ends the receiver.
+- Evidence: the headless Vulkan `open`, `openObserved` and `close` entry points are strict.
+  Their contracts describe retained stores, the loader and observer, waits and storage ended
+  by replacing a startup report or closing the device. The concrete heap lookup borrows from
+  its own table. The original slot cases still exercise `IDevice.createHeap` on both targets.
+- Evidence: the Vulkan flight log copies submission labels into a bounded local buffer before
+  replacing the entry text. It keeps the ring's capacity and truncation rules. Linux tests
+  exercise wrap, truncation and the mocked loss report. The stack copy adds work per Vulkan
+  queue submission. The native archive and loss-report locking remain in `deviceloss.swg`.
+- Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
+  window entry points still need checked native request and callback contracts. The clause
+  audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
+  first view only after successful initialization, and later calls keep the same loader.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -990,6 +1001,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slice and checks the length returned before parsing. The parser, background scheduler and
   native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
   portable fixtures also pass Windows semantic checks.
+- Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
+  value. The host still opens the native mapping during borrow-registry bootstrap. The
+  guarded Windows executable calls no borrow guard while forming the name, including
+  through its hidden result pointer. The original host guard setting remains required.
+- Evidence: the embedded runtime string equality entry is strict. It compares the counted inputs
+  before entering the existing byte kernels. The native fixture takes its address and calls it
+  through that function value, covering the embedded declaration alongside intrinsic calls.
+  The erased slice comparison and raw byte kernels still need checked bounds.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
@@ -1070,6 +1089,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The fixtures compare memory and file output byte for byte and verify that the logical
   position still counts the first two spans if the third fails. The Y4M cases pass natively
   on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
+- Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
+  including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
+  RGB paths are byte-identical to their unmarked baseline. The compact color planner also
+  checks its palette copies and chroma block access through slices. All eight AVIF encoder
+  sources are strict. The still writer reads bounded blocks and selects one of its existing
+  partition models by index. Seven files keep the same bitstreams, including compact RGB
+  with interior and edge partitions.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.
@@ -1354,11 +1380,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
-- Evidence: the Linux-hosted compiler on `3611b0a1a6` accepted 396 `gpu` tests for the Windows
-  target through both entry points. The Windows-hosted check on `b8ff9d06eb` still reported
-  failures in `cases/integration/vulkan/slots.swg`. Rerun those cases on a matching revision.
-  The Vulkan override still needs a checked view contract for the allocation stored in the
-  heap slot. Native Vulkan tests require the Khronos validation layer on the test host.
+- Evidence: the original Vulkan slot and startup report cases pass check-only for Linux and
+  Windows with the concrete heap and headless lifecycle contracts. The Linux native startup
+  mock checks the release on failure. Running the hardware Vulkan cases requires the Khronos
+  validation layer. A Windows-hosted check of the slot cases on the same revision is still due.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

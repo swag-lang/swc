@@ -14,7 +14,7 @@ implements [[Pixel.IRenderer]] is available immediately. Keep the concrete value
 alive, borrow it as the interface, and create each painter with that interface:
 
 ```swag
-var cpu: RenderCpu
+var cpu:      RenderCpu
 let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 ```
@@ -30,7 +30,7 @@ output is deterministic and [[Pixel.RenderCpu.surfaceImage]] returns an owned
 copy of the current surface.
 
 ```swag
-var cpu: RenderCpu
+var cpu:      RenderCpu
 let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(320, 180)
@@ -62,7 +62,7 @@ commands, and submit them through the renderer.
 ```swag
 let device = try Gpu.VulkanDevice.open()
 defer Gpu.VulkanDevice.close(device)
-var gpu = try RenderGpu.create(device)
+var gpu     = try RenderGpu.create(device)
 let renderer: IRenderer = ref gpu
 var context = try renderer.createContext(320, 180)
 defer renderer.deleteContext(ref context)
@@ -100,6 +100,7 @@ not repeat or risk contradicting backend selection:
 ```swag
 var layer: Layer
 layer.begin(ref painter, {width: 320, height: 180})
+
 // Record layer content with painter.
 layer.end()
 layer.draw({dstRect: Math.Rectangle{0, 0, 320, 180}})

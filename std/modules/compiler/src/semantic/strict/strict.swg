@@ -45,7 +45,7 @@ private func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
     let program  = function.program
     let unit     = ref program.units[function.info.unit]
     let position = function.code.code[at].position
-    if position >= unit.base and position - unit.base < unit.source.count()
+    if unit.contains(position)
     {
         let start = position - unit.base
         for ref token, i in unit.syntax.tokens.items where token.start == start

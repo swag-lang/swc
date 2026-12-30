@@ -91,19 +91,6 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   explicitly identified in the listing.
 - Related: app.scope.archive.001, app.scope.archive.002
 
-### app.scope.archive.006 — Read legacy GNU TAR long-link records
-
-- Tags: #feature #conformance #security #archive
-- Evidence: the TAR reader accepts ustar symbolic and hard links and PAX `linkpath` overrides.
-  The Libexpat 2.7.3 TAR.GZ records `README.md` as a symbolic link to `expat/README.md`.
-  Legacy GNU TAR `K` records carry a long target before the link header and remain unsupported.
-  [Libexpat 2.7.3 TAR.GZ](https://codeload.github.com/libexpat/libexpat/tar.gz/refs/tags/R_2_7_3) · [GNU tar archive format](https://www.gnu.org/software/tar/manual/html_node/Standard.html)
-- Next: read a bounded GNU long-link record as metadata of the next link header. Check its
-  precedence against PAX overrides and retain the existing record and archive end checks.
-- Done when: GNU-format long targets appear in the same inert link preview, ordinary member
-  boundaries stay correct, and extraction reports skipped links.
-- Related: app.scope.archive.004, app.scope.viewers.020
-
 ### app.scope.archive.007 — Preserve extended TAR member modification dates
 
 - Tags: #feature #conformance #archive
@@ -119,7 +106,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Done when: the effective date is available in Details and member information
   for representable timestamps, missing and invalid dates remain unknown, and
   selected member dates and file content agree with an independent reader.
-- Related: app.scope.archive.004, app.scope.archive.006
+- Related: app.scope.archive.004
 
 ### app.scope.archive.008 — Browse nested Debian package contents in place
 

@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -375,36 +376,205 @@ struct Options
     }
 }
 
+// Visits the fields as typed references in their declaration order.
+#[Swag.Mixin]
+private func visitOptions!{P}(options: P, visit: #code(field, name))
+{
+    #inject(visit, field = ref options.preserveBom, name = #nameof(options.preserveBom))
+    #inject(visit, field = ref options.preserveTrailingWhitespace, name = #nameof(options.preserveTrailingWhitespace))
+    #inject(visit, field = ref options.insertFinalNewline, name = #nameof(options.insertFinalNewline))
+    #inject(visit, field = ref options.trimTrailingNewlines, name = #nameof(options.trimTrailingNewlines))
+    #inject(visit, field = ref options.trimLeadingBlankLines, name = #nameof(options.trimLeadingBlankLines))
+    #inject(visit, field = ref options.maxConsecutiveEmptyLines, name = #nameof(options.maxConsecutiveEmptyLines))
+    #inject(visit, field = ref options.blankLineAfterOpeningBrace, name = #nameof(options.blankLineAfterOpeningBrace))
+    #inject(visit, field = ref options.blankLineBeforeClosingBrace, name = #nameof(options.blankLineBeforeClosingBrace))
+    #inject(visit, field = ref options.blankLineBeforeFunctionDefinition, name = #nameof(options.blankLineBeforeFunctionDefinition))
+    #inject(visit, field = ref options.blankLineBeforeTypeDefinition, name = #nameof(options.blankLineBeforeTypeDefinition))
+    #inject(visit, field = ref options.blankLineBeforeCommentBlock, name = #nameof(options.blankLineBeforeCommentBlock))
+    #inject(visit, field = ref options.blankLineAfterStandaloneClosingBrace, name = #nameof(options.blankLineAfterStandaloneClosingBrace))
+    #inject(visit, field = ref options.blankLineBeforeAccessBlock, name = #nameof(options.blankLineBeforeAccessBlock))
+    #inject(visit, field = ref options.blankLineAfterAccessBlock, name = #nameof(options.blankLineAfterAccessBlock))
+    #inject(visit, field = ref options.endOfLineStyle, name = #nameof(options.endOfLineStyle))
+    #inject(visit, field = ref options.indentStyle, name = #nameof(options.indentStyle))
+    #inject(visit, field = ref options.indentWidth, name = #nameof(options.indentWidth))
+    #inject(visit, field = ref options.tabWidth, name = #nameof(options.tabWidth))
+    #inject(visit, field = ref options.continuationIndentWidth, name = #nameof(options.continuationIndentWidth))
+    #inject(visit, field = ref options.indentNamespaceBody, name = #nameof(options.indentNamespaceBody))
+    #inject(visit, field = ref options.indentImplBody, name = #nameof(options.indentImplBody))
+    #inject(visit, field = ref options.indentStructBody, name = #nameof(options.indentStructBody))
+    #inject(visit, field = ref options.indentEnumBody, name = #nameof(options.indentEnumBody))
+    #inject(visit, field = ref options.indentCaseLabels, name = #nameof(options.indentCaseLabels))
+    #inject(visit, field = ref options.indentCaseBlocks, name = #nameof(options.indentCaseBlocks))
+    #inject(visit, field = ref options.indentAttributes, name = #nameof(options.indentAttributes))
+    #inject(visit, field = ref options.indentInsideParens, name = #nameof(options.indentInsideParens))
+    #inject(visit, field = ref options.columnLimit, name = #nameof(options.columnLimit))
+    #inject(visit, field = ref options.bitwiseChainColumnLimit, name = #nameof(options.bitwiseChainColumnLimit))
+    #inject(visit, field = ref options.logicalChainColumnLimit, name = #nameof(options.logicalChainColumnLimit))
+    #inject(visit, field = ref options.breakBeforeBinaryOperators, name = #nameof(options.breakBeforeBinaryOperators))
+    #inject(visit, field = ref options.breakBeforeTernaryOperators, name = #nameof(options.breakBeforeTernaryOperators))
+    #inject(visit, field = ref options.breakAfterReturnType, name = #nameof(options.breakAfterReturnType))
+    #inject(visit, field = ref options.breakBeforeElse, name = #nameof(options.breakBeforeElse))
+    #inject(visit, field = ref options.breakBeforeWhere, name = #nameof(options.breakBeforeWhere))
+    #inject(visit, field = ref options.binPackArguments, name = #nameof(options.binPackArguments))
+    #inject(visit, field = ref options.binPackParameters, name = #nameof(options.binPackParameters))
+    #inject(visit, field = ref options.forceSingleLineArgumentLists, name = #nameof(options.forceSingleLineArgumentLists))
+    #inject(visit, field = ref options.forceSingleLineParameterLists, name = #nameof(options.forceSingleLineParameterLists))
+    #inject(visit, field = ref options.sourceSelectsArgumentLayout, name = #nameof(options.sourceSelectsArgumentLayout))
+    #inject(visit, field = ref options.singleLineArgumentColumnLimit, name = #nameof(options.singleLineArgumentColumnLimit))
+    #inject(visit, field = ref options.sourceSelectsParameterLayout, name = #nameof(options.sourceSelectsParameterLayout))
+    #inject(visit, field = ref options.argumentListLayout, name = #nameof(options.argumentListLayout))
+    #inject(visit, field = ref options.parameterListLayout, name = #nameof(options.parameterListLayout))
+    #inject(visit, field = ref options.binPackLiteralItems, name = #nameof(options.binPackLiteralItems))
+    #inject(visit, field = ref options.forceSingleLineLiteralLists, name = #nameof(options.forceSingleLineLiteralLists))
+    #inject(visit, field = ref options.sourceSelectsLiteralLayout, name = #nameof(options.sourceSelectsLiteralLayout))
+    #inject(visit, field = ref options.literalListLayout, name = #nameof(options.literalListLayout))
+    #inject(visit, field = ref options.hugTrailingBlockArgument, name = #nameof(options.hugTrailingBlockArgument))
+    #inject(visit, field = ref options.hugTrailingBlockItem, name = #nameof(options.hugTrailingBlockItem))
+    #inject(visit, field = ref options.forceSingleLineLogicalExpressions, name = #nameof(options.forceSingleLineLogicalExpressions))
+    #inject(visit, field = ref options.sourceSelectsLogicalExpressionLayout, name = #nameof(options.sourceSelectsLogicalExpressionLayout))
+    #inject(visit, field = ref options.logicalExpressionLayout, name = #nameof(options.logicalExpressionLayout))
+    #inject(visit, field = ref options.logicalOperatorBreakPosition, name = #nameof(options.logicalOperatorBreakPosition))
+    #inject(visit, field = ref options.logicalOperandPacking, name = #nameof(options.logicalOperandPacking))
+    #inject(visit, field = ref options.braceStyle, name = #nameof(options.braceStyle))
+    #inject(visit, field = ref options.compactEmptyBraces, name = #nameof(options.compactEmptyBraces))
+    #inject(visit, field = ref options.allowShortFunctionsOnSingleLine, name = #nameof(options.allowShortFunctionsOnSingleLine))
+    #inject(visit, field = ref options.allowShortBlocksOnSingleLine, name = #nameof(options.allowShortBlocksOnSingleLine))
+    #inject(visit, field = ref options.allowShortEnumsOnSingleLine, name = #nameof(options.allowShortEnumsOnSingleLine))
+    #inject(visit, field = ref options.allowShortStructsOnSingleLine, name = #nameof(options.allowShortStructsOnSingleLine))
+    #inject(visit, field = ref options.allowShortClosuresOnSingleLine, name = #nameof(options.allowShortClosuresOnSingleLine))
+    #inject(visit, field = ref options.allowShortIfStatementsOnSingleLine, name = #nameof(options.allowShortIfStatementsOnSingleLine))
+    #inject(visit, field = ref options.allowShortLoopsOnSingleLine, name = #nameof(options.allowShortLoopsOnSingleLine))
+    #inject(visit, field = ref options.caseValuesWrap, name = #nameof(options.caseValuesWrap))
+    #inject(visit, field = ref options.caseValuesColumnLimit, name = #nameof(options.caseValuesColumnLimit))
+    #inject(visit, field = ref options.binPackCaseValues, name = #nameof(options.binPackCaseValues))
+    #inject(visit, field = ref options.caseBodyStyle, name = #nameof(options.caseBodyStyle))
+    #inject(visit, field = ref options.blankLineBetweenCases, name = #nameof(options.blankLineBetweenCases))
+    #inject(visit, field = ref options.alignCaseBodies, name = #nameof(options.alignCaseBodies))
+    #inject(visit, field = ref options.uniformGuardBodies, name = #nameof(options.uniformGuardBodies))
+    #inject(visit, field = ref options.uniformClosureBodies, name = #nameof(options.uniformClosureBodies))
+    #inject(visit, field = ref options.uniformFunctionBodies, name = #nameof(options.uniformFunctionBodies))
+    #inject(visit, field = ref options.removeTrailingCommas, name = #nameof(options.removeTrailingCommas))
+    #inject(visit, field = ref options.removeConditionParentheses, name = #nameof(options.removeConditionParentheses))
+    #inject(visit, field = ref options.oneEnumValuePerLine, name = #nameof(options.oneEnumValuePerLine))
+    #inject(visit, field = ref options.oneStructFieldPerLine, name = #nameof(options.oneStructFieldPerLine))
+    #inject(visit, field = ref options.inlineAccessModifiers, name = #nameof(options.inlineAccessModifiers))
+    #inject(visit, field = ref options.alignConsecutiveAssignments, name = #nameof(options.alignConsecutiveAssignments))
+    #inject(visit, field = ref options.alignConsecutiveDeclarations, name = #nameof(options.alignConsecutiveDeclarations))
+    #inject(visit, field = ref options.alignConsecutiveConstants, name = #nameof(options.alignConsecutiveConstants))
+    #inject(visit, field = ref options.alignConsecutiveAliases, name = #nameof(options.alignConsecutiveAliases))
+    #inject(visit, field = ref options.alignStructFields, name = #nameof(options.alignStructFields))
+    #inject(visit, field = ref options.alignEnumValues, name = #nameof(options.alignEnumValues))
+    #inject(visit, field = ref options.alignDeclarationInitializers, name = #nameof(options.alignDeclarationInitializers))
+    #inject(visit, field = ref options.alignStructFieldInitializers, name = #nameof(options.alignStructFieldInitializers))
+    #inject(visit, field = ref options.alignConstantTypes, name = #nameof(options.alignConstantTypes))
+    #inject(visit, field = ref options.alignAttributes, name = #nameof(options.alignAttributes))
+    #inject(visit, field = ref options.alignFatArrows, name = #nameof(options.alignFatArrows))
+    #inject(visit, field = ref options.alignTrailingComments, name = #nameof(options.alignTrailingComments))
+    #inject(visit, field = ref options.trailingCommentMinSpaces, name = #nameof(options.trailingCommentMinSpaces))
+    #inject(visit, field = ref options.trailingCommentMaxColumn, name = #nameof(options.trailingCommentMaxColumn))
+    #inject(visit, field = ref options.alignOutlierGap, name = #nameof(options.alignOutlierGap))
+    #inject(visit, field = ref options.alignOperands, name = #nameof(options.alignOperands))
+    #inject(visit, field = ref options.alignAfterOpenBracket, name = #nameof(options.alignAfterOpenBracket))
+    #inject(visit, field = ref options.alignArrayColumns, name = #nameof(options.alignArrayColumns))
+    #inject(visit, field = ref options.normalizeHorizontalWhitespace, name = #nameof(options.normalizeHorizontalWhitespace))
+    #inject(visit, field = ref options.spaceBeforeColonInDeclarations, name = #nameof(options.spaceBeforeColonInDeclarations))
+    #inject(visit, field = ref options.spaceAfterColonInDeclarations, name = #nameof(options.spaceAfterColonInDeclarations))
+    #inject(visit, field = ref options.spaceBeforeColonInNamedArguments, name = #nameof(options.spaceBeforeColonInNamedArguments))
+    #inject(visit, field = ref options.spaceAfterColonInNamedArguments, name = #nameof(options.spaceAfterColonInNamedArguments))
+    #inject(visit, field = ref options.spaceBeforeColonInBaseClause, name = #nameof(options.spaceBeforeColonInBaseClause))
+    #inject(visit, field = ref options.spaceAroundAssignmentOperator, name = #nameof(options.spaceAroundAssignmentOperator))
+    #inject(visit, field = ref options.spaceAroundBinaryOperators, name = #nameof(options.spaceAroundBinaryOperators))
+    #inject(visit, field = ref options.spaceAroundArrow, name = #nameof(options.spaceAroundArrow))
+    #inject(visit, field = ref options.spaceAroundFatArrow, name = #nameof(options.spaceAroundFatArrow))
+    #inject(visit, field = ref options.spaceAroundRangeOperator, name = #nameof(options.spaceAroundRangeOperator))
+    #inject(visit, field = ref options.spaceAfterComma, name = #nameof(options.spaceAfterComma))
+    #inject(visit, field = ref options.spaceBeforeComma, name = #nameof(options.spaceBeforeComma))
+    #inject(visit, field = ref options.spaceAfterKeyword, name = #nameof(options.spaceAfterKeyword))
+    #inject(visit, field = ref options.spaceAfterUnaryOperator, name = #nameof(options.spaceAfterUnaryOperator))
+    #inject(visit, field = ref options.spaceInsideParentheses, name = #nameof(options.spaceInsideParentheses))
+    #inject(visit, field = ref options.spaceInsideBrackets, name = #nameof(options.spaceInsideBrackets))
+    #inject(visit, field = ref options.spaceInsideBraces, name = #nameof(options.spaceInsideBraces))
+    #inject(visit, field = ref options.spaceInEmptyParentheses, name = #nameof(options.spaceInEmptyParentheses))
+    #inject(visit, field = ref options.spaceInEmptyBraces, name = #nameof(options.spaceInEmptyBraces))
+    #inject(visit, field = ref options.spaceBeforeAttributeBracket, name = #nameof(options.spaceBeforeAttributeBracket))
+    #inject(visit, field = ref options.spaceBeforeParentheses, name = #nameof(options.spaceBeforeParentheses))
+    #inject(visit, field = ref options.attributePlacement, name = #nameof(options.attributePlacement))
+    #inject(visit, field = ref options.breakAfterAttribute, name = #nameof(options.breakAfterAttribute))
+    #inject(visit, field = ref options.spaceAfterAttributeComma, name = #nameof(options.spaceAfterAttributeComma))
+    #inject(visit, field = ref options.sortAttributeArguments, name = #nameof(options.sortAttributeArguments))
+    #inject(visit, field = ref options.commentReflow, name = #nameof(options.commentReflow))
+    #inject(visit, field = ref options.normalizeSectionSeparators, name = #nameof(options.normalizeSectionSeparators))
+    #inject(visit, field = ref options.sectionSeparatorWidth, name = #nameof(options.sectionSeparatorWidth))
+    #inject(visit, field = ref options.spaceAfterLineCommentPrefix, name = #nameof(options.spaceAfterLineCommentPrefix))
+    #inject(visit, field = ref options.sortUsingStatements, name = #nameof(options.sortUsingStatements))
+    #inject(visit, field = ref options.mergeUsingStatements, name = #nameof(options.mergeUsingStatements))
+    #inject(visit, field = ref options.blankLineAfterUsingBlock, name = #nameof(options.blankLineAfterUsingBlock))
+    #inject(visit, field = ref options.blankLineAfterGlobalBlock, name = #nameof(options.blankLineAfterGlobalBlock))
+    #inject(visit, field = ref options.hexLiteralCase, name = #nameof(options.hexLiteralCase))
+    #inject(visit, field = ref options.normalizeDigitSeparators, name = #nameof(options.normalizeDigitSeparators))
+    #inject(visit, field = ref options.hexDigitSeparatorGroupSize, name = #nameof(options.hexDigitSeparatorGroupSize))
+    #inject(visit, field = ref options.decimalDigitSeparatorGroupSize, name = #nameof(options.decimalDigitSeparatorGroupSize))
+    #inject(visit, field = ref options.formatOffComment, name = #nameof(options.formatOffComment))
+    #inject(visit, field = ref options.formatOnComment, name = #nameof(options.formatOnComment))
+}
+
+private const PreservedOptions = #run
+{
+    var result: Options
+    let fields = #typeof(Options).fields
+    var index:  u64
+    visitOptions(ref result)
+    {
+        Swag.require(fields[index].name() == name and fields[index].pointedType() == #typeof(deref field))
+        index += 1
+
+        #static if #typeof(deref field) != string
+        {
+            var initial: #decltype(deref field)
+            deref field = initial
+        }
+    }
+
+    Swag.require(index == fields.count)
+    result.indentWidth                    = 4
+    result.tabWidth                       = 4
+    result.continuationIndentWidth        = 4
+    result.trailingCommentMinSpaces       = 5
+    result.sectionSeparatorWidth          = 57
+    result.hexDigitSeparatorGroupSize     = 4
+    result.decimalDigitSeparatorGroupSize = 3
+    return result
+}
+
+private struct OptionCase!{E}
+{
+    name:  string = ""
+    value: E
+}
+
+// Copies the compiler's enum constants into a typed table during compilation.
+private func optionCases!{E}()->[..] const OptionCase!{E}
+    where result from nothing
+{
+    const Cases = #run
+    {
+        let type = assume cast(*const Swag.TypeInfoEnum, #typeof(E))
+        var result: [#typeof(E).values.count] OptionCase!{E}
+        for ref item, i in type.values
+        {
+            result[i] = {unwrap item.name, deref cast(*const E, unwrap item.value)}
+        }
+
+        return result
+    }
+
+    return Cases
+}
+
 impl Options
 {
     // Returns the options of a named style.
-    func of(style: Style)->Options
-    {
-        var result: Options
-        if style == .Swag
-        {
-            return result
-        }
-
-        // The first value of each option leaves the source alone, widths excepted.
-        for ref field in #typeof(Options).fields
-        {
-            let type = unwrap field.pointedType()
-            if type.kind == .Enum or type == u32
-            {
-                Memory.clear(cast([*] u8, ref result) + field.offset, type.sizeof)
-            }
-        }
-
-        result.indentWidth                    = 4
-        result.tabWidth                       = 4
-        result.continuationIndentWidth        = 4
-        result.trailingCommentMinSpaces       = 5
-        result.sectionSeparatorWidth          = 57
-        result.hexDigitSeparatorGroupSize     = 4
-        result.decimalDigitSeparatorGroupSize = 3
-        return result
-    }
+    func of(style: Style)->Options => style == .Swag ? Options{} : PreservedOptions
 
     // Applies the `name = value` lines of a `.swc-format` file, given as its text.
     //
@@ -414,6 +584,7 @@ impl Options
     // Fails with [[Compiler.Formatting.ConfigError]] at the first line that is wrong. The lines before
     // it are applied.
     mtd load(text: string) fail
+        where me keeps text
     {
         var styles: ConfigReader
         for
@@ -457,43 +628,9 @@ impl Options
     mtd const toText()->String
     {
         var text = String.from("# Every option has its value here, so no 'style' is needed.\n")
-        for ref field in #typeof(Options).fields
+        visitOptions(me)
         {
-            let type   = unwrap field.pointedType()
-            let source = cast([*] const u8, me) + field.offset
-            text.append("\n")
-            if type == string
-            {
-                appendSpelled(ref text, field.name())
-                text.appendFormat(" = \"%\"\n", deref cast(*const string, source))
-                continue
-            }
-
-            if type == u32
-            {
-                appendSpelled(ref text, field.name())
-                text.appendFormat(" = %\n", deref cast(*const u32, source))
-                continue
-            }
-
-            let values = (assume cast(*const Swag.TypeInfoEnum, type)).values
-            text.append("# Possible values: ")
-            for ref value, i in values
-            {
-                text.append(i ? ", " : "")
-                appendValue(ref text, type, value.name)
-            }
-
-            text.append("\n")
-            appendSpelled(ref text, field.name())
-            text.append(" = ")
-            for ref value in values where source[0] == deref cast(*const u8, unwrap value.value)
-            {
-                appendValue(ref text, type, value.name)
-                break
-            }
-
-            text.append("\n")
+            appendOption(ref text, name, deref field)
         }
 
         return text
@@ -504,57 +641,87 @@ internal impl ConfigLine
 {
     // Stores the value in the field that the entry names.
     mtd const store(options: *Options) fail
+        where options keeps me.value
     {
-        for ref field in #typeof(Options).fields
+        visitOptions(options)
         {
-            if not isSpelled(.name, field.name())
+            if isSpelled(me.name, name)
             {
-                continue
-            }
+                #static if #typeof(deref field) == string
+                {
+                    deref field = me.value
+                }
+                else if #typeof(deref field) == u32
+                {
+                    deref field = try .numberValue()
+                }
+                else
+                {
+                    deref field = try .enumValue!{#decltype(deref field)}()
+                }
 
-            let type   = unwrap field.pointedType()
-            let target = cast([*] u8, options) + field.offset
-            if type == string
-            {
-                deref cast(*string, target) = .value
+                return
             }
-            else if type == u32
-            {
-                deref cast(*u32, target) = try .numberValue()
-            }
-            else
-            {
-                target[0] = try .enumValue(type)
-            }
-
-            return
         }
 
         fail .errorOf("unknown option")
     }
 
-    // Returns the value of the enum `type` that the entry spells.
-    mtd const enumValue(type: typeinfo)->u8 fail
+    // Returns the enum case that the entry spells.
+    mtd const enumValue!{E}()->E fail
     {
-        for ref item in (assume cast(*const Swag.TypeInfoEnum, type)).values
+        for ref item in optionCases!{E}() where isSpelled(.value, item.name)
         {
-            if isSpelled(.value, item.name)
-            {
-                return deref cast(*const u8, unwrap item.value)
-            }
+            return item.value
         }
 
-        if type == Toggle
+        #static if E == Toggle
         {
             switch String.toLower(.value).toString()
             {
-            case "preserve": return cast(u8, Toggle.Preserve)
-            case "true", "yes", "on", "1":  return cast(u8, Toggle.Yes)
-            case "false", "no", "off", "0": return cast(u8, Toggle.No)
+            case "preserve": return Toggle.Preserve
+            case "true", "yes", "on", "1":  return Toggle.Yes
+            case "false", "no", "off", "0": return Toggle.No
             }
         }
 
         fail .errorOf("this option does not accept this value")
+    }
+}
+
+private func appendOption!{T}(text: *String, name: string, value: T)
+{
+    text.append("\n")
+    #static if T == string
+    {
+        appendSpelled(text, name)
+        text.appendFormat(" = \"%\"\n", value)
+    }
+    else if T == u32
+    {
+        appendSpelled(text, name)
+        text.appendFormat(" = %\n", value)
+    }
+    else
+    {
+        let cases = optionCases!{T}()
+        text.append("# Possible values: ")
+        for ref item, i in cases
+        {
+            text.append(i ? ", " : "")
+            appendValue(text, #typeof(T), item.name)
+        }
+
+        text.append("\n")
+        appendSpelled(text, name)
+        text.append(" = ")
+        for ref item in cases where item.value == value
+        {
+            appendValue(text, #typeof(T), item.name)
+            break
+        }
+
+        text.append("\n")
     }
 }
 

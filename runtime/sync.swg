@@ -411,7 +411,8 @@ struct Promised!{T}
 // let (giver, receiver) = Swag.promise!{u32}()
 // var group: Swag.TaskGroup
 // group.spawn(func|#move giver|() { giver.give(42) })
-// Swag.assert((expect receiver.wait()) == 42)
+// let answer = expect receiver.wait()
+// Swag.assert(answer == 42)
 // expect group.join()
 // ```
 func promise!{T}()->(Promise!{T}, Promised!{T})
@@ -602,7 +603,8 @@ struct Receiver!{T}
 // ```swag
 // let (sender, receiver) = Swag.channel!{u32}(4)
 // expect sender.send(42)
-// Swag.assert((expect receiver.receive()) == 42)
+// let received = expect receiver.receive()
+// Swag.assert(received == 42)
 // ```
 func channel!{T}(places: u64)->(Sender!{T}, Receiver!{T})
 {

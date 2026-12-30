@@ -1079,7 +1079,7 @@ func evaluateOutside(body: *Body, node: NodeId)->Operand
     else
     {
         let found = findName(body, name)
-        if found.symbol != 0 or found.owner != Native.Invalid
+        if found.isKnown()
         {
             result = foundOperand(body, found, node)
         }

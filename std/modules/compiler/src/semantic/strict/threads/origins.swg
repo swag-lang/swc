@@ -873,7 +873,7 @@ private impl ThreadOrigins
             // `isOpen` refused every call that can change its argument, so what is left gives its result there.
             let inst = code.code.opIndexPtr(write.at)
             if inst.op == .Call and
-               not (returnsInMemory(program, program.functions[program.owners[inst.a]].returnType) and isInSlot(.places.placeOf(code.arguments[inst.b]), place))
+               not (returnsInMemory(program, program.functions[program.owners[inst.a]].returnType) and .places.placeOf(code.arguments[inst.b]).sharesRoot(place))
             {
                 continue
             }
@@ -1051,7 +1051,7 @@ private impl ThreadOrigins
                     made = cast(u32, i)
                 }
 
-            case .Store, .MemCopy, .MemZero where isInSlot(.places.placeOf(inst.a), place):
+            case .Store, .MemCopy, .MemZero where .places.placeOf(inst.a).sharesRoot(place):
                 return false
 
             default:
@@ -1076,7 +1076,7 @@ private impl ThreadOrigins
             case .Call where not Slice.contains(.tests.toSlice(), inst.a):
                 let info  = program.functions.opIndexPtr(program.owners[inst.a])
                 let first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
-                for j in first until cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
+                for j in first until cast(u32, inst.imm) where .places.placeOf(code.arguments[inst.b + j]).sharesRoot(place)
                 {
                     let isOwn = j == first and
                                 (isLaneMethod(program, info) or
@@ -1089,26 +1089,26 @@ private impl ThreadOrigins
                 }
 
             case .CallIndirect, .CallHost:
-                for j in cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
+                for j in cast(u32, inst.imm) where .places.placeOf(code.arguments[inst.b + j]).sharesRoot(place)
                 {
                     return true
                 }
 
-            case .Store where i != without and isInSlot(.places.placeOf(inst.b), place):
+            case .Store where i != without and .places.placeOf(inst.b).sharesRoot(place):
                 return true
 
             case .Vector, .AtomicStore, .AtomicAdd, .AtomicAnd,
-                 .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare where isInSlot(.places.placeOf(inst.a), place):
+                 .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare where .places.placeOf(inst.a).sharesRoot(place):
                 return true
 
             case .Copy, .BitCast, .Add, .Sub, .And, .Or, .Xor, .Select:
 
                 // An address that is not followed any more.
-                let isFrom = isInSlot(.places.placeOf(inst.a), place) or
+                let isFrom = .places.placeOf(inst.a).sharesRoot(place) or
                              inst.op != .Copy and
                              inst.op != .BitCast and
-                             isInSlot(.places.placeOf(inst.b), place)
-                if isFrom and not isInSlot(.places.placeOf(inst.dst), place)
+                             .places.placeOf(inst.b).sharesRoot(place)
+                if isFrom and not .places.placeOf(inst.dst).sharesRoot(place)
                 {
                     return true
                 }

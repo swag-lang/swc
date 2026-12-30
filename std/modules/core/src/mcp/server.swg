@@ -13,7 +13,7 @@ public struct Tool
 }
 
 // Encodes a record as a compact JSON object for a tool result.
-public func encode(value: any)->String fail
+public func encode(value: const any)->String fail
     where ends any ConcatBuffer.firstBucket
 {
     var encoder: Serialization.Encoder!{Serialization.Write.Json}

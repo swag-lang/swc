@@ -1036,9 +1036,16 @@ impl MemoryChecker
             .keepStorage(event)
         }
 
-        // Constants stay, whatever the variable that also shows them.
+        // A call with a named global end and no arguments cannot find a local object through a later store.
+        let code = unwrap .code
+        let canIgnoreUnpublished = event.isGlobal and event.kind == .Ends and event.effect == NoValue and
+                                   not .madeOut.isEmpty() and not .program!.functions[event.callee].isClosure and
+                                   code.code[event.at].op == .Call and
+                                   not code.argumentsOf(ref code.code[event.at]).count and
+                                   not .hasEarlierPublication(event.at)
         event.firstRegion = cast(u32, .ended.count)
-        for region in .queue.toSlice() where not .graph.regions[.graph.find(region)].isSealed
+        for region in .queue.toSlice() where not .graph.regions[.graph.find(region)].isSealed and
+                                             not (canIgnoreUnpublished and .isPublishedAfter(region, event.at))
         {
             .ended.add(region)
         }
@@ -3588,7 +3595,7 @@ impl MemoryChecker
             {
                 let shown = .graph.find(.regionOf[args[at]])
                 if isAny and isPair and .endedSeen.contains(shown) and .canBeIn(shown, held, 0) and not (isSaid and .isCallerView(shown)) or
-                   isAny and .showsEndedAny(shown, .shiftOf[args[at]], .sizeShown(type), isTold) or
+                   isAny and .showsEndedAny(shown, .shiftOf[args[at]], .types.sizeShown(type), isTold) or
                    isFar and .showsHidden(event, held, module, shown, TypeTable.isAggregate(kind) ? type : .types.goalOf(type, .types.targetOf(type)))
                 {
                     .canAssume = .canAssume or .hasLost
@@ -3719,16 +3726,6 @@ impl MemoryChecker
         }
 
         return item.flags == .Param ? isTold and (parts + views == 0 or .isCallerView(region)) : parts == 0 and views != 0 or parts == 1 and views == 0
-    }
-
-    // Returns how much of an object an argument of a type leads to.
-    private mtd const sizeShown(type: TypeId)->u64
-    {
-        let types  = ref .program!.types
-        let kind   = types.storageKind(type)
-        let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
-        let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
-        return isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
     }
 
     // An offset can be before the value, and wraps: the comparison does not add to it.

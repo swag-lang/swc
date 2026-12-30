@@ -43,8 +43,7 @@ the view. Pane minimum sizes are logical units and combine across the split tree
 ```swag
 let dock = DockHost.create(mainWnd)
 dock.addPane("editor", "Editor", editorView, {280, 180})
-dock.splitPane("editor", "inspector", "Inspector", inspectorView, .Horizontal,
-               splitSize: 320, minimumSize: {200, 160})
+dock.splitPane("editor", "inspector", "Inspector", inspectorView, .Horizontal, splitSize: 320, minimumSize: {200, 160})
 dock.addTab("inspector", "outline", "Outline", outlineView)
 
 dock.hidePane("outline")
@@ -66,7 +65,8 @@ let sheet = OptionSheet.View.create(button, func|player|(page)
 {
     page.addLink("Speed", player.rateText(), func|player|(rates)
     {
-        for rate in [0.5, 1.0, 2.0] {
+        for rate in [0.5, 1.0, 2.0]
+        {
             rates.addChoice(Format.toString("%x", rate), rate == player.rate, func|player, rate|() { player.rate = rate })
         }
     })
@@ -98,7 +98,8 @@ with let lens = Lens.View.create(mainWnd)
     .addSource(.File, func|recent|(results)
     {
         let section = results.addSection("Recent")
-        for path in recent where Lens.match(results.query, path).matched {
+        for path in recent where Lens.match(results.query, path).matched
+        {
             section.addEntry(path).monoTitle = true
         }
     })

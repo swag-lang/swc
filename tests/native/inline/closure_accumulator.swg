@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Inline]
-func inlineClosureAccumulator(start: s32)->func||(s32)->s32
+func inlineClosureAccumulator(start: s32)->(func||(s32)->s32)
 {
     var total = start
     return func|var total|(delta: s32)->s32

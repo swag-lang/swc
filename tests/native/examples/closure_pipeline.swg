@@ -189,7 +189,7 @@ struct Pair { a, b: s32 }
 }
 
 // Closure returned from factory function.
-func makeCounter(start: s32)->func||()->s32
+func makeCounter(start: s32)->(func||()->s32)
 {
     var counter = start
     return func|var counter|()->s32

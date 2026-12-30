@@ -42,7 +42,7 @@ impl MovedFunc
     }
 
     // Moves the closure to `target`, and returns what releases it there, or null when nothing needs it.
-    internal mtd moveInto(target: *F)->maybe func(*void)
+    internal mtd moveInto(target: *F)->maybe (func(*void))
     {
         deref target = unwrap .body
         if let settle = .settle

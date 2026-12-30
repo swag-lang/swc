@@ -6,7 +6,7 @@
     let source =
         """
             func go(v: s32, f: func(s32)->s32)->s32 => f(v)
-            func make()->func(s32)->s32 => func(x) => x + 2
+            func make()->(func(s32)->s32) => func(x) => x + 2
             struct Holder { f: func(s32)->s32
              g: maybe func(s32)->s32 }
             #main {
@@ -194,7 +194,7 @@
             impl Wnd { mtd press() { if .first() { .first()!(me) }
              if .sig.second { .sig.second(me) }
              if .sig.third { .sig.third(me) } }
-             mtd first()->maybe func||(*Wnd) => .sig.first }
+             mtd first()->maybe (func||(*Wnd)) => .sig.first }
             struct Button { using wnd: Wnd, size: s32 = 3 }
             struct Icon { using button: Button, icon: s32 = 9 }
             func every(w: *Wnd) { Swag.print("w", w.id) }

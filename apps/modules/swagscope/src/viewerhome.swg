@@ -23,7 +23,7 @@ struct ViewerHomeRow
 
 impl ViewerHomeRow
 {
-    mtd cropPainter(shape: ThumbnailShape)->maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
+    mtd cropPainter(shape: ThumbnailShape)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
     {
         if not .texture.isValid() or .fit != .Cover
         {

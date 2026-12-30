@@ -70,7 +70,7 @@ func macroClosureCaptureValue(value: s32)->s32
 #test
 {
     jitMacroInjectClosureCapture(#code {
-        func makeCounter(start: s32)->func||()->s32
+        func makeCounter(start: s32)->(func||()->s32)
         {
             var total = start
             return func|var total|()->s32
@@ -90,7 +90,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     jitMacroInjectCallerScopeClosureCapture()
     {
-        func makeCounter(start: s32)->func||()->s32
+        func makeCounter(start: s32)->(func||()->s32)
         {
             var total = start
             return func|var total|()->s32
@@ -110,7 +110,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     jitMacroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var total = seed
             return func|var total|()->s32
@@ -130,7 +130,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     jitMacroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var total = seed
             let step  = 2
@@ -151,7 +151,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     jitMacroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var state = JitMacroClosureState{total: seed, step: 2}
             let bias  = 1
@@ -172,7 +172,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     jitMacroInjectCallerScopeAliasClosureCapture(41)
     {
-        func makeCounter(seed: s32)->func||()->s32
+        func makeCounter(seed: s32)->(func||()->s32)
         {
             var state = JitMacroClosureState{total: seed, step: 2}
             return func|var state|()->s32
@@ -196,7 +196,7 @@ func macroClosureCaptureValue(value: s32)->s32
         items: [2] s32
     }
 
-    func makeCounter()->func||()->s32
+    func makeCounter()->(func||()->s32)
     {
         let state: State
         return func|var state|()->s32

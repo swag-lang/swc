@@ -441,6 +441,27 @@ impl Doc.ISemantics for KnownNames
     Swag.require(model.items[1].declarations[0].references[0].name == "Known.Target")
 }
 
+// Expanding an alias in a callable result keeps the owner of `fail` apparent.
+#test
+{
+    var sample: DocSample
+    sample.add("callback.swg", """
+        #global public
+        alias Callback = func()->s32 fail
+        struct Holder { public factory: func()->maybe Callback }
+        """)
+    let model = Doc.makeModel(ref sample.input)
+    var found = false
+    for ref item in model.items where item.name == "Holder"
+    {
+        let typeName = item.members[0].typeName.toString()
+        Swag.require(typeName == "func()->maybe (func()->s32 fail)", typeName)
+        found = true
+    }
+
+    Swag.require(found)
+}
+
 // A damaged source gives a page of what can still be read, wherever it is cut or changed.
 #test
 {

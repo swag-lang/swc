@@ -48,7 +48,7 @@ func readsDesk(desk: Desk)->u64
     return desk.reader.read()
 }
 
-func sameClosure(body: func||())->func||()
+func sameClosure(body: func||())->(func||())
     where result from body => body
 
 func asReader(reader: *Reader)->IReader

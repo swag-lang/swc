@@ -64,7 +64,7 @@ impl FrameFilters
             .prepareSpare(picture, 1, false)
             for plane in picture.planeCount
             {
-                widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), picture.planes[plane].storage())
+                widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), picture.planes[plane].toSlice())
             }
 
             swapPlanes(picture, ref .spares[1])
@@ -72,7 +72,7 @@ impl FrameFilters
             {
                 for plane in picture.planeCount
                 {
-                    widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), .spares[0].planes[plane].storage())
+                    widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), .spares[0].planes[plane].toSlice())
                     Core.swap(ref .spares[0].planes[plane], ref .spares[1].planes[plane])
                 }
             }
@@ -377,7 +377,7 @@ private func enhanceRows!{T}(state: *const FrameState, target: BandPlanes, first
     }
 }
 
-private func widenPlane!{T}(state: *FrameState, plane: u32, target: [..] u8, source: [*] const u8)
+private func widenPlane!{T}(state: *FrameState, plane: u32, target: [..] u8, source: [..] const u8)
 {
     let header      = ref state.header
     let picture     = unwrap state.picture
@@ -391,17 +391,18 @@ private func widenPlane!{T}(state: *FrameState, plane: u32, target: [..] u8, sou
     let depth       = picture.bitDepth
     let rowBytes    = cast(u64, stride) * #sizeof(T)
     let bands       = Swag.partsOf(target[until rows * rowBytes], BandRows * rowBytes)
-    parallel for |const bands, source, stride, rows, width, sourceWidth, lastColumn, depth| band in bands.count()
+    parallel for |const bands, source, stride, rowBytes, rows, width, sourceWidth, lastColumn, depth| band in bands.count()
     {
         let first = cast(u32, band) * BandRows
-        upscaleRows!{T}(cast([*] T, bands[band].buffer),
+        let count = min(BandRows, rows - first)
+        upscaleRows!{T}(bands[band],
                         stride,
-                        cast([*] const T, source) + cast(u64, first) * stride,
+                        source[first * rowBytes until (first + count) * rowBytes],
                         stride,
                         width,
                         sourceWidth,
                         lastColumn,
-                        min(BandRows, rows - first),
+                        count,
                         depth)
     }
 }

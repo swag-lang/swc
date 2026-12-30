@@ -402,7 +402,7 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     }
 
     var first = start
-    while first < stop and isBlank(whole[first])
+    while first < stop and isBlankByte(whole[first])
     {
         first += 1
     }
@@ -413,7 +413,7 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     }
 
     var end = stop
-    while isBlank(whole[end - 1])
+    while isBlankByte(whole[end - 1])
     {
         end -= 1
     }
@@ -458,5 +458,3 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     text.append(last < end ? " ..." : "")
     text.append("\n")
 }
-
-private func isBlank(c: u8)->bool => c == ' ' or c == '\t'

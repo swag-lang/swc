@@ -327,7 +327,7 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     program.relocate(table, first)
 
     // The number of a trap is the place of its text.
-    let texts = addTable(program, table + 8, #typeof(IrTrap).values!.count, 16)
+    let texts = reserveList(program, table + 8, #typeof(IrTrap).values!.count, 16)
     for kind in IrTrap
     {
         let place = texts + cast(u64, cast(u8, kind)) * 16
@@ -337,18 +337,4 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     }
 
     program.module.trapped = runtimeEntry(program, "__trapped")
-}
-
-// Reserves `count` records of `size` bytes, and writes their slice at `offset`.
-private func addTable(program: *Program, offset, count, size: u64)->u64
-{
-    if count == 0
-    {
-        return 0
-    }
-
-    let result = program.addData(count * size, 8)
-    program.relocate(offset, result)
-    program.writeData(offset + 8, 8, count)
-    return result
 }

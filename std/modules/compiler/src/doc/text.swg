@@ -9,18 +9,10 @@ using Core, Swag
 #[Swag.Inline]
 {
     // The classes of characters of the C library in its default locale.
-    func isSpace(c: u8)->bool
-        where never writes     => c == ' ' or (c - #wrap 9) <= 4
-    func isDigit(c: u8)->bool
-        where never writes     => (c - #wrap '0') <= 9
-    func isUpper(c: u8)->bool     => (c - #wrap 'A') <= 25
-    func isWordStart(c: u8)->bool
-        where never writes => ((c | 0x20) - #wrap 'a') <= 25 or c == '_'
-    func isWordPart(c: u8)->bool
-        where never writes  => isWordStart(c) or isDigit(c)
-    func toLower(c: u8)->u8       => isUpper(c) ? c | 0x20 : c
-    func anchorByte(c: u8)->u8    => isWordPart(c) or c == '-' ? c : cast(u8, '_')
-    func toUpper(c: u8)->u8       => (c - #wrap 'a') <= 25 ? c & 0xDF : c
+    func isUpper(c: u8)->bool  => (c - #wrap 'A') <= 25
+    func toLower(c: u8)->u8    => isUpper(c) ? c | 0x20 : c
+    func anchorByte(c: u8)->u8 => isIdentifierPart(c) or c == '-' ? c : cast(u8, '_')
+    func toUpper(c: u8)->u8    => (c - #wrap 'a') <= 25 ? c & 0xDF : c
 
     // Returns the bytes of `text` from `start` to `stop`, which is not part of them.
     func cut(text: string, start, stop: u64)->string

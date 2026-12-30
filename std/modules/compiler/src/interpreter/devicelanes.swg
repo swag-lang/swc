@@ -60,11 +60,7 @@ private impl LaneSplitter
 
     mtd const countOf(value: u32)->u32 => laneCount(.source.values[value])
 
-    mtd emit(inst: IrInst)
-    {
-        .result.code.add(inst)
-        .result.code.backPtr().position = .position
-    }
+    mtd emit(inst: IrInst) { addAt(ref .result.code, inst, .position) }
 
     // Computes a new value.
     mtd compute(op: IrOp, type: IrType, a = 0_u32, b = 0_u32, imm = 0_u64, into = NoValue)->u32

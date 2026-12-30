@@ -573,7 +573,7 @@ private impl Decoder
     {
         if inst.op == .Eq or inst.op == .Ne
         {
-            .emitJump((inst.op == .Eq) != inverted ? .JumpEqI : .JumpNeI, target, a, lowBits(bits))
+            .emitJump((inst.op == .Eq) != inverted ? .JumpEqI : .JumpNeI, target, a, low32(bits))
             return
         }
 
@@ -595,7 +595,7 @@ private impl Decoder
             op = inverted ? .JumpGeS32I : .JumpLtS32I
         }
 
-        .emitJump(op, target, a, lowBits(cast #bit (u64, bound)))
+        .emitJump(op, target, a, low32(cast #bit (u64, bound)))
     }
 
     mtd decode(inst: *const IrInst)
@@ -770,7 +770,7 @@ private impl Decoder
         case .MemZero:
             if .slotAccess(inst)
             {
-                .emitSize(inst.imm == 8 ? .ZeroSlot64 : .ZeroSlot, lowBits(.values[inst.a].bits), inst.imm)
+                .emitSize(inst.imm == 8 ? .ZeroSlot64 : .ZeroSlot, low32(.values[inst.a].bits), inst.imm)
             }
             else
             {
@@ -835,13 +835,13 @@ private impl Decoder
         let type      = inst.type
         let {a, b}    = .operandsOf(inst)
         let immediate = .fitsImmediate(inst, b)
-        let low       = lowBits(cast #bit (u64, signedOf(.values[b].bits, type)))
+        let low       = low32(cast #bit (u64, signedOf(.values[b].bits, type)))
         let wide      = type != .I32
         switch inst.op
         {
         case .And: .emit(immediate ? .AndI : .And, d, a, immediate ? low : b)
-        case .Or:  .emit(immediate ? .OrI : .Or, d, a, immediate ? lowBits(.values[b].bits) : b)
-        case .Xor: .emit(immediate ? .XorI : .Xor, d, a, immediate ? lowBits(.values[b].bits) : b)
+        case .Or:  .emit(immediate ? .OrI : .Or, d, a, immediate ? low32(.values[b].bits) : b)
+        case .Xor: .emit(immediate ? .XorI : .Xor, d, a, immediate ? low32(.values[b].bits) : b)
         case .Add, .Sub, .Mul: .decodeArithmetic(inst, a, immediate ? low : b, immediate)
         default:   .decodeShift(inst, a, b, immediate, wide)
         }
@@ -890,7 +890,7 @@ private impl Decoder
     {
         let d     = inst.dst
         let type  = inst.type
-        let count = lowBits(.values[b].bits) & (sizeOf(type) * 8 - 1)
+        let count = low32(.values[b].bits) & (sizeOf(type) * 8 - 1)
         var left  = a
         if inst.op == .ShrS and type < .I32
         {
@@ -930,7 +930,7 @@ private impl Decoder
         var right     = b
         if immediate
         {
-            right = lowBits(signed ? cast #bit (u64, signedOf(bits, type)) : bits)
+            right = low32(signed ? cast #bit (u64, signedOf(bits, type)) : bits)
         }
 
         if signed and type < .I32
@@ -987,11 +987,11 @@ private impl Decoder
 
         if loads
         {
-            .emit(op, inst.dst, address, lowBits(offset))
+            .emit(op, inst.dst, address, low32(offset))
         }
         else
         {
-            .emit(op, lowBits(offset), address, inst.b)
+            .emit(op, low32(offset), address, inst.b)
         }
     }
 
@@ -1032,7 +1032,6 @@ private const MaxFrameSize = 0x4000_0000_u64
 
 #[Swag.Inline]
 {
-    private func lowBits(bits: u64)->u32      => cast(u32, bits & 0xFFFF_FFFF)
     private func signExtend32(bits: u64)->s64 => cast #bit (s64, bits << 32) >> 32
 
     // Tells whether an integer of type `type` is a signed 32-bit number.

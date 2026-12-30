@@ -179,6 +179,16 @@ struct IrInst
     public imm:      u64        // Constant operand
 }
 
+// Adds `inst` to `code`, for what the source has at `position`.
+#[Swag.Inline]
+internal func addAt(code: *Array!{IrInst}, inst: IrInst, position: u32)
+    where ends code
+{
+    let added = append(code)
+    deref added    = inst
+    added.position = position
+}
+
 // Holds a run of instructions entered at its first one and left by its last one.
 struct IrBlock
 {

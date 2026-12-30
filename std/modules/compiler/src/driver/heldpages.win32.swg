@@ -6,8 +6,6 @@ using Core
 
 #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
 {
-    private func VirtualAlloc(address: maybe *void, size: u64, kind, protection: u32)->maybe *void
-    private func VirtualFree(address: *void, size: u64, kind: u32)->s32
     private func CreateFileW(path: [*] const u16, access, share: u32, attributes: maybe *void, creation, flags: u32, pattern: u64)->u64
     private func CreateFileMappingW(file: u64, attributes: maybe *void, protection, sizeHigh, sizeLow: u32, name: maybe [*] const u16)->u64
     private func MapViewOfFileEx(mapping: u64, access, offsetHigh, offsetLow: u32, size: u64, address: maybe *void)->maybe *void

@@ -23,23 +23,26 @@ struct AttributeUse
     valueCount: u32                 // Number of values
 }
 
-// Returns whether a declaration has an attribute of the runtime.
-func hasAttribute(program: *const Program, attributes: *const Attributes, name: string)->bool
+// Returns the attribute of the runtime called `name` in the list that ends at `uses`, or null.
+func findUse(program: *const Program, uses: u32, name: string)->maybe *const AttributeUse
 {
-    var item = attributes.uses
+    var item = uses
     while item != 0
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0 and program.names.get(use.known) == name
         {
-            return true
+            return use
         }
 
         item = use.previous
     }
 
-    return false
+    return null
 }
+
+// Returns whether a declaration has an attribute of the runtime.
+func hasAttribute(program: *const Program, attributes: *const Attributes, name: string)->bool => findUse(program, attributes.uses, name) != null
 
 // Holds the value that an attribute gives to a parameter.
 struct AttributeValue
@@ -88,19 +91,8 @@ private func findRepeated(program: *const Program, use: AttributeUse, first: u32
 // Returns the use of an attribute of the runtime among those of a declaration, or zero.
 func nodeOfUse(program: *const Program, uses: u32, name: string)->NodeId
 {
-    var item = uses
-    while item != 0
-    {
-        let use = ref program.attributeUses[item - 1]
-        if use.known != 0 and program.names.get(use.known) == name
-        {
-            return use.item
-        }
-
-        item = use.previous
-    }
-
-    return 0
+    let use = findUse(program, uses, name)
+    return use ? use.item : 0
 }
 
 // Returns whether a test runs with the sources and the tags that were asked for.

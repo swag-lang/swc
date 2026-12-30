@@ -907,12 +907,7 @@ private impl SlotPromoter
         other.imm = low
     }
 
-    mtd emit(inst: IrInst)
-    {
-        let added = append(ref .code)
-        deref added    = inst
-        added.position = .position
-    }
+    mtd emit(inst: IrInst) { addAt(ref .code, inst, .position) }
 
     // Copies a value to another one of the same size.
     mtd emitCopy(target: u32, targetType: IrType, source: u32, sourceType: IrType)

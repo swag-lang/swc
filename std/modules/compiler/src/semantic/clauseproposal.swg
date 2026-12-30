@@ -260,20 +260,30 @@ private impl ClauseWriter
         let info    = deref program.function(function)
         let type    = program.types.plainOf(program.params[info.firstParam + param].type)
         var place   = NamedPlace{param: param, target: TypeTable.isAggregate(program.types.storageKind(type)) ? type : shownType(program, type)}
-        var path: Array!{u32}
-        var at      = region
+        discard .addPath(ref info, summary, region, ref place)
+        return place
+    }
+
+    // Adds to `place` the names that lead to `region` from the parameter. Tells whether one of the regions on the way is
+    // not owned by the one before.
+    mtd addPath(info: *const FunctionInfo, summary: *const CallSummary, region: u32, place: *NamedPlace)->bool
+    {
+        var path:    Array!{u32}
+        var isShown: bool
+        var at = region
         while summary.regions[at].parent != NoValue
         {
+            isShown = isShown or not summary.regions[at].isOwned
             path.add(at)
             at = summary.regions[at].parent
         }
 
         for i in reversed(path.count)
         {
-            addName(program, ref info, place.target, summary.regions[path[i]].offset, ref place)
+            addName(.program, info, place.target, summary.regions[path[i]].offset, place)
         }
 
-        return place
+        return isShown
     }
 
     // Notes that a place given by the caller shows `sources` after the call, at the addresses `shown`.
@@ -329,22 +339,8 @@ private impl ClauseWriter
             return whole
         }
 
-        var path:    Array!{u32}
-        var isShown: bool
-        var at = region
-        while summary.regions[at].parent != NoValue
-        {
-            isShown = isShown or not summary.regions[at].isOwned
-            path.add(at)
-            at = summary.regions[at].parent
-        }
-
-        var place = NamedPlace{param: param, target: shownType(program, type)}
-        for i in reversed(path.count)
-        {
-            addName(program, ref info, place.target, summary.regions[path[i]].offset, ref place)
-        }
-
+        var place   = NamedPlace{param: param, target: shownType(program, type)}
+        let isShown = .addPath(ref info, summary, region, ref place)
         return isShown and hasValue(program, shownType(program, type), place.target) ? place : whole
     }
 

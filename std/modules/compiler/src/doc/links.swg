@@ -190,14 +190,14 @@ impl LinkScope
         while at < type.count
         {
             var stop = at + 1
-            if not isWordStart(type[at])
+            if not isLetter(type[at])
             {
                 appendEscaped(html, cut(type, at, stop))
                 at = stop
                 continue
             }
 
-            while stop < type.count and (isWordPart(type[stop]) or type[stop] == '.')
+            while stop < type.count and (isIdentifierPart(type[stop]) or type[stop] == '.')
             {
                 stop += 1
             }

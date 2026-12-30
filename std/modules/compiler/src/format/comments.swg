@@ -238,8 +238,6 @@ private func splitWords(model: *Model, run: [..] const u32, limit: u32, lines: *
     }
 }
 
-private func isBlankByte(c: u8)->bool => c == ' ' or c == '\t'
-
 private func isUnchanged(model: *const Model, run: [..] const u32, lines: [..] const TextSpan)->bool
 {
     if run.count != lines.count

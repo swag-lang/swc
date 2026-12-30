@@ -701,6 +701,3 @@ func decodeString(text: string, flags: TokenFlags, isMultiLine: bool)->String
 
     return result
 }
-
-private func isBlankByte(c: u8)->bool => c == ' ' or c == '\t'
-private func isEolByte(c: u8)->bool => c == '\n' or c == '\r'

@@ -83,13 +83,22 @@ private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32
     })
 }
 
-// Shows where a variable takes part in the mistake just reported, unless what the source names has no name.
-private func noteAt(program: *Program, id: DiagnosticId, position: u32, name: string)
+// Shows where a variable takes part in the mistake just reported.
+func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "")
 {
     let place = stopPlace(program, position)
-    if place.token != NoToken and name.count != 0
+    if place.token != NoToken
     {
         program.reportToken(place.unit, id, place.token, {"sym", name})
+    }
+}
+
+// Does the same, unless what the source names has no name.
+private func noteNamed(program: *Program, id: DiagnosticId, position: u32, name: string)
+{
+    if name.count != 0
+    {
+        noteAt(program, id, position, name)
     }
 }
 
@@ -147,12 +156,12 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
             if finding.view != NoValue
             {
-                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
+                noteNamed(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
             }
 
             if finding.move != NoValue
             {
-                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
+                noteNamed(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
             }
         }
     }

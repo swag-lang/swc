@@ -6,8 +6,8 @@ using Core
 {
     #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
     {
-        private func VirtualAlloc(address: maybe *void, size: u64, kind, protection: u32)->maybe *void
-        private func VirtualFree(address: *void, size: u64, kind: u32)->s32
+        func VirtualAlloc(address: maybe *void, size: u64, kind, protection: u32)->maybe *void
+        func VirtualFree(address: *void, size: u64, kind: u32)->s32
         private func VirtualProtect(address: *void, size: u64, protection: u32, previous: *u32)->s32
         private func GetCurrentProcess()->maybe *void
         private func FlushInstructionCache(process: maybe *void, address: *const void, size: u64)->s32
@@ -19,9 +19,9 @@ else
 {
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
-        private func mmap(address: maybe *void, size: u64, protection, flags, descriptor: s32, offset: s64)->maybe *void
-        private func munmap(address: *void, size: u64)->s32
-        private func mprotect(address: *void, size: u64, protection: s32)->s32
+        func mmap(address: maybe *void, size: u64, protection, flags, descriptor: s32, offset: s64)->maybe *void
+        func munmap(address: *void, size: u64)->s32
+        func mprotect(address: *void, size: u64, protection: s32)->s32
         private func getpagesize()->s32
     }
 }

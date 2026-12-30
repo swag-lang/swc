@@ -43,12 +43,6 @@ private impl Lanes
     }
 }
 
-#[Swag.Inline]
-{
-    private func bitsOf(value: f32)->u64 => cast #bit(u32, value)
-    private func bitsOf(value: f64)->u64 => cast #bit(u64, value)
-}
-
 private func narrower(type: IrType)->IrType => type == .I64 ? .I32 : type == .I32 ? .I16 : .I8
 
 // Clamps `value` between the numbers that an integer of type `type` can hold.

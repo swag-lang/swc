@@ -182,15 +182,9 @@ impl ScriptCache
             return false
         }
 
-        for _ in reader.count()
+        if not reader.areWatchedSame()
         {
-            let path  = reader.text()
-            let kind  = reader.value!{WatchedKind}()
-            let stamp = reader.value!{u64}()
-            if reader.isWrong or not isSame(path, kind, stamp)
-            {
-                return false
-            }
+            return false
         }
 
         reader.readImage(image)
@@ -558,6 +552,23 @@ impl CacheReader
         {
             Memory.copy(list.emplaceAddress(cast(u32, count)), source.buffer, source.count)
         }
+    }
+
+    // Reads a list of places, and returns whether each one is as it was when it had its stamp.
+    mtd areWatchedSame()->bool
+    {
+        for _ in .count()
+        {
+            let path  = .text()
+            let kind  = .value!{WatchedKind}()
+            let stamp = .value!{u64}()
+            if .isWrong or not isSame(path, kind, stamp)
+            {
+                return false
+            }
+        }
+
+        return not .isWrong
     }
 
     mtd readImage(image: *ScriptImage)

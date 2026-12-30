@@ -197,7 +197,7 @@ private impl CodePainter
             {
                 .paintUntil("SNum", .endOfNumber(start))
             }
-            else if isWordStart(c) or c == '#'
+            else if isLetter(c) or c == '#'
             {
                 hasPlainText = .paintWord() or hasPlainText
             }
@@ -258,7 +258,7 @@ private impl CodePainter
     mtd paintWord()->bool
     {
         var stop = .at + 1
-        while stop < .code.count and isWordPart(.code[stop])
+        while stop < .code.count and isIdentifierPart(.code[stop])
         {
             stop += 1
         }
@@ -307,7 +307,7 @@ private impl CodePainter
         }
 
         var first = at - 1
-        while first and isWordPart(.code[first - 1])
+        while first and isIdentifierPart(.code[first - 1])
         {
             first -= 1
         }
@@ -325,7 +325,9 @@ private impl CodePainter
         while depth and at < .code.count
         {
             let c = .code[at]
-            if c == 'S' and hasAt(.code, at, "Swag.") and (at == first or not isWordPart(.code[at - 1]))
+            if c == 'S' and
+               hasAt(.code, at, "Swag.") and
+               (at == first or not isIdentifierPart(.code[at - 1]))
             {
                 .writeUntil(at)
                 .close()
@@ -412,7 +414,7 @@ private impl CodePainter
     {
         let code = .code
         let at   = from + 1
-        if at >= code.count or (from and isWordPart(code[from - 1])) or code[at] == '\''
+        if at >= code.count or (from and isIdentifierPart(code[from - 1])) or code[at] == '\''
         {
             return 0
         }
@@ -430,8 +432,6 @@ private impl CodePainter
 
     mtd const endOfNumber(from: u64)->u64
     {
-        func isHexDigit(c: u8)->bool => isDigit(c) or ((c | 0x20) - #wrap 'a') <= 5
-
         let code   = .code
         let prefix = from + 1 < code.count ? code[from + 1] | 0x20 : 0
         var at     = from

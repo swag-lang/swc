@@ -116,13 +116,15 @@ private const CharClasses: [256] CharClass = #run buildCharClasses()
     // Marks the lanes that hold `c`.
     private func lanesOf(bytes: Simd.U8x16, c: u8)->Simd.U8x16 => bytes == Simd.splat(c)
 
-    private func isSpace(c: u8)->bool          => c == ' ' or (c - #wrap 9) <= 4
-    private func isBlank(c: u8)->bool          => isSpace(c) and c != '\n' and c != '\r'
-    private func isDigit(c: u8)->bool          => (c - #wrap '0') <= 9
-    private func isLetter(c: u8)->bool         => ((c | 0x20) - #wrap 'a') <= 25 or c == '_'
-    private func isIdentifierPart(c: u8)->bool => isLetter(c) or isDigit(c)
-    private func isHexDigit(c: u8)->bool       => isDigit(c) or ((c | 0x20) - #wrap 'a') <= 5
-    private func isBinDigit(c: u8)->bool       => c == '0' or c == '1'
+    internal func isSpace(c: u8)->bool          => c == ' ' or (c - #wrap 9) <= 4
+    private func isBlank(c: u8)->bool           => isSpace(c) and c != '\n' and c != '\r'
+    internal func isDigit(c: u8)->bool          => (c - #wrap '0') <= 9
+    internal func isLetter(c: u8)->bool         => ((c | 0x20) - #wrap 'a') <= 25 or c == '_'
+    internal func isIdentifierPart(c: u8)->bool => isLetter(c) or isDigit(c)
+    internal func isHexDigit(c: u8)->bool       => isDigit(c) or ((c | 0x20) - #wrap 'a') <= 5
+    private func isBinDigit(c: u8)->bool        => c == '0' or c == '1'
+    internal func isBlankByte(c: u8)->bool      => c == ' ' or c == '\t'
+    internal func isEolByte(c: u8)->bool        => c == '\n' or c == '\r'
 
     // Marks the lanes that continue an identifier.
     private func identifierMask(bytes: Simd.U8x16)->u32

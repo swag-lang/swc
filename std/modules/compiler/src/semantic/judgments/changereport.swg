@@ -29,8 +29,8 @@ private func reportView(program: *Program, view: *const EndedView)
 {
     if reportFirst(program, view.function, view.position, .SanityErrBorrowInvalidated, {"value", view.changer}, {"sym", view.owner}, {"what", view.name})
     {
-        noteChange(program, .SemaNoteBorrowTakenHere, view.takenAt, view.name)
-        noteChange(program, .SemaNoteBorrowReadHere, view.readAt, view.name)
+        noteAt(program, .SemaNoteBorrowTakenHere, view.takenAt, view.name)
+        noteAt(program, .SemaNoteBorrowReadHere, view.readAt, view.name)
     }
 }
 
@@ -65,7 +65,7 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
             let id = DiagnosticId.SanityErrBorrowScopeEscape
             if reportFirst(program, function, ended.readAt, id, {"value", ended.name}, {"sym", ended.owner})
             {
-                noteChange(program, .SemaNoteBorrowTakenHere, ended.takenAt, ended.name)
+                noteAt(program, .SemaNoteBorrowTakenHere, ended.takenAt, ended.name)
             }
         }
         else if view.isNamed
@@ -91,7 +91,7 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
         let name   = place.count == 1 ? nameOfOwner(program, function, analyzer, place[0].region) : ""
         if reportFirst(program, function, change.position, .SanityErrCollectionMutated, {"value", program.names.get(change.name)}, {"sym", name})
         {
-            noteChange(program, .SemaNoteIterationSourceHere, source.position, name)
+            noteAt(program, .SemaNoteIterationSourceHere, source.position, name)
         }
     }
 }
@@ -112,15 +112,6 @@ private func reportFirst(program: *Program, function, position: u32, id: Diagnos
     program.expansion = expansionOf(program, function, position)
     program.reportToken(place.unit, id, place.token, args)
     return true
-}
-
-private func noteChange(program: *Program, id: DiagnosticId, position: u32, name: string)
-{
-    let place = stopPlace(program, position)
-    if place.token != NoToken
-    {
-        program.reportToken(place.unit, id, place.token, {"sym", name})
-    }
 }
 
 // Returns what the source calls to change some storage, at an instruction.

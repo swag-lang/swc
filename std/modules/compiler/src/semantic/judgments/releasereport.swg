@@ -555,15 +555,6 @@ func reportReleases(program: *Program, findings: *const ReleaseFindings)
     }
 }
 
-private func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "")
-{
-    let place = stopPlace(program, position)
-    if place.token != NoToken
-    {
-        program.reportToken(place.unit, id, place.token, {"sym", name})
-    }
-}
-
 // Returns the name of a stack variable, and where the source gives it.
 private func nameOfSlot(program: *Program, function, slot: u32)->struct {text: string, position: u32}
 {

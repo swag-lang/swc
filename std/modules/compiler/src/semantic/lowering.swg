@@ -625,7 +625,18 @@ private func hasStart(entries: [..] const LoweredEntry)->bool
 // being followed by one more byte. With a single source, it is an offset in its text.
 func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions = {})->LoweredProgram
 {
-    var lowering = Lowering{}
+    var lowering = Lowering{parts: ref Semantic.WholeParts}
+    lowering.start(sources, options)
+    return lowering.finish()
+}
+
+// Checks the sources of shaders as [[Compiler.lowerSources]] does, for options that leave out the analysis of the values.
+//
+// Without `parts`, the program of the caller does not hold the code that only a processor needs.
+internal func lowerDevice(sources: [..] const LoweringSource, options: LoweringOptions, parts: maybe *const Semantic.ProgramParts)->LoweredProgram
+{
+    Swag.assert(options.skipsValues and options.arch == .SpirV)
+    var lowering = Lowering{parts: parts}
     lowering.start(sources, options)
     return lowering.finish()
 }
@@ -635,6 +646,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
 internal struct Lowering
 {
     program: Semantic.Program
+    parts:   maybe *const Semantic.ProgramParts     // [[Semantic.WholeParts]], unless the sources are those of shaders
 
     private
     {
@@ -692,6 +704,7 @@ internal impl Lowering
 
         let program = ref .program
         program.clear()
+        program.parts       = .parts
         program.later.keys  = later
         program.checks      = Semantic.checksOf(options.safety)
         program.otherChecks = Semantic.checksOf(options.otherSafety)
@@ -1015,8 +1028,8 @@ internal impl Lowering
 
         if not options.skipsValues
         {
-            Semantic.reportValues(program, options.workers)
-            Semantic.reportViews(program, options.workers)
+            let parts = unwrap program.parts
+            parts.report(program, options.workers)
         }
 
         if program.library.contextUnit != 0

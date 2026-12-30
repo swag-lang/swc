@@ -177,7 +177,7 @@ impl HeldImports
             return true
         }
 
-        var lowering: Lowering
+        var lowering = Lowering{parts: ref Semantic.WholeParts}
         lowering.start(sources.toSlice(), options)
         .note(ref lowering.program, 0)
         deref result = lowering.finish()
@@ -258,6 +258,7 @@ private impl HeldImports
             }
         }
 
+        content.lowering.parts = ref Semantic.WholeParts
         content.lowering.startImports(sources.toSlice(), options, use: ref .use)
         content.lowering.program.optimized = {}
         for ref path in content.lowering.program.included

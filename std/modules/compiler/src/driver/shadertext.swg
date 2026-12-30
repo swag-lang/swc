@@ -97,15 +97,17 @@ impl ShaderText
 
         var place = ShaderPlace{name: name}
         place.arguments.add(arguments)
-        var program = lowerSources(sources.toSlice(), {
-            arch: .SpirV,
-            shaders: [#move place],
-            configuration: "release",
-            workers: workers,
-            contractsFloats: true,
-            hasTests: false,
-            isShaderText: true,
-            skipsValues: true})
+        var program = lowerDevice(sources.toSlice(),
+                                  {
+                                      arch: .SpirV,
+                                      shaders: [#move place],
+                                      configuration: "release",
+                                      workers: workers,
+                                      contractsFloats: true,
+                                      hasTests: false,
+                                      isShaderText: true,
+                                      skipsValues: true},
+                                  null)
         var failure: String
         for i in messages.count
         {

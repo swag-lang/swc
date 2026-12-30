@@ -99,7 +99,7 @@ private func lift97!{T}(line: [..] T, length, phase: u64)
 }
 
 // Forward lifting follows T.800 Annex F in the opposite order to synthesis.
-private func analyze97(source: [..] f32, count, step: u64, line: [..] f32)
+private func analyze97(source: [..] s32, count, step: u64, line: [..] f32)
 {
     if count < 2
     {
@@ -108,7 +108,7 @@ private func analyze97(source: [..] f32, count, step: u64, line: [..] f32)
 
     for i in count
     {
-        line[i + 1] = source[i * step]
+        line[i + 1] = cast #bit(f32, source[i * step])
     }
 
     liftFloat(line, count, 1, DwtAlpha)
@@ -119,12 +119,12 @@ private func analyze97(source: [..] f32, count, step: u64, line: [..] f32)
     let low = lowCount(count, 0)
     for i in low
     {
-        source[i * step] = line[2 * i + 1] * WaveletInvScale
+        source[i * step] = cast #bit(s32, line[2 * i + 1] * WaveletInvScale)
     }
 
     for i in count - low
     {
-        source[(low + i) * step] = line[2 * i + 2] * WaveletScale
+        source[(low + i) * step] = cast #bit(s32, line[2 * i + 2] * WaveletScale)
     }
 }
 
@@ -139,7 +139,7 @@ private func liftFourAnalysisColumns(line: [..] Math.Simd.F32x4, count, phase: u
     }
 }
 
-private func analyze97ColumnGroup(source: [..] f32, count, step: u64, line: [..] Math.Simd.F32x4)
+private func analyze97ColumnGroup(source: [..] s32, count, step: u64, line: [..] Math.Simd.F32x4)
 {
     if count < 2
     {
@@ -170,7 +170,7 @@ private func analyze97ColumnGroup(source: [..] f32, count, step: u64, line: [..]
     }
 }
 
-private func analyze97Row(row: [..] f32, width: u64, scratch: [..] f32)
+private func analyze97Row(row: [..] s32, width: u64, scratch: [..] f32)
 {
     using Math.Simd
     let low    = lowCount(width, 0)
@@ -189,13 +189,13 @@ private func analyze97Row(row: [..] f32, width: u64, scratch: [..] f32)
 
     for i in groups * 4 until high
     {
-        even[i + 1] = row[i * 2]
-        odd[i + 1]  = row[i * 2 + 1]
+        even[i + 1] = cast #bit(f32, row[i * 2])
+        odd[i + 1]  = cast #bit(f32, row[i * 2 + 1])
     }
 
     if width & 1
     {
-        even[high + 1] = row[2 * high]
+        even[high + 1] = cast #bit(f32, row[2 * high])
     }
 
     liftFloatBand(odd, even, high, low, 1, DwtAlpha)
@@ -206,8 +206,9 @@ private func analyze97Row(row: [..] f32, width: u64, scratch: [..] f32)
     copyFloatBand(row[low until width], odd[1 until high + 1], WaveletScale)
 }
 
-// A power-of-two tile size keeps the encoder's analysis origin even at each level.
-internal func forward97(samples: [..] f32, width, height, levels: u32)
+// The encoder stores float coefficient bits in its integer planes until quantization.
+// A power-of-two tile size keeps the analysis origin even at each level.
+internal func forward97(samples: [..] s32, width, height, levels: u32)
 {
     if not levels
     {
@@ -312,7 +313,8 @@ private func lift53Vector!{Update: bool, Fast: bool}(before, left, right: Math.S
     }
 }
 
-private func copyFloatBand(target: [..] f32, from: [..] const f32, coefficient: f32)
+private func copyFloatBand!{T}(target: [..] T, from: [..] const f32, coefficient: f32)
+    when T == f32 or T == s32
 {
     let scale  = Math.Simd.splat(coefficient)
     let count  = target.count
@@ -324,7 +326,7 @@ private func copyFloatBand(target: [..] f32, from: [..] const f32, coefficient: 
 
     for i in groups * 4 until count
     {
-        target[i] = from[i] * coefficient
+        target[i] = cast #bit(T, from[i] * coefficient)
     }
 }
 

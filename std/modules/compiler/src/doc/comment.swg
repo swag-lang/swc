@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Doc
 
@@ -7,6 +8,7 @@ using Core
 //
 // A blank line separates a comment from what follows it, and a comment behind some code belongs to that code.
 func appendLeadingComment(lines: *Array!{string}, text: string, start, stop: u64)
+    where lines keeps text
     where ends lines
 {
     let first = lines.count
@@ -46,6 +48,7 @@ func appendLeadingComment(lines: *Array!{string}, text: string, start, stop: u64
 
 // Appends the comment that follows `offset` on its line, if there is one.
 func appendTrailingComment(lines: *Array!{string}, text: string, offset: u64)
+    where lines keeps text
     where ends lines
 {
     var at = offset
@@ -197,6 +200,7 @@ private func countBlanks(line: string)->u64
 //
 // Two groups of such lines are two paragraphs.
 func appendFileComment(lines: *Array!{string}, text: string)
+    where lines keeps text
     where ends lines
 {
     var all: Array!{string}
@@ -224,6 +228,7 @@ func appendFileComment(lines: *Array!{string}, text: string)
 
 // Appends the comment that starts a file: the introduction of its module.
 func appendHeaderComment(lines: *Array!{string}, text: string)
+    where lines keeps text
     where ends lines
 {
     let content = trim(text)

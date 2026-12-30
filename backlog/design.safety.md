@@ -939,13 +939,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 109 |
+  | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 492 | 98 of 487 |
-  | `gpu` | 64 of 172 | 26 of 173 |
+  | `pixel` | 43 of 493 | 98 of 487 |
+  | `gpu` | 64 of 174 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 487 of 569 | 353 of 415 |
+  | `compiler` | 486 of 570 | 356 of 418 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -980,12 +980,22 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict. Debug source lookup takes a bounded slice of the selected line rows and returns a
   view of the program line map. The native-program, Linux debug, and view-analysis selections
   pass 33 native cases in each Release configuration. The Windows target checks 22 cases.
+- Evidence: documentation comment extraction and constant evaluation are strict. Comment
+  extraction declares that its output lines keep views of the original source text. The 49
+  documentation and driver cases pass natively in each Release configuration and check for
+  Windows.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.
+- Evidence: JPEG 2000 tile planning, sample loading, and quantization use bounded planes and
+  rows in strict code. The 72 JPEG 2000 tests pass in both native Release configurations. All
+  22 comparison streams match byte for byte, including partial tiles and a parallel multi-tile
+  encode. The 9/7 transform now casts the coefficient bits in bounded `s32` planes and keeps
+  the vectorized four-column path. All 22 streams remain identical after that change. Packet
+  assembly, task outputs and the tile length backpatch remain in the legacy writer.
 - Evidence: JPEG XR lowpass entropy, prediction, quantization and projection are strict. All
   38 JPEG XR tests pass in both native configurations, including the parallel tile paths.
   The frame scheduler still packs eleven disjoint rectangle views in a shape the checker
@@ -1088,10 +1098,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   configurations. The benchmark matches 624 output words and the retired instruction counts.
   Paired timings also varied in the untouched path, so the run does not establish a throughput
   change. Execution and atomic adapters still need their own migration.
-- Evidence: all 52 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
+- Evidence: SoftGpu image and quad definedness checks use bounded instruction records and
+  lane masks. The 267 native tests retain their order and results in both Release configurations.
+  Semantic analysis checks 407 Linux and 406 Windows cases. The benchmark reproduces the
+  image samples and instruction counts. Timing also varied in the untouched path.
+- Evidence: SoftGpu SPIR-V forwarding decisions and the destination rewrite are strict. A
+  regression verifies that a late conflict leaves both records untouched and that a copy onto
+  its own slot can be forwarded. The 268 native tests pass in both Release configurations. All
+  4,064 emitted words from four comparison shaders are identical. The alias collection pass
+  still needs a proof that its analysis arrays are apart from the input SPIR-V view.
+- Evidence: all 53 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
-  hierarchy callback. The native SoftGpu suite retains all 267 tests in both configurations.
+  hierarchy callback. The native SoftGpu suite retains all 268 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
   helper in native Linux Release and Release Safe and check on the Windows target.
@@ -1175,6 +1194,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
   on Linux and check on Windows in Release and Release Safe.
+- Evidence: 23 MP3 tests check the decoder, seek index, range reads and read-ahead in strict
+  code. The malformed-padding fixture checks the tag before editing its bounded delay field.
+  The two playback cases keep their original code. All 25 cases run natively in both Release
+  configurations and check for Windows.
+- Evidence: 13 direct Vorbis cases use named path owners and bounded reference PCM samples.
+  The existing seek and restart playback case still exercises the no-sound engine. All 14
+  cases pass natively on Linux and check for Windows in Release and Release Safe.
+- Waiting in Audio: the clause audit attributes the update callback's effects to `Thread.init`,
+  even when a check-only variant removes `Thread.start`. Init only keeps the callback in its
+  owner. Start publishes it to the native thread, where it can close voices. The engine startup
+  contracts still carry that effect while the two steps share a checker model.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -1654,7 +1684,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 579. All three module
+  the pilot excluded. Swag Capture has 109 of 115, and Swag Scope 565 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
@@ -1663,7 +1693,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
   reading API tests pass natively in both Release configurations and check for Windows. The
-  Linux Release application also builds.
+  Linux Release application also builds. The encoding probes, reading-column layout, and
+  failure descriptions also pass strict checking. The 33 reading, encoding and diagnostic cases
+  pass natively in both Release configurations and check for Windows.
+- Evidence: the first six Swag Capture sources are strict, including command help, options,
+  the arrow model, recording clock and Linux audio stub. The Linux Release application builds.
+  The 27 functional cases pass natively in both Release configurations. The two Release-only
+  command presentation goldens pass in Release, and all 29 cases check on Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.
@@ -1687,7 +1723,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 108 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 106 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
@@ -1701,6 +1737,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.
+- Evidence: the Pixel4 joins and polygon pages are strict. Their drawing helpers declare the
+  painter state they can grow and the waits inherited from drawing. The showcase builds on Linux
+  in both Release configurations and checks for Windows. The two pages produced 5,738,880 exact
+  RGBA bytes in a headless CPU comparison.
 - Waiting: the Pixel examples need the renderer and render target ownership of `pixelcommon`,
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime

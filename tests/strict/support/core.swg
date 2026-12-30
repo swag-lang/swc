@@ -590,6 +590,16 @@ namespace Slice
 // The raw calls of `Core.Memory`, without their checks.
 namespace Memory
 {
+    // Releases a value through a function value, as the untyped 'delete' does with the description of its type.
+    func releaseValue(value: *u32, release: maybe func(*u32))
+        where ends value
+    {
+        if release
+        {
+            release(value)
+        }
+    }
+
     func copy(destination: [*] void, source: [*] const void, size: u64) => Swag.memcpy(destination, source, size)
     func copyOverlapping(destination: [*] void, source: [*] const void, size: u64) => Swag.memmove(destination, source, size)
     func compare(left, right: [*] const void, size: u64)->s32 => Swag.memcmp(left, right, size)

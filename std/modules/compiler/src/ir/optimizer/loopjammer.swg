@@ -8,7 +8,8 @@ using Core
 // The totals of four turns of the loop around do not wait for one another. In `for k { for j { c[j] += a[k] * b[k][j] } }`
 // four turns load and store each `c[j]` only once.
 //
-// The loop inside is one block, the loop around adds one block before it and one after. What each instruction
+// The loop around adds one block before and one after the loop inside. Most inner loops are a single
+// block. A second block can stop a turn early when the loop touches no memory. What each instruction
 // computes stays the same, and so does the order of the operations on each number. Memory that a turn writes must
 // not be something that another turn accesses, unless both do it at the same place and in the same order. The
 // bounds of the counters tell so, for the variables of the module and of the function.
@@ -16,8 +17,9 @@ struct LoopJammer
 {
     private
     {
-        head:     u32     // The three blocks
+        head:     u32     // The block before the loop inside
         inner:    u32
+        check:    u32     // Second test of the loop inside, or `NoValue`
         tail:     u32
         exit:     u32
         counter:  u32     // Counter of the loop around
@@ -80,14 +82,27 @@ impl LoopJammer
                 isReady = true
             }
 
-            if .findCounter(function, indices) and
-               .classValues(function, indices) and
-               .isWorthwhile(function) and
-               .checkMemory(function, graph, indices)
+            if not .findCounter(function, indices)
             {
-                .rebuild(function)
-                return true
+                continue
             }
+
+            if .check != NoValue
+            {
+                if not .canStopEarly(function, indices)
+                {
+                    continue
+                }
+            }
+            else if not .classValues(function, indices) or
+                    not .isWorthwhile(function) or
+                    not .checkMemory(function, graph, indices)
+            {
+                continue
+            }
+
+            .rebuild(function)
+            return true
         }
 
         return false
@@ -97,7 +112,7 @@ impl LoopJammer
 // Analysis.
 private impl LoopJammer
 {
-    // Finds the three blocks of the loop around `loop`, an innermost one.
+    // Finds the blocks of the loop around `loop`, an innermost one.
     mtd findBlocks(function: *IrFunction, graph: *FlowGraph, loop: u32)->bool
     {
         let outer = graph.loops[loop].parent
@@ -108,13 +123,30 @@ private impl LoopJammer
         }
 
         let last = function.terminatorOf(.inner)
-        if last.op != .Branch or (last.a == .inner) == (last.b == .inner)
+        .check = NoValue
+        if last.op == .Branch and
+           last.b != .inner and
+           last.a != .inner and
+           graph.loopOf[last.a] == loop
+        {
+            let again = function.terminatorOf(last.a)
+            if again.op != .Branch or
+               again.a != .inner or
+               again.b != last.b or
+               graph.predecessorsOf(last.a).count != 1
+            {
+                return false
+            }
+
+            .check = last.a
+        }
+        else if last.op != .Branch or (last.a == .inner) == (last.b == .inner)
         {
             return false
         }
 
         .head = graph.loops[outer].header
-        .tail = last.a == .inner ? last.b : last.a
+        .tail = last.a == .inner or .check != NoValue ? last.b : last.a
         if .head == .inner or
            .head == .tail or
            graph.loopOf[.head] != outer or
@@ -131,7 +163,7 @@ private impl LoopJammer
            (end.a != .head) or
            (end.b == .head) or
            graph.predecessorsOf(.inner).count != 2 or
-           graph.predecessorsOf(.tail).count != 1 or
+           graph.predecessorsOf(.tail).count != (.check == NoValue ? 1_u64 : 2) or
            graph.predecessorsOf(.head).count != 2
         {
             return false
@@ -257,6 +289,169 @@ private impl LoopJammer
 
         .turns = (limit - .start + .step - 1) / .step
         return .turns >= MinTurns
+    }
+
+    // A turn can stop at its limit or on a comparison of floats. All turns start their counters at
+    // the same constant and advance by one. Only the comparison can make them stop at different times.
+    mtd canStopEarly(function: *IrFunction, indices: *IndexSimplifier)->bool
+    {
+        const MaxWork = 40_u32
+        let body  = function.blocks[.inner]
+        let check = function.blocks[.check]
+        if .next != NoValue or
+           .growth >= .test or
+           .step != 1 or
+           .start + .turns > 0x7FFFFFFF or
+           body.count < 3 or
+           check.count < 2 or
+           function.blocks[.head].count + body.count + check.count + function.blocks[.tail].count > MaxWork
+        {
+            return false
+        }
+
+        let cmp   = ref function.code[check.first + check.count - 2]
+        let limit = ref function.code[body.first + body.count - 2]
+        let add   = ref function.code[body.first + body.count - 3]
+        var step, bound: u64
+        if cmp.dst != function.terminatorOf(.check).dst or
+           (cmp.op != .LtF and cmp.op != .LeF) or
+           limit.dst != function.terminatorOf(.inner).dst or
+           (limit.op != .LtS and limit.op != .LtU) or
+           add.op != .Add or
+           add.dst != limit.a or
+           add.a != limit.a or
+           not indices.isConstant(function, add.b, ref step) or
+           step != 1 or
+           not indices.isConstant(function, limit.b, ref bound) or
+           bound < 16 or
+           bound > 1_u64 << 30
+        {
+            return false
+        }
+
+        return .independentTurns(function, indices, body.first + body.count - 3)
+    }
+
+    // Only the last block may pass its results to another turn. It runs once per turn, in order.
+    mtd independentTurns(function: *IrFunction, indices: *IndexSimplifier, step: u32)->bool
+    {
+        reset(ref .isIn, function.values.count, false)
+        reset(ref .isOwn, function.values.count, true)
+        var inTail: Array!{bool}
+        reset(ref inTail, function.values.count, false)
+        .store = NoValue
+        var starts = false
+        for block in [.head, .inner, .check, .tail]
+        {
+            let range = function.blocks[block]
+            for at in range.first until range.first + range.count - 1
+            {
+                let inst = ref function.code[at]
+                if inst.op == .Nop
+                {
+                    continue
+                }
+
+                if not writesValue(inst) or
+                   traitsOf(inst.op) & (.LoadsMemory | .Effect | .Divides | .ReadsList) or
+                   isOptional(inst)
+                {
+                    return false
+                }
+
+                if inst.dst == function.code[step].dst and at != step
+                {
+                    var initial: u64
+                    if block != .head or
+                       starts or
+                       inst.op != .Copy or
+                       not indices.isConstant(function, inst.a, ref initial) or
+                       initial != 0
+                    {
+                        return false
+                    }
+
+                    starts = true
+                }
+
+                if block == .tail
+                {
+                    if .isIn[inst.dst]
+                    {
+                        return false
+                    }
+
+                    inTail[inst.dst] = true
+                }
+                else
+                {
+                    .isIn[inst.dst] = true
+                }
+            }
+        }
+
+        if not starts or .isIn[.counter]
+        {
+            return false
+        }
+
+        // The second test does not run when the counter is exhausted, so its definitions
+        // cannot supply a missing argument of the last block.
+        var written: Array!{bool}
+        reset(ref written, function.values.count, false)
+        inTail[.counter] = false
+        for block in [.head, .inner, .tail, .check]
+        {
+            let range = function.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst  = ref function.code[at]
+                var valid = true
+                visitReads(function, inst)
+                {
+                    let v = deref operand
+                    if (.isIn[v] and not written[v]) or
+                       (block != .tail and inTail[v]) or
+                       (v == function.code[.test].dst and inst.op != .Branch) or
+                       (block == .tail and v == .counter and at > .growth and at != .test)
+                    {
+                        valid = false
+                    }
+                }
+
+                if not valid
+                {
+                    return false
+                }
+
+                if block != .tail and writesValue(inst)
+                {
+                    written[inst.dst] = true
+                }
+            }
+        }
+
+        // The group also replaces the last comparison with its own.
+        .isIn[function.code[.test].dst] = true
+        for ref range, i in function.blocks where i != .head and i != .inner and i != .check and i != .tail
+        {
+            for at in range.first until range.first + range.count
+            {
+                var valid = true
+                visitReads(function, ref function.code[at])
+                {
+                    valid = valid and not .isIn[deref operand]
+                }
+
+                if not valid
+                {
+                    return false
+                }
+            }
+        }
+
+        .isIn[.counter] = true
+        return true
     }
 
     // Finds the values that are the same in every turn of the loop around, and checks that no turn reads what
@@ -866,8 +1061,9 @@ private impl LoopJammer
     // Writes the new loop before the old one, which makes the turns that are left.
     mtd rebuild(function: *IrFunction)
     {
-        const Added = 3_u32
-        let old = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: Added}
+        // With two exits each turn gets a branch and both blocks to resume on its own.
+        let added = .check == NoValue ? 3_u32 : 4 + 3 * Copies
+        let old   = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: added}
 
         let isAll = .turns % Copies == 0
         reset(ref .shared, function.values.count, NoValue)
@@ -905,18 +1101,25 @@ private impl LoopJammer
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
 
         // The loop inside.
-        first = cast(u32, .code.count)
-        .copyTurns(function, .inner, .firstEnd)
-        let range = function.blocks[.inner]
-        for at in Swag.min(.firstEnd, range.first + range.count - 1) until range.first + range.count
+        if .check != NoValue
         {
-            .copy(function, at, 0)
+            .writeUntilExit(function, place + 1, place + old.added - 1)
         }
+        else
+        {
+            first = cast(u32, .code.count)
+            .copyTurns(function, .inner, .firstEnd)
+            let range = function.blocks[.inner]
+            for at in Swag.min(.firstEnd, range.first + range.count - 1) until range.first + range.count
+            {
+                .copy(function, at, 0)
+            }
 
-        let last = .code.backPtr()
-        last.a = last.a == .inner ? place + 1 : place + 2
-        last.b = last.b == .inner ? place + 1 : place + 2
-        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+            let last = .code.backPtr()
+            last.a = last.a == .inner ? place + 1 : place + 2
+            last.b = last.b == .inner ? place + 1 : place + 2
+            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+        }
 
         // After it.
         first = cast(u32, .code.count)
@@ -926,8 +1129,52 @@ private impl LoopJammer
         let limit = .constant(function, type, .start + .step * (.turns / Copies * Copies))
         let truth = function.addValue(.I8)
         .code.add(IrInst{op: function.code[.test].op, type: type, dst: truth, a: .counter, b: limit, position: .position})
-        let done = isAll ? old.targetOf(.tail, .exit) : place + 3
+        let done = isAll ? old.targetOf(.tail, .exit) : place + old.added
         .code.add(IrInst{op: .Branch, dst: truth, a: place, b: done, position: .position})
+        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+    }
+
+    // Run the turns together until their limit or the first different answer. In the latter
+    // case each turn that said yes resumes with its own values, right after the comparison.
+    mtd writeUntilExit(function: *IrFunction, start, done: u32)
+    {
+        let first = cast(u32, .code.count)
+        .copyTurns(function, .inner, NoValue)
+        let more = function.terminatorOf(.inner).dst
+        .branch(first, .nameOf(function, more, 0), start + 1, done)
+        let next = cast(u32, .code.count)
+        .copyTurns(function, .check, NoValue)
+        let keep = function.terminatorOf(.check).dst
+        var all  = .nameOf(function, keep, 0)
+        for copy in 1 until Copies
+        {
+            let test = .nameOf(function, keep, copy)
+            all = function.compute(ref .code, IrInst{op: .And, type: .I8, dst: NoValue, a: all, b: test, position: .position})
+        }
+
+        .branch(next, all, start, start + 2)
+        for copy in Copies
+        {
+            let here = cast(u32, .blocks.count)
+            .branch(cast(u32, .code.count), .nameOf(function, keep, copy), here + 1, here + 3)
+            for block in [.inner, .check]
+            {
+                let before = cast(u32, .code.count)
+                let it     = function.blocks[block]
+                for at in it.first until it.first + it.count - 1
+                {
+                    .copy(function, at, copy)
+                }
+
+                let test = .nameOf(function, function.terminatorOf(block).dst, copy)
+                .branch(before, test, block == .inner ? here + 2 : here + 1, here + 3)
+            }
+        }
+    }
+
+    mtd branch(first, test, yes, no: u32)
+    {
+        .code.add(IrInst{op: .Branch, dst: test, a: yes, b: no, position: .position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }
 

@@ -244,3 +244,89 @@ func buildProducts(b: *IrBuilder, isShared: bool)
         Swag.require(sums == (isShared ? 1_u32 : 4))
     }
 }
+
+// Two exits stop the inner loop. Each new total includes the previous one so the result
+// depends on the order of the turns, including any turns left after a group of four.
+#test
+{
+    enum Stop
+    {
+        First
+        Last
+        Limit
+        Partial
+        Unordered
+        Carries
+        StartsLate
+        Writes
+        Escapes
+        ReadsTest
+        TestsFirst
+    }
+
+    for stop in Stop
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "twoExits", .I64, [.I64, .I64, .I64, .I64])
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let limit = b.integer(.I64, 24)
+        let turns = b.integer(.I64, 11)
+        let scale = b.integer(.I64, 31)
+        let lane  = b.integer(.I64, stop == .First ? 0 : 3)
+        let start = b.float(0)
+        let step  = b.float(1)
+        let max   = b.float(30)
+        let min   = b.float(stop == .Unordered ? Swag.F64.NaN : 1)
+        let slot  = b.op(.SlotAddress, .I64, b.slot(8))
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let count = b.value(.I64)
+        let state = b.value(.F64)
+        let head  = b.addBlock()
+        let inner = b.addBlock()
+        let test  = b.addBlock()
+        let tail  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(index, zero)
+        b.copy(total, zero)
+        b.jump(head)
+        b.begin(head)
+        let hit       = b.op(.Eq, .I64, stop == .Carries ? total : index, lane)
+        let threshold = stop == .Partial ? b.op(.IntToFloatS, .F64, index) : b.op(.Select, .F64, stop == .Limit ? max : min, max, imm: hit)
+        b.copy(state, start)
+        b.copy(count, stop == .StartsLate ? index : zero)
+        b.jump(inner)
+        b.begin(inner)
+        if stop == .Writes
+        {
+            b.store(.I64, slot, count)
+        }
+
+        b.copy(state, b.op(.AddF, .F64, state, step))
+        b.emit({op: .Add, type: .I64, dst: count, a: count, b: one})
+        b.branch(b.op(.LtS, .I64, count, limit), test, tail)
+        b.begin(test)
+        b.branch(b.op(stop == .Partial ? .LeF : .LtF, .F64, state, threshold), inner, tail)
+        b.begin(tail)
+        let result = stop == .Partial ? b.op(.BitCast, .I64, state) : count
+        b.copy(total, b.op(.Add, .I64, b.op(.Mul, .I64, total, scale), result))
+        let early = stop == .TestsFirst ? b.op(.LtS, .I64, index, turns) : NoValue
+        b.emit({op: .Add, type: .I64, dst: index, a: index, b: one})
+        let more = early == NoValue ? b.op(.LtS, .I64, index, turns) : early
+        b.branch(more, head, done)
+        b.begin(done)
+        let final = stop == .ReadsTest ? b.op(.ExtendU, .I64, more) : total
+        b.ret(stop == .Escapes ? count : final)
+        let source   = module
+        let function = ref module.functions[0]
+        var graph:   FlowGraph
+        var indices: IndexSimplifier
+        var jammer:  LoopJammer
+        graph.build(function)
+        graph.findLoops()
+        Swag.require(jammer.run(function, ref graph, ref indices) == (stop <= .Unordered), Format.toString("%", stop).toString())
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module, ref source), Format.toString("%", stop).toString())
+    }
+}

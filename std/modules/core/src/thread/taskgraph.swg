@@ -594,8 +594,7 @@ impl TaskGraph
             return
         }
 
-        let graph = me
-        node.work.submit(func|graph, node|() { graph.runNode(node) }, node.priority, node.executor)
+        node.work.submit(func|node|() { (unwrap node.graph).runNode(node) }, node.priority, node.executor)
     }
 
     // Reports whether `node` and the jobs it spawned have completed.

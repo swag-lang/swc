@@ -209,12 +209,7 @@ impl PlaceWriter
 
     mtd writeLoop(depth: u32)
     {
-        let turn = .b.value(.I64)
-        let loop = .b.newBlock()
-        let done = .b.newBlock()
-        .b.copy(turn, .b.constant(.I64, 0))
-        .b.jump(loop)
-        .b.enter(loop)
+        let {index: turn, loop, done} = .b.beginTurns()
         .writeWork(depth)
         if .dice.below(3) == 0
         {
@@ -224,9 +219,7 @@ impl PlaceWriter
             .b.enter(rest)
         }
 
-        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 2 + .dice.below(5))), loop, done)
-        .b.enter(done)
+        .b.nextTurnBelow(turn, 2 + .dice.below(5), loop, done)
     }
 
     mtd write(seed: u64)
@@ -248,12 +241,7 @@ impl PlaceWriter
         }
 
         let start   = .dataAt(0)
-        let at      = .b.value(.I64)
-        let filling = .b.newBlock()
-        let filled  = .b.newBlock()
-        .b.copy(at, .b.constant(.I64, 0))
-        .b.jump(filling)
-        .b.enter(filling)
+        let {index: at, loop: filling, done: filled} = .b.beginTurns()
         .b.store(.I64, .b.binary(.Add, .I64, start, at), .b.binary(.Mul, .I64, .b.binary(.Add, .I64, at, 0), .b.constant(.I64, 0x9E37_79B9)), 0)
         .b.copy(at, .b.binary(.Add, .I64, at, .b.constant(.I64, 8)))
         .b.branch(.b.compare(.LtU, .I64, at, .b.constant(.I64, AllData)), filling, filled)
@@ -486,9 +474,7 @@ func buildDraws(b: *IrBuilder, count: u32)
     b.copy(at, b.binary(.Add, .I64, at, b.constant(.I64, 1)))
     b.branch(b.compare(.Eq, .I64, b.binary(.And, .I64, b.binary(.Add, .I64, sum, at), b.constant(.I64, 3)), b.constant(.I64, 0)), found, search)
     b.enter(found)
-    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, turn, b.constant(.I64, 20)), loop, done)
-    b.enter(done)
+    b.nextTurnBelow(turn, 20, loop, done)
     b.ret(.I64, sum)
 }
 
@@ -668,9 +654,7 @@ func buildBeside(b: *IrBuilder, shape: BesideShape)
     let index = b.unary(shape == .Signed ? .ExtendS : .ExtendU, .I64, small)
     let from  = b.binary(.Add, .I64, b.binary(.Shl, .I64, index, b.constant(.I64, 3)), b.constant(.I64, shape == .Same ? 16 : 24))
     b.store(.I64, b.binary(.Add, .I64, items, from), turn, 0)
-    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, turn, b.constant(.I64, 40)), loop, done)
-    b.enter(done)
+    b.nextTurnBelow(turn, 40, loop, done)
     b.ret(.I64, b.binary(.Xor, .I64, sum, b.load(.I64, items, 16)))
 }
 
@@ -720,9 +704,7 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
 
     b.jump(next)
     b.enter(next)
-    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, turn, 1), loop, done)
-    b.enter(done)
+    b.nextTurn(turn, 1, loop, done)
     b.ret(.I64, b.load(.I64, items, cast(u64, count) * 8 - 8))
 }
 
@@ -788,9 +770,7 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
 
         var module   = b.module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var keeper: PlaceKeeper
         var places: Array!{KeptPlace}
         Swag.require(keeper.run(function, places.toSlice(), ref graph) == (start == 16))

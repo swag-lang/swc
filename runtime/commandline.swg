@@ -129,21 +129,48 @@ internal func __splitWindowsCommandLine(commandLine: string, arguments: [..] str
     return arguments[until count]
 }
 
-#static if #command == Swag.CompilerCommand.Test
+// Splits a legacy command line at spaces, keeping a double-quoted run as one argument.
+// A zero byte ends the line. The written arguments borrow the source bytes and fill at most
+// the table's capacity. The returned slice is the part of the table that was filled.
+internal func __splitLegacyCommandLine(commandLine: string, arguments: [..] string)->[..] const string
+    where arguments keeps commandLine
+    where result from arguments
 {
-    namespace Swag
+    let size   = commandLine.count
+    var offset = 0_u64
+    var count  = 0_u64
+    while count < arguments.count
     {
-        func testWindowsArgumentStorage(commandLine: string)->struct {argumentCount: u64, textBytes: u64}
+        while offset < size and commandLine[offset] == ' '
         {
-            let storage = __windowsArgumentStorage(commandLine)
-            return {storage.argumentCount, storage.textBytes}
+            offset += 1
         }
 
-        func testSplitWindowsCommandLine(commandLine: string, arguments: [..] string, text: [..] u8)->[..] const string
-            where arguments keeps text
-            where result from arguments
+        if offset == size or not commandLine[offset]
         {
-            return __splitWindowsCommandLine(commandLine, arguments, text)
+            break
+        }
+
+        let quoted = commandLine[offset] == '"'
+        if quoted
+        {
+            offset += 1
+        }
+
+        let start      = offset
+        let terminator = quoted ? '"' : ' '
+        while offset < size and commandLine[offset] and commandLine[offset] != terminator
+        {
+            offset += 1
+        }
+
+        arguments[count] = commandLine[start until offset]
+        count += 1
+        if quoted and offset < size and commandLine[offset] == '"'
+        {
+            offset += 1
         }
     }
+
+    return arguments[until count]
 }

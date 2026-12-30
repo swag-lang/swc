@@ -539,8 +539,7 @@ private func isVectorized(module: *const IrModule)->bool
             w.store(.I8, w.op(.Add, .I64, 0, offset), w.op(.Truncate, .I8, value))
         })
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count != 0)
         var narrow: bool
         for op in body.vectorOps where op.shape == .Store
@@ -742,8 +741,7 @@ private func isVectorized(module: *const IrModule)->bool
         b.store(.I32, address, b.op(.Add, .I32, b.op(.Load, .I32, address), b.integer(.I32, 3)))
     })
 
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     Swag.require(body.vectorLoops.count == 1)
     var loops: u32
     for block, i in body.blocks
@@ -943,8 +941,7 @@ private func isVectorized(module: *const IrModule)->bool
         default: buildLoop(ref module, 8, func(b, offset) { write(b, offset, .SwapBytes, .I64) })
         }
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         var tables: u32
         for ref op in body.vectorOps where op.shape == .ByteTable
         {
@@ -1010,8 +1007,7 @@ private func isVectorized(module: *const IrModule)->bool
         b.begin(done)
         b.emit({op: .Return, dst: NoValue})
         Swag.require(verifyModule(ref module).isValid())
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require((body.vectorLoops.count != 0) == (other == 64))
         for block in body.blocks where block.isLoop
         {
@@ -1081,8 +1077,7 @@ private func isVectorized(module: *const IrModule)->bool
             b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Add, .I8, b.op(.Add, .I8, high, low), mid), 1)
         })
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         var checks: u32
         for block in body.blocks
@@ -1167,8 +1162,7 @@ private func isVectorized(module: *const IrModule)->bool
         b.store(.I8, 0, b.op(.Truncate, .I8, index), 64)
         b.emit({op: .Return, dst: NoValue})
         Swag.require(verifyModule(ref module).isValid())
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         var branches: u32
         for inst in body.insts where inst.op == .Branch
@@ -1216,8 +1210,7 @@ private func isVectorized(module: *const IrModule)->bool
     b.begin(bad)
     b.trap(.Overflow)
     Swag.require(verifyModule(ref module).isValid())
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     var aligned = 0
     for block in body.blocks where block.isAligned
     {

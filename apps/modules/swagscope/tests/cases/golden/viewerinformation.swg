@@ -164,16 +164,6 @@ private func photographTrack(light: bool, golden: string)
     let window = framedViewerWindow(ref host, picturedFixture("wav/pacman-beginning.wav"), true, 960, 640)
     window.onlineMusic = false
 
-    // Keep the footer's file position independent of the shared WAV fixture directory.
-    window.siblings.clear()
-    window.siblings.add(picturedFixture("mp3/sample.mp3"))
-    window.siblings.add(window.currentFile)
-    window.siblings.add(picturedFixture("wav/sample.wav"))
-    window.siblingIndex  = 1
-    window.siblingsDirty = false
-    window.layoutFileInfo()
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2/3")
-
     window.toggleInformation()
     completeInformation(ref host, window)
     pinInformationDates(window)

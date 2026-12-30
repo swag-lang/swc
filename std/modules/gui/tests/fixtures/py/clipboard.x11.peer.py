@@ -135,7 +135,9 @@ def offer(mode):
     png += png_chunk(b'IDAT', zlib.compress(b'\0\x10\x20\x30\xff\x40\x50\x60\xff')) + png_chunk(b'IEND', b'')
     png_target = atom('image/png')
     entries = {utf8: plain, custom: custom_data, png_target: png}
-    entries[targets] = struct.pack('<4I', targets, utf8, custom, png_target)
+    # Toolkits list their services beside their formats: DELETE erases the selection, and SAVE_TARGETS is refused.
+    erase = atom('DELETE')
+    entries[targets] = struct.pack('<7I', targets, atom('MULTIPLE'), atom('SAVE_TARGETS'), erase, utf8, custom, png_target)
     check(set_owner(conn, window, clipboard, 0))
     print('ready', flush=True)
     deadline = time.monotonic() + 12
@@ -150,6 +152,8 @@ def offer(mode):
             if mode == 'offer-silent':
                 continue
             property = property or target
+            if target == erase:
+                entries.clear()
             data = entries.get(target)
             reply_property = property if data is not None else 0
             if data is not None:

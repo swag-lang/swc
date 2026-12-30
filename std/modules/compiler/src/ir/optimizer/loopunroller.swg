@@ -40,6 +40,7 @@ struct LoopUnroller
 }
 
 private const MaxTurns        = 16_u32
+private const MaxSkippedTurns = 32_u32
 private const MaxSize         = 384_u32      // Instructions that replace a loop
 private const MaxCheckedSize  = 144_u32      // An overflow branch stays in every copy and can prevent inlining
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
@@ -107,15 +108,22 @@ impl LoopUnroller
             var turns: u32
             var size  = .measure(function, graph, loop, ref turns)
             var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .limits[loop]
-            if size > limit and
-               .firstInner[loop] != NoValue and
-               not .isForDevice and
-               .helpsInside(function, graph, loop)
+            if .hasCalls[loop]
             {
-                .isOpen = true
-                size    = .measure(function, graph, loop, ref turns)
-                limit   = MaxOpenSize
-                .isOpen = false
+                // Skipping the call leaves a short path in every copy.
+                limit = MaxSize
+            }
+
+            if size > limit and .firstInner[loop] != NoValue and not .isForDevice
+            {
+                let splitsBits = .testsBit(function, graph, loop)
+                if splitsBits or .helpsInside(function, graph, loop)
+                {
+                    .isOpen = true
+                    size    = .measure(function, graph, loop, ref turns)
+                    limit   = splitsBits ? MaxNestSize : MaxOpenSize
+                    .isOpen = false
+                }
             }
 
             if size > limit or growth + size > (.isForDevice ? MaxDeviceGrowth : MaxGrowth) or not .isForDevice and .isForVectors(function, graph, loop, turns)
@@ -199,12 +207,16 @@ private impl LoopUnroller
                     continue
                 }
 
-                // A call costs more than the test of a turn. A device has none left, but other operations with a list.
+                // A turn that makes a call costs more than its test. A turn that skips it can cost just the test.
                 .sizes[loop] += 1
                 if not .isForDevice and traitsOf(inst.op) & .ReadsList
                 {
-                    .counters[loop].value = NoValue
-                    .hasCalls[loop]       = true
+                    if .hasCalls[loop] or inst.op != .Call or not .skipsEmpty(function, graph, loop, i)
+                    {
+                        .counters[loop].value = NoValue
+                    }
+
+                    .hasCalls[loop] = true
                 }
 
                 if inst.op == .Branch and .counters[loop].latch != i
@@ -218,6 +230,39 @@ private impl LoopUnroller
                 }
             }
         }
+    }
+
+    // A zero element skips the only call and goes straight to the counter test.
+    mtd skipsEmpty(f: *IrFunction, graph: *FlowGraph, loop, block: u32)->bool
+    {
+        let header = graph.loops[loop].header
+        let latch  = .counters[loop].latch
+        let branch = f.terminatorOf(header)
+        if .firstInner[loop] != NoValue or
+           .counters[loop].value == NoValue or
+           branch.op != .Branch or
+           block == header or
+           block == latch
+        {
+            return false
+        }
+
+        let test = .definitions!.instructionOf(f, branch.dst)
+        if not test or
+           not (test.op == .Ne or test.op == .Eq) or
+           .definitions.numberOf(f, test.b, 1) != 0
+        {
+            return false
+        }
+
+        // The nonzero arm can still contain guards before and after the call.
+        if (test.op == .Ne ? branch.b : branch.a) != latch
+        {
+            return false
+        }
+
+        let load = .definitions.instructionOf(f, test.a)
+        return load != null and load.op == .Load and .definitions.block[test.a] == header
     }
 
     // Tells whether `value` is an address in bytes that never change, which [[Compiler.markConstants]] finds.
@@ -413,7 +458,9 @@ private impl LoopUnroller
     mtd measure(function: *IrFunction, graph: *const FlowGraph, loop: u32, turns: *u32)->u32
     {
         let counter = .counters[loop]
-        if counter.value == NoValue
+
+        // An outer loop must not multiply the copies of a call.
+        if counter.value == NoValue or .hasCalls[loop] and .known.count != 0
         {
             return TooLarge
         }
@@ -432,7 +479,7 @@ private impl LoopUnroller
         let index = .known.count
         var size  = 0_u32
         .known.add(Known{counter.value, loop, start.bits})
-        for turn in MaxTurns
+        for turn in (.hasCalls[loop] ? MaxSkippedTurns : MaxTurns)
         {
             size += .sizes[loop]
             var inner = .firstInner[loop]
@@ -485,6 +532,61 @@ private impl LoopUnroller
         }
 
         return size
+    }
+
+    // Each copy tests one fixed bit. Separate branches can learn that different bits
+    // take different paths, even when both paths run loops of unknown length.
+    mtd testsBit(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        let counter = .counters[loop].value
+        var block   = graph.loops[loop].header
+        if counter == NoValue
+        {
+            return false
+        }
+
+        // Follow the successful path through any guards before the bit test.
+        for _ in function.blocks.count
+        {
+            let branch = function.terminatorOf(block)
+            if branch.op != .Branch
+            {
+                return false
+            }
+
+            if not isStop(function, branch.a) and not isStop(function, branch.b)
+            {
+                return .testsShift(function, branch.dst, counter)
+            }
+
+            block = isStop(function, branch.a) ? branch.b : branch.a
+            if graph.loopOf[block] != loop or block == graph.loops[loop].header
+            {
+                return false
+            }
+        }
+
+        return false
+    }
+
+    mtd testsShift(function: *IrFunction, flag, counter: u32)->bool
+    {
+        let test = .definitions!.instructionOf(function, flag)
+        if not test or
+           (test.op != .Eq and test.op != .Ne) or
+           .definitions.numberOf(function, test.b, 1) != 0
+        {
+            return false
+        }
+
+        let mask = .definitions.instructionOf(function, test.a)
+        if not mask or mask.op != .And or .definitions.numberOf(function, mask.b, 0) != 1
+        {
+            return false
+        }
+
+        let shift = .definitions.instructionOf(function, mask.a)
+        return shift and shift.op == .ShrU and .dependsOn(function, shift.b, counter, 0)
     }
 
     // Tells whether a loop inside `loop` computes something from its counter that is not only an address.
@@ -866,7 +968,7 @@ private impl LoopUnroller
         let first = cast(u32, .code.count)
         .code.add(function.code[range.first until range.first + range.count])
         .blocks.add(IrBlock{first, range.count})
-        if .isForDevice and turn != 0
+        if turn != 0 and (.isForDevice or .hasCalls[loop])
         {
             .separateLists(function, first)
         }

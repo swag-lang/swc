@@ -278,7 +278,7 @@ private impl SlotSharer
             .access(at, b, 0, Swag.U32.Max, true, false)
 
         case .Call:
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm) where .places[value].slot != NoValue
+            for value, i in function.argumentsOf(inst) where .places[value].slot != NoValue
             {
                 if uses.ofArgument(inst, i).isKept
                 {
@@ -318,7 +318,7 @@ private impl SlotSharer
 
             if traits & .ReadsList
             {
-                for value in rangeOf(ref function.arguments, inst.b, inst.imm)
+                for value in function.argumentsOf(inst)
                 {
                     .expose(value)
                 }

@@ -15,6 +15,18 @@ enum FastSigned: s32
     High = 900
 }
 
+#[Serialization.Version(1),
+    Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a13")]
+
+struct FastColors
+{
+    #[Serialization.TagBinFieldId(1)]
+    fixed: [2] FastColor = [.Blue, .Blue]
+
+    #[Serialization.TagBinFieldId(2)]
+    listed: Array!{FastColor}
+}
+
 #[Swag.EnumFlags]
 enum FastBits: u16
 {
@@ -1004,4 +1016,46 @@ func encodeCrowd(value: *const FastCrowd, fast: bool)->bool
     crowd.items.resize(Serialization.TagBin.MaxNodes / NodesPerItem + 1)
     Swag.require(not encodeCrowd(ref crowd, true), "the fast writer must enforce the node limit")
     Swag.require(not encodeCrowd(ref crowd, false), "the general writer must enforce the node limit")
+}
+
+// A read that fails in the middle of an array of a closed enum leaves only declared values.
+#test
+{
+    let typeId = expect Guid128.parse("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a13")
+
+    // Forty is no color, and what follows it is no number of the type: too large, or a text.
+    var packed = Serialization.Value.array()
+    expect packed.append(Serialization.Value.fromU64(40))
+    expect packed.append(Serialization.Value.fromU64(300))
+    var mixed = Serialization.Value.array()
+    expect mixed.append(Serialization.Value.fromU64(40))
+    expect mixed.append(expect Serialization.Value.fromText("red"))
+
+    for items in [packed, mixed]
+    {
+        for fieldId in 1_u32 to 2
+        {
+            var root = expect Serialization.Value.record(typeId, 1)
+            expect root.addField(fieldId, items)
+            let bytes = expect Serialization.TagBin.encode(ref root)
+            for fast in [true, false]
+            {
+                var colors:  FastColors
+                var failure: Swag.Error
+                Serialization.TagBin.setFastPathEnabled(fast)
+                discard catch Serialization.TagBin.decodeTyped(bytes.toSlice(), ref colors, #typeof(FastColors)) into failure
+                Serialization.TagBin.setFastPathEnabled(true)
+                Swag.require(failure.value() != null, "the array must be refused")
+                for color in colors.fixed
+                {
+                    Swag.require(Reflection.hasDeclaredValue(#typeof(FastColor), ref color))
+                }
+
+                for color in colors.listed
+                {
+                    Swag.require(Reflection.hasDeclaredValue(#typeof(FastColor), ref color))
+                }
+            }
+        }
+    }
 }

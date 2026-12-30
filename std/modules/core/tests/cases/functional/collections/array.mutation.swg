@@ -191,6 +191,7 @@ func buildMutationStressInput(repeats: u32)->String
 #test
 {
     var a: Array!{String}
+    a.reserve(2)
     a.add("one")
     a.add("two")
     Swag.require(a.capacity == a.count)
@@ -200,6 +201,25 @@ func buildMutationStressInput(repeats: u32)->String
     Swag.require(a.count == 4 and a[0] == "two" and a[1] == "one" and a[2] == "two" and a[3] == "one")
     a.insertBorrowedAt(2, ref a[3])
     Swag.require(a.count == 5 and a[2] == "one" and a[3] == "two" and a[4] == "one")
+}
+
+private struct LargeElement
+{
+    words: [100] u64
+}
+
+// The first element brings room for a few others, and a size that is asked for brings only what it needs.
+#test
+{
+    var a: Array!{u32}
+    a.add(1)
+    Swag.require(a.count == 1 and a.capacity == 4)
+    var b: Array!{u32}
+    b.resize(1)
+    Swag.require(b.count == 1 and b.capacity == 1)
+    var c: Array!{LargeElement}
+    c.add({})
+    Swag.require(c.count == 1 and c.capacity == 1)
 }
 
 // Growing without values keeps the first elements and the rule of 'grow', and publishes what was written in the reserve.

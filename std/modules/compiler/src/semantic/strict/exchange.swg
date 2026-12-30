@@ -291,7 +291,7 @@ func saysExchange(program: *const Program, clauses: [..] const Clause)->bool
             continue
         }
 
-        for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+        for ref written in program.placesOf(clause)
         {
             if written.root == .Param and written.index == 1 - clause.subject.index and written.fieldCount == 0
             {
@@ -334,9 +334,9 @@ func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
         return true
     }
 
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        if hasCases(program, types.fields[i].type, depth + 1)
+        if hasCases(program, field.type, depth + 1)
         {
             return true
         }

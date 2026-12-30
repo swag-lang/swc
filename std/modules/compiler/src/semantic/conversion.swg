@@ -174,7 +174,7 @@ private func planErased(program: *Program, value: Operand, target: TypeId, conte
 }
 
 // Returns a type of addresses or of functions where the erased parameters are read as their bounds.
-func openErased(program: *Program, type: TypeId)->TypeId
+private func openErased(program: *Program, type: TypeId)->TypeId
     where ends program.types
 {
     let types  = ref program.types
@@ -994,9 +994,8 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
         return false
     }
 
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    for ref field in program.types.fieldsOf(layout)
     {
-        let field = ref program.types.fields[i]
         if not field.isUsing
         {
             continue

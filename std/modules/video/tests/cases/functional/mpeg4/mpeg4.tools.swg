@@ -188,7 +188,7 @@ const Mpeg4Cases = [
         }
     }
 
-    func check!{Size: u64, Rows: u64}(samples: [*] const u8)
+    func check!{Size: u64, Rows: u64}(samples: [..] const u8)
     {
         let reference = Mpeg4.Reference{samples: samples, origin: 32 * Stride + 32, stride: Stride, width: Side, height: Side}
         for position in 32_u32
@@ -197,9 +197,9 @@ const Mpeg4Cases = [
             let vector   = Mpeg4.Vector{cast(s32, position & 3) - 8, cast(s32, (position >> 2) & 3) + 4}
             var actual:  [16 * 16] u8
             var blended: [16 * 16] u8
-            Memory.set(blended.buffer, 90, blended.count)
-            Mpeg4.compensateQuarter!{Size, Rows, false}(actual.buffer, 16, ref reference, 5, 3, vector, rounding)
-            Mpeg4.compensateQuarter!{Size, Rows, true}(blended.buffer, 16, ref reference, 5, 3, vector, rounding)
+            Slice.fill(blended, 90_u8)
+            Mpeg4.compensateQuarter!{Size, Rows, false}(actual, 16, ref reference, 5, 3, vector, rounding)
+            Mpeg4.compensateQuarter!{Size, Rows, true}(blended, 16, ref reference, 5, 3, vector, rounding)
 
             // The rows first, one more than the block has, then the columns of what they give.
             var across: [17, 16] s32
@@ -233,9 +233,9 @@ const Mpeg4Cases = [
         }
     }
 
-    check!{16, 16}(samples.buffer)
-    check!{16, 8}(samples.buffer)
-    check!{8, 8}(samples.buffer)
+    check!{16, 16}(samples)
+    check!{16, 8}(samples)
+    check!{8, 8}(samples)
 }
 
 // Every reversible code must reach its own event, and the escape the entry behind them all.

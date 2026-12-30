@@ -99,12 +99,7 @@ impl ColumnWriter
         discard .b.begin("columns", .I64, [.I64, .I64, .I64, .I64])
         let slot = .b.slot(Size)
         let base = .b.emit(.SlotAddress, .I64, .I64, slot, NoValue, 0)
-        let fill = .b.value(.I64)
-        .b.copy(fill, .b.constant(.I64, 0))
-        let filling = .b.newBlock()
-        let filled  = .b.newBlock()
-        .b.jump(filling)
-        .b.enter(filling)
+        let {index: fill, loop: filling, done: filled} = .b.beginTurns()
 
         // Small numbers that are not zero never give infinities.
         let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .b.constant(.I64, 31))

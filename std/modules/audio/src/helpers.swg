@@ -1,6 +1,6 @@
 #global #[Swag.StrictSafety]
 
-using Core
+using Core, Core.Errors
 
 // Converts a gain in decibels to a linear amplitude ratio.
 //
@@ -37,4 +37,34 @@ public func linearGainToDecibels(gain: f32)->f32
     }
 
     return 20.0 * Math.log10(gain)
+}
+
+internal func voicePanMatrix(sourceChannels: u32, pan: f32)->[4] f32 fail
+{
+    if not Math.isFinite(pan)
+    {
+        fail BadParameterError{"pan must be finite"}
+    }
+
+    if sourceChannels == 0 or sourceChannels > 2
+    {
+        fail BadParameterError{"stereo pan supports mono and stereo sources"}
+    }
+
+    let clamped = Math.clamp(pan, -1, 1)
+    var matrix: [4] f32
+    if sourceChannels == 1
+    {
+        matrix[0] = Math.sqrt((1 - clamped) * 0.5)
+        matrix[1] = Math.sqrt((1 + clamped) * 0.5)
+    }
+    else
+    {
+        matrix[0] = clamped <= 0 ? 1 : 1 - clamped
+        matrix[1] = 0
+        matrix[2] = 0
+        matrix[3] = clamped >= 0 ? 1 : 1 + clamped
+    }
+
+    return matrix
 }

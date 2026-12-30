@@ -193,7 +193,7 @@ using Core
             impl V {
                 mtd const opCount()->u64 => 6
                 mtd const opSlice(low, up: u64)->[..] const s32 { Swag.print(low, "-", up, " ")
-                    return .items[low to up] }
+                    return .items[low until up] }
             }
             #main {
                 var v: V
@@ -207,7 +207,7 @@ using Core
                 Swag.print(a.count, c.count, d.count, e.count, "\\n")
             }
             """
-    expectOutput(source, "1-3 1-2 2-5 0-4 3245\n")
+    expectOutput(source, "1-4 1-3 2-6 0-5 3245\n")
 }
 
 #test
@@ -293,7 +293,7 @@ using Core
             4:15 sema_err_spec_op_signature: signature of operator overload 'opIndex' does not match its contract
             4:15 sema_note_expected_signature: expected signature: 'mtd opIndex(index: <type>[, index: <same type>...]) -> <type>'
             5:15 sema_err_spec_op_signature: signature of operator overload 'opSlice' does not match its contract
-            5:15 sema_note_expected_signature: expected signature: 'mtd opSlice(low: u64, up: u64) -> <string or slice>'
+            5:15 sema_note_expected_signature: expected signature: 'mtd opSlice(first: u64, end: u64) -> <string or slice>'
             6:9 sema_err_spec_op_signature: signature of operator overload 'opIndexPtr' does not match its contract
             6:9 sema_note_expected_signature: expected signature: 'mtd opIndexPtr(index: <type>[, index: <same type>...]) -> *<type>'
             4:23 sema_err_unused_parameter: unused parameter 'i'; [help] name it '_', or keep the name with 'discard i'
@@ -349,7 +349,7 @@ using Core
         """
             struct V { items: [6] s32 }
             impl V {
-                mtd const opSlice(low, up: u64)->[..] const s32 => .items[low to up]
+                mtd const opSlice(low, up: u64)->[..] const s32 => .items[low until up]
             }
             #main {
                 var v: V
@@ -359,7 +359,6 @@ using Core
             """
     let expected =
         """
-            7:15 sema_err_range_empty_op_slice: 'opSlice' receives an inclusive upper bound and cannot represent the empty range 1 until 1; [help] guard the empty case before slicing
             8:15 sema_err_range_invalid_bounds: range lower bound 3 is greater than upper bound 1; [help] swap or adjust the bounds
             """
     expectMessages(source, expected)
@@ -512,8 +511,8 @@ using Core
                 mtd const opIndex(i: u64)->T => .items[i]
                 mtd opIndexPtr(i: u64)->*T => ref .items[i]
                 mtd const opCount()->u64 => 3
-                mtd opSlice(low, up: u64)->[..] T => .items[low to up]
-                mtd const opSlice(low, up: u64)->[..] const T => .items[low to up]
+                mtd opSlice(low, up: u64)->[..] T => .items[low until up]
+                mtd const opSlice(low, up: u64)->[..] const T => .items[low until up]
                 #[Swag.Macro]
                 mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64)) {
                     for i in 3 {

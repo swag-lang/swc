@@ -605,6 +605,9 @@ impl TypeTable
         }
     }
 
+    // Returns the fields of a struct.
+    mtd const fieldsOf(layout: *const StructLayout)->[..] const Field => rangeOf(ref .fields, layout.firstField, layout.fieldCount)
+
     // Returns the offset of the fields of a union, which come after its tag.
     private mtd const unionBase(layout: *const StructLayout)->u64
     {
@@ -614,10 +617,10 @@ impl TypeTable
         }
 
         var align = 1_u32
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in .fieldsOf(layout)
         {
-            let own = Math.max(cast(u32, .get(.fields[i].type).align), 1)
-            align = Math.max(align, Math.max(layout.pack != 0 ? Math.min(own, layout.pack) : own, .fields[i].align))
+            let own = Math.max(cast(u32, .get(field.type).align), 1)
+            align = Math.max(align, Math.max(layout.pack != 0 ? Math.min(own, layout.pack) : own, field.align))
         }
 
         return Memory.align(.sizeOf(layout.tag), align)
@@ -827,6 +830,9 @@ impl TypeTable
         return record.kind == .Enum ? .kindOf(record.element) : record.kind
     }
 
+    // Returns the number of arguments of the code that a parameter of a type takes.
+    mtd const argumentCount(type: TypeId)->u32 => TypeTable.isPair(.storageKind(type)) ? 2 : 1
+
     // Returns the width in bits of a scalar type.
     mtd const bitsOf(type: TypeId)->u32 => cast(u32, .sizeOf(type) * 8)
 
@@ -848,17 +854,17 @@ impl TypeTable
                isPair(kind)
     }
 
-    // Adds the name of `type`, as the source would write it, to `text`.
-    //
-    // With `owner`, a declared type is named with the scopes that hold it.
+    // Returns whether a type is the address of a `Swag.TypeInfo`.
     private mtd const isInfo(type: TypeId)->bool
     {
         let record = .get(type)
         return record.kind == .Pointer and record.element == .infoType and .infoType != Native.Invalid
     }
 
-    mtd const appendName(text: *String, type: TypeId, names: *const NameTable,
-                         owner: maybe *const Program = null, inReturnType = false)
+    // Adds the name of `type`, as the source would write it, to `text`.
+    //
+    // With `owner`, a declared type is named with the scopes that hold it.
+    mtd const appendName(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program = null, inReturnType = false)
     {
         let record = .get(type)
         if record.flags & .Maybe

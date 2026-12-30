@@ -596,23 +596,6 @@ impl ViewerWindow
         discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
-    // The name a pane goes by where another one refers to it.
-    mtd paneName()->String
-    {
-        if .isExploring()
-        {
-            let folder = .paneFolder()
-            return String.from(folder.isEmpty() ? appStrings().home_Places : (Path.fileName(folder) orelse folder.toString()))
-        }
-
-        if not .cardFolder.isEmpty()
-        {
-            return String.from(Path.fileName(.cardFolder) orelse .cardFolder.toString())
-        }
-
-        return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
-    }
-
     // One glyph per form: the folder form is not a folder, so it takes its own.
     mtd paneFormIcon(form: PaneForm, size: f32)->Icon
     {
@@ -678,18 +661,12 @@ impl ViewerWindow
         }
 
         let menu = MenuCtrl.createPopup(me, owner: me)
-        let self = scene.viewIndex(me)
-        for cell in scene.cellCount()
+        for cell in .paneSourceCells()
         {
-            let index = scene.viewInCell(cell)
-            if index == Swag.U64.Max or index == self or not scene.views[index].isBrowsing()
-            {
-                continue
-            }
-
+            let index    = scene.viewInCell(cell)
             let document = unwrap scene.views[index].document
-            let icon     = .theme().icon(.Link, .themeMetrics().menuPopup_IconSize)
-            let item     = menu.addItem(Format.toString(appStrings().scene_Following, document.paneName()), PaneCommands.Follow, icon)
+            let icon     = .paneFormIcon(document.paneForm(), .themeMetrics().menuPopup_IconSize)
+            let item     = menu.addItem(Format.toString(appStrings().scene_Following, .sourceName(cell)), PaneCommands.Follow, icon)
             setMenuArguments!{PaneFollowOptions}(item, {source: cell + 1})
         }
 

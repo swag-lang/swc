@@ -108,8 +108,7 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
             writeChoices(ref plain, shape, choices)
             writeChoices(ref module, shape, choices)
             Swag.require(verifyModule(ref plain).isValid())
-            optimizeModule(ref module, .Full)
-            Swag.require(verifyModule(ref module).isValid())
+            optimizeSafely(ref module)
 
             var branches, selections: u32
             for ref inst in module.functions[0].code
@@ -181,8 +180,7 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
     b.begin(done)
     b.ret(count)
     requireValid(ref module)
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     for ref inst in module.functions[0].code
     {
         Swag.require(inst.op != .Select, printModule(ref module).toString())
@@ -207,8 +205,7 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
                 let test   = b.op(.Eq, .I64, 0, zero)
                 let limit  = b.op(.Select, .I64, b.integer(.I64, 1), b.integer(.I64, other), test)
                 b.ret(b.op(op, .I64, reverse ? limit : zero, reverse ? zero : limit))
-                optimizeModule(ref module, .Full)
-                Swag.require(verifyModule(ref module).isValid())
+                optimizeSafely(ref module)
                 let differs = other < 0 and op == .LtS
                 for ref inst in module.functions[0].code where not differs or not reverse
                 {

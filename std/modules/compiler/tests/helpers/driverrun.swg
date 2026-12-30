@@ -58,6 +58,13 @@ impl DriverWorkspace
         .add("w/modules/use/src/u.swg", program)
     }
 
+    // Makes the driver keep what it compiles in a directory, for the version that the file `compiler` holds.
+    mtd keepIn(directory: string)
+    {
+        .options.cacheDirectory = Path.combine(.directory, directory)
+        .options.compiler       = Path.combine(.directory, "compiler")
+    }
+
     // Returns the text of a source.
     mtd text(name: string)->String => expect File.readAllText(Path.combine(.directory, name))
 

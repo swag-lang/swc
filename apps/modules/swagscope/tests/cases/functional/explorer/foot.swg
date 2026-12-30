@@ -113,7 +113,7 @@ func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: [..]
     let workspace = footScene(ref host, false, 1080, [root, scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("srt/sample.srt")], .Grid2)
     defer host.shutdown()
     let scene = unwrap workspace.scene()
-    var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
+    var point = workspace.localToSurface(emptyCellPoint(workspace, 3))
     host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3 and scene.views.count == 3)

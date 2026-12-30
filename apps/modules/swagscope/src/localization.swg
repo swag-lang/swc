@@ -44,7 +44,12 @@ struct AppStrings
     scene_FormTree:             string = "Tree"
     scene_FormFolder:           string = "Folder"
     scene_FormFile:             string = "File"
-    scene_Following:            string = "Follows %"
+    scene_Following:            string = "Follow %"                   // Menu choice; the pane is one of the names below.
+    scene_SourceLeft:           string = "the pane on the left"
+    scene_SourceRight:          string = "the pane on the right"
+    scene_SourceAbove:          string = "the pane above"
+    scene_SourceBelow:          string = "the pane below"
+    scene_SourceNumber:         string = "pane %"                     // A pane further away, numbered from the top left.
     scene_AddLeft:              string = "On the Left"
     scene_AddRight:             string = "On the Right"
     scene_ViewRecommended:      string = "Recommended for this file"
@@ -488,7 +493,6 @@ struct AppStrings
     ui_SearchResultOverview:            string = "Click a bar to reveal its first match."                             // Whole-file search overview hint.
     ui_SearchResultsUnavailable:        string = "Search again to see matches in the current file."                   // Results whose source version is no longer available.
     ui_DropTitle:                       string = "Drop a file to view it"                                             // Invitation shown while no file is open.
-    ui_FileOrdinal:                     string = "File % of %"                                                        // Position in the file sequence.
     ui_LoadingFile:                     string = "Opening %"                                                          // Names an opening request.
     ui_Loading:                         string = "Loading"                                                            // Status while a requested file is opening.
     ui_ComputingSha256:                 string = "Calculating…"                                                       // Status while the file hash is being calculated.
@@ -512,7 +516,7 @@ struct AppStrings
     ui_PreparingTextures:               string = "Cooking textures"                                                   // Status while the renderer cooks texture resources.
     ui_PreparingFirstFrame:             string = "Rendering the first frame"                                          // Status while the renderer prepares its first visible frame.
     home_Invite:                        string = "Drop a file or a folder to look at it"                              // Invitation beside the home actions, with or without recent files.
-    home_VacantInvite:                  string = "Choose what this cell shows"                                        // Faint sentence above the two direct actions of an empty cell in a tiled tab.
+    home_VacantInvite:                  string = "Drop a file or a folder here"                                       // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_LinkedInvite:                  string = "Double-click a file in Explorer or drop it here"                    // Invitation in an empty linked content pane.
     home_Continue:                      string = "Continue"                                                           // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                    string = "Last Opened"                                                        // Section label of the home card when the last file has nothing to resume.

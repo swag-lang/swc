@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress, Swag
@@ -149,20 +150,20 @@ const Members: [3] Member = [
 {
     let archive = build(Members)
 
-    var payload = archive
+    var payload = build(Members)
     payload[30 + "stored.txt".count] ^= 1
     var reader = expect Zip.Reader.openMemory(payload.toSlice())
     requireFault(ref reader, 0, .Checksum)
 
-    var renamed = archive
+    var renamed = build(Members)
     renamed[30] ^= 1
-    reader      = #move expect Zip.Reader.openMemory(renamed.toSlice())
-    requireFault(ref reader, 0, .LocalName)
+    var renamedReader = expect Zip.Reader.openMemory(renamed.toSlice())
+    requireFault(ref renamedReader, 0, .LocalName)
 
-    var flagged = archive
+    var flagged = build(Members)
     flagged[6] ^= 1
-    reader     = #move expect Zip.Reader.openMemory(flagged.toSlice())
-    requireFault(ref reader, 0, .LocalMethodFlags)
+    var flaggedReader = expect Zip.Reader.openMemory(flagged.toSlice())
+    requireFault(ref flaggedReader, 0, .LocalMethodFlags)
 
     var failure: Swag.Error
     discard catch Zip.Reader.openMemory(archive[until archive.count - 1]) into failure
@@ -307,10 +308,9 @@ func requireRefusal(archive: [..] const u8, fault: ExtractFault, options: Extrac
         var reader = expect Zip.Reader.openMemory(archive.toSlice())
         expect Zip.extract(ref reader, directory)
 
-        let path = Path.combine(directory, "run")
-        var status: Linux.stat
-        Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
-        Swag.require((status.st_mode & 0x40) != 0)
+        let path   = Path.combine(directory, "run")
+        let status = expect File.nativeMetadataAt(Linux.AT_FDCWD, path.toString(), 0)
+        Swag.require((status.stx_mode & 0x40) != 0)
     }
 }
 
@@ -414,4 +414,18 @@ func build64(name, content: string)->Array!{u8}
     archive[archive.count - 22 - 46 - "a.txt".count - 12] ^= 1
     var reader = expect Zip.Reader.openMemory(archive.toSlice())
     requireFault(ref reader, 0, .DescriptorMismatch)
+}
+
+// A date that the calendar does not have reads as none, and a time past the end of its range stops
+// at the last one.
+#test
+{
+    func packed(year, month, day: u16)->u16 => (year - 1980) << 9 | month << 5 | day
+
+    for date in [packed(2023, 2, 29), packed(2024, 4, 31), packed(2024, 0, 1), packed(2024, 13, 1), packed(2024, 1, 0)]
+    {
+        Swag.require(Zip.dosDateTime(0, date) == Time.DateTime{})
+    }
+
+    Swag.require(Zip.dosDateTime(0xFFFF, packed(2024, 2, 29)) == Time.DateTime{2024, 2, 29, 23, 59, 59})
 }

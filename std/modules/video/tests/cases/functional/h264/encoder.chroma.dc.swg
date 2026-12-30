@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -41,7 +42,7 @@ using Core
                 afterDc[0]  = cast(s16, Math.clamp((cast(s64, after[block]) * scale) >> 5, -32768, 32767))
                 H264.addIdct4x4(expected, 16, beforeDc)
                 H264.addIdct4x4(actual, 16, afterDc)
-                Swag.require(Memory.compare(expected.buffer, actual.buffer, expected.count) == 0,
+                Swag.require(Slice.equals(expected, actual),
                              "chroma DC optimization changes decoded samples")
             }
 

@@ -688,9 +688,8 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(step.type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             let width = types.sizeOf(field.type)
             if not isAll and not meets(field.offset, width, step.offset, size)
             {
@@ -899,9 +898,9 @@ impl MemoryChecker
             return true
         }
 
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type = program.params[info.firstParam + i].type
+            let type = param.type
             if .hasCode(type) or .canFind(type, owner)
             {
                 return true
@@ -1028,7 +1027,7 @@ impl MemoryChecker
     private mtd runsModule(at: u32, inst: *const IrInst)->bool
     {
         let program = unwrap .program
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args    = .code!.argumentsOf(inst)
         let callee  = .callees[at]
         if .isEnd[at]
         {
@@ -1061,9 +1060,9 @@ impl MemoryChecker
 
         // Another module does not know this one: it only runs what it receives.
         var place = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type = program.params[info.firstParam + i].type
+            let type = param.type
             if place < args.count and .isAddress(args[place]) and .hasCode(type) and not .areQuiet(args[place], 0)
             {
                 return true
@@ -1074,7 +1073,7 @@ impl MemoryChecker
                 return true
             }
 
-            place += TypeTable.isPair(program.types.storageKind(type)) ? 2_u64 : 1
+            place += program.types.argumentCount(type)
         }
 
         return false
@@ -1235,9 +1234,9 @@ impl MemoryChecker
             case .Struct, .Record:
                 let layout = types.structOf(item)
                 .graph.steps += layout.fieldCount
-                for i in layout.firstField until layout.firstField + layout.fieldCount
+                for ref field in types.fieldsOf(layout)
                 {
-                    .addType(types.fields[i].type)
+                    .addType(field.type)
                 }
 
             default:
@@ -1278,7 +1277,7 @@ impl MemoryChecker
         for at in .moduleCalls where not .graph.isOver() and not .isEnd[at]
         {
             let inst   = ref .code!.code[at]
-            let args   = rangeOf(ref .code.arguments, inst.b, inst.imm)
+            let args   = .code.argumentsOf(inst)
             let callee = .callees[at]
             let info   = callee != NoValue ? .program!.functions.opIndexPtr(callee) : null
             var place  = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0
@@ -1291,7 +1290,7 @@ impl MemoryChecker
                     .showFrom(.regionOf[args[place]], .shiftOf[args[place]], .types.targetOf(given))
                 }
 
-                place += info and TypeTable.isPair(.program!.types.storageKind(given)) ? 2_u64 : 1
+                place += info ? .program!.types.argumentCount(given) : 1
             }
         }
 
@@ -1306,7 +1305,7 @@ impl MemoryChecker
             return true
         }
 
-        for i in info.paramCount where .hasCode(.program.params[info.firstParam + i].type)
+        for ref param in .program.paramsOf(info) where .hasCode(param.type)
         {
             return true
         }

@@ -23,8 +23,7 @@ using Core, Gui
     explorer.setMode(.Details)
     workspace.setSceneLink(MediaCommands.Explorer, true)
     workspace.selectView(1)
-    let steps = reader.readingLine.fileSteps
-    Swag.require(steps.ordinal.text() == "1/4" and not steps.previous.isEnabled() and steps.next.isEnabled())
+    Swag.require(fileOrdinal(reader) == "1/4" and not canStep(reader, -1) and canStep(reader, 1))
 
     var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
     workspace.selectView(0)
@@ -36,7 +35,7 @@ using Core, Gui
 
     workspace.selectView(1)
     reader.viewerFocusTarget()?.setFocus()
-    Swag.require(not steps.previous.isEnabled() and not steps.next.isEnabled())
+    Swag.require(not canStep(reader, -1) and not canStep(reader, 1))
     input.shortcut(.F8, .None)
     input.shortcut(.F8, .Shift)
     Swag.require(reader.currentFile == notes and not reader.hasFileRequest())
@@ -52,7 +51,7 @@ using Core, Gui
     Swag.require(workspace.activeDocument() == source)
 
     workspace.selectView(1)
-    Swag.require(steps.ordinal.text() == "1/2" and steps.next.isEnabled())
+    Swag.require(fileOrdinal(reader) == "1/2" and canStep(reader, 1))
     input.shortcut(.F, .Control)
     journey.waitFor("focus in the reader search field", func|reader|()->bool => reader.searchBox.hasFocus())
     input.shortcut(.F8, .None)
@@ -66,8 +65,8 @@ using Core, Gui
     journey.waitForFile(appendix, reader)
     Swag.require(workspace.activeDocument() == reader and not reader.lens.isOpen())
     Swag.require(explorer.selected < explorer.entries.count and Path.equals(explorer.entries[explorer.selected].path, appendix))
-    Swag.require(steps.ordinal.text() == "2/2" and steps.previous.isEnabled() and not steps.next.isEnabled())
-    input.click(steps.previous)
+    Swag.require(fileOrdinal(reader) == "2/2" and canStep(reader, -1) and not canStep(reader, 1))
+    input.shortcut(.F8, .Shift)
     journey.waitForFile(report, reader)
     let focus = reader.focusedWindow()
     Swag.require(focus and (focus == reader or reader.isAncestorOf(focus)))

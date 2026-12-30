@@ -494,9 +494,7 @@ using Core
         caller.copy(total, caller.call(.Call, .I64, 2, [total]))
     }
 
-    caller.copy(counter, caller.op(.Add, .I64, counter, caller.integer(.I64, 1)))
-    caller.branch(caller.op(.LtU, .I64, counter, caller.integer(.I64, 100)), loop, done)
-    caller.begin(done)
+    caller.nextTurnBelow(counter, 100, loop, done)
     caller.ret(total)
 
     for f in 2
@@ -728,8 +726,7 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
                     addRecursion(ref source, odd, even, type, both)
                     Swag.require(verifyModule(ref source).isValid())
                     var module = source
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
 
                     let isMerged = odd != .Nop and even != .Nop and odd != even
                     let isLoop   = odd != .Sub and even != .Sub and not isMerged and not both
@@ -813,8 +810,7 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
     var b = IrWriter.start(ref module, "main", .I64, [.I64])
     b.ret(b.call(.Call, .I64, 1, [0]))
     let original = module
-    optimizeModule(ref module, .Full)
-    Swag.require(verifyModule(ref module).isValid())
+    optimizeSafely(ref module)
     for index in [1_u32, 3]
     {
         for ref inst in module.functions[index].code

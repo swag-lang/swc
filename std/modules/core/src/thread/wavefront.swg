@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Threading
 
@@ -40,8 +41,7 @@ struct WaveCell
 {
     private
     {
-        #[Swag.View]
-        front: *const Wavefront
+        front: u64     // Identity of the wavefront, which is only compared.
         x, y:  u32
     }
 }
@@ -77,6 +77,7 @@ impl Wavefront
 {
     // Sets the size of the grid.
     mtd init(columns, rows: u32)
+        where ends .done
     {
         .columns = columns
         .rows    = rows
@@ -102,41 +103,49 @@ impl Wavefront
             done.store(0)
         }
 
-        let front = me
-        let cells = ref work
+        let front   = cast(u64, me)
+        let cells   = ref work
+        let next    = ref .next
+        let done    = .done.toSlice()
+        let columns = .columns
         var jobs: TaskGroup
         defer jobs.wait()
         let count = Swag.min(lanes, .rows)
         for _ in count > 1 ? count - 1 : 0
         {
-            jobs.spawn(func|front, cells|() { front.runLane(cells) })
+            jobs.spawn(func|front, cells, next, done, columns|() { runLane(front, cells, next, done, columns) })
         }
 
-        .runLane(cells)
+        runLane(front, cells, next, done, columns)
     }
 
-    private mtd runLane(work: *const func||(*const WaveCell))
+    // A lane shares the atomic progress of the rows. It uses `front` only to identify its cells.
+    private func runLane(front: u64,
+                         work: *const func||(*const WaveCell),
+                         next: *AtomicValue!{u32},
+                         done: [..] AtomicValue!{u32},
+                         columns: u32)
     {
         for
         {
-            let row = .next.add(1)
-            if row >= .rows
+            let row = next.add(1)
+            if row >= done.count
             {
                 return
             }
 
-            let done = ref .done[row]
-            for column in .columns
+            let completed = ref done[row]
+            for column in columns
             {
                 if row != 0
                 {
-                    waitFor(ref .done[row - 1], Swag.min(column + 2, .columns))
+                    waitFor(ref done[row - 1], Swag.min(column + 2, columns))
                 }
 
-                Swag.assert(done.loadRelaxed() == column)
-                let cell = WaveCell{front: me, x: column, y: row}
+                Swag.assert(completed.loadRelaxed() == column)
+                let cell = WaveCell{front: front, x: column, y: row}
                 (deref work)(ref cell)
-                done.storeRelease(column + 1)
+                completed.storeRelease(column + 1)
             }
         }
     }
@@ -189,7 +198,7 @@ impl WaveAreas
     mtd const opIndex(cell: *const WaveCell)->WaveArea!{T}
         where result from me
     {
-        if cast(u64, cell.front) != .front
+        if cell.front != .front
         {
             Swag.panic("the cell belongs to another wavefront", #curlocation)
         }
@@ -207,7 +216,7 @@ impl WaveAreas
         let size  = cast(u32, Swag.min(cast(u64, .width) + left, .stride - x))
         let rows  = cast(u32, Swag.min(cast(u64, .height) + above, lines - y))
         let first = y * .stride + x
-        return {values: Swag.makeSlice(.values.buffer + first, (rows - 1) * .stride + size),
+        return {values: .values[first until first + (rows - 1) * .stride + size],
                 stride: .stride,
                 size: size,
                 rows: rows,
@@ -233,7 +242,8 @@ impl WaveArea
             Swag.panic("the area has no row with this index", #curlocation)
         }
 
-        return Swag.makeSlice(.values.buffer + index * .stride, .size)
+        let first = index * .stride
+        return .values[first until first + .size]
     }
 
     // Returns the number of columns on the left of the cell: none in the first column.

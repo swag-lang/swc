@@ -6,28 +6,32 @@
 
 func integerTextMatches(value: s64, expected: string)->bool
 {
-    var buffer: [32] u8
+    var buffer: [32] u8 = 0xA5
     let count = Swag.testSignedText(ref buffer, value)
     return textMatches(buffer, count, expected)
 }
 
 func unsignedTextMatches(value: u64, expected: string)->bool
 {
-    var buffer: [32] u8
+    var buffer: [32] u8 = 0xA5
     let count = Swag.testUnsignedText(ref buffer, value)
     return textMatches(buffer, count, expected)
 }
 
 func floatTextMatches(value: f64, expected: string)->bool
 {
-    var buffer: [64] u8
+    var buffer: [64] u8 = 0xA5
     let count = Swag.testFloatText(ref buffer, value)
     return textMatches(buffer, count, expected)
 }
 
 func textMatches(buffer: [..] const u8, count: u64, expected: string)->bool
 {
-    return count < buffer.count and buffer[count] == 0 and cast(string, buffer[until count]) == expected
+    return count < buffer.count and
+           buffer.count - count >= 2 and
+           buffer[count] == 0 and
+           buffer[count + 1] == 0xA5 and
+           cast(string, buffer[until count]) == expected
 }
 
 #test

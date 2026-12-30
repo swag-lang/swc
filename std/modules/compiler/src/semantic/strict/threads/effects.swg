@@ -598,9 +598,8 @@ impl ThreadEffects
             return false
         }
 
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            let field = ref program.types.fields[layout.firstField + i]
             if .levels.guardOf(program, field.uses) == 0 and
                .executors.boundOf(program, field.uses) == 0 and
                not .isShareable(program, field.type, depth + 1)
@@ -625,9 +624,9 @@ impl ThreadEffects
         }
 
         let layout = ref program.types.structs[record.index]
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            var item = program.types.fields[layout.firstField + i].uses
+            var item = field.uses
             while item != 0
             {
                 if program.attributeUses[item - 1].known == .owner

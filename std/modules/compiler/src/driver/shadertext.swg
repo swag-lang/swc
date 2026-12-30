@@ -107,7 +107,7 @@ impl ShaderText
                                       hasTests: false,
                                       isShaderText: true,
                                       skipsValues: true},
-                                  null)
+                                  ref Semantic.DeviceParts)
         var failure: String
         for i in messages.count
         {

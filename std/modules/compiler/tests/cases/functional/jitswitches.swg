@@ -147,8 +147,7 @@ private func follow(type: IrType, shape: SwitchShape, ranges: [..] const CaseRan
 
 private func countTables(module: *const IrModule)->u64
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     var count = 0_u64
     for table in body.tables where table.entryCount != 0
     {
@@ -346,8 +345,7 @@ private func countTables(module: *const IrModule)->u64
 
                 // A single test before the other table stays.
                 Swag.require(countTables(ref module) == (isShared and before > 1 ? 2 : 1))
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 let table  = body.tables.back()
                 let isFull = not isShared or before > 1
                 Swag.require(table.first == (isFull ? 0 : before) and table.entryCount == CaseCount - (isFull ? 0 : before), Format.toString("% % % %", before, isShared, table.first, table.entryCount).toString())

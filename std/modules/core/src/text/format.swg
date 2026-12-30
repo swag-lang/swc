@@ -185,7 +185,7 @@ func replaceString(dest: *String, fmt: string, values: ...)
 // ```
 // - See [[Core.StrConv.ConvertFormatInt.setFormat]] for the integer format options.
 // - See [[Core.StrConv.ConvertFormatFloat.setFormat]] for the floating-point format options.
-#[CheckedArguments]
+#[CheckedArguments, Swag.NoInline]
 func toString(fmt: string, values: ...)->String
 {
     var buf: ConcatBuffer
@@ -274,7 +274,7 @@ private func readPlaceholder(fmt: string, mark: u64, next: *u64)->Placeholder
 }
 
 // Appends `fmt` formatted with `values` to `buf`, following the rules of [[Core.Format.toString]].
-#[CheckedArguments]
+#[CheckedArguments, Swag.NoInline]
 func append(buf: *ConcatBuffer, fmt: string, values: ...)
     where ends buf.firstBucket
     where buf.firstBucket apart from fmt, values
@@ -296,8 +296,12 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
             continue
         }
 
-        buf.addBytes(fmt[literalStart until cursor])
-        let part     = readPlaceholder(fmt, cursor, ref nextArgument)
+        if literalStart < cursor
+        {
+            buf.addBytes(fmt[literalStart until cursor])
+        }
+
+        let part = readPlaceholder(fmt, cursor, ref nextArgument)
         cursor       = part.end
         literalStart = cursor
         if part.isEscaped

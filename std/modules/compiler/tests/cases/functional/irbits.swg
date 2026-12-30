@@ -131,9 +131,7 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
                     let value  = test == .Eq ? b.op(op, type, input, fixed) : b.op(op, type, fixed, input)
                     let result = b.op(test, type, value, b.op(.Const, type, imm: bits))
                     b.ret(b.op(.ExtendU, .I64, result))
-                    Swag.require(verifyModule(ref module).isValid())
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     if (bits & mask) != (op == .Or ? mask : bits)
                     {
                         for ref inst in module.functions[0].code
@@ -175,9 +173,7 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
                     let value  = b.op(extension, .I32, byte)
                     let result = b.op(test, .I32, value, b.op(.Const, .I32, imm: bits))
                     b.ret(b.op(.ExtendU, .I64, result))
-                    Swag.require(verifyModule(ref module).isValid())
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     var folded: Interpreter
                     requireLoaded(ref folded, ref module)
                     var possible = false
@@ -195,6 +191,78 @@ func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
                         for ref inst in module.functions[0].code
                         {
                             Swag.require(inst.op != test)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The high flags do not affect a low flag, even through two choices. An overlapping
+// flag must still change the sum. Include additions that wrap to zero.
+#test
+{
+    const Types: [2] IrType = [.I32, .I64]
+    for type in Types
+    {
+        let mask: u64 = type == .I32 ? 0xFFFF_FFFF : 0xFFFF_FFFF_FFFF_FFFF
+        let values    = [0_u64, 1, 2, mask]
+        for overlaps in [false, true]
+        {
+            for isLeft in [false, true]
+            {
+                var module: IrModule
+                var b       = IrWriter.start(ref module, "flags", type, [type, type, type])
+                let zero    = b.integer(type, 0)
+                let first   = b.op(.Ne, type, 0, zero)
+                let second  = b.op(.Ne, type, 1, zero)
+                let set     = b.op(.Or, type, 2, b.integer(type, overlaps ? 3 : 2))
+                let partial = b.op(.Select, type, set, 2, imm: first)
+                let more    = b.op(.Or, type, partial, b.integer(type, 4))
+                let flags   = b.op(.Select, type, more, partial, imm: second)
+                let low     = b.op(.And, type, flags, b.integer(type, 1))
+                let base    = b.op(.ShrU, type, 0, b.integer(type, 1))
+                let sum     = b.op(.Add, type, isLeft ? base : 1, isLeft ? 1 : base)
+                b.ret(b.op(.Select, type, sum, base, imm: b.op(.Ne, type, low, zero)))
+                optimizeModule(ref module, .Full)
+                Swag.require(verifyModule(ref module).isValid())
+                if not overlaps
+                {
+                    var selected      = NoValue
+                    var addsSelection = false
+                    for ref inst in module.functions[0].code
+                    {
+                        Swag.require(inst.op != .Or)
+                        if inst.op == .Select
+                        {
+                            selected = inst.dst
+                        }
+
+                        if inst.op == .Add and (inst.a == selected or inst.b == selected)
+                        {
+                            addsSelection = true
+                        }
+                    }
+
+                    Swag.require(addsSelection)
+                }
+
+                var folded: Interpreter
+                requireLoaded(ref folded, ref module)
+                let compiled = compileVariant(ref module, 0)
+                for x in values
+                {
+                    for y in values
+                    {
+                        for code in values
+                        {
+                            let half   = x >> 1
+                            let use    = (code & 1) != 0 or (overlaps and x != 0)
+                            let raw    = use ? half + #wrap y : half
+                            let wanted = raw & mask
+                            Swag.require(folded.call(0, [x, y, code]).value == wanted)
+                            Swag.require(compiled.call(0, x, y, code, 0) == wanted)
                         }
                     }
                 }

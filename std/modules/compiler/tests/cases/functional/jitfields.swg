@@ -242,8 +242,7 @@ private impl FieldWriter
         optimizeModule(ref module)
         Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         for ref op in body.vectorOps where op.shape == .Widen or op.shape == .Narrow
         {
             mixed += 1

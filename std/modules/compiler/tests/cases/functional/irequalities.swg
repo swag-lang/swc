@@ -77,8 +77,7 @@ func buildComparison(size: u64, isInside: bool)->IrModule
             let source = buildComparison(size, isInside)
             var module = source
             Swag.require(verifyModule(ref source).isValid())
-            optimizeModule(ref module, .Full)
-            Swag.require(verifyModule(ref module).isValid())
+            optimizeSafely(ref module)
             Swag.require(countOf(ref module.functions[0], .MemEqual) == (not isInside or size > 16 ? 1_u64 : 0))
             if isInside and size > 16
             {
@@ -150,8 +149,7 @@ func buildSides(joined, left, right: IrOp, isInverted: bool)->IrModule
                 {
                     let source = buildSides(joined, left, right, isInverted)
                     var module = source
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     var before, after: Interpreter
                     requireLoaded(ref before, ref source)
                     requireLoaded(ref after, ref module)

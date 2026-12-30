@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 #[Swag.NoReturn]
@@ -43,7 +44,8 @@ func stopWith(message: string)
     {
         long[i] = 'x'
     }
-    let message = Swag.makeString(ref long[0], long.count)
+
+    let message = cast(string, long[0 to])
     let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
     Swag.require(caught.raised and caught.message().count == 256)
 }
@@ -57,10 +59,24 @@ func stopWith(message: string)
     {
         long[i] = 'x'
     }
+
     long[255] = 0xC3
     long[256] = 0xA9
-    let message = Swag.makeString(ref long[0], long.count)
+    let message = cast(string, long[0 to])
     let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
     Swag.require(caught.raised and caught.message().count == 255)
     Swag.require(caught.message()[254] == 'x')
+}
+
+// A character that ends exactly at the buffer's bound still fits.
+#test
+{
+    var long: [300] u8 = 'x'
+    long[254] = 0xC3
+    long[255] = 0xA9
+    let message = cast(string, long[0 to])
+    let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
+    let text    = caught.message()
+    Swag.require(caught.raised and text.count == 256)
+    Swag.require(text[254] == 0xC3 and text[255] == 0xA9)
 }

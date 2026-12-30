@@ -814,7 +814,7 @@ private func saysNothing(program: *const Program, signatures: *const StrictSigna
     let signature = signatures.of(function)
     for ref clause in signature.clauses where clause.kind == .Keeps
     {
-        for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param and place.index == param
+        for ref place in program.placesOf(clause) where place.root == .Param and place.index == param
         {
             return false
         }

@@ -802,10 +802,10 @@ the screen to its work.
 
 ![Reading](imgs/scope.read.png) ![Video](imgs/scope.video.png)
 
-- Reading: the document alone in a centred column, with file steps on its quiet reading line.
-  Previous File and Next File place the file ordinal between their glyphs; the ordinal yields
-  first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
-  reading line's visibility. A pane that follows another starts this line with its link glyph.
+- Reading: the document alone in a centred column, above a quiet reading line.
+  The line speaks of the document only. `F8` and `Shift F8` open the next and the previous file, and
+  so do Next File and Previous File in the menu and the lens; no control on the line repeats them.
+  A reader with nothing to say has no line. A pane that follows another starts it with its link glyph.
   `Ctrl Space` opens the lens for file, view and reading actions.
   `I` opens file and reading details. A quiet outline glyph on the reading line, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
@@ -946,10 +946,11 @@ the screen to its work.
   with the session, as their drives answer, except the folders of a private place.
   Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
   navigation updates the tree selection. The file viewer can stay linked on the right.
-- A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
-  two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
-  is the first to give way when the cell is small, and the cell keeps neither history nor
-  folders.
+- An empty pane of a tiled scene has one look, whether it is chosen or not: one faint sentence
+  above its two direct actions, the cross of every pane at the top right, and the link of the pane
+  at the bottom left when an Explorer could drive it. The chosen one takes the focus mark of every
+  other pane. Only a linked pane names the Explorer in its sentence; a click on the struck chain
+  links the empty pane. A small pane gives up the sentence first.
 
 ![A mixed folder](imgs/scope.explorer.mixed.png)
 
@@ -973,7 +974,7 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
 
 ![A chain of three cells in Papier](imgs/scope.chain.paper.png)
 
-![A linked reader with file steps in Encre](../../../apps/modules/swagscope/tests/goldens/file-steps.linked.encre.png)
+![A linked reader in Encre](../../../apps/modules/swagscope/tests/goldens/file-steps.linked.encre.png)
 
 ![A vacant cell](imgs/scope.vacant.png)
 

@@ -127,9 +127,7 @@ impl EarlyWriter
                     .b.copy(.values[k], .wide(.pick()))
                 }
 
-                .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-                .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 3)), loop, last)
-                .b.enter(last)
+                .b.nextTurnBelow(turn, 3, loop, last)
             }
 
             .values.resize(Math.min(seen, kept))

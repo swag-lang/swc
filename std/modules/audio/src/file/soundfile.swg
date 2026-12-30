@@ -275,6 +275,13 @@ struct SoundPacket
     }
 }
 
+// The longest silence that a container puts in one packet, so that a long gap never needs one large buffer.
+internal const SilencePacketFrames = 4096_u32
+
+// The most sample frames that a packet can decode to, unless its payload is large enough to hold two frames
+// in each byte. The longest packets are those of Monkey's Audio, of about a million frames.
+private const MaxPacketFrames = 1_u64 << 22
+
 internal impl SoundPacket
 {
     // Returns whether some of what the packet decodes to is not part of the sound.
@@ -1294,6 +1301,12 @@ impl SoundFile
         for stated in packets
         {
             let packet = try stated.scaled(frameScale)
+
+            // A player allocates what the longest packet decodes to.
+            if packet.byteSize and packet.decodedFrames() > Math.max(MaxPacketFrames, 2 * cast(u64, packet.byteSize))
+            {
+                fail InvalidFormatError{"sound packet states more sample frames than its codec can decode"}
+            }
 
             // A packet may complete no frame at all: the first Vorbis packet of a stream only
             // primes the overlap of the next one. One without payload is silence, so it needs

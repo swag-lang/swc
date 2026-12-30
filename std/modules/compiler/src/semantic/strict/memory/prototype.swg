@@ -54,7 +54,7 @@ impl MemoryChecker
     {
         let program = unwrap .program
         let info    = unwrap .info
-        let places  = rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+        let places  = program.placesOf(clause)
         switch clause.kind
         {
         case .Ends, .Drops:
@@ -136,7 +136,7 @@ impl MemoryChecker
                 continue
             }
 
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let source = placeOf(program, info, written)
                 if isAround(ref source, place)
@@ -164,7 +164,7 @@ impl MemoryChecker
 
         for ref clause in signature.clauses where clause.kind == .Result and clause.isNew == isNew
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let goal = placeOf(program, info, written)
                 if isAround(ref goal, place) and (not isNew or goal.count == place.count)

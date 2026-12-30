@@ -294,12 +294,16 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     let tree  = paneAt(scene, 0)
     let link  = (explorerOf(listing)).linkButton
     Swag.require(followedPane(scene, listing) == tree and link.isLocallyVisible())
-    Swag.require(not listing.paneSourceName().isEmpty() and tree.paneSourceName().isEmpty())
-    Swag.require(Utf8.contains(link.toolTip, listing.paneSourceName().toString()))
+    Swag.require(listing.paneSource() and not tree.paneSource())
+    Swag.require(Utf8.contains(link.toolTip, appStrings().scene_SourceLeft))
+
+    // The tooltip names the pane, whatever folder it shows.
+    Swag.require(not Utf8.contains(link.toolTip, unwrap Path.fileName(root)))
+    Swag.require(tree.sourceName(1) == appStrings().scene_SourceRight)
 
     host.clickWnd(link)
     host.pump()
-    Swag.require(followedPane(scene, listing) == null and listing.paneSourceName().isEmpty())
+    Swag.require(followedPane(scene, listing) == null and not listing.paneSource())
     Swag.require(link.isLocallyVisible())
 
     host.clickWnd(link)
@@ -571,7 +575,7 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
     let pane  = paneAt(scene, 1)
     workspace.closeDocument(pane)
     discard host.renderSettled(ref host.surfaceWnd)
-    let cross = pane.home.closePane
+    let cross = pane.home.empty!.closePane
     var at    = cross.surfaceRect().center()
     host.surface.surfaceToScreen(ref at)
     host.moveMouse(at)
@@ -583,4 +587,156 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
     host.mouseUp(at)
     host.pump()
     Swag.require(scene.views.count == 1)
+}
+
+// Every empty pane looks the same, chosen or not. Only a linked one speaks of the Explorer, and a
+// cell nobody chose can be linked from its own foot.
+#test
+{
+    let folder = Testing.tempFilePath("scope-empty-link-", "")
+    let file   = Path.combine(folder, "Alpha.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(file, "Alpha")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    Swag.require(workspace.primary.runCommand(SceneCommands.Layouts[4]))
+    discard host.renderSettled(ref host.surfaceWnd)
+    let scene = unwrap workspace.scene()
+    let hole  = unwrap workspace.emptyPanes[1]
+    let words = appStrings()
+    Swag.require(hole.isVisible() and hole.openButton.isVisible() and hole.exploreButton.isVisible())
+    Swag.require(hole.link.isVisible() and hole.invitation() == words.home_VacantInvite)
+
+    // Choosing the cell moves nothing.
+    let button = hole.openButton.surfaceRect()
+    let cross  = hole.closePane.surfaceRect()
+    let link   = hole.link.surfaceRect()
+    workspace.focusVacancy(1)
+    discard host.renderSettled(ref host.surfaceWnd)
+    let chosen = unwrap (unwrap workspace.vacancy).home.empty
+    Swag.require(not hole.isVisible())
+    Swag.require(chosen.openButton.surfaceRect() == button and
+                 chosen.closePane.surfaceRect() == cross and
+                 chosen.link.surfaceRect() == link)
+    Swag.require(chosen.invitation() == words.home_VacantInvite)
+
+    // The link of another cell nobody chose joins it to the Explorer.
+    let other = unwrap workspace.emptyPanes[2]
+    host.clickWnd(other.link)
+    host.pump()
+    let pane = unwrap scene.views[scene.viewInCell(2)].document
+    Swag.require(pane.paneSource() == workspace.primary and workspace.isEmptyView(pane))
+    discard host.renderSettled(ref host.surfaceWnd)
+    let empty = unwrap pane.home.empty
+    Swag.require(empty.link.isVisible() and empty.invitation() == words.home_LinkedInvite)
+
+    // The same glyph cuts the link again, then restores it.
+    host.clickWnd(empty.link)
+    Swag.require(not pane.paneSource() and empty.invitation() == words.home_VacantInvite and empty.link.isVisible())
+    host.clickWnd(empty.link)
+    Swag.require(pane.paneSource() == workspace.primary)
+    Swag.require(workspace.openLinkedExplorerFile(workspace.primary, file))
+    completeQueuedViewerFile(ref host, pane)
+    Swag.require(Path.equals(pane.currentFile, file))
+}
+
+// A file opened directly in a pane leaves its link; an Explorer leads one reader, so that every
+// chain shown is one that works.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let folder = expect Path.absolute(scopeTestFixturePath("cpp"))
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    Swag.require(workspace.openExplorerSetup(explorers: 1))
+    let scene  = unwrap workspace.scene()
+    let reader = unwrap scene.views[scene.viewInCell(1)].document
+    Swag.require(reader.paneSource() == workspace.primary)
+
+    // Each tool of the bottom line has its place from its first frame, whatever the viewer. Only
+    // the events of the window run here, since the test helpers lay the line out again.
+    let guide = Testing.tempFilePath("scope-line-tools-", ".md")
+    defer catch File.delete(guide)
+    var words: String
+    for index in 4000
+    {
+        words.append(Format.toString("Paragraph % of a guide.\n\n", index))
+    }
+
+    discard expect File.writeAllText(guide, words)
+    let code = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
+    for path in [code.toString(), guide.toString(), code.toString()]
+    {
+        Swag.require(workspace.openLinkedExplorerFile(workspace.primary, path))
+        Threading.waitUntil("the viewer to take the pane", func|host = ref host, reader, path|()->bool
+        {
+            Threading.Thread.sleep(1_ms)
+            host.pump()
+            host.fireTimers()
+            let line = reader.readingLine
+            for tool in line.contributions() where line.isVisible() and tool.position.width > 0
+            {
+                Swag.require(tool.position.x > line.clientRect().horzCenter())
+            }
+
+            return Path.equals(reader.currentFile, path) and not reader.openingRequest and not reader.outgoingView
+        })
+    }
+
+    completeQueuedViewerFile(ref host, reader)
+    workspace.replaceDocument(scene.viewIndex(reader), scopeTestFixturePath("txt/comprehensive.txt"))
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(reader.paneSource() == workspace.primary)
+
+    // A second reader takes the place of the first only when asked to.
+    workspace.selectView(scene.viewIndex(workspace.primary))
+    Swag.require(workspace.addPane(.Right, .File))
+    let second = workspace.activeDocument()
+    Swag.require(not second.paneSource() and reader.paneSource() == workspace.primary)
+    Swag.require(workspace.followPane(second, scene.cellOf(scene.viewIndex(workspace.primary)) + 1))
+    Swag.require(second.paneSource() == workspace.primary and not reader.paneSource())
+}
+
+// A restart brings back the links as they were: a chain cut stays cut.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let folder = expect Path.absolute(scopeTestFixturePath("cpp"))
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    Swag.require(workspace.openExplorerSetup(explorers: 2))
+    for cut in [false, true]
+    {
+        let scene  = unwrap workspace.scene()
+        let middle = unwrap scene.views[scene.viewInCell(1)].document
+        let reader = unwrap scene.views[scene.viewInCell(2)].document
+        Swag.require(middle.paneSource() != null and reader.paneSource() == middle)
+        if cut
+        {
+            Swag.require(workspace.followPane(middle, 0) and workspace.followPane(reader, 0))
+        }
+
+        let saved = saveViewerState(workspace.primary)
+        loadViewerState(workspace.primary, saved.toSlice())
+        workspace.restoreScenes()
+        host.pump()
+        discard host.renderSettled(ref host.surfaceWnd)
+        let restored = unwrap workspace.scene()
+        Swag.require(restored.cellCount() == 3)
+        Swag.require(restored.hasLinks() == not cut)
+        if not cut
+        {
+            Swag.require(restored.sourceOf(restored.viewInCell(1)) == restored.viewInCell(0) and
+                         restored.sourceOf(restored.viewInCell(2)) == restored.viewInCell(1))
+        }
+    }
 }

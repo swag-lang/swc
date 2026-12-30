@@ -44,9 +44,6 @@ private const TrimmedGapNanoseconds = 2_000_000.0
 // The largest sound packet a compressed one can restore to.
 private const MaxInflatedBytes = 16 * 1024 * 1024_u64
 
-// The longest silence one gap packet stands for, so a long gap never needs one large buffer.
-private const AudioGapPacketFrames = 4096_u64
-
 // What the container states about a track, and the packets of a sound track indexed so far.
 #[Swag.NoDoc]
 struct Track
@@ -487,7 +484,7 @@ impl Track
         .audioFrameCount += frames
         while frames
         {
-            let part = Math.min(frames, AudioGapPacketFrames)
+            let part = Math.min(frames, cast(u64, SilencePacketFrames))
             .audioPackets.add(SoundPacket{0, 0, cast(u32, part)})
             if .isZlib
             {

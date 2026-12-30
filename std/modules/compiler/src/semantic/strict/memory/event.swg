@@ -1980,7 +1980,7 @@ impl MemoryChecker
         }
 
         var one: [1] IrValue = [origin]
-        let args = origin == NoValue ? rangeOf(ref code.arguments, inst.b, inst.imm) : one[0 to 0]
+        let args = origin == NoValue ? code.argumentsOf(inst) : one[0 to 0]
         .stamp += 1
         .queue.clear()
         for value in args
@@ -2042,7 +2042,7 @@ impl MemoryChecker
         // A call that had an object from elsewhere beside one of them can have put it there.
         for i in code.code.count where (code.code[i].op == .Call or code.code[i].op == .CallHost) and i != event.at
         {
-            let given = rangeOf(ref code.arguments, code.code[i].b, code.code[i].imm)
+            let given = code.argumentsOf(ref code.code[i])
             var hasOwn, hasOther: bool
             for value in given where .isAddress(value) and not .isError(value)
             {
@@ -2271,7 +2271,7 @@ impl MemoryChecker
         let signature = .signatures!.of(.index)
         for ref clause in signature.clauses where clause.kind == .Result or clause.kind == .Keeps
         {
-            for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program!.placesOf(clause)
             {
                 let known = placeOf(.program, unwrap .info, written)
                 let place = .resolveKnown(ref known)
@@ -3077,7 +3077,7 @@ impl MemoryChecker
         {
             for ref clause in signature.clauses where clause.kind == .Result and not clause.isNew
             {
-                for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in .program!.placesOf(clause)
                 {
                     let known = placeOf(.program, info, written)
                     let place = .typedPlace(ref known)
@@ -3426,7 +3426,7 @@ impl MemoryChecker
                 continue
             }
 
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let known = placeOf(program, info, written)
                 if known.root == .Global and known.index == index
@@ -3563,7 +3563,7 @@ impl MemoryChecker
             let info  = ref .program!.functions[event.given != NoValue ? .calledAt(event.at) : event.callee]
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
-            let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let args  = code.argumentsOf(inst)
             .startEnded(ref event)
 
             if event.closure != NoValue and
@@ -3638,7 +3638,7 @@ impl MemoryChecker
         let info    = ref program.functions[event.callee]
         let owner   = moduleOf(program, info.unit)
         let module  = info.slot != 0 and owner < program.modules.count ? owner | OpenModule : owner
-        let args    = rangeOf(ref .code!.arguments, .code.code[event.at].b, .code.code[event.at].imm)
+        let args    = .code!.argumentsOf(ref .code.code[event.at])
         let held    = event.isStorage ? event.place.type : .typeAt(event.place.type, event.place.first, event.place.size)
         let isFar   = module != moduleOf(program, .info!.unit) and held != Native.Invalid and .types.hasUnseenPart(module, held, event.isStorage)
         let isAny   = event.kind == .Class
@@ -3653,9 +3653,9 @@ impl MemoryChecker
         // Without a clause, the function has another error, unless its callers have nothing to know. They have no view of hidden storage.
         let isTold = isSaid or isAny and not .isHandedOver(event.effect) and not .isOwn(event) and not .isToldByOwner()
         var at     = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type   = program.types.plainOf(program.params[info.firstParam + i].type)
+            let type   = program.types.plainOf(param.type)
             let kind   = program.types.storageKind(type)
             let isPair = TypeTable.isPair(kind)
             if at < args.count and .isAddress(args[at])
@@ -4402,9 +4402,8 @@ impl MemoryChecker
 
             let layout = types.structOf(item)
             var next   = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let field = ref types.fields[i]
                 if field.offset <= rest and
                    rest + size <= field.offset + types.sizeOf(field.type) and
                    (text.isEmpty() or not field.isPrivate) and

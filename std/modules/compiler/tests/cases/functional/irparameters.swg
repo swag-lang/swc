@@ -381,8 +381,7 @@ func buildCycles(seed: u64)->IrModule
         let source = buildCycles(seed)
         var module = source
         Swag.require(verifyModule(ref source).isValid())
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         var before, after: Interpreter
         requireLoaded(ref before, ref source)
         requireLoaded(ref after, ref module)
@@ -475,9 +474,7 @@ func buildCycles(seed: u64)->IrModule
             discard b.call(.Call, .Void, 0, [state, index])
         }
 
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 9)), loop, end)
-        b.begin(end)
+        b.nextTurnBelow(index, 9, loop, end)
         b.ret(b.op(.Xor, .I64, b.op(.Load, .I64, state), b.op(.Load, .I64, state, 0, 8)))
         if given != .Data
         {

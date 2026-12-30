@@ -7,10 +7,10 @@ const ContextSource: [..] const u8 = #run codeOf(#include("../../../../../../run
 
 // The functions of the host that [[ContextText]] needs, whatever runs the program.
 //
-// `ReserveMemory` gives the address of new memory, or zero. `ReadArguments` writes the arguments, each
-// one followed by a zero, and returns their size, which can be more than `capacity`. `StopWithPanic`
-// does not return, except for a warning: `kind` is one of [[MessageKind]]. `ReportCheck` keeps a check that
-// does not hold while a test runs, and returns zero otherwise. `EndChecks` forgets them unless the test
+// `__ReserveMemory` gives the address of new memory, or zero. `__ReadArguments` writes the arguments, each
+// one followed by a zero, and returns their size, which can be more than `capacity`. `__StopWithPanic`
+// does not return, except for a warning: `kind` is one of [[MessageKind]]. `__ReportCheck` keeps a check that
+// does not hold while a test runs, and returns zero otherwise. `__EndChecks` forgets them unless the test
 // failed. The first argument is [[Compiler.LoweringOptions.context]].
 private const ContextHostText = """
 

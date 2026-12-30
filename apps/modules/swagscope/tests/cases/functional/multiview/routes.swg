@@ -396,7 +396,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let original = workspace.activeDocument()
-    var corner   = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
+    var corner   = workspace.localToSurface(emptyCellPoint(workspace, 8))
     host.surface.surfaceToScreen(ref corner)
     host.click(corner)
     Swag.require(workspace.vacancy and workspace.activeDocument() == workspace.vacancy)
@@ -407,17 +407,12 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let line     = workspace.themeColors().line
     let previous = original.surfaceRect()
 
-    // The chosen empty cell marks the invitation and offers to close the gap.
-    let home  = workspace.vacancy.home
-    let place = home.layout()
-    let rule  = home.vacantUnderline(ref place)
-    let ink   = activeCellOutline(home)
-    Swag.require(place.invite)
-    for x in [rule.x + 1, rule.horzCenter(), rule.right() - 1]
-    {
-        let at = home.localToSurface(Math.Point{x, rule.y})
-        Swag.require(image.pixelColor(cast(s32, at.x), cast(s32, at.y)) == ink)
-    }
+    // The chosen empty cell carries the focus mark of every other pane.
+    let pane = unwrap workspace.vacancy.home.empty
+    let mark = pane.localToSurface(Math.Point{5, Explorer.HeaderHeight * 0.5})
+    let ink  = pane.themeColors().arc
+    Swag.require(pane.layout().invite)
+    Swag.require(image.pixelColor(cast(s32, mark.x), cast(s32, mark.y)) == ink)
 
     let seam = Math.Point{previous.right(), previous.bottom()}
     Swag.require(image.pixelColor(cast(s32, seam.x), cast(s32, previous.y + 10)) == line)
@@ -555,7 +550,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(scene.views.count == 3 and scene.views[1].document == middle and scene.views[1].path.isEmpty())
     Swag.require(workspace.activeDocument() == original and scene.layout == .Grid2)
     host.finishAnimations()
-    host.clickWnd(middle.home.closePane)
+    host.clickWnd(middle.home.empty!.closePane)
     Swag.require(scene.views.count == 2 and scene.views[1].document == last)
     Swag.require(workspace.activeDocument() == original)
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
@@ -563,7 +558,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.moveMouse(pointer)
     host.clickWnd(last.paneBar.close)
     host.finishAnimations()
-    host.clickWnd(last.home.closePane)
+    host.clickWnd(last.home.empty!.closePane)
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == original)
     Swag.require(scene.layout == .Single and not scene.linked and not scene.compared)
     Swag.require(original.position == workspace.clientRect())
@@ -838,7 +833,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.keyPress(.Tab)
     Swag.require(not workspace.focusOnGrid and workspace.activeDocument() == code)
 
-    var hole = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
+    var hole = workspace.localToSurface(emptyCellPoint(workspace, 3))
     host.surface.surfaceToScreen(ref hole)
     host.click(hole)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3)
@@ -846,7 +841,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
     host.clickWnd(code.paneBar.close)
     host.finishAnimations()
-    host.clickWnd(code.home.closePane)
+    host.clickWnd(code.home.empty!.closePane)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
     host.click(title)
     Swag.require(not workspace.focusOnGrid)
@@ -1005,8 +1000,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     {
         workspace.openScene([scopeTestFixturePath("png/sample.png")], layout)
         openViews(host, workspace)
-        let scene = unwrap workspace.scene()
-        var point = workspace.localToSurface(workspace.gridCellRect(scene, cell).center())
+        var point = workspace.localToSurface(emptyCellPoint(workspace, cell))
         host.surface.surfaceToScreen(ref point)
         host.click(point)
         Swag.require(workspace.vacancy and workspace.vacantCell == cell)
@@ -1019,12 +1013,12 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     defer host.shutdown()
     let home = chooseHole(ref host, workspace, .Grid2, 3)
     Swag.require(home.isLocallyVisible() and home.isVacant() and home.rows.isEmpty() and home.places.isEmpty())
-    Swag.require(home.openButton.isVisible() and home.exploreButton.isVisible())
+    Swag.require(home.empty!.openButton.isVisible() and home.empty.exploreButton.isVisible())
     Swag.require(not home.resumeButton.isVisible() and not home.clearButton.isVisible())
-    let place = home.layout()
-    Swag.require(place.invite and place.line < home.openButton.position.y)
-    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
-    Swag.require(home.openButton.position.x == home.exploreButton.position.x)
+    let place = home.empty.layout()
+    Swag.require(place.invite and place.line < home.empty.openButton.position.y)
+    Swag.require(home.empty.openButton.position.bottom() <= home.empty.exploreButton.position.y)
+    Swag.require(home.empty.openButton.position.x == home.empty.exploreButton.position.x)
 
     // Return in the hole still asks for a file.
     host.acceptModalFileDialog(scopeTestFixturePath("cpp/sample.cpp"))
@@ -1040,17 +1034,16 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     defer host.shutdown()
     workspace.openScene([scopeTestFixturePath("png/sample.png")], .Grid3)
     openViews(ref host, workspace)
-    let scene = unwrap workspace.scene()
-    var point = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
+    var point = workspace.localToSurface(emptyCellPoint(workspace, 8))
     host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 8)
     discard host.renderSettled(ref host.surfaceWnd)
     let home  = workspace.vacancy.home
-    let place = home.layout()
+    let place = home.empty!.layout()
     Swag.require(not place.invite)
-    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
-    Swag.require(home.exploreButton.position.bottom() <= home.clientRect().bottom())
+    Swag.require(home.empty.openButton.position.bottom() <= home.empty.exploreButton.position.y)
+    Swag.require(home.empty.exploreButton.position.bottom() <= home.clientRect().bottom())
 }
 
 // The empty pane beside an Explorer accepts a file drop.
@@ -1080,7 +1073,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.clickWnd(dropped.paneBar.close)
     Swag.require(scene.cellCount() == 2 and scene.views.count == 2)
     host.finishAnimations()
-    host.clickWnd(dropped.home.closePane)
+    host.clickWnd(dropped.home.empty!.closePane)
     Swag.require(scene.cellCount() == 1 and
                  scene.views.count == 1 and
                  workspace.activeDocument() == workspace.primary)
@@ -1098,7 +1091,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     for layout in [SceneLayout.SideBySide, .Stacked, .Columns3, .Grid2, .Grid3]
     {
         workspace.setLayout(layout)
-        let cross = unwrap workspace.emptyCrosses[1]
+        let cross = (unwrap workspace.emptyPanes[1]).closePane
         Swag.require(cross.isVisible())
         host.clickWnd(cross)
         Swag.require(workspace.scene()!.cellCount() == 1 and workspace.activeDocument() == document)
@@ -1107,9 +1100,9 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
         Swag.require(not cross.isVisible())
         discard host.renderSettled(ref host.surfaceWnd)
         let home = (unwrap workspace.vacancy).home
-        Swag.require(home.closePane.isVisible())
-        Swag.require(home.closePane.position.bottom() <= home.openButton.position.y)
-        host.clickWnd(home.closePane)
+        Swag.require(home.empty!.closePane.isVisible())
+        Swag.require(home.empty.closePane.position.bottom() <= home.empty.openButton.position.y)
+        host.clickWnd(home.empty.closePane)
         Swag.require(not workspace.vacancy and workspace.activeDocument() == document)
         Swag.require(workspace.scene()!.layout == .Single and workspace.documentCount() == 1)
     }

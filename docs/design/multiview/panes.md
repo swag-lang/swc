@@ -84,12 +84,14 @@ view modes.
 
 ## Links
 
-- A pane follows at most one other pane. Several panes may follow the same one.
+- A pane follows at most one other pane. A pane leads at most one listing and one reader; linking
+  another of the same kind takes the place of the first.
 - The link belongs to the panes, not to their positions. Swapping, maximizing or changing form
   keeps it.
 - One glyph starts the bottom line of a pane, and nothing else in the window shows or changes a
   link. It is quiet, never accented. While the pane follows another, it is a chain: its tooltip
-  names the source and a click cuts the link. While the pane could follow, the chain is struck
+  names the source by its place ("the pane on the left"), never by the folder it shows, and a click
+  cuts the link. While the pane could follow, the chain is struck
   through: a click restores the link to the pane it was cut from, else follows the only candidate,
   else offers the candidates. A pane that nothing can drive shows no glyph. No mark stands on the
   edge two panes share. A browsing pane drives, and a tree drives what is beside it.
@@ -101,7 +103,8 @@ view modes.
 - The tree shows files by default, and folders only while a Folder pane follows it. The reader's
   own choice wins.
 - Closing a pane hands its followers to its own source.
-- Opening or dropping something directly in a following pane cuts its link.
+- Opening or dropping something directly in a following pane keeps its link: the next choice in the
+  source replaces it.
 
 ## Adding a pane
 

@@ -415,16 +415,7 @@ private func kindOf(artifact: Artifact)->Swag.Build.BackendKind
 func guardsOf(configuration: BuildConfiguration)->Swag.SafetyWhat => configuration == .Release ? .None : .All
 
 // Returns the namespace that holds the declarations of a program, from its name.
-func spaceNamed(name: string)->String
-{
-    var result = String.from(name)
-    if result.length and result[0] >= 'a' and result[0] <= 'z'
-    {
-        result[0] = result[0] - ('a' - 'A')
-    }
-
-    return result
-}
+func spaceNamed(name: string)->String => Semantic.capitalized(name)
 
 // Returns the configuration that a module starts with.
 private func presetOf(options: *const Options)->Swag.Build.Config

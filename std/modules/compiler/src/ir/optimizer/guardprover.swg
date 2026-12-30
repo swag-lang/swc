@@ -23,6 +23,8 @@ struct GuardProver
         places:      [..] const KeptPlace = []
         written:     Array!{WrittenTable}
         matrices:    Array!{MatrixProof}
+        prefixes:    Array!{PrefixProof}
+        checksPrefix: bool
         slotBounds:  Array!{SlotBound}
         writes:      Array!{TableWrite}
         missedWrite: bool
@@ -62,7 +64,8 @@ struct GuardProver
     }
 
     needs:      Array!{Need}     // What the last answers need, when they are about a loop
-    hasDivided: bool             // The last run changed divisions or indices, which can be simpler now
+    hasDivided:         bool     // The last run changed divisions or indices, which can be simpler now
+    removedPrefixGuard: bool
 }
 
 // Holds what must be true before a loop for a test in it to always pass, between numbers that the loop does not change.
@@ -85,6 +88,9 @@ private struct WrittenTable
     known:  u64
     type:   IrType
     source: u32 = NoValue
+    primaryAddress: u32 = NoValue
+    overwrite: u32 = NoValue
+    overwriteBlock: u32 = NoValue
     words:  [TableWords] u64
     filled: u32     // Block containing the final store
 }
@@ -109,6 +115,24 @@ private struct MatrixAddress
     offsets: [2] u32
     indices: [2] u32
     scales:  [2] u64
+}
+
+// Records the nondecreasing prefix established by one loop after its zero.
+// A missing loop records a proof that was tried and failed.
+private struct PrefixProof
+{
+    place: u32
+    loop:  u32 = NoValue
+    index: u32 = NoValue
+    write: u32 = NoValue
+    limit: u64
+    value: u32 = NoValue
+}
+
+private struct PrefixCell
+{
+    place: u32 = NoValue
+    index: u32 = NoValue
 }
 
 private struct RecordField
@@ -309,7 +333,8 @@ impl GuardProver
     {
         // What enters the function and a loop at the same place has no merge.
         let isTested = hasStop(function)
-        .hasDivided = false
+        .removedPrefixGuard = false
+        .hasDivided         = false
         if (not isTested and not readsSigns(function) and not hasSelection(function)) or graph.predecessorsOf(0).count != 0
         {
             return false
@@ -351,6 +376,12 @@ impl GuardProver
             let stopsYes = isStop(function, last.a)
             if stopsYes == isStop(function, last.b)
             {
+                if not stopsYes and .removesPrefixGuard(function, last, cmp, block)
+                {
+                    .passes.add(Pass{block, last.b})
+                    .removedPrefixGuard = true
+                }
+
                 continue
             }
 
@@ -390,6 +421,41 @@ impl GuardProver
         }
 
         return changed or .passes.count != 0 or .hasDivided
+    }
+
+    // A previous pass folded checked subtractions into a sign test and two
+    // overflow sites. A newly proven prefix difference can make both unreachable.
+    mtd removesPrefixGuard(function: *IrFunction, branch: *const IrInst, cmp: maybe *const IrInst, block: u32)->bool
+    {
+        if not cmp or cmp.op != .LtS or cmp.type != .I32
+        {
+            return false
+        }
+
+        let split = function.terminatorOf(branch.a)
+        if split.op != .Branch
+        {
+            return false
+        }
+
+        for target in [split.a, split.b]
+        {
+            let trap = function.terminatorOf(target)
+            if trap.op != .Trap or trap.imm != cast(u8, IrTrap.Overflow)
+            {
+                return false
+            }
+        }
+
+        let value = .definitionOf(.beforeCopy(cmp.a))
+        let zero  = .constantOf(cmp.b)
+        if not value or value.op != .Sub or not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        .beginProof(MaxSteps)
+        return .prefixDifference(value, {block}) < Swag.S32.Max
     }
 
     // Combine a pair of checks when one test suffices on the common path.
@@ -918,6 +984,8 @@ impl GuardProver
     {
         .written.clear()
         .matrices.clear()
+        .prefixes.clear()
+        .checksPrefix = false
         .slotBounds.clear()
         .writes.clear()
         .missedWrite = false
@@ -3991,6 +4059,10 @@ private impl GuardProver
                    isSigned and .matrixSum(def)
 
         case .Sub:
+            if isSigned and .prefixDifference(def, moment) < Swag.S32.Max
+            {
+                return true
+            }
 
             // For 0 <= b <= a, the signed difference stays between zero and a.
             if isSigned and
@@ -4268,6 +4340,15 @@ private impl GuardProver
 
         case .Add, .Sub:
             let isDifference = def.op == .Sub
+            if isDifference and isSigned
+            {
+                let span = .prefixDifference(def, moment)
+                if span < Swag.S32.Max
+                {
+                    return isLeast ? Wide{} : Wide{span, 0}
+                }
+            }
+
             if not isDifference and not bits.isKnown and .steps != 0
             {
                 let bound = .weightedBound(def, moment, depth - 1)
@@ -4425,6 +4506,27 @@ private impl GuardProver
             return isLeast ? Wide{} : Wide{sizeOf(def.type) * 8, 0}
 
         case .Select:
+            // A signed absolute value has the larger magnitude of the input
+            // endpoints, provided the minimum signed integer is excluded.
+            let condition = .definitionOf(cast(u32, def.imm))
+            let negative = .definitionOf(def.a)
+            if condition and condition.op == .LtS and condition.a == def.b and
+               condition.type == def.type and .constantOf(condition.b).bits == 0 and
+               .constantOf(condition.b).isKnown and negative and negative.op == .Neg and negative.a == def.b
+            {
+                let low = .rangeOf(def.b, true, true, moment, depth - 1)
+                if limitOf(def.type, true, true).isBelow(low)
+                {
+                    if isLeast
+                    {
+                        return {}
+                    }
+
+                    let high = .rangeOf(def.b, true, false, moment, depth - 1)
+                    return nearest(low.negated(), high, true)
+                }
+            }
+
             let before = .assumed.count
             .assumed.add(Assumption{cast(u32, def.imm), true})
             let first = .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
@@ -4811,8 +4913,279 @@ private impl GuardProver
         return true
     }
 
+    mtd prefixCell(inst: *const IrInst)->PrefixCell
+    {
+        if inst.type != .I32 or inst.imm != 0
+        {
+            return {}
+        }
+
+        let address = .definitionOf(inst.a)
+        if not address or address.op != .Add or address.type != .I64
+        {
+            return {}
+        }
+
+        let base  = .definitionOf(address.a)
+        let scale = .definitionOf(address.b)
+        if not base or base.op != .GlobalAddress or base.detail != 0 or base.a == WholeData or
+           not scale or scale.op != .Shl or scale.type != .I64
+        {
+            return {}
+        }
+
+        let bits = .constantOf(scale.b)
+        let id   = KeptCode.findPlace(.places, base.imm)
+        if not bits.isKnown or bits.bits != 2 or id == NoValue or .places[id].offset != base.imm
+        {
+            return {}
+        }
+
+        var index = .beforeCopy(scale.a)
+        let extend = .definitionOf(index)
+        if extend and (extend.op == .ExtendU or extend.op == .ExtendS)
+        {
+            index = .beforeCopy(extend.a)
+        }
+
+        return {id, index}
+    }
+
+    // A turn reads the preceding cell and adds one or two nonnegative terms.
+    mtd prefixStep(store: *const IrInst, cell: PrefixCell, block: u32)->Wide
+    {
+        let result = .definitionOf(.beforeCopy(store.b))
+        if not result or result.op != .Add
+        {
+            return limitOf(.I32, true, false)
+        }
+
+        var sum: *IrInst = result
+        var added = NoValue
+        let further = .definitionOf(.beforeCopy(result.a))
+        if further and further.op == .Add
+        {
+            sum   = further
+            added = result.b
+        }
+
+        let read = .definitionOf(.beforeCopy(sum.a))
+        if not read or read.op != .Load
+        {
+            return limitOf(.I32, true, false)
+        }
+
+        let previous = .prefixCell(read)
+        let index = .definitionOf(previous.index)
+        if previous.place != cell.place or not index or index.op != .Add or .beforeCopy(index.a) != cell.index
+        {
+            return limitOf(.I32, true, false)
+        }
+
+        let back = .constantOf(index.b)
+        if not back.isKnown or back.bits != maskOf(index.type)
+        {
+            return limitOf(.I32, true, false)
+        }
+
+        var top: Wide
+        for name in [sum.b, added] where name != NoValue
+        {
+            let least = .rangeOf(name, true, true, {block}, MaxRange)
+            if least.isNegative()
+            {
+                return limitOf(.I32, true, false)
+            }
+
+            top = top.plus(.rangeOf(name, true, false, {block}, MaxRange))
+        }
+
+        return top
+    }
+
+    // Every successful turn keeps its new value in the prefix. The only other
+    // write resets the first cell before a loop with a counter seeded at one.
+    mtd readsPrefix(place: u32)->PrefixProof
+    {
+        let graph = unwrap .graph
+        graph.findLoops()
+        var reset = NoValue
+        var update = NoValue
+        var source = NoValue
+        for ref write in .writes where write.target.object == .Variable and write.target.number == place
+        {
+            let store = ref .code[write.at]
+            if store.op != .Store or store.type != .I32
+            {
+                return {}
+            }
+
+            if write.target.isFixed
+            {
+                let zero = .constantOf(store.b)
+                if reset != NoValue or not zero.isKnown or zero.bits != 0 or write.target.offset != .places[place].offset
+                {
+                    return {}
+                }
+
+                reset = write.block
+            }
+            else
+            {
+                if update != NoValue
+                {
+                    return {}
+                }
+
+                update = write.at
+                source = write.block
+            }
+        }
+
+        if reset == NoValue or update == NoValue
+        {
+            return {}
+        }
+
+        let store = ref .code[update]
+        let cell  = .prefixCell(store)
+        if cell.place != place
+        {
+            return {}
+        }
+
+        let index = .names[cell.index]
+        let loop  = graph.loopOf[index.block]
+        let paths = graph.predecessorsOf(index.block)
+        if (index.type != .I32 and index.type != .I64) or loop == NoValue or
+           graph.loops[loop].header != index.block or index.input == NoValue or paths.count != 2 or
+           not graph.dominates(reset, index.block) or graph.isInLoop(reset, loop) or
+           graph.isInLoop(paths[0], loop) == graph.isInLoop(paths[1], loop)
+        {
+            return {}
+        }
+
+        let repeat = graph.isInLoop(paths[0], loop) ? 0_u32 : 1
+        let start = .constantOf(.beforeCopy(.inputs[index.input + 1 - repeat]))
+        let step  = .definitionOf(.beforeCopy(.inputs[index.input + repeat]))
+        if not start.isKnown or start.bits != 1 or not step or step.op != .Add or .beforeCopy(step.a) != cell.index or
+           not graph.isInLoop(source, loop) or not graph.dominates(source, paths[repeat])
+        {
+            return {}
+        }
+
+        let one = .constantOf(step.b)
+        let count = (.places[place].size - 1) / 4
+        let edge = .rangeOf(cell.index, false, false, {source}, MaxRange)
+        if not one.isKnown or one.bits != 1 or count == 0 or count >= Swag.S32.Max or edge.high != 0 or edge.low >= count
+        {
+            return {}
+        }
+
+        let delta = .prefixStep(store, cell, source)
+        if delta.high != 0 or delta.low > Swag.S32.Max / count
+        {
+            return {}
+        }
+
+        return {place, loop, cell.index, source, delta.low * count, .beforeCopy(store.b)}
+    }
+
+    // A difference from the latest prefix total to an earlier one is exact
+    // and nonnegative. Read only cells from the part written this time around.
+    mtd prefixDifference(def: *const IrInst, moment: Moment)->u64
+    {
+        if def.type != .I32 or .checksPrefix or .loop != NoValue or .active.count != 0 or .assumed.count != 0 or .places.count == 0
+        {
+            return Swag.S32.Max
+        }
+
+        let read = .definitionOf(.beforeCopy(def.b))
+        if not read or read.op != .Load
+        {
+            return Swag.S32.Max
+        }
+
+        let cell = .prefixCell(read)
+        if cell.place == NoValue
+        {
+            return Swag.S32.Max
+        }
+
+        let limit = .prefixBound(read, cell.place, false, moment)
+        let graph = unwrap .graph
+        for ref prefix in .prefixes where prefix.place == cell.place and prefix.loop != NoValue
+        {
+            if prefix.value == .beforeCopy(def.a) and prefix.write != moment.block and graph.dominates(prefix.write, moment.block) and
+               graph.isInLoop(moment.block, prefix.loop) and limit.low == prefix.limit
+            {
+                return prefix.limit
+            }
+        }
+
+        return Swag.S32.Max
+    }
+
+    mtd prefixBound(load: *const IrInst, place: u32, isLeast: bool, moment: Moment)->Wide
+    {
+        let limit = limitOf(.I32, true, isLeast)
+        if .checksPrefix or .loop != NoValue or .active.count != 0 or .assumed.count != 0 or .code.count > MaxTableCode
+        {
+            return limit
+        }
+
+        let cell = .prefixCell(load)
+        if cell.place != place
+        {
+            return limit
+        }
+
+        .checksPrefix = true
+        defer .checksPrefix = false
+        var known = NoValue
+        for ref prefix, i in .prefixes where prefix.place == place
+        {
+            known = cast(u32, i)
+        }
+
+        if known == NoValue
+        {
+            if .prefixes.count >= MaxTables or not .findTableWrites()
+            {
+                return limit
+            }
+
+            let steps = .steps
+            let entries = .entries
+            .steps = 8 * MaxSteps
+            .entries = 8 * MaxSteps
+            let prefix = .readsPrefix(place)
+            .steps = steps
+            .entries = entries
+            known   = cast(u32, .prefixes.count)
+            .prefixes.add(PrefixProof{place, prefix.loop, prefix.index, prefix.write, prefix.limit, prefix.value})
+        }
+
+        let prefix = .prefixes[known]
+        let block  = .names[load.dst].block
+        let graph  = unwrap .graph
+        if prefix.loop == NoValue or not graph.isInLoop(block, prefix.loop)
+        {
+            return limit
+        }
+
+        let beforeStore = block == prefix.write or not graph.dominates(prefix.write, block)
+        if not .prove(Question{cell.index, NoValue, true, false, true, {}}, moment, MaxDepth) or
+           not .prove(Question{cell.index, prefix.index, true, true, false, Wide.of(beforeStore ? -1 : 0)}, moment, MaxDepth)
+        {
+            return limit
+        }
+
+        return isLeast ? Wide{} : Wide{prefix.limit, 0}
+    }
+
     // A call, an unresolved destination or a synchronization invalidates every
-    // mutable table. Scan the function once, on demand, for both kinds of tables.
+    // mutable table. Scan the function once, on demand.
     mtd findTableWrites()->bool
     {
         if .missedWrite
@@ -4820,7 +5193,7 @@ private impl GuardProver
             return false
         }
 
-        if .slotBounds.count != 0 or .written.count != 0 or .matrices.count != 0
+        if .slotBounds.count != 0 or .written.count != 0 or .matrices.count != 0 or .writes.count != 0
         {
             return true
         }
@@ -5074,7 +5447,32 @@ private impl GuardProver
         let function = unwrap .function
         let graph    = unwrap .graph
         let info     = function.blocks[block]
-        let jump     = .code[info.first + info.count - 1]
+        var jump     = .code[info.first + info.count - 1]
+        var latch    = block
+        var mayWrite = NoValue
+        let place    = .places[table.place]
+        let count    = (place.size - 1) / sizeOf(table.type)
+        if count > TableWords and jump.op == .Branch and jump.a != jump.b
+        {
+            // The first store can be followed by one conditional overwrite.
+            // Both paths must reach the same latch without leaving the loop.
+            for branch, side in [jump.a, jump.b]
+            {
+                let join = side == 0 ? jump.b : jump.a
+                let before = graph.predecessorsOf(branch)
+                let end = function.terminatorOf(branch)
+                let repeat = function.terminatorOf(join)
+                if end.op == .Jump and end.a == join and before.count == 1 and before[0] == block and
+                   graph.predecessorsOf(join).count == 2 and repeat.op == .Branch and repeat.a == block
+                {
+                    latch    = join
+                    mayWrite = branch
+                    jump     = deref repeat
+                    break
+                }
+            }
+        }
+
         if jump.op != .Branch or jump.a == jump.b
         {
             return false
@@ -5082,7 +5480,7 @@ private impl GuardProver
 
         let header = jump.a
         let paths  = graph.predecessorsOf(header)
-        if paths.count != 2 or paths[0] != block and paths[1] != block
+        if paths.count != 2 or paths[0] != latch and paths[1] != latch
         {
             return false
         }
@@ -5122,8 +5520,6 @@ private impl GuardProver
             return false
         }
 
-        let place = .places[table.place]
-        let count = (place.size - 1) / sizeOf(table.type)
         let limit = .constantOf(test.b)
         let next  = .beforeCopy(test.a)
         let step  = .definitionOf(next)
@@ -5187,7 +5583,9 @@ private impl GuardProver
             }
 
             table.source = store.b
-            table.filled = block
+            table.primaryAddress = store.a
+            table.overwriteBlock = mayWrite
+            table.filled = latch
             return true
         }
 
@@ -5220,9 +5618,21 @@ private impl GuardProver
         {
             let inst   = ref .code[write.at]
             let target = write.target
-            if inst.op != .Store or inst.type != table.type or table.filled != 0
+            if inst.op != .Store or inst.type != table.type
             {
                 return false
+            }
+
+            if table.filled != 0
+            {
+                if write.block != table.overwriteBlock or table.overwrite != NoValue or
+                   inst.a != table.primaryAddress or inst.imm != 0
+                {
+                    return false
+                }
+
+                table.overwrite = inst.b
+                continue
             }
 
             if write.block != 0
@@ -5568,6 +5978,15 @@ private impl GuardProver
             }
         }
 
+        if base.detail == 0 and stride == 4 and load.type == .I32 and isSigned
+        {
+            let prefix = .prefixBound(load, place, isLeast, moment)
+            if not isSame(limit, prefix)
+            {
+                return prefix
+            }
+        }
+
         var written = NoValue
         if base.detail == 0
         {
@@ -5627,7 +6046,14 @@ private impl GuardProver
             let table = ref .written[written]
             .readsOffset = true
             defer .readsOffset = false
-            return .rangeOf(table.source, true, isLeast, {table.filled}, MaxRange)
+            let first = .rangeOf(table.source, true, isLeast, {table.filled}, MaxRange)
+            if table.overwrite == NoValue
+            {
+                return first
+            }
+
+            let overwrite = .rangeOf(table.overwrite, true, isLeast, {table.overwriteBlock}, MaxRange)
+            return nearest(first, overwrite, not isLeast)
         }
 
         let count = last.low / stride + 1

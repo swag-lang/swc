@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -83,10 +84,9 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 
         if got != exp
         {
-            Console.println("BITSTREAM DIVERGE bitPos=", bitPos, " w=", w, " got=", got, " exp=", exp)
+            let message = Format.toString("BITSTREAM DIVERGE bitPos=% w=% got=% exp=%", bitPos, w, got, exp)
+            Swag.require(false, message.toString())
         }
-
-        Swag.require(got == exp)
         bitPos += w
     }
 }

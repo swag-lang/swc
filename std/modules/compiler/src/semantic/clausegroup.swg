@@ -121,7 +121,7 @@ impl GroupTexts
 func endsAnyOf(program: *const Program, info: *const FunctionInfo)->GroupText
 {
     var result: GroupText
-    for ref clause in rangeOf(ref program.clauses, info.firstClause, info.clauseCount) where clause.kind == .Ends and clause.placeCount != 0
+    for ref clause in program.clausesOf(info) where clause.kind == .Ends and clause.placeCount != 0
     {
         let place = ref program.clausePlaces[clause.firstPlace]
         if place.root == .Class
@@ -137,7 +137,7 @@ private func addPlace(program: *const Program, place: *const ClausePlace, item: 
 {
     let types = ref program.types
     var plain = program.typeName(place.type)
-    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    for name in program.fieldsOf(place)
     {
         plain += "."
         plain += program.names.get(name)

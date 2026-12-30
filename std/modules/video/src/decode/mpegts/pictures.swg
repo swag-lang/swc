@@ -143,10 +143,16 @@ impl PictureIndex
     mtd accept(bytes: [..] const u8) fail
     {
         var input = bytes
-        var unit: CodedUnit
-        while .splitter.next(ref input, ref unit)
+        for
         {
-            try .readUnit(ref unit)
+            let found = .splitter.next(input)
+            if not found.isComplete
+            {
+                return
+            }
+
+            try .readUnit(ref found.unit)
+            input = input[found.consumed to]
         }
     }
 
@@ -175,11 +181,10 @@ impl PictureIndex
     // incomplete, and the pictures after it miss a reference.
     mtd interrupt(isDamaged: bool) fail
     {
-        var unit: CodedUnit
-        let hasUnit = .splitter.finish(ref unit)
-        if hasUnit and not isDamaged
+        let found = .splitter.finish()
+        if found.isComplete and not isDamaged
         {
-            try .readUnit(ref unit)
+            try .readUnit(ref found.unit)
         }
 
         if .hasPicture

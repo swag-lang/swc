@@ -293,6 +293,9 @@ here. Compiler issues belong in [std.compiler.md](std.compiler.md). Language cha
 - Evidence: `tests/cases/functional/containers/concurrent.swg` holds the three remaining cases. The worker
   callbacks load faces through a shared source and can wait for WOFF preparation. The CFF name-cache test
   passes a typed fixture through the native thread's context and waits at a semaphore.
+- Evidence: adding the strict marker reports escaping executor captures and undeclared waits.
+  The native CFF lookup also reinterprets an untyped thread context and waits without a limit.
+  The remaining allocator scenario forms an `IAllocator` whose lifetime the checker cannot prove.
 - Next: express the wait and capture contracts for the worker and native thread callbacks while preserving
   the two-worker barriers and the assertions about shared cache identity and allocator lifetime.
 - Done when: the file has `#[Swag.StrictSafety]` and all three original concurrent scenarios pass natively.

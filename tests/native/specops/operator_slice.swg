@@ -4,8 +4,8 @@ struct RuntimeSliceBox
 {
     values:     [5] s32
     sliceCalls: s32
-    lastLow:    u64
-    lastUp:     u64
+    lastFirst:    u64
+    lastEnd:     u64
 }
 
 impl RuntimeSliceBox
@@ -17,12 +17,12 @@ impl RuntimeSliceBox
     }
 
     #[Swag.NoInline]
-    mtd opSlice(low, up: u64)->[..] s32
+    mtd opSlice(first, end: u64)->[..] s32
     {
         .sliceCalls += 1
-        .lastLow    = low
-        .lastUp     = up
-        return Swag.makeSlice(ref .values[low], (up + 1) - low)
+        .lastFirst    = first
+        .lastEnd     = end
+        return .values[first until end]
     }
 }
 
@@ -40,9 +40,10 @@ impl RuntimeStringSliceBox
     }
 
     #[Swag.NoInline]
-    mtd const opSlice(low, up: u64)->string
+    mtd const opSlice(first, end: u64)->string
     {
-        return Swag.makeString(ref .bytes[low], (up + 1) - low)
+        let span = .bytes[first until end]
+        return Swag.makeString(span.buffer, span.count)
     }
 }
 
@@ -62,8 +63,8 @@ struct RuntimeSliceHolder
     Swag.require(slice[1] == 30)
     Swag.require(slice[2] == 40)
     Swag.require(box.sliceCalls == 1)
-    Swag.require(box.lastLow == 1)
-    Swag.require(box.lastUp == 3)
+    Swag.require(box.lastFirst == 1)
+    Swag.require(box.lastEnd == 4)
 }
 
 #test
@@ -75,8 +76,8 @@ struct RuntimeSliceHolder
     Swag.require(slice[0] == 20)
     Swag.require(slice[1] == 30)
     Swag.require(box.sliceCalls == 1)
-    Swag.require(box.lastLow == 1)
-    Swag.require(box.lastUp == 2)
+    Swag.require(box.lastFirst == 1)
+    Swag.require(box.lastEnd == 3)
 }
 
 #test
@@ -88,8 +89,8 @@ struct RuntimeSliceHolder
     Swag.require(slice[0] == 10)
     Swag.require(slice[1] == 20)
     Swag.require(slice[2] == 30)
-    Swag.require(box.lastLow == 0)
-    Swag.require(box.lastUp == 2)
+    Swag.require(box.lastFirst == 0)
+    Swag.require(box.lastEnd == 3)
 }
 
 #test
@@ -101,8 +102,8 @@ struct RuntimeSliceHolder
     Swag.require(slice[0] == 30)
     Swag.require(slice[1] == 40)
     Swag.require(slice[2] == 50)
-    Swag.require(box.lastLow == 2)
-    Swag.require(box.lastUp == 4)
+    Swag.require(box.lastFirst == 2)
+    Swag.require(box.lastEnd == 5)
 }
 
 #test
@@ -113,8 +114,8 @@ struct RuntimeSliceHolder
     Swag.require(slice.count == 5)
     Swag.require(slice[0] == 10)
     Swag.require(slice[4] == 50)
-    Swag.require(box.lastLow == 0)
-    Swag.require(box.lastUp == 4)
+    Swag.require(box.lastFirst == 0)
+    Swag.require(box.lastEnd == 5)
 }
 
 #test
@@ -127,8 +128,8 @@ struct RuntimeSliceHolder
     Swag.require(slice[1] == 30)
     Swag.require(slice[2] == 40)
     Swag.require(holder.value.sliceCalls == 1)
-    Swag.require(holder.value.lastLow == 1)
-    Swag.require(holder.value.lastUp == 3)
+    Swag.require(holder.value.lastFirst == 1)
+    Swag.require(holder.value.lastEnd == 4)
 }
 
 #test

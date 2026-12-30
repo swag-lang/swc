@@ -102,9 +102,16 @@ func checkSpecialFunction(program: *Program, index: u32)
 
     if not hasRightShape(program, info, known)
     {
-        program.reportToken(info.unit, .SemaErrSpecOpSignature, symbol.token, {"tok", name})
-        program.reportToken(info.unit, .SemaNoteExpectedSignature, symbol.token, {"value", known.shape})
+        reportShape(program, info, name, known.shape)
     }
+}
+
+// Reports a function whose name asks for another signature, `shape`.
+func reportShape(program: *Program, info: FunctionInfo, name, shape: string)
+{
+    let token = program.symbols[info.symbol].token
+    program.reportToken(info.unit, .SemaErrSpecOpSignature, token, {"tok", name})
+    program.reportToken(info.unit, .SemaNoteExpectedSignature, token, {"value", shape})
 }
 
 private func hasRightShape(program: *Program, info: FunctionInfo, known: *const SpecialName)->bool

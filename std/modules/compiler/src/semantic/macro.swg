@@ -1162,6 +1162,13 @@ private func isInside(body: *const Body, function: u32)->bool
     return true
 }
 
+// Returns what a call names, without the generic arguments given to it.
+func calleeOf(tree: *const SyntaxTree, call: NodeId)->NodeId
+{
+    let callee = tree.child(call, Slot.CallExpr.Callee)
+    return tree.kindOf(callee) == .GenericArgListExpr ? tree.child(callee, Slot.GenericArgListExpr.What) : callee
+}
+
 // Returns the macros and the mixins that a node calls by name, one after the other from `start`.
 func nextMixin(body: *Body, node: NodeId, start: u64)->u64
 {
@@ -1172,11 +1179,7 @@ func nextMixin(body: *Body, node: NodeId, start: u64)->u64
         return Swag.U64.Max
     }
 
-    var callee = tree.child(node, Slot.CallExpr.Callee)
-    if tree.kindOf(callee) == .GenericArgListExpr
-    {
-        callee = tree.child(callee, Slot.GenericArgListExpr.What)
-    }
+    var callee = calleeOf(tree, node)
 
     switch tree.kindOf(callee)
     {

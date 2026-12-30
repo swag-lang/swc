@@ -240,11 +240,7 @@ private func callsMixin(body: *Body, node: NodeId)->bool
     }
 
     let tree   = body.tree()
-    var callee = tree.child(node, Slot.CallExpr.Callee)
-    if tree.kindOf(callee) == .GenericArgListExpr
-    {
-        callee = tree.child(callee, Slot.GenericArgListExpr.What)
-    }
+    let callee = calleeOf(tree, node)
 
     if tree.kindOf(callee) != .Identifier
     {

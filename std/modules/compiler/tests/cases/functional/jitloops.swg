@@ -1238,3 +1238,85 @@ private func isVectorized(module: *const IrModule)->bool
     let run = cast(func(u64, u64, u64)->u64, program.address(0))
     Swag.require(run(10, 8, 9) == 10)
 }
+
+// A loop moves only when it would be in more lines than from the start of one, and then by as little as it needs.
+#test
+{
+    for line in [32_u32, 64]
+    {
+        for at in 128_u32
+        {
+            for size in 1_u32 until 200
+            {
+                let padding = X64.linePadding(at, size, line)
+                let place   = at + padding
+                Swag.require(padding < line)
+                for part in [32_u32, line]
+                {
+                    Swag.require((place + size - 1) / part - place / part == (size - 1) / part)
+                }
+
+                if padding
+                {
+                    let less = place - 1
+                    Swag.require((less + size - 1) / 32 - less / 32 != (size - 1) / 32 or
+                                 (less + size - 1) / line - less / line != (size - 1) / line)
+                }
+            }
+        }
+    }
+}
+
+// A short loop gives the same result wherever the code before it ends, which moves it or not.
+#test
+{
+    for before in 24_u32
+    {
+        for inside in [1_u32, 3, 6, 9]
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "tight", .I64, [.I64, .I64])
+            let index = b.value(.I64)
+            let total = b.value(.I64)
+            let loop  = b.addBlock()
+            let done  = b.addBlock()
+            b.copy(total, 1)
+            for i in before
+            {
+                b.copy(total, b.op(.Xor, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 5 + i)), 1))
+            }
+
+            b.copy(index, b.integer(.I64, 0))
+            b.jump(loop)
+            b.begin(loop)
+            for i in inside
+            {
+                b.copy(total, b.op(.Xor, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 3 + i)), index))
+            }
+
+            b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+            b.branch(b.op(.LtU, .I64, index, 0), loop, done)
+            b.begin(done)
+            b.ret(total)
+            Swag.require(verifyModule(ref module).isValid())
+
+            var expected = 7_u64
+            for i in before
+            {
+                expected = (expected * #wrap (5 + i)) ^ 7
+            }
+
+            for turn in 20_u64
+            {
+                for i in inside
+                {
+                    expected = (expected * #wrap (3 + i)) ^ turn
+                }
+            }
+
+            let program = expect JitProgram.compile(ref module)
+            let run     = cast(func(u64, u64)->u64, program.address(0))
+            Swag.require(run(20, 7) == expected)
+        }
+    }
+}

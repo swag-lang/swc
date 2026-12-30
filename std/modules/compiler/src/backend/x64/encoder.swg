@@ -255,9 +255,8 @@ impl Assembler
     // Largest multiple at which code has its place.
     const MaxAlign = 64_u32
 
-    // Fills with instructions that do nothing up to a multiple of `alignment` bytes, 16, 32 or 64: a loop that starts
-    // there takes fewer fetches.
-    mtd alignLoop(alignment: u32)
+    // Writes `size` bytes of instructions that do nothing, fewer than [[MaxAlign]].
+    mtd fill(size: u32)
     {
         const Longest = 11_u32
         const Forms: [9] [9] u8 = [
@@ -272,18 +271,18 @@ impl Assembler
             [0x66, 0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]]
 
         .need(MaxAlign)
-        var count = (0 - #wrap .size()) & (alignment - 1)
+        var count = size
         while count
         {
             // Each prefix adds a byte to the longest form, `nop word [rax + rax + 0]`.
-            let size = Math.min(count, Longest)
-            count -= size
-            for _ in size > 9 ? size - 9 : 0
+            let part = Math.min(count, Longest)
+            count -= part
+            for _ in part > 9 ? part - 9 : 0
             {
                 .byte(0x66)
             }
 
-            let form = Math.min(size, 9)
+            let form = Math.min(part, 9)
             for i in form
             {
                 .byte(Forms[form - 1][i])

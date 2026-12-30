@@ -245,6 +245,155 @@ impl MemoryChecker
         return false
     }
 
+    // Finds a call whose result is the sole object summarized by a list in an untouched local.
+    private mtd firstLocalItem(region: u32)->u32
+    {
+        let item = ref .graph.regions[region]
+        if item.flags != .Zero or item.isLoose or item.firstAlias != NoValue or item.isCarved or .outside[region] != OnlyLocal
+        {
+            return NoValue
+        }
+
+        var list = NoValue
+        for at in .graph.linksOf(region) where .graph.links[at].kind != .Shown
+        {
+            let link = .graph.links[at]
+            if list != NoValue or link.kind != .Inside or link.size != 8
+            {
+                return NoValue
+            }
+
+            list = .graph.find(link.region)
+        }
+
+        if list == NoValue or not .graph.regions[list].isOwner
+        {
+            return NoValue
+        }
+
+        let storage = ref .graph.regions[list]
+        if storage.flags != .Zero or storage.isLost or storage.isAdrift or storage.isMixed or storage.isLoose or storage.firstAlias != NoValue or storage.firstLink == NoValue
+        {
+            return NoValue
+        }
+
+        let link  = ref .graph.links[storage.firstLink]
+        let local = .graph.find(link.region)
+        if link.kind != .Inside or link.next != NoValue or link.size != 8 or
+           .graph.regions[local].flags != .Local or not .graph.isOne(local) or .outside[local] != OnlyLocal
+        {
+            return NoValue
+        }
+
+        let word = .graph.wordOf(local, link.first)
+        if word == NoValue or .graph.words[word].use != .Owned or .graph.find(.graph.words[word].target) != list
+        {
+            return NoValue
+        }
+
+        let code  = unwrap .code
+        let entry = ref code.blocks[0]
+        var birth = NoValue
+        var made  = NoValue
+        .graph.steps += .gives.count / 4
+        for at in .gives
+        {
+            let value = code.code[at].dst
+            if not .isAddress(value) or .graph.find(.regionOf[value]) != region
+            {
+                continue
+            }
+
+            if birth != NoValue or at >= entry.first + entry.count or not .isMaker(at) or .isAlsoOld(.callees[at])
+            {
+                return NoValue
+            }
+
+            birth = at
+            made  = .regionOf[value]
+        }
+
+        if birth == NoValue
+        {
+            return NoValue
+        }
+
+        var listed = NoValue
+        for at in .graph.wordsOf(list)
+        {
+            let field = ref .graph.words[at]
+            if field.isItem and .graph.find(field.target) == region
+            {
+                if listed != NoValue or field.target == made
+                {
+                    return NoValue
+                }
+
+                listed = field.target
+            }
+        }
+
+        if listed == NoValue
+        {
+            return NoValue
+        }
+
+        // The summary consists of the object and the list's synthetic item slot.
+        .graph.steps += .graph.regions.count / 4
+        for i in .graph.regions.count where i != made and i != listed and .graph.find(cast(u32, i)) == region
+        {
+            return NoValue
+        }
+
+        .readLoops()
+        if .codeSearch.loops[birth] > birth or not .unusedLocalList(local, list, region, birth)
+        {
+            return NoValue
+        }
+
+        return birth
+    }
+
+    // Checks that the owning local has its default empty state before the object is made.
+    private mtd unusedLocalList(local, list, item, birth: u32)->bool
+    {
+        let code = unwrap .code
+        let slot = .graph.regions[local].root
+        let places = [local, list, item]
+        var isEmpty: bool
+        for i in birth + 1
+        {
+            let inst = ref code.code[i]
+            .graph.steps += 1
+            let traits = traitsOf(inst)
+            let initializes = inst.op == .MemZero and .isAddress(inst.a) and .graph.find(.regionOf[inst.a]) == local and
+                              .shiftOf[inst.a] == 0 and inst.imm >= code.slots[slot].size
+            isEmpty = isEmpty or initializes
+            if traits & .ReadsA and not initializes and .isLocalListAddress(inst.a, places) or
+               traits & .ReadsB and .isLocalListAddress(inst.b, places) or
+               traits & .ReadsImm and .isLocalListAddress(cast(u32, inst.imm), places) or
+               traits & .ReadsDst and .isLocalListAddress(inst.dst, places)
+            {
+                return false
+            }
+
+            if traits & .ReadsList
+            {
+                for arg in code.argumentsOf(inst) where .isLocalListAddress(arg, places)
+                {
+                    return false
+                }
+            }
+        }
+
+        return isEmpty
+    }
+
+    private mtd isLocalListAddress(value: u32, places: [..] const u32)->bool
+    {
+        return .isAddress(value) and Slice.contains(places, .graph.find(.regionOf[value]))
+    }
+
     // Returns whether a region is an object of a list that the function does not say it ends. `ends .items` says nothing of it.
     private mtd isKeptItem(list, region: u32)->bool
     {

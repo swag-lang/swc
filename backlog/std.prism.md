@@ -1429,14 +1429,11 @@ window samples the scene texture directly. Headless callers can request CPU read
     page the table so that empty and distant slots cost nothing.
   - The memory of the driver for command buffers, several hundred megabytes in blocks of 32 MB. Record fewer commands
     for the shadow casters; `trimCommands` in `gpu/src/vulkan/resources.swg` only returns what an unusual frame left.
-  - `Renderer.listShadowCasters` adds a 56 byte `DrawPipelines` for each caster, of which it sets three fields, in
-    each copy of the frame: 56 to 112 MB a copy. Give the casters a small record of their own.
   - The indirect draws of the virtual shadow slots, 130 MB, and their table, about 45 MB in each frame slot: they hold
     room for every caster of a group in every slot of that group.
   - The scratch memory of the top level acceleration structure, 65 MB, kept between two builds. Release it once the
     instances stay still. A change that does so passes its tests, but waits for std.prism.209: one of its three trials
     lost the device.
-  - `RenderWorld.localBoxes`, 45 MB, which equals the box of the mesh for every instance without a deformation.
   - The staging memory of the first upload, about 280 MB for a short time: write directly to device memory that the
     host can map. This can only help a GPU that shares all its memory with the host, and none was measured.
 - Done when: each block above is reduced, or its size is justified by a measure of the frame time.
@@ -1454,10 +1451,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   unpublished change that releases idle build scratch memory, which is not excluded as its cause.
 - Evidence: in another trial, 29 s after the start, one storage buffer of 1125 MB was created in device memory, then
   the application released its scene and stayed at 1 GB. No device loss was reported. The two next trials did not do it.
-  1125 MB is 750 MB grown by half, as `GpuCullBuffer.grownWords` does, or 1000 MB grown by an eighth, as
-  `reservedTableRecords` does.
-- Next: name the buffer with a check on its size where it is created, and time the group of 85,000 commands on the GPU
-  against the limit after which Windows resets a driver.
+- Evidence: a later probe attributes that buffer to the visibility history of the cluster cut.
+  `GpuClusterCut.reserveVisibility` counts every instance slot times the words of the largest seeded mesh, and
+  `GpuCullBuffer.grownWords` adds half. One run asked for 1124, 1125 and 3868 MB. A bound for it is being tested.
+- Next: publish that bound, and time the group of 85,000 commands on the GPU against the limit after which Windows
+  resets a driver. Some slow runs had GPU frames of 2 to 4 s, but no loss was reproduced with a measure.
 - Done when: the cause of each is known, and repeated openings of such a level keep the device and bounded buffers.
 
 ## Previous entry identifiers

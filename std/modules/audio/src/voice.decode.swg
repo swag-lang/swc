@@ -590,82 +590,15 @@ impl Voice
         return wantedBytes
     }
 
-    // Asks the source of a computed sound for the whole frames that fit in `destBuffer`.
-    mtd readSampleSource(destBuffer: [..] u8)->u64
-    {
-        let file          = unwrap .file
-        let bytesPerFrame = cast(u64, file.channelCount) * #sizeof(f32)
-        let frames        = Math.min(destBuffer.count, file.dataSize - .streamCurSeek) / bytesPerFrame
-        let samples       = samplesOf!{f32}(destBuffer)[until frames * file.channelCount]
-        file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
-        return frames * bytesPerFrame
-    }
-
     // Reads a logical byte range from PCM chunks that are scattered through a container.
     mtd readPacketBytes(destBuffer: [..] u8)->u64 fail
     {
-        let file              = unwrap .file
-        let bytesPerFrame     = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
-        var writtenBytes      = 0_u64
-        var logicalByteOffset = .streamCurSeek
-        var low               = 0_u64
-        var high              = file.packetStarts.count
-
-        // Locate the packet containing the logical playback position.
-        let targetFrame = logicalByteOffset / bytesPerFrame
-        while low + 1 < high
-        {
-            let middle = low + (high - low) / 2
-            if file.packetStarts[middle] <= targetFrame
-            {
-                low = middle
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        var packetIndex = low
-
+        let file          = unwrap .file
+        let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
+        let byteOffset    = .streamCurSeek
+        let packetIndex   = file.packetAtDecodedFrame(byteOffset / bytesPerFrame)
         try .openSource()
-
-        while writtenBytes < destBuffer.count and packetIndex < file.packets.count
-        {
-            let packet          = file.packets[packetIndex]
-            let packetStartByte = file.packetStarts[packetIndex] * bytesPerFrame
-            let packetEndByte   = packetStartByte + packet.sampleFrameCount * bytesPerFrame
-            if logicalByteOffset >= packetEndByte
-            {
-                packetIndex += 1
-                continue
-            }
-
-            let packetSkipBytes = logicalByteOffset - packetStartByte
-            let readBytes       = Math.min(packetEndByte - logicalByteOffset, destBuffer.count - writtenBytes)
-            let part            = destBuffer[writtenBytes until writtenBytes + readBytes]
-            if packet.byteSize
-            {
-                try .stream.seek(packet.sourceOffset + packetSkipBytes)
-                if try .stream.read(part) != readBytes
-                {
-                    fail InvalidFormatError{"PCM source chunk is truncated"}
-                }
-            }
-            else
-            {
-                Slice.fill(part, pcmSilence(file.encoding))
-            }
-
-            writtenBytes      += readBytes
-            logicalByteOffset += readBytes
-            if logicalByteOffset == packetEndByte
-            {
-                packetIndex += 1
-            }
-        }
-
-        return writtenBytes
+        return try readVoicePcmChunks(file, ref .stream, destBuffer, byteOffset, packetIndex, bytesPerFrame)
     }
 
     mtd rewindData()

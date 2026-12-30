@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.SoftGpuTests
 
 using Swag, Core
@@ -15,20 +16,20 @@ impl RayResult
     // Requires a committed triangle.
     mtd const requireTriangle(t, u, v: f32, front: bool, instance, geometry, primitive: u32, loc: Swag.SourceCodeLocation = #callerlocation)
     {
-        requireWords(Swag.makeSlice(ref .words[0], 6), [1, bits(t), bits(u), bits(v), front ? 1 : 0, instance], loc)
-        requireWords(Swag.makeSlice(ref .words[8], 2), [geometry, primitive], loc)
+        requireWords(.words[until 6], [1, bits(t), bits(u), bits(v), front ? 1 : 0, instance], loc)
+        requireWords(.words[8 until 10], [geometry, primitive], loc)
     }
 
     // Requires no committed intersection.
     mtd const requireMiss(loc: Swag.SourceCodeLocation = #callerlocation)
     {
-        requireWords(Swag.makeSlice(ref .words[0], 1), [0], loc)
+        requireWords(.words[until 1], [0], loc)
     }
 
     // Requires the numbers of candidate triangles, of candidate boxes, and of opaque ones among these.
     mtd const requireCandidates(triangles, boxes, opaqueBoxes: u32, loc: Swag.SourceCodeLocation = #callerlocation)
     {
-        requireWords(Swag.makeSlice(ref .words[40], 3), [triangles, boxes, opaqueBoxes], loc)
+        requireWords(.words[40 until 43], [triangles, boxes, opaqueBoxes], loc)
     }
 
     // Requires the floats from word `at`.
@@ -53,6 +54,14 @@ struct RayScene
 impl RayScene
 {
     mtd build()
+        where ends .squares.geometries
+        where ends .squares.primitives
+        where ends .squares.hierarchy.nodes
+        where ends .squares.hierarchy.order
+        where ends .boxes.geometries
+        where ends .boxes.primitives
+        where ends .boxes.hierarchy.nodes
+        where ends .boxes.hierarchy.order
     {
         for z in [0_f32, 2]
         {
@@ -73,20 +82,25 @@ impl RayScene
 
     // Adds an instance with a custom index of 100 and a hit offset of 200 more than its index.
     mtd add(level: *const Gpu.SoftGpu.Ray.BottomLevel, toWorld: [12] f32, mask: u32 = 0xFF, flags: u32 = 0)
+        where ends .top.instances
+        where .top.instances keeps level
     {
         let index = cast(u32, .top.instances.count)
         .top.addInstance({toWorld: toWorld, customIndex: 100 + index, mask: mask, hitOffset: 200 + index, flags: flags, level: level})
     }
 
     mtd trace(rays: [..] const TestRay, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{RayResult}
+        where ends .top.hierarchy.nodes
+        where ends .top.hierarchy.order
     {
         .top.build(ref buildTree)
         let words = traceRays(ref .top, rays, loc)
         var result: #returntype
-        for index in cast(u32, rays.count)
+        for index in rays.count
         {
             var one: RayResult
-            Memory.copy(ref one.words, words.storage() + index * RayWords, RayWords * 4)
+            let first = index * RayWords
+            Slice.copy(one.words, words.toSlice()[first until first + RayWords])
             result.add(one)
         }
 
@@ -109,7 +123,7 @@ impl RayScene
 
     // The geometry behind is not opaque, and the shader does not confirm it.
     rays[0].requireTriangle(3, 0.25, 0.5, false, 0, 0, 0)
-    requireWords(Swag.makeSlice(ref rays[0].words[6], 2), [100, 200])
+    requireWords(rays[0].words[6 until 8], [100, 200])
     rays[0].requireFloats(10, [1, 2, -3, 0, 0, 1])
     rays[0].requireFloats(43, [0])
     rays[0].requireFloats(45, [1, 2, -3, 0, 0, 1])
@@ -243,7 +257,7 @@ impl RayScene
     rays[0].requireFloats(28, [0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, -5, -10, -15])
     rays[0].requireFloats(45, [12, 24, 20, 0, 0, 4])
     rays[1].requireTriangle(1, 0.25, 0.5, false, 1, 0, 0)
-    requireWords(Swag.makeSlice(ref rays[1].words[6], 2), [101, 201])
+    requireWords(rays[1].words[6 until 8], [101, 201])
     rays[2].requireTriangle(4, 0.25, 0.5, false, 2, 0, 0)
     rays[2].requireFloats(10, [1, 2, -1, 0, 0, 0.25])
     rays[2].requireFloats(16, [0, 1, 0, 0, 0, 1, 4, 0, 0, 0, 50, 0])

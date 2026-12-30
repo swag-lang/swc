@@ -58,14 +58,28 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
-    let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
+    var image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
+    let inset = Prism.DebugDraw.HudStyle{}.margin
+
+    // The band shows once the renderer has measured a frame, which can trail the first ones.
+    for _ in 0 until 16
+    {
+        let area   = view.surfaceRect()
+        let veiled = image.pixelColor(cast(s32, area.x + inset + 2), cast(s32, area.bottom() - inset - 2))
+        if veiled.b >= 90 and veiled.g < 35
+        {
+            break
+        }
+
+        image = showModelFrame(ref host, window, view, frames: view.framesShown + 1)
+    }
+
     Swag.require(loadingProgress().phase == .Opening)
     let rect = view.surfaceRect()
     Swag.require(view.view.takePickingFrame(view.displayedFrame).size().width == 0)
     let background = view.pickPresentedFrame(0, 0)
     Swag.require(background.available and background.inBounds and not background.hit)
     Swag.require(background.width == view.frameWidth and background.frameRequest == view.displayedFrame)
-    let inset   = Prism.DebugDraw.HudStyle{}.margin
     let hud     = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset - 2))
     let outside = image.pixelColor(cast(s32, rect.x + inset + 2), cast(s32, rect.bottom() - inset))
     Swag.require(hud.b >= 90 and hud.g < 35 and (outside.b < 90 or outside.g >= 35),

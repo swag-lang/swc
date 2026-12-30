@@ -349,7 +349,8 @@ impl Renderer
         {
             let index = key & Renderer.DrawIndexMask
             let item  = .drawItems[index]
-            let range = DrawRange.of(me, ref .primitives[item.primitive], .drawPipelines[index])
+            let level = .casterDraws[index - .drawPipelines.count].level
+            let range = DrawRange.of(me, ref .primitives[item.primitive], level)
             let box   = item.instance < world.boxes.count ? world.boxes[item.instance] : WorldBox{{}, {-1, -1, -1}}
             templates.add(range.indexCount)
             templates.add(1)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -8,6 +9,8 @@ using Core
 // Blanks separate the arguments of a file, and quotes keep them inside one. A file can name another one, from its own
 // directory.
 func expandArguments(arguments: [..] const string, directory: string, result: *Array!{String}, writer: *RecordWriter)->bool
+    where ends result.buffer
+    where result.buffer apart from arguments
 {
     var reader = ArgumentFiles{result: result, writer: writer, root: directory}
     for argument in arguments
@@ -23,7 +26,9 @@ func expandArguments(arguments: [..] const string, directory: string, result: *A
 
 private struct ArgumentFiles
 {
+    #[Swag.View]
     result: *Array!{String}
+    #[Swag.View]
     writer: *RecordWriter
     root:   string             // Directory that the shown paths start from
     open:   Array!{String}     // Files that are being read, each one named by the one before
@@ -32,6 +37,8 @@ private struct ArgumentFiles
 private impl ArgumentFiles
 {
     mtd add(argument, directory: string)->bool
+        where ends .result.buffer
+        where ends .open
     {
         if argument.count < 2 or argument[0] != '@'
         {
@@ -80,6 +87,7 @@ private impl ArgumentFiles
 
 // Splits a text at its blanks outside quotes, and returns false when a quote is not closed.
 private func splitArguments(text: string, result: *Array!{String})->bool
+    where ends result.buffer
 {
     var part:   String
     var quote:  u8

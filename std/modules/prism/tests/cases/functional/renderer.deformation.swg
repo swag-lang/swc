@@ -328,7 +328,7 @@ using Core, Core.Math, Gpu.Vulkan
     var world: RenderWorld
     world.extract(ref scene)
     let removed = world.instanceOf(SkinnedNode)
-    let before  = world.localBoxes[world.instancesOf(SkinnedNode)[1].slot]
+    let before  = world.localBox(world.instancesOf(SkinnedNode)[1].slot)
     world.remove(removed)
     let reused = world.add(mesh, Matrix4x4.createIdentity())
     Swag.require(reused.slot == removed.slot and not world.contains(removed))
@@ -353,9 +353,9 @@ using Core, Core.Math, Gpu.Vulkan
             Swag.require(world.deformation[current.joints + column] == rebuilt.deformation[expected.joints + column])
         }
 
-        let box = world.localBoxes[surviving]
+        let box = world.localBox(surviving)
         Swag.require(box.extent.y > before.extent.y)
-        Swag.require(box.center == rebuilt.localBoxes[control].center and box.extent == rebuilt.localBoxes[control].extent)
+        Swag.require(box == rebuilt.localBox(control))
     }
 }
 

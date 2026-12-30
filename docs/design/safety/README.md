@@ -465,10 +465,11 @@ A choice between two variables, or a part that a function gave, is such a part o
 function is read, since a loop can store a closure after the call that runs it. A closure that no instruction has made yet, outside of a
 loop, does not run. Where the code of a closure can be one that a function gave, nothing tells what it does: the closure ends what it shows.
 
-Two shapes are still missed. Two parameters can be the same object: a closure stored in the first and run by the second is not seen
-(`tests/strict/open/memory.closure_two_params.swg`). And a caller does not know the code of a closure that a function put in a struct
-(`tests/strict/open/memory.closure_stored.swg`). An allocator that runs such a closure is the
-same shape, at each request (`tests/strict/open/memory.allocator_runs.swg`).
+A closure returned by an opaque call can end the owned content of the places the result may borrow.
+The checker follows it through a field, a closure parameter and a nested capture
+(`tests/strict/memory/memory.closure_returned_owner.swg`). It still misses an unknown handler that may
+have captured the object that stores it (`tests/strict/open/memory.closure_stored.swg`) and some calls of
+a closure through an allocator (`tests/strict/open/memory.allocator_runs.swg`).
 
 The checker follows no closure through a field without `#[Swag.View]`. It loses nothing, since such a field only ever has closures that
 capture values, constants and what they own. A closure gets there by a store, a copy of closures or of an object that has one, a call or a

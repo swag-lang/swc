@@ -360,7 +360,7 @@ impl MemoryChecker
         while code != NoValue
         {
             let function = .graph.codes[code].function
-            if not result.contains(function)
+            if function != NoValue and not result.contains(function)
             {
                 result.add(function)
             }
@@ -1306,8 +1306,57 @@ impl MemoryChecker
         return word.use == .None or word.use == .Owned and word.target != Native.Invalid and not .types.hasView(word.target)
     }
 
+    // Records the places that can be captured by an opaque closure in a result.
+    private mtd rememberReturnedCode(region: u32, sources: [..] const MemoryPlace)
+    {
+        var code = NoValue
+        for source in sources where source.region != NoValue and .ownsReturnedContent(source)
+        {
+            if code == NoValue
+            {
+                code = .graph.addCode(NoValue)
+                .graph.unite(region, code)
+            }
+
+            .codeSearch.returnedCaptures.add({code, .current, source})
+        }
+    }
+
+    // Tests whether the factory argument exposes owned content to the returned closure.
+    private mtd ownsReturnedContent(source: MemoryPlace)->bool
+    {
+        let owner = .graph.find(source.region)
+        let type  = .graph.regions[owner].type
+        if type == Native.Invalid
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for word in words where word.use == .Owned and meets(word.offset, word.size, source.first, source.size)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Ends the places the caller gave the factory to capture.
+    private mtd endReturnedCaptures(at, code: u32, closure: MemoryPlace, hasLoops: bool)
+    {
+        for ref returned in .codeSearch.returnedCaptures where .graph.find(returned.code) == code and
+                                                        (returned.at < at or hasLoops and .canFollow(returned.at, at))
+        {
+            var place = returned.source
+            place.region = .graph.find(place.region)
+            place.type   = .graph.regions[place.region].type
+            .events.add({at: at, kind: .Ends, place: place, closure: closure.region, closureAt: closure.first, isUnknown: true})
+        }
+    }
+
     // Ends all that a closure captured, when nothing tells what it does.
-    private mtd endCaptured(at: u32, place: MemoryPlace)
+    private mtd endCaptured(at: u32, place: MemoryPlace, hasLoops = false)
     {
         let region = .graph.find(place.region)
         let holder = ref .graph.regions[region]
@@ -1319,6 +1368,15 @@ impl MemoryChecker
                not .types.hasUnion(holder.type) and not .types.hasUnion(holder.type, false)
             {
                 return
+            }
+        }
+
+        if not .codeSearch.returnedCaptures.isEmpty()
+        {
+            let code = .codeOf(MemoryClosure{region, place.first})
+            if code != NoValue and .graph.hasUnknownCode(code)
+            {
+                .endReturnedCaptures(at, code, place, hasLoops)
             }
         }
 

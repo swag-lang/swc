@@ -336,6 +336,7 @@ internal impl Renderer
         .drawKeys.clear()
         .transparentKeys.clear()
         .drawPipelines.clear()
+        .casterDraws.clear()
         .fadeDraws.clear()
         if advanceLevels
         {

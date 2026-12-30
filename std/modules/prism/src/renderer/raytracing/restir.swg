@@ -100,7 +100,7 @@ impl EmissiveLighting
     private const ShadeSwag:  [2] StageSource = [#run passShader("shadeEmissive", .None), #run passShader("shadeEmissive", .Top)]
     private const FilterSwag: StageSource     = #run stageOf("filterEmissive", shaderFiles())
 
-    private func shaderFiles()->[6] string
+    private func shaderFiles()->[6] ShaderFiles
     {
         return [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("restir.swg", #include("shaders/restir.swg"))]
     }

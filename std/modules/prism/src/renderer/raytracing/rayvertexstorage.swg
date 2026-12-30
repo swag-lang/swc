@@ -20,12 +20,13 @@ impl RayVertexStorage
     const OneRange      = #run swagGeneratedFile("vertexpages.swg", #include("shaders/vertexpages.swg"))
     const SeveralRanges = #run severalRanges()
 
-    private func severalRanges()->string
+    private func severalRanges()->ShaderFiles
     {
-        var result = String.from(OneRange)
-        result.replace("HasVertexPages = false", "HasVertexPages = true")
-        Swag.assert(result != OneRange)
-        return kept(result)
+        var source = String.from(cast(string, #include("shaders/vertexpages.swg")))
+        let length = source.count
+        source.replace("HasVertexPages = false", "HasVertexPages = true")
+        Swag.assert(source.count != length)
+        return swagGeneratedFile("vertexpages.swg", source.toString())
     }
 
     // Tells whether a device whose descriptors reach `descriptorBytes` bytes can need several ranges.
@@ -39,7 +40,7 @@ impl RayVertexStorage
         var result = String.from(text)
         if hasPages(descriptorBytes)
         {
-            result.replace(OneRange, SeveralRanges)
+            result.replace(textOf(OneRange).toString(), textOf(SeveralRanges).toString())
         }
 
         return result

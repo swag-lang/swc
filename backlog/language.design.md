@@ -554,13 +554,18 @@ propose language declarations where they can express facts that the compiler can
 - Next: take one id type of the compiler, list its operations, and count the uses that would need a test.
 - Done when: the declaration is accepted with tests, or refused on stated grounds.
 
-### language.design.106 — Read the slots of a packed node by pattern
+### language.design.106 — Migrate the remaining packed-node readers to typed views
 
 - Tags: #feature #design #language #compiler
-- Evidence: the compiler reads each slot by name, as `Slot.BinaryExpr.Left` then `Right` in
-  [operator.swg](../std/modules/compiler/src/semantic/operator.swg). Nothing refuses the slot of another kind. A
-  tagged union cannot describe a node whose lists are in a shared pool.
-- Proposed contract: a type states how each kind maps to named parts, and `case .BinaryExpr{left, right}:` binds them.
-- Decisions: whether a user-defined pattern is worth its cost in the language.
-- Next: measure the slot reads that a generated accessor per kind would already make safe.
-- Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.
+- Evidence: [generated node views](../std/modules/compiler/src/syntax/astviews.swg)
+  turn a checked node kind into named fields for binary, logical, comparison
+  and membership expressions and function declarations. A slot of a different
+  kind is unavailable through these views. The parser and generic walkers
+  still use the raw packed storage.
+- Next: migrate other readers whose node kind is fixed by their dispatch.
+  Expand the [view generator](../tools/compiler/generate-ast-views.py) for
+  remaining slot shapes and distinguish typed readers from passes that
+  intentionally traverse arbitrary nodes. Measure the migration before
+  proposing patterns for user-defined packed types.
+- Done when: fixed-kind readers cannot select another kind's slot and generic
+  walkers continue to read the packed tree.

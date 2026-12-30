@@ -11,12 +11,7 @@ private const Count = 70_u64
 private func buildProducts(module: *IrModule, type: IrType, factor: s64)
 {
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, type == .I32 ? 4 : 8))
     let value  = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
     b.store(type, b.op(.Add, .I64, 1, offset), b.op(.Mul, type, value, b.integer(type, factor)))

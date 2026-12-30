@@ -26,9 +26,7 @@ func requireRefused(module: *const IrModule, options: NativeOptions, message: st
 {
     discard catch buildNative(module, options) as e
     {
-        let refusal = expect cast(Errors.BadParameterError, e)
-        let found   = refusal.message orelse ""
-        Swag.require(found == message, found)
+        requireRefusal(e, message)
         return
     }
 

@@ -992,6 +992,117 @@ private impl Body
 // Folding.
 private impl Body
 {
+    // CVTTSS2SI and CVTTSD2SI return the most negative s32 for a NaN
+    // or an out-of-range input. That sentinel fails the narrowing test
+    // for every byte and word type. Reuse the low bits on success.
+    mtd checkFloatCast(at, index: u32)
+    {
+        let low  = ref .insts[at]
+        let high = ref .insts[at + 1]
+        let both = ref .insts[at + 2]
+        let test = ref .insts[at + 3]
+        let jump = ref .insts[at + 4]
+        if low.type != .F64 or
+           high.op != .LtF or
+           high.a != low.b or
+           both.op != .And or
+           both.a != low.dst or
+           both.b != high.dst or
+           test.op != .Eq or
+           test.a != both.dst or
+           jump.op != .Branch or
+           jump.c != test.dst or
+           jump.b <= index
+        {
+            return
+        }
+
+        let next   = .blocks[jump.b]
+        let narrow = ref .insts[next.first]
+        if next.predecessors != 1 or
+           narrow.op != .FloatToIntS and
+           narrow.op != .FloatToIntU or
+           narrow.type != .I8 and
+           narrow.type != .I16
+        {
+            return
+        }
+
+        // The front end widens an f32 to make both limits exact.
+        if narrow.a != low.b
+        {
+            let wide = .onlyDef(low.b)
+            if not wide or
+               wide.op != .FloatToFloat or
+               wide.a != narrow.a or
+               .values[low.b].lastDef != at or
+               at == .first
+            {
+                return
+            }
+        }
+
+        let least = .onlyDef(low.a)
+        let most  = .onlyDef(high.b)
+        let zero  = .onlyDef(test.b)
+        if not least or
+           least.op != .Const or
+           not most or
+           most.op != .Const or
+           not zero or
+           zero.op != .Const or
+           zero.imm != 0
+        {
+            return
+        }
+
+        let signed = narrow.op == .FloatToIntS
+        let bits   = narrow.type == .I8 ? 8_u32 : 16
+        let power  = cast(f64, 1_u32 << (signed ? bits - 1 : bits))
+        let lower  = signed ? -power - 1 : -1_f64
+        if least.imm != cast #bit (u64, lower) or most.imm != cast #bit (u64, power)
+        {
+            return
+        }
+
+        for value in [low.dst, high.dst, both.dst]
+        {
+            if .values[value].defs != 1 or .values[value].uses != 1
+            {
+                return
+            }
+        }
+
+        // The two comparisons become the conversion and its low bits.
+        // Extend those bits back and branch if the value changed.
+        .values[low.a].uses    -= 1
+        .values[high.b].uses   -= 1
+        .values[low.b].uses    -= 2
+        .values[test.b].uses   -= 1
+        .values[low.dst].type  = .I32
+        .values[low.dst].uses  = 2
+        .values[high.dst].type = narrow.type
+        .values[high.dst].uses = 2
+        .values[both.dst].type = .I32
+        low.op                 = .FloatToIntS
+        low.type               = .I32
+        low.a                  = narrow.a
+        low.b                  = NoValue
+        high.op                = .Truncate
+        high.type              = narrow.type
+        high.a                 = low.dst
+        high.b                 = NoValue
+        both.op                = signed ? .ExtendS : .ExtendU
+        both.type              = .I32
+        both.a                 = high.dst
+        both.b                 = NoValue
+        test.op                = .Ne
+        test.type              = .I32
+        test.b                 = low.dst
+        narrow.op              = .Copy
+        narrow.a               = high.dst
+    }
+
     mtd optimizeBlock(index: u32)
     {
         let block = .blocks[index]
@@ -1000,6 +1111,11 @@ private impl Body
         for i in block.first until block.end
         {
             let inst = ref .insts[i]
+            if inst.op == .LtF and i + 5 == block.end
+            {
+                .checkFloatCast(i, index)
+            }
+
             .resolve(inst)
             .simplify(inst, index)
 

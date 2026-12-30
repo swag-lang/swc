@@ -557,3 +557,69 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
         }
     }
 }
+
+// A checked cast accepts fractions that truncate into range. A tighter
+// comparison must still reject the last representable integer.
+#test
+{
+    var b: IrBuilder
+    for from in [IrType.F32, .F64]
+    {
+        for into in [IrType.I8, .I16]
+        {
+            for signed in [false, true]
+            {
+                for tighter in [false, true]
+                {
+                    discard b.begin("checkedCast", .I32, [from])
+                    let bits   = into == .I8 ? 8_u32 : 16
+                    let power  = cast(f64, 1_u32 << (signed ? bits - 1 : bits))
+                    let lower  = signed ? -power - 1 : -1_f64
+                    let upper  = tighter ? power - 1 : power
+                    let least  = b.constant(.F64, cast #bit (u64, lower))
+                    let most   = b.constant(.F64, cast #bit (u64, upper))
+                    let zero   = b.constant(.I8, 0)
+                    let wide   = from == .F32 ? b.emit(.FloatToFloat, .F64, .F64, 0) : 0_u32
+                    let above  = b.compare(.LtF, .F64, least, wide)
+                    let below  = b.compare(.LtF, .F64, wide, most)
+                    let inside = b.binary(.And, .I8, above, below)
+                    let stop   = b.newBlock()
+                    let pass   = b.newBlock()
+                    b.branch(b.compare(.Eq, .I8, inside, zero), stop, pass)
+                    b.enter(pass)
+                    let word = b.emit(signed ? .FloatToIntS : .FloatToIntU, into, into, 0)
+                    b.ret(.I32, b.emit(.ExtendU, .I32, .I32, word))
+                    b.enter(stop)
+                    b.ret(.I32, b.constant(.I32, 0xFFFF_FFFF))
+                }
+            }
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for ref function, i in b.module.functions
+        {
+            let from     = function.values[0]
+            var operands = valuesOf(from)
+            for limit in [-32769.0_f64, -129.0, -1.0, 128.0, 256.0, 32768.0, 65536.0]
+            {
+                for offset in [-0.5_f64, 0.0, 0.5]
+                {
+                    let x = limit + offset
+                    operands.add(from == .F64 ? cast #bit(u64, x) : cast #bit(u32, cast(f32, x)))
+                }
+            }
+
+            for x in operands
+            {
+                var interpreter = IrInterpreter{module: ref b.module}
+                let index       = cast(u32, i)
+                let wanted      = interpreter.run(index, [x])
+                let result      = variant.callFloat(index, x, 0, 0, 0)
+                Swag.require(clip(.I32, result) == clip(.I32, wanted))
+            }
+        }
+    }
+}

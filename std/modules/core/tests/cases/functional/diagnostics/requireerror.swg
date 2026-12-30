@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 private struct RequireErrorOwner
 {
     #[Swag.View]

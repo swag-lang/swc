@@ -83,7 +83,8 @@ using Swag
         {
             cast(*Swag.AtomicFlag, unwrap thread.userParam).raise()
         }
-    }, ref isDone)
+    },
+                       ref isDone)
     expect writer.start()
     defer writer.wait()
 

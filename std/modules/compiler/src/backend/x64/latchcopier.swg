@@ -357,7 +357,7 @@ private func collectReads(body: *const Body, first, end: u32, reads: *Array!{u32
     for at in first until end
     {
         let inst = ref body.insts[at]
-        if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
+        if inst.op == .Nop or inst.isFused()
         {
             continue
         }

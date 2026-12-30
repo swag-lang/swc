@@ -169,6 +169,13 @@ struct Inst
     imm:      u64
 }
 
+impl Inst
+{
+    // Tells whether the instruction is computed where it is used, and does nothing where it stands.
+    #[Swag.Inline]
+    mtd const isFused()->bool => (.flags & .Fused) and .op != .Branch and .op != .Select
+}
+
 // Names what an [[Address]] starts from.
 enum AddressBase: u8
 {

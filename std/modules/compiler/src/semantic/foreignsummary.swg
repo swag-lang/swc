@@ -113,6 +113,12 @@ private func readSummary(program: *Program, function: u32, summary: *ForeignSumm
     return true
 }
 
+// Reads the summary of a function that is not in Swag. Returns false when it has none, or when it is not such a function.
+private func readForeign(program: *Program, function: u32, summary: *ForeignSummary)->bool
+{
+    return function != NoValue and isNative(program, function) and readSummary(program, function, summary)
+}
+
 private func hasBit(bits: u64, index: u64)->bool => index < MaxBits and bits >> index & 1 != 0
 
 // Gives the analysis of the views what the foreign functions with a summary do.
@@ -124,9 +130,7 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
     {
         let host = program.foreignHosts[i]
         var summary: ForeignSummary
-        if host.function == NoValue or
-           not isNative(program, host.function) or
-           not readSummary(program, host.function, ref summary)
+        if not readForeign(program, host.function, ref summary)
         {
             continue
         }
@@ -257,9 +261,7 @@ func fixReleases(program: *Program, summaries: *Array!{ReleaseSummary})
     {
         let host = program.foreignHosts[i]
         var summary: ForeignSummary
-        if host.function == NoValue or
-           not isNative(program, host.function) or
-           not readSummary(program, host.function, ref summary) or
+        if not readForeign(program, host.function, ref summary) or
            summary.frees | summary.freesIndirect == 0
         {
             continue

@@ -1509,14 +1509,8 @@ private func isWhole(body: *Body, children: [..] const u32, type: TypeId)->bool
     }
 
     // It is only looked at here, and written later.
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let facts = saveFacts(body)
     let tried = beginAttempt(body.program)
-    let value = evaluate(body, node)
+    let value = evaluateAside(body, node)
     endAttempt(body.program, tried)
-    restoreFacts(body, ref facts)
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
     return value.isValue() and body.program.types.plainOf(value.type) == body.program.types.plainOf(type)
 }

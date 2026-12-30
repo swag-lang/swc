@@ -331,7 +331,7 @@ private impl OverflowFlags
     // Finds the product of 64 bits of two signed numbers of 32 bits, which its low half has to give back.
     mtd testNarrowProduct(compare: *Inst, jump: u32)->bool
     {
-        if compare.op != .Ne and compare.op != .Eq or compare.type != .I64 or compare.flags & .ImmB
+        if not comparesWords(compare)
         {
             return false
         }
@@ -353,7 +353,7 @@ private impl OverflowFlags
                 continue
             }
 
-            let isShift = product.op == .Shl and product.flags == .ImmB and product.imm < 31
+            let isShift = isSmallShift(product)
             if product.op != .Mul and not isShift
             {
                 continue
@@ -407,7 +407,7 @@ private impl OverflowFlags
     // The high half is the one of unsigned numbers: `b` is taken from it when `a` is negative, then `a` when `b` is.
     mtd testWideProduct(compare: *Inst, jump: u32)->bool
     {
-        if compare.op != .Ne and compare.op != .Eq or compare.type != .I64 or compare.flags & .ImmB
+        if not comparesWords(compare)
         {
             return false
         }
@@ -426,7 +426,7 @@ private impl OverflowFlags
                 continue
             }
 
-            let isShift = product.op == .Shl and product.flags == .ImmB and product.imm < 31
+            let isShift = isSmallShift(product)
             if product.op != .Mul and not isShift
             {
                 continue
@@ -615,6 +615,12 @@ private impl OverflowFlags
             .count         += 1
         }
     }
+
+    // Tells whether two values of 64 bits are the same.
+    func comparesWords(inst: *const Inst)->bool => (inst.op == .Ne or inst.op == .Eq) and inst.type == .I64 and not (inst.flags & .ImmB)
+
+    // Tells whether a shift is a product by a power of two that a signed number of 32 bits holds.
+    func isSmallShift(inst: *const Inst)->bool => inst.op == .Shl and inst.flags == .ImmB and inst.imm < 31
 
     func isPlain(inst: *const Inst)->bool   => inst.form == .None and not (inst.flags & ~InstFlags.ImmB) and inst.dst != NoValue
     func isPositive(factor: Factor)->bool   => factor.value == NoValue and cast #bit(s64, factor.imm) >= 0

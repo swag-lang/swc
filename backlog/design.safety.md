@@ -351,10 +351,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Module | Functions with one today | Calls that give a `[*] T` | Functions to trust in addition | Of these, for `Memory` only |
   |---|---|---|---|---|
-  | `core` | 62 of 396 | 76 of 327 |
-  | `pixel` | 43 of 486 | 113 of 481 |
-  | `gui` | 211 of 281 | 333 of 358 |
-  | `compiler` | 539 of 540 | 386 of 388 |
+  | `core` | 826 | 1,900 | 392 | 70 |
+  | `pixel` | 1,276 | 6,557 | 810 | 212 |
+  | `gui` | 263 | 324 | 68 | 20 |
+  | `compiler` | 291 | 285 | 81 | 36 |
 
   `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` have it since 2026-12-26 (`memory.counted_bytes.swg`), under the rule of `Swag.memcpy`
   for a constant. The other `[*] T` wait until `pixel` becomes strict. About 650 of the 873 calls of these five functions can take a slice as they
@@ -854,16 +854,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 30 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 62 of 396 | 75 of 326 |
+  | `core` | 62 of 396 | 76 of 327 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 96 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
-  | `video` | 114 of 316 | 156 of 202 |
-  | `gui` | 211 of 281 | 333 of 358 |
-  | `compiler` | 539 of 540 | 386 of 388 |
+  | `video` | 113 of 316 | 154 of 202 |
+  | `gui` | 210 of 281 | 334 of 359 |
+  | `compiler` | 539 of 540 | 387 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -953,6 +953,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  `shortcuts.swg` needs a contract for the IDs and window targets that `effectiveShortcuts` borrows
+  from the default bindings. Model the views held by the application before mutating its shortcut
+  arrays, so views of its renderer and animator stay valid.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
   and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries

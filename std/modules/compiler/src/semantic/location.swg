@@ -45,14 +45,8 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
         }
     }
 
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let facts = saveFacts(body)
-    let value = evaluate(body, node)
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
-    restoreFacts(body, ref facts)
-    var id = 0_u32
+    let value = evaluateAside(body, node)
+    var id    = 0_u32
     switch value.kind
     {
     case .Error:
@@ -80,13 +74,9 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
     }
     else if id == 0 and kind == .MemberAccessExpr
     {
-        let facts = saveFacts(body)
-        let left  = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
+        let left  = evaluateAside(body, tree.child(node, Slot.MemberAccessExpr.Left))
         let name  = body.nameOf(tree.child(node, Slot.MemberAccessExpr.Name))
         let types = ref program.types
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
-        restoreFacts(body, ref facts)
         if left.kind == .Scope
         {
             id = findVisible(program, body.unit, left.first, name)

@@ -109,8 +109,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         b.branch(b.op(.LtS, .I32, index, count), loop, done)
         b.begin(done)
         b.ret(0)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
         var hasStart = false
         for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue
@@ -187,8 +186,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         b.store(.I64, b.op(.Add, .I64, 1, place), number)
         b.nextTurn(index, 2, loop, done)
         b.ret(0)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
         var starts = 0
         for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue

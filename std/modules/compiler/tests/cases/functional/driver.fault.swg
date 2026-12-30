@@ -29,8 +29,7 @@ const Message = "error[safety_err_runtime]: value is null"
 
         """)
     work.add("compiler", "1")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     let expected = Format.toString("before\na.swgs:5:1-7: %\n    return p.y\nexit 5\n", Message)
     work.require("a.swgs", expected)
 

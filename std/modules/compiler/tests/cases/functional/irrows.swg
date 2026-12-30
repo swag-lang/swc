@@ -242,9 +242,7 @@ private func buildMix(seed: u64)->MixedModule
     let offset = b.op(.Mul, .I64, place, b.integer(.I64, 4))
     let word   = b.op(.Load, .I32, b.op(.Add, .I64, table, offset), imm: start)
     b.store(.I32, b.op(.Add, .I64, copies, offset), b.op(.Add, .I32, word, w.fixed[1]))
-    b.copy(place, b.op(.Add, .I64, place, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, place, b.integer(.I64, 16)), next, last)
-    b.begin(last)
+    b.nextTurnBelow(place, 16, next, last)
     var hash = b.op(.ExtendU, .I64, extra)
     for i in count + 24
     {

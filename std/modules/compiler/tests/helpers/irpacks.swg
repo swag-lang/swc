@@ -44,16 +44,14 @@ func checkPacks(seed: u64)->bool => keepsMeaning(buildPackModule(seed))
 // Returns whether the machine code of the first function of `module` works on vectors outside of its loops.
 func hasPack(module: *const IrModule)->bool
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     return not body.packOps.isEmpty()
 }
 
 // Returns the number of packs of the first function of `module`.
 func countPacks(module: *const IrModule)->u64
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     var count = 0_u64
     for ref inst in body.insts where inst.op == .Nop and inst.form == .Pack
     {

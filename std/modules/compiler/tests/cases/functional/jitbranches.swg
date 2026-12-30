@@ -242,8 +242,7 @@ private func checkShape!{T}(shape: Shape, loop: Loop)
         buildShape(ref module, shape)
         Swag.require(verifyModule(ref module).isValid(), Format.toString("shape %", shape).toString())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require((body.vectorLoops.count > 0) == isWide(shape), Format.toString("shape %", shape).toString())
 
         // Never write back what an iteration did not write: another thread may, or the memory is read-only.

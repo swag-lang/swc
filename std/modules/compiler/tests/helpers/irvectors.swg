@@ -224,16 +224,9 @@ impl IrVectorWriter
     private mtd writeLoop(depth: u32)
     {
         let b       = ref .builder
-        let counter = b.value(.I64)
-        let body    = b.addBlock()
-        let next    = b.addBlock()
-        b.copy(counter, b.integer(.I64, 0))
-        b.jump(body)
-        b.begin(body)
+        let {index: counter, loop: body, done: next} = b.beginTurns()
         .writeBlock(depth)
-        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 1 + .dice.below(4))), body, next)
-        b.begin(next)
+        b.nextTurnBelow(counter, 1 + .dice.below(4), body, next)
     }
 
     private mtd writeLaneRead()

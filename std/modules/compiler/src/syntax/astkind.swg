@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Names every kind of syntax node.

@@ -29,9 +29,7 @@ impl EmptyBlockWriter
     {
         let b    = ref .builder
         let next = b.addBlock()
-        b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, i, b.integer(.I64, count)), head, next)
-        b.begin(next)
+        b.nextTurnBelow(i, count, head, next)
     }
 
     mtd write()
@@ -134,8 +132,7 @@ impl EmptyBlockWriter
         var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV)}
         emitter.prepare(0)
         skipped += emitter.skippedCount()
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         tables += body.tables.count
         loops  += body.vectorLoops.count
     }

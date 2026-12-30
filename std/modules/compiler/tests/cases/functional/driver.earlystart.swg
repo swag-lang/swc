@@ -42,8 +42,7 @@ func prepare(work: *DriverWorkspace)
     work.add("compiler", "1")
     work.add("modules/lib/module.swg", "#run {}\n")
     work.add("modules/lib/src/lib.swg", Library)
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     work.options.earlyStartSize = 1
 }
 

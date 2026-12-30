@@ -61,14 +61,7 @@
                 Swag.print(b[2][0], " ", b[2][3], " ", calls, " ", captures, "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 7)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 7)
     expectOutput(source, "8 1\n9 9 3 1\n")
 }
 
@@ -154,14 +147,7 @@
                 Swag.print(calls, "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 6)
     expectOutput(source, "3\n")
 }
 
@@ -234,10 +220,8 @@ internal func checkPackedTriple(shader: *const SpirvShader)
                 Swag.print(calls, "\n")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
-    for ref shader in program.shaders
+    let shaders = lowerShaders(source, 6)
+    for ref shader in shaders
     {
         requireValidSpirv(shader)
         checkPackedTriple(shader)

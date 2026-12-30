@@ -101,20 +101,13 @@ impl TwinWriter
         .places[2] = .b.emit(.SlotAddress, .I64, .I64, .b.slot(Floats * 8), NoValue, 0)
         let shift = .b.binary(.Shl, .I64, .b.binary(.And, .I64, 1, .b.constant(.I64, 7)), .b.constant(.I64, 3))
         .places[1] = .b.binary(.Add, .I64, .places[0], shift)
-        let fill = .b.value(.I64)
-        .b.copy(fill, .b.constant(.I64, 0))
-        let filling = .b.newBlock()
-        let filled  = .b.newBlock()
-        .b.jump(filling)
-        .b.enter(filling)
+        let {index: fill, loop: filling, done: filled} = .b.beginTurns()
         let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .b.constant(.I64, 62))
         let value = .b.unary(.IntToFloatS, .F64, .b.binary(.Or, .I64, mixed, .b.constant(.I64, 1)))
         let bytes = .b.binary(.Shl, .I64, fill, .b.constant(.I64, 3))
         .b.store(.F64, .b.binary(.Add, .I64, .places[0], bytes), value)
         .b.store(.F64, .b.binary(.Add, .I64, .places[2], bytes), .b.binary(.MulF, .F64, value, .b.float64(0.375)))
-        .b.copy(fill, .b.binary(.Add, .I64, fill, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, fill, .b.constant(.I64, Floats)), filling, filled)
-        .b.enter(filled)
+        .b.nextTurnBelow(fill, Floats, filling, filled)
 
         .total = .b.value(.F64)
         .b.copy(.total, .b.float64(1.25))
@@ -127,16 +120,9 @@ impl TwinWriter
         }
         else
         {
-            let turn = .b.value(.I64)
-            let loop = .b.newBlock()
-            let done = .b.newBlock()
-            .b.copy(turn, .b.constant(.I64, 0))
-            .b.jump(loop)
-            .b.enter(loop)
+            let {index: turn, loop, done} = .b.beginTurns()
             .writeWork()
-            .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-            .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 12)), loop, done)
-            .b.enter(done)
+            .b.nextTurnBelow(turn, 12, loop, done)
         }
 
         .b.store(.F64, .places[0], .total, 0)
@@ -284,12 +270,7 @@ func buildBodies(b: *IrBuilder, isBlocked, isFused: bool)
 {
     var b: IrBuilder
     discard b.begin("pairs", .I64, [.I64, .I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.constant(.I64, 0))
-    let loop = b.newBlock()
-    let done = b.newBlock()
-    b.jump(loop)
-    b.enter(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.binary(.Shl, .I64, index, b.constant(.I64, 4))
     let left   = b.binary(.Add, .I64, 0, offset)
     let right  = b.binary(.Add, .I64, 1, offset)
@@ -310,15 +291,12 @@ func buildBodies(b: *IrBuilder, isBlocked, isFused: bool)
         b.store(.F64, right, b.binary(.SubF, .F64, x[i], y[i]), i * 8)
     }
 
-    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, index, 2), loop, done)
-    b.enter(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(.I64, index)
     var module = b.module
     optimizeModule(ref module, .Full)
     Swag.require(verifyModule(ref module).isValid())
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     Swag.require(body.vectorOps.count != 0)
 
     let program = compileVariant(ref module, 0)

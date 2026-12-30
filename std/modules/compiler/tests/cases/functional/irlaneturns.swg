@@ -167,9 +167,7 @@ private func buildTurns(seed: u64)->IrModule
         b.store(.F32, target, w.ordered(x), (isTurned ? w.laneCount - 1 - i : i) * 4)
     }
 
-    b.copy(w.index, b.op(.Add, .I64, w.index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, w.index, b.integer(.I64, Turns)), loop, done)
-    b.begin(done)
+    b.nextTurnBelow(w.index, Turns, loop, done)
     var hash = b.integer(.I64, 17)
     for i in w.laneCount
     {
@@ -276,9 +274,7 @@ private func buildReread(isChanged: bool)->IrModule
         b.copy(olds[i], b.op(.SubF, .F32, b.op(.MulF, .F32, d, half), c))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 6)), loop, done)
-    b.begin(done)
+    b.nextTurnBelow(index, 6, loop, done)
     let bits = b.op(.ExtendU, .I64, b.op(.BitCast, .I32, olds[1]))
     b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, bits, b.integer(.I64, 31)), b.op(.ExtendU, .I64, b.op(.BitCast, .I32, olds[0]))))
     return module

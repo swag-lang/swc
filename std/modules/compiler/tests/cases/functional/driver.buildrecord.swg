@@ -8,8 +8,7 @@ func workspaceOf()->DriverWorkspace
 {
     var work: #returntype
     work.add("compiler", "1")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     return work
 }
 

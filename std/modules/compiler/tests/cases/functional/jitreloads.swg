@@ -130,21 +130,14 @@ impl ReloadWriter
     // Reads some of the values at each turn, and sometimes writes where they come from.
     mtd loop()
     {
-        let turn = .b.value(.I64)
-        let body = .b.newBlock()
-        let next = .b.newBlock()
-        .b.copy(turn, .b.constant(.I64, 0))
-        .b.jump(body)
-        .b.enter(body)
+        let {index: turn, loop: body, done: next} = .b.beginTurns()
         for _ in 6
         {
             .use(.dice.pick(.loaded.toSlice()))
         }
 
         .disturb(30)
-        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 5)), body, next)
-        .b.enter(next)
+        .b.nextTurnBelow(turn, 5, body, next)
     }
 }
 

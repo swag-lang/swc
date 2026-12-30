@@ -152,8 +152,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         buildShape(ref module, shape)
         Swag.require(verifyModule(ref module).isValid())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         let isKept = shape >= .FloatSum
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
@@ -336,8 +335,7 @@ private enum Dot
         b.ret(total)
         Swag.require(verifyModule(ref module).isValid())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         var paired, split: bool
         for ref op in body.vectorOps
         {
@@ -426,8 +424,7 @@ private enum Dot
         b.begin(done)
         b.ret(index)
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         var isWide: bool
         for ref op in body.vectorOps
@@ -530,8 +527,7 @@ private enum Dot
                 b.nextTurn(index, 2, loop, done)
                 b.ret(total)
 
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found: bool
                 for ref op in body.vectorOps where op.isMask and op.code.opcode == X64.vectorCodeOf(.LtS, type).opcode
                 {

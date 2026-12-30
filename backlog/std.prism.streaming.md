@@ -1660,3 +1660,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   separate encode, and a failed batch falls back to the CPU without rewriting the pages already written.
 - Evidence: the 8K fixture has 4,096 finest pages, each a separate CPU encode.
 - Related: std.prism.streaming.162, std.pixel.image.105, std.pixel.image.106
+
+### std.prism.streaming.183 — Find why a shared HLOD cook sometimes does not publish
+
+- Tags: #bug #flaky #concurrency #3d #streaming
+- Next: run `hlodcook.streaming.swg` repeatedly while two other builds load the processors, and record why the
+  first `buildHlod` of the shared cache test counts no local publication.
+- Done when: the cause is explained and the test passes under that load, or the count waits for what it states.
+- Evidence: `Swag.require(stats.published == 1)` after a first cook with a local and a shared tier failed
+  once while three campaigns ran together. The same file passed when it ran again.
+- Related: std.prism.streaming.175

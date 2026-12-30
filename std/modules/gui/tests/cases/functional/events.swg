@@ -529,3 +529,67 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.pumpPostedEvents()
     Swag.require(g_TaskEventsSeen == 1)
 }
+
+// Counts the events it hooks, and changes the hooks of the application on the first one.
+struct HookProbe
+{
+    using wnd: Wnd
+    calls:     u32
+    #[Swag.View]
+    removes: maybe *HookProbe     // Hook it removes, itself included.
+    #[Swag.View]
+    adds: maybe *HookProbe        // Hook it adds.
+}
+
+impl IWnd for HookProbe
+{
+    mtd impl onHookEvent(evt: IEvent)
+    {
+        if evt is NotifyEvent as notify where notify.kind == .PressedElsewhere
+        {
+            .calls += 1
+            if .removes
+            {
+                .app().unregisterHookEvents(.removes)
+                .removes = null
+            }
+
+            if .adds
+            {
+                .app().registerHookEvents(.adds)
+                .adds = null
+            }
+        }
+    }
+}
+
+// A hook that leaves during an event hides it from no other, and one that arrives waits for the next.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 120)
+
+    var probes: Array!{*HookProbe}
+    for _ in 4
+    {
+        probes.add(Wnd.create!{HookProbe}(ref host.root))
+    }
+
+    for i in 3
+    {
+        host.app.registerHookEvents(probes[i])
+    }
+
+    probes[0].removes = probes[0]
+    probes[1].removes = probes[2]
+    probes[1].adds    = probes[3]
+
+    var evt = NotifyEvent{base: {target: probes[0]}, kind: .PressedElsewhere}
+    host.app.sendEvent(ref evt)
+    Swag.require(probes[0].calls == 1 and probes[1].calls == 1)
+    Swag.require(probes[2].calls == 0 and probes[3].calls == 0)
+
+    evt.target = probes[0]
+    host.app.sendEvent(ref evt)
+    Swag.require(probes[0].calls == 1 and probes[1].calls == 2 and probes[3].calls == 1)
+}

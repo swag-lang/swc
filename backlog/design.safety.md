@@ -902,11 +902,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 161 | 28 of 169 |
   | `video` | 105 of 316 | 139 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 512 of 550 | 350 of 396 |
+  | `compiler` | 512 of 551 | 350 of 396 |
 
 - Waiting in the compiler formatter: `Model` still retains the formatter option markers.
-  Separate their lifetime from the reusable text buffer. Formatter options need typed
-  reflection for the fields now read and written by address.
+  Separate their lifetime from the reusable text buffer. The option line parser uses bounded
+  views of names and values in strict code. The formatter options still need typed reflection
+  for the fields read and written by address.
   The formatter entry still reports retained model views across reparsing and an ended
   view when tokenizing the returned text.
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view

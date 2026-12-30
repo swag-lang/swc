@@ -45,8 +45,8 @@ private struct SceneReader
     instances:       u32
     galleryX:        f32
     lastAssetError:  String
-    prepared:        Array!{PreparedMesh}         // The meshes read ahead for the current window of actors.
-    preparedIndex:   HashTable!{String, u32}      // Position in `prepared` by asset name.
+    batches:         [2] ActorBatch               // The packages read ahead: one is read while the scene places the other.
+    placing:         u64 = 2                      // Position in `batches` of the one the scene places, or 2 outside of them.
     progress:        maybe *ImportProgress        // Where the import reports how far it has come.
 }
 
@@ -427,36 +427,57 @@ private impl SceneReader
                     progress.total.store(progress.total.load() + cast(u32, files.count))
                 }
 
-                var first = 0_u64
-                while first < files.count
-                {
-                    let last = Math.min(first + ActorWindow, files.count)
-                    try .addActorFiles(files.toSlice()[first until last], rootNode, levels)
-                    first = last
-                }
+                try .addActorFiles(files.toSlice(), rootNode, levels)
             }
         }
     }
 
-    // Reads the packages of `files` and the new meshes they place on the workers, then places the
-    // actors in the order of the files.
+    // Places the actors of `files` in their order. The workers read each batch of packages, and the new
+    // meshes it places, while the scene places the batch before.
     mtd addActorFiles(files: [..] const String, rootNode: s32, levels: *Array!{MapLevel}) fail
     {
-        try checkCancellation()
-        .report(.Actors)
-        var actors: Array!{ActorPackage}
-        actors.resize(files.count)
-        for file, index in files
+        var prefetch = ActorPrefetch{mounts: .mounts, progress: .progress}
+        for asset, _ in .loaded
         {
-            actors[index].path = file
+            discard prefetch.requested.add(asset)
         }
 
-        openActors(actors.toSlice())
-        try checkCancellation()
-        .prepareMeshes(actors.toSlice())
-        defer .releasePrepared()
-        .report(.Actors)
-        for ref actor in actors
+        defer
+        {
+            .placing = 2
+            for ref batch in .batches
+            {
+                deref batch = {}
+            }
+        }
+
+        var reading: Swag.TaskGroup
+        for step in (files.count + ActorWindow - 1) / ActorWindow + 1
+        {
+            let first = step * ActorWindow
+            if first < files.count
+            {
+                let part = files[first until Math.min(first + ActorWindow, files.count)]
+                let next = ref .batches[step % 2]
+                reading.spawn(func|ref prefetch, next, part|() { prefetch.read(next, part) })
+            }
+
+            if step
+            {
+                .placing = (step - 1) % 2
+                .report(.Actors)
+                try .addActors(ref .batches[.placing], rootNode, levels)
+            }
+
+            .report(.Meshes)
+            try reading.join()
+            try checkCancellation()
+        }
+    }
+
+    mtd addActors(batch: *ActorBatch, rootNode: s32, levels: *Array!{MapLevel}) fail
+    {
+        for ref actor in batch.actors
         {
             .result.report.externalActors += 1
             try checkCancellation()
@@ -481,36 +502,6 @@ private impl SceneReader
                 discard progress.actors.add(1)
             }
         }
-    }
-
-    // Reads the meshes that `actors` place and that the scene does not hold yet.
-    mtd prepareMeshes(actors: [..] const ActorPackage)
-    {
-        for ref actor in actors
-        {
-            for ref mesh in actor.meshes where not .loaded.contains(mesh.asset) and not .preparedIndex.contains(mesh.asset)
-            {
-                // The scene resolves the others itself, and reports them.
-                let path = catch projectAsset(ref .mounts, mesh.asset) orelse ""
-                if not path.isEmpty() and File.exists(path)
-                {
-                    .preparedIndex[mesh.asset] = cast(u32, .prepared.count)
-                    .prepared.add({asset: mesh.asset, path: path, skeletal: mesh.skeletal})
-                }
-            }
-        }
-
-        if not .prepared.isEmpty()
-        {
-            .report(.Meshes)
-            readMeshes(.prepared.toSlice(), .progress)
-        }
-    }
-
-    mtd releasePrepared()
-    {
-        .prepared.clear()
-        .preparedIndex.clear()
     }
 
     mtd const report(stage: ImportStage)
@@ -1013,9 +1004,10 @@ private impl SceneReader
         {
             catch
             {
-                if let found = .preparedIndex.tryFind(key)
+                if .placing < .batches.count and .batches[.placing].meshIndex.contains(key)
                 {
-                    let prepared = ref .prepared[found.value]
+                    let batch    = ref .batches[.placing]
+                    let prepared = ref batch.meshes[batch.meshIndex[key]]
                     if prepared.ready and prepared.skeletal == skeletal
                     {
                         prepared.ready = false
@@ -1274,29 +1266,66 @@ func checkCancellation() fail
 // Lists the actor packages under `folder` in a stable order.
 //
 // Admission into the inline budgets depends on first use, so the order must not depend on the
-// filesystem or on the checkout.
-private func listActorFiles(folder: string)->Array!{String} fail
+// filesystem or on the checkout. A map spreads its actors over thousands of folders, so the workers
+// list those of one depth together.
+func listActorFiles(folder: string)->Array!{String} fail
 {
-    var result:  Array!{String}
-    var pending: Array!{String}
-    pending.add(String.from(folder))
-    while not pending.isEmpty()
+    struct ActorFolder
     {
-        try checkCancellation()
-        let current = pending.popBack()
-        var files   = try Directory.enumerate(current, {skipAttributes: .Hidden | .ReparsePoint})
-        files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
-        for file in files
+        path:    String
+        files:   Array!{String}
+        folders: Array!{u64}     // Subfolders, by name.
+    }
+
+    var tree: Array!{ActorFolder}
+    tree.add({path: String.from(folder)})
+    var first = 0_u64
+    while first < tree.count
+    {
+        let level = tree.toSlice()[first to]
+        var found: Array!{Array!{File.FileInfo}}
+        found.resize(level.count)
+        let entries = found.toSlice()
+        try parallel for |level, entries| index in level.count
         {
-            if file.isDirectory()
+            try checkCancellation()
+            entries[index] = try Directory.enumerate(level[index].path, {skipAttributes: .Hidden | .ReparsePoint})
+            entries[index].sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
+        }
+
+        let end = tree.count
+        for ref files, index in found
+        {
+            for ref file in files
             {
-                pending.add(file.fullName)
-            }
-            else if Path.hasExtension(file.fullName, ".uasset")
-            {
-                result.add(file.fullName)
+                if file.isDirectory()
+                {
+                    tree[first + index].folders.add(tree.count)
+                    tree.add({path: #move file.fullName})
+                }
+                else if Path.hasExtension(file.fullName, ".uasset")
+                {
+                    tree[first + index].files.add(#move file.fullName)
+                }
             }
         }
+
+        first = end
+    }
+
+    // The files of a folder come first, then its subfolders from the last to the first.
+    var result:  Array!{String}
+    var pending: Array!{u64}
+    pending.add(0)
+    while not pending.isEmpty()
+    {
+        let current = ref tree[pending.popBack()]
+        for ref file in current.files
+        {
+            result.add(#move file)
+        }
+
+        pending.add(current.folders.toSlice())
     }
 
     return #move result

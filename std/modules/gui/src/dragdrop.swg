@@ -321,6 +321,7 @@ struct DragDropEvent
         modifiers:  Input.KeyModifiers = None     // Modifiers held during the gesture.
         allowed:    DropEffect         = None     // Effects the source permits.
         effect:     DropEffect         = None     // Effect this target commits to; `None` rejects.
+        nextTarget: maybe *Wnd                    // On `Leave`, the window that receives the drag next, or null when none does.
     }
 }
 
@@ -423,9 +424,10 @@ impl Application
     //
     // The event bubbles like every other input event, so the effect is the answer of the first
     // ancestor that claimed the gesture.
-    private mtd sendDragEvent(target: *Wnd, kind: DragDropEvent.Kind, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
+    private mtd sendDragEvent(target: *Wnd, kind: DragDropEvent.Kind, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers, nextTarget: maybe *Wnd = null)->DropEffect
     {
         var evt = DragDropEvent{kind: kind}
+        evt.nextTarget = nextTarget
         evt.data       = data
         evt.surfacePos = target.screenToSurface(screenPos)
         evt.modifiers  = modifiers
@@ -459,7 +461,7 @@ impl Application
         {
             if .dragEnterWnd
             {
-                discard .sendDragEvent(.dragEnterWnd, .Leave, screenPos, data, .None, modifiers)
+                discard .sendDragEvent(.dragEnterWnd, .Leave, screenPos, data, .None, modifiers, target)
             }
 
             .dragEnterWnd = target
@@ -505,7 +507,7 @@ impl Application
 
         if .dragEnterWnd and .dragEnterWnd != target
         {
-            discard .sendDragEvent(.dragEnterWnd, .Leave, screenPos, data, .None, modifiers)
+            discard .sendDragEvent(.dragEnterWnd, .Leave, screenPos, data, .None, modifiers, target)
         }
 
         .dragEnterWnd = null

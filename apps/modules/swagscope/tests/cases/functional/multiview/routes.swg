@@ -154,14 +154,14 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     let zones     = unwrap workspace.dropZones
     Swag.require(not highlight.isLocallyVisible() and
                  zones.isLocallyVisible() and
-                 zones.position == workspace.dropRect(scene, 0))
+                 zones.target == workspace.dropRect(scene, 0))
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
-    Swag.require(zones.position == workspace.dropRect(scene, 1) and zones.hot == .Centre)
+    Swag.require(zones.target == workspace.dropRect(scene, 1) and zones.hot == .Centre)
     Swag.require(workspace.activeDocument() == original)
     Swag.require(host.dragFilesOver(empty, [path]) == .Copy and workspace.dropView == 3)
-    Swag.require(not zones.isLocallyVisible() and
-                 highlight.isLocallyVisible() and
-                 highlight.position == workspace.gridCellRect(scene, 3))
+    Swag.require(zones.isLocallyVisible() and
+                 not highlight.isLocallyVisible() and
+                 zones.target == workspace.gridCellRect(scene, 3))
     Swag.require(workspace.activeDocument() == original and scene.views.count == 3)
     Swag.require(scene.views[1].path == second)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
@@ -235,10 +235,81 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and not highlight.isLocallyVisible())
     let zones = unwrap workspace.dropZones
     Swag.require(zones.isLocallyVisible() and
-                 zones.position == workspace.dropRect(scene, 1) and
+                 zones.target == workspace.dropRect(scene, 1) and
                  zones.hot == .Centre)
     host.cancelDrag()
     Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
+}
+
+// An edge is chosen by resting on it. A drag that starts on an edge or only crosses one shows
+// nothing over its own pane, and opens the file in the pane it is released on.
+#test
+{
+    let folder = Testing.tempFilePath("scope-edge-drop-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let file = Path.combine(folder, "dragged.txt")
+    discard expect File.writeAllText(file, "The file dragged from Explorer.")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([folder, scopeTestFixturePath("txt/comprehensive.txt")], .SideBySide)
+    openViews(ref host, workspace)
+    let scene    = unwrap workspace.scene()
+    let explorer = unwrap (unwrap scene.views[0].document).explorer
+    completeExplorer(ref host, explorer)
+    workspace.selectView(0)
+    explorer.draggingFile       = true
+    workspace.dropEdge.starting = true
+
+    let paths  = [file.toString()]
+    let own    = workspace.dropRect(scene, 0)
+    let peer   = workspace.dropRect(scene, 1)
+    var left   = workspace.localToSurface(Math.Point{own.x + 40, own.vertCenter()})
+    var middle = workspace.localToSurface(own.center())
+    var right  = workspace.localToSurface(Math.Point{own.right() - 40, own.vertCenter()})
+    var beside = workspace.localToSurface(Math.Point{peer.x + 40, peer.vertCenter()})
+    for point in [ref left, ref middle, ref right, ref beside]
+    {
+        host.surface.surfaceToScreen(point)
+    }
+
+    // The edge the drag starts on stays quiet, however long the pointer rests there.
+    Swag.require(host.dragFilesOver(left, paths) == .None)
+    Swag.require(not workspace.dropEdge.timer and not workspace.dropZones)
+
+    // Once left, it is an edge like the others.
+    Swag.require(host.dragFilesOver(middle, paths) == .None)
+    Swag.require(host.dragFilesOver(left, paths) == .Copy)
+    let zones = unwrap workspace.dropZones
+    Swag.require(zones.pending == .Left and zones.hot == .Refused and zones.target.isEmpty())
+    host.fireTimer(workspace.dropEdge.timer)
+    Swag.require(zones.hot == .Left and zones.target.x == own.x and zones.target.width < own.width)
+
+    // Crossing the other edge towards the next pane chooses nothing on the way.
+    Swag.require(host.dragFilesOver(right, paths) == .Copy and zones.target.isEmpty())
+    Swag.require(host.dragFilesOver(beside, paths) == .Copy)
+    Swag.require(zones.hot == .Centre and zones.target == peer and zones.pending == .Left)
+
+    // Released on an edge that it has not chosen, the file opens in the pane.
+    Swag.require(host.dropFiles(beside, paths) == .Copy)
+    explorer.draggingFile = false
+    openViews(ref host, workspace)
+    Swag.require(scene.views.count == 2 and scene.views[1].path == file and not workspace.dropEdge.timer)
+
+    // Released on its own pane before the edge is chosen, nothing happens.
+    explorer.draggingFile = true
+    workspace.selectView(0)
+    Swag.require(host.dropFiles(right, paths) == .None and scene.views.count == 2)
+
+    // Released on a chosen edge, it opens a new pane there.
+    Swag.require(host.dragFilesOver(right, paths) == .Copy)
+    host.fireTimer(workspace.dropEdge.timer)
+    Swag.require(host.dropFiles(right, paths) == .Copy)
+    explorer.draggingFile = false
+    openViews(ref host, workspace)
+    Swag.require(scene.views.count == 3 and not zones.isLocallyVisible())
 }
 
 // Focus belongs to the pane edge. Only the selected form is marked inside the group.

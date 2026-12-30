@@ -484,6 +484,8 @@ struct ViewerWorkspace
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
     dropZones:           maybe *PaneDropZones
+    dropEdge:            PaneDropEdge
+    dropLeaveTimer:      maybe *Timer
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
     late mediaTransport: *CaptionButton
@@ -604,7 +606,7 @@ impl ViewerWorkspace
                 if not own or drag.data.hasFiles()
                 {
                     let onTabs = drag.target == workspace.tabs or workspace.tabs.isAncestorOf(drag.target)
-                    return workspace.dropFiles(drag, onTabs: onTabs, ownPane: own ? workspace.activeDocument() : null)
+                    return workspace.dropFiles(drag, onTabs: onTabs)
                 }
 
             case MouseEvent as pointer where pointer.kind == .Move or pointer.kind == .Enter or pointer.kind == .Leave:
@@ -2279,6 +2281,18 @@ impl IWnd for ViewerWorkspace
                 .comparison!.invalidate()
             }
 
+            return
+        }
+
+        if evt.timer == .dropLeaveTimer
+        {
+            .clearDropHighlight()
+            return
+        }
+
+        if evt.timer == .dropEdge.timer
+        {
+            .chooseDropEdge()
             return
         }
 

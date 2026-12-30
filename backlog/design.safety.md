@@ -873,7 +873,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 28 of 51 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 61 of 396 | 77 of 328 |
+  | `core` | 61 of 398 | 77 of 328 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 140 | 24 of 97 |
@@ -940,6 +940,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Evidence: Core name ordering and literal matching are strict, including Unicode word boundaries.
+  The existing name and filter tests exercise both operations. The regular-expression path still
+  needs the checker to follow the selected owned or borrowed `RegExp` through the call that keeps
+  the candidate text.
 - `Commands.Binding` needs a contract for callbacks that only run the closure they receive during the
   call. The decoders must establish disjoint output parts from their plans. The desktop callbacks need
   lock levels and function signatures, alongside the trusted foreign boundaries.

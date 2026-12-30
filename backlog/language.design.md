@@ -103,10 +103,12 @@ propose language declarations where they can express facts that the compiler can
   use bytes, while [UTF-8 operations](../std/modules/core/src/text/utf8.swg) also use rune
   indices. Equal integer types allow those units to be swapped. Similar pairs appear in time
   and geometry APIs.
-- Next: start with byte offsets and rune indices. Use existing `Swag.Strict` aliases or
-  domain types at public boundaries where interchanging the values would be a bug. Use
-  unit-specific names and the existing types such as `Time.Duration` where they already fit.
-  Migrate real callers and provide explicit conversions at mixed-unit boundaries.
+- In place: `Utf8.RuneIndex` and `Utf8.ByteOffset` are distinct types in `Utf8.byteIndex`,
+  `Utf8.visitRunes` and `String.runes()`. The editor and Swag Scope convert at the boundary
+  with byte slices or counts. Compiler tests reject interchanging the two types.
+- Next: extend the convention to UTF-8 search and editing APIs that still exchange raw byte
+  positions. Then identify equivalent boundaries in time and geometry APIs and reuse existing
+  domain types such as `Time.Duration` where they fit.
 - Done when: passing a rune index to a byte-offset operation is diagnosed and common callers
   can obtain and combine the right quantities without generic casts.
 - Related: language.design.052.

@@ -10,6 +10,14 @@
 
 using Math
 
+// A zero-based position in a sequence of decoded runes.
+#[Swag.Strict]
+alias RuneIndex = u64
+
+// A zero-based offset measured in bytes from the start of a UTF-8 view.
+#[Swag.Strict]
+alias ByteOffset = u64
+
 // The replacement character U+FFFD, which decoding returns for an invalid sequence.
 const RuneError = 0xFFFD_rune
 
@@ -894,11 +902,13 @@ func countBytesAt(buffer: [..] const u8)->u32
     return size ? size : 1
 }
 
-// Returns the byte offset of the rune at index `charIndex` in `buffer`.
+// Returns the byte offset of the rune at `runeIndex` in `buffer`.
 //
-// `success` is false when `buffer` holds `charIndex` runes or fewer.
-func byteIndex(buffer: [..] const u8, charIndex: u64)->struct { index: u64, success: bool }
+// If the index reaches or exceeds the rune count, returns the buffer's byte length
+// with `success` false. Each byte of an invalid sequence counts as one rune.
+func byteIndex(buffer: [..] const u8, runeIndex: RuneIndex)->struct { index: ByteOffset, success: bool }
 {
+    let charIndex = cast(u64, runeIndex)
     var result: #returntype
 
     if not buffer.count
@@ -930,7 +940,7 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->struct { index: u64, succ
         resultChar += 1
     }
 
-    result.index   = resultByte
+    result.index   = cast(ByteOffset, resultByte)
     result.success = resultByte < buffer.count
     return result
 }
@@ -1535,7 +1545,7 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
 // - `charIdx`, the zero-based rune index;
 // - `byteIdx`, the byte offset of the rune in `buffer`.
 #[Swag.Macro]
-func visitRunes(buffer: [..] const u8, stmt: #code(c: rune, charIdx: u64, byteIdx: u64))
+func visitRunes(buffer: [..] const u8, stmt: #code(c: rune, charIdx: RuneIndex, byteIdx: ByteOffset))
 {
     var curByteIdx = 0_u64
     var curCharIdx = 0_u64
@@ -1544,7 +1554,7 @@ func visitRunes(buffer: [..] const u8, stmt: #code(c: rune, charIdx: u64, byteId
         let {c: curRune, eat} = decodeRune(buffer[curByteIdx to])
         scope(Inside)
         {
-            #inject(stmt, c = curRune, charIdx = curCharIdx, byteIdx = curByteIdx, continue = break to Inside)
+            #inject(stmt, c = curRune, charIdx = cast(RuneIndex, curCharIdx), byteIdx = cast(ByteOffset, curByteIdx), continue = break to Inside)
         }
 
         curCharIdx += 1

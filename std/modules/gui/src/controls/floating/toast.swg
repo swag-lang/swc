@@ -125,7 +125,7 @@ impl IWnd for Toast
         }
 
         let textRoom    = Math.max(contentRight - x, 0)
-        let messageRoom = .detail.length ? textRoom * 0.7 : textRoom
+        let messageRoom = .messageRoom(textRoom, font, mono)
         x += paintToastTextLine(painter, x, centerY, .message.toString(), font, colors.text, messageRoom, scale)
         if .detail.length
         {
@@ -232,7 +232,7 @@ impl IWnd for Toast
 
 private impl Toast
 {
-    mtd statusSize()->f32 => 2 * .themeMetrics().toast_DotSize + .themeMetrics().toast_DetailGap
+    internal mtd statusSize()->f32 => 2 * .themeMetrics().toast_DotSize + .themeMetrics().toast_DetailGap
 
     // Whether something leads the sentence.
     mtd hasStatus()->bool => .tone != .None or .icon.isValid()
@@ -324,6 +324,22 @@ private impl Toast
         let rect = Math.Rectangle{.themeMetrics().toast_Padding, top, width, Swag.F32.Max}
         Painter.computeLayout(rect, text, .wrappedTextFormat(mono), .deviceScale())
         return Math.ceil(text.boundRect.height)
+    }
+
+    // Returns the width the sentence may take. A detail leaves it all it does not need itself, and
+    // gives up to seven tenths when both are long.
+    internal mtd messageRoom(textRoom: f32, font, mono: *Font)->f32
+    {
+        if .detail.length == 0
+        {
+            return textRoom
+        }
+
+        let mark   = 2 * .themeMetrics().toast_DetailGap + Painter.measureString(ToastDetailMark, font).width
+        let detail = Painter.measureString(.detail.toString(), mono).width
+        // The card is sized to the exact sum, which rounding must not take back.
+        const Slack = 0.1_f32
+        return Math.max(textRoom * 0.7, textRoom - mark - detail + Slack)
     }
 
     // Measures the card and centres it above the foot of its placement bounds.

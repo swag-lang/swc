@@ -285,6 +285,12 @@ lens_IndexedFiles Fichiers indexés
 lens_RestartForIndex Relancer en administrateur
 lens_FileIndexDenied Accès NTFS refusé sur %
 help_RestartForIndex Rouvrir cette session avec accès à l’index de fichiers NTFS
+lens_ClearDriverCache Vider le cache graphique
+help_ClearDriverCache Vider au prochain lancement les données graphiques gardées qui ralentissent l’ouverture
+ui_SlowDriverCache Le cache graphique a ralenti l’ouverture
+ui_ClearDriverCache Vider
+ui_DriverCacheScheduled Le cache graphique sera vidé au prochain lancement
+ui_DriverCacheFailed Impossible de préparer le vidage du cache graphique
 ui_IndexRestartFailed Impossible de relancer Swag Scope en administrateur
 lens_LoadingIndex Chargement de l’index des fichiers…
 lens_NoIndexedMatches Aucun fichier indexé ne correspond

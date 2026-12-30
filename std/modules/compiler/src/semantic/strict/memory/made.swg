@@ -470,12 +470,10 @@ impl MemoryChecker
         {
             let current = regions[k]
             k += 1
-            var at = .graph.regions[current].firstWord
-            while at != NoValue
+            for at in .graph.wordsOf(current)
             {
                 let word = ref .graph.words[at]
                 let next = .graph.find(word.target)
-                at = word.next
                 .graph.steps += 1
                 if word.use == .Owned and not regions.contains(next)
                 {
@@ -483,12 +481,10 @@ impl MemoryChecker
                 }
             }
 
-            at = .graph.regions[current].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(current)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Shown and
                    .graph.regions[next].flags == .Zero and
@@ -502,11 +498,9 @@ impl MemoryChecker
             .graph.steps += .graph.regions.count / 4
             for i in .graph.regions.count where .graph.ups[i] == i and .graph.regions[i].flags == .Zero
             {
-                at = .graph.regions[i].firstLink
-                while at != NoValue
+                for at in .graph.linksFrom(.graph.regions[i].firstLink)
                 {
                     let link = ref .graph.links[at]
-                    at = link.next
                     if link.kind != .Shown and
                        .graph.find(link.region) == current and
                        not regions.contains(cast(u32, i))
@@ -1211,11 +1205,9 @@ impl MemoryChecker
         }
 
         var isKnown: bool
-        var at = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link = ref .graph.links[at]
-            at = link.next
             if link.kind == .Shown
             {
                 // What has the view does not tell where it leads.

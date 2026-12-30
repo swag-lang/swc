@@ -289,11 +289,9 @@ impl MemoryChecker
     // Gives a set of regions to the places that a region is inside.
     private mtd giveInside(region: u32, set: u64)
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = .graph.links[at]
-            at = link.next
             .graph.steps += 1
             if link.kind == .Inside
             {
@@ -358,15 +356,9 @@ impl MemoryChecker
     // Tells whether another region stands for the same place.
     private mtd hasSame(region: u32)->bool
     {
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region) where .graph.links[at].kind == .Same
         {
-            if .graph.links[at].kind == .Same
-            {
-                return true
-            }
-
-            at = .graph.links[at].next
+            return true
         }
 
         return false

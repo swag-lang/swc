@@ -145,6 +145,38 @@ struct RegionGraph
     private wordsAt:   MarkTable     // By region and offset: the word, for the regions that have more than [[Compiler.Semantic.FewWords]]
 }
 
+// Lists numbers of words or of links, each one having the next.
+//
+// A walk reads what comes after an item before it gives this item, and what the code between two items adds at the start of the
+// list is not seen.
+struct GraphChain!{T}
+{
+    items: *const Array!{T}
+    first: u32     // Or `NoValue`
+}
+
+impl GraphChain
+{
+    #[Swag.Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: u32))
+        when not ptr
+    {
+        scope(Up)
+        {
+            var at = .first
+            while at != NoValue
+            {
+                let current = at
+                at = .items[current].next
+                scope(Down)
+                {
+                    #inject(stmt, item = current, break = break to Up, continue = break to Down)
+                }
+            }
+        }
+    }
+}
+
 // Remembers for which types a search reached each region, each one being a bit.
 struct RegionGoals
 {
@@ -637,6 +669,13 @@ impl RegionGraph
             .linkWord(start, .find(word.target), word.offset, fact)
         }
     }
+
+    // Returns the numbers of the words of a region, and of the links to it.
+    mtd const wordsOf(region: u32)->GraphChain!{RegionWord} => .wordsFrom(.regions[region].firstWord)
+    mtd const linksOf(region: u32)->GraphChain!{RegionLink} => .linksFrom(.regions[region].firstLink)
+
+    mtd const wordsFrom(first: u32)->GraphChain!{RegionWord} => {ref .words, first}
+    mtd const linksFrom(first: u32)->GraphChain!{RegionLink} => {ref .links, first}
 
     // Returns the word at an offset of a region, or `NoValue`.
     mtd const wordOf(start: u32, offset: u64)->u32

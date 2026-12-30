@@ -923,12 +923,10 @@ impl MemoryChecker
         var step   = 0_u64
         for
         {
-            var word = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let item   = ref .graph.words[word]
                 let target = .graph.find(item.target)
-                word         = item.next
                 .graph.steps += 1
                 if item.use != .None and
                    (step != 0 or meets(item.offset, 8, place.first, place.size)) and
@@ -2320,11 +2318,9 @@ impl MemoryChecker
         }
 
         var result = mixed(region, .graph.regions[region].type)
-        var at     = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region)
         {
             result = .stateOfWord(result, at)
-            at     = .graph.words[at].next
         }
 
         return result
@@ -2557,8 +2553,7 @@ impl MemoryChecker
     private mtd readAnyStep(step: *const ShownStep, group: u32)
     {
         var words: Array!{AddressWord}
-        var at = .graph.regions[.graph.find(step.region)].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(.graph.find(step.region))
         {
             let word   = .graph.words[at]
             let isCode = .graph.regions[.graph.find(word.target)].firstCode != NoValue
@@ -2566,8 +2561,6 @@ impl MemoryChecker
             {
                 words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, word.use})
             }
-
-            at = word.next
         }
 
         .unlisted |= step.goals

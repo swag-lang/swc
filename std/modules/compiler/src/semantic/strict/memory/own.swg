@@ -204,12 +204,10 @@ impl MemoryChecker
             return
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             let at   = word
-            word         = item.next
             .graph.steps += 1
             if canShowItself(item.use) and
                item.offset != AnyOffset and
@@ -380,8 +378,7 @@ impl MemoryChecker
             return true
         }
 
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item  = ref .graph.words[word]
             let shown = .graph.find(item.target)
@@ -389,8 +386,6 @@ impl MemoryChecker
             {
                 return true
             }
-
-            word = item.next
         }
 
         return false

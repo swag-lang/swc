@@ -526,12 +526,10 @@ impl MemoryChecker
         {
             let holder = .chain[k]
             k += 1
-            var at = .graph.regions[holder].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(holder)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 if link.kind == .Inside and .visits.add(next)
                 {
                     .chain.add(next)
@@ -591,11 +589,9 @@ impl MemoryChecker
             }
 
             var next = NoValue
-            var link = item.firstLink
-            while link != NoValue
+            for link in .graph.linksFrom(item.firstLink)
             {
                 let part = ref .graph.links[link]
-                link = part.next
                 if part.kind != .Inside and part.kind != .Same
                 {
                     continue
@@ -645,12 +641,10 @@ impl MemoryChecker
         var isKnown: bool
         var isShown: bool     // One of the objects has it in a field, which tells what it is
         var isPart:  bool     // It is in another object, which tells where it is
-        var at = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             .graph.steps += 1
             switch link.kind
             {
@@ -851,13 +845,12 @@ impl MemoryChecker
         var k = 0_u64
         while k < .queue.count
         {
-            var word = .graph.regions[.queue[k]].firstWord
+            let region = .queue[k]
             k += 1
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                word         = item.next
                 .graph.steps += 1
                 if item.use != .Owned or .graph.regions[next].isLoose or not .visits.add(next)
                 {
@@ -910,13 +903,12 @@ impl MemoryChecker
         var k      = 0_u64
         while k < .queue.count
         {
-            var at = .graph.regions[.queue[k]].firstLink
+            let region = .queue[k]
             k += 1
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Same
                 {
@@ -965,14 +957,12 @@ impl MemoryChecker
                 continue
             }
 
-            var at      = item.firstLink
             var isKnown = false
             var isShown = false
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 switch link.kind
                 {

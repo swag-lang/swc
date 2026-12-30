@@ -89,16 +89,13 @@ impl MemoryChecker
         }
 
         var offsets: Array!{u64}
-        var word = .graph.regions[.graph.find(source.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(source.region))
         {
             let item = ref .graph.words[word]
             if meets(item.offset, 8, source.first, Size)
             {
                 offsets.add(item.offset)
             }
-
-            word = item.next
         }
 
         for offset in offsets
@@ -194,8 +191,7 @@ impl MemoryChecker
     private mtd addCaptured(region: u32, first: u64, group: u32, goals: u64, depth: u32)
     {
         var targets: Array!{u32}
-        var word = .graph.regions[.graph.find(region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(region))
         {
             let item = ref .graph.words[word]
             if item.offset != AnyOffset and
@@ -205,8 +201,6 @@ impl MemoryChecker
             {
                 targets.add(.graph.find(item.target))
             }
-
-            word = item.next
         }
 
         for target in targets
@@ -311,16 +305,13 @@ impl MemoryChecker
     private mtd runInside(at: u32, closure: *const MemoryClosure)
     {
         var targets: Array!{u32}
-        var word = .graph.regions[.graph.find(closure.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(closure.region))
         {
             let item = ref .graph.words[word]
             if item.use != .None and .isCapture(item.offset, closure.first)
             {
                 targets.add(.graph.find(item.target))
             }
-
-            word = item.next
         }
 
         for target in targets where .graph.regions[target].firstCode == NoValue
@@ -332,16 +323,13 @@ impl MemoryChecker
     // Returns the word of the code of the closure that captured what is at an offset of a region, or `NoValue`.
     mtd closureOf(region: u32, offset: u64)->u32
     {
-        var word = .graph.codes.isEmpty() ? NoValue : .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsFrom(.graph.codes.isEmpty() ? NoValue : .graph.regions[region].firstWord)
         {
             let item = ref .graph.words[word]
             if .isCapture(offset, item.offset) and .graph.regions[.graph.find(item.target)].firstCode != NoValue
             {
                 return word
             }
-
-            word = item.next
         }
 
         return NoValue
@@ -394,11 +382,9 @@ impl MemoryChecker
 
         let region = .graph.find(.regionOf[value])
         var result = AnyOffset
-        var at     = .graph.regions[.graph.find(.captures)].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(.graph.find(.captures))
         {
             let word = ref .graph.words[at]
-            at = word.next
             if word.use != .View or .graph.find(word.target) != region
             {
                 continue
@@ -469,26 +455,21 @@ impl MemoryChecker
         }
 
         let captures = .graph.find(.captures)
-        var at       = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link = ref .graph.links[at]
             if link.kind != .Shown or .graph.find(link.region) != captures
             {
                 return AnyOffset
             }
-
-            at = link.next
         }
 
         var result: u64 = AnyOffset
         for ref other, i in .graph.regions where .graph.ups[i] == i
         {
-            var word = other.firstWord
-            while word != NoValue
+            for word in .graph.wordsFrom(other.firstWord)
             {
                 let shows = ref .graph.words[word]
-                word = shows.next
                 if .graph.find(shows.target) != goal
                 {
                     continue
@@ -650,12 +631,13 @@ impl MemoryChecker
         let first   = shifted(params[info.paramCount].first, other)
         let width   = program.types.sizeOf(capture.type)
         var views: Array!{RegionWord}
-        var word    = .graph.regions[.graph.find(closure.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(closure.region))
         {
             let item = ref .graph.words[word]
-            word = item.next
-            if item.use != .None and first != AnyOffset and item.offset >= first and item.offset < first + width
+            if item.use != .None and
+               first != AnyOffset and
+               item.offset >= first and
+               item.offset < first + width
             {
                 views.add(deref item)
             }
@@ -769,12 +751,10 @@ impl MemoryChecker
         }
 
         var from = AnyOffset
-        var at   = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link   = ref .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             if link.kind == .Shown and holder == inner and link.first == first
             {
                 continue
@@ -844,7 +824,6 @@ impl MemoryChecker
         while step < seen.count
         {
             let region = seen[step]
-            var at     = .graph.regions[region].firstWord
             step         += 1
             .graph.steps += 1
 
@@ -858,11 +837,10 @@ impl MemoryChecker
                 }
             }
 
-            while at != NoValue
+            for at in .graph.wordsOf(region)
             {
                 let word   = .graph.words[at]
                 let target = .graph.find(word.target)
-                at = word.next
                 if word.use == .None
                 {
                     continue
@@ -1105,8 +1083,7 @@ impl MemoryChecker
         }
 
         var shown: Array!{u32}
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = ref .graph.words[word]
             let next = .graph.find(item.target)
@@ -1114,8 +1091,6 @@ impl MemoryChecker
             {
                 shown.add(next)
             }
-
-            word = item.next
         }
 
         for item in shown
@@ -1317,15 +1292,9 @@ impl MemoryChecker
             return false
         }
 
-        var at = shown.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(shown.firstLink) where .graph.links[at].kind != .Shown
         {
-            if .graph.links[at].kind != .Shown
-            {
-                return false
-            }
-
-            at = .graph.links[at].next
+            return false
         }
 
         return true
@@ -1340,11 +1309,9 @@ impl MemoryChecker
     // Ends all that a closure captured, when nothing tells what it does.
     private mtd endCaptured(at: u32, place: MemoryPlace)
     {
-        var word = .graph.regions[.graph.find(place.region)].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(.graph.find(place.region))
         {
-            let item = .graph.words[word]
-            word = item.next
+            let item   = .graph.words[word]
             let target = .graph.find(item.target)
             let shown  = ref .graph.regions[target]
             if item.use != .None and
@@ -1374,12 +1341,10 @@ impl MemoryChecker
         }
 
         var isReceived: bool
-        var at = .graph.regions[.graph.find(.graph.words[word].target)].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(.graph.find(.graph.words[word].target))
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             if link.kind != .Shown or not .isInClosure(holder, link.first)
             {
                 return false

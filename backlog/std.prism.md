@@ -1475,6 +1475,102 @@ window samples the scene texture directly. Headless callers can request CPU read
   every instance in each level. Then repeat the openings.
 - Done when: the cause of each is known, and repeated openings of such a level keep the device and bounded buffers.
 
+### std.prism.210 — Keep Electric Dreams navigable from the first preview through streaming
+
+- Tags: #optim #investigate #gpu #rendering #streaming #3d #test
+- Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
+  RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
+  with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491
+  output and, under load, 632 by 246 rendering. With existing caches, `get_camera` first reported
+  ready at 2.78 s from launch with scene radius 2,306. By 14.16 s the radius was 82,874
+  and orbit distance had gone from about 231 to 8,287. The preview obscures the cost of the
+  handoff. Check how a turn made during it survives the change of pivot.
+- Evidence: after the radius change, issue `prism.view.camera.move` with `yawDegrees: 2` and
+  `forward: 1` four times then reverse both. Poll `get_camera` every 50 ms for each returned
+  revision. From command reply to observed display the first three took 1.25, 5.47 and 63.55 s.
+  Requests 262 and 263 still showed revision 2 before 264 showed 3. Polling itself stalled.
+  These are end-to-end observations, not GPU times. A repeat gave 6.11, 7.20, 6.70, 6.70 and
+  10.66 s. Record presentation and input timestamps inside Scope to separate both delays.
+- Evidence: samples of `prism.view.frameStats` during loading, in ms. The runs differ in cache
+  and residency. They isolate paths but cannot establish a speedup by subtraction.
+  - Default, request 66 of the repeat took 3,144 including 1,636 in streaming demand.
+    Request 69 took 2,082 with 77 CPU and 1,635 GPU. Virtual shadow rows totalled 1,237
+    and allocation 209. Nearby `virtualShadows` reported 64 slots drawing, 20,152,900
+    caster draws against 34,221,191 before culling and 134 pages waiting. A later sample had
+    516,926 changed casters, 64 invalidations and zero cache hits. Counters are sampled
+    separately and caster counts are not Vulkan command counts. Request 78 reported 2,982 ms
+    GPU against 1,582 ms frame time. Check query retirement, serial association and overlapping
+    passes before using GPU totals as wall time.
+  - With `render.shadows.virtual.enabled: false`, request 169 took 3,138 with 2,597 GPU.
+    Two classic shadow passes alone took 718 and 704. Switching shadow techniques is insufficient.
+  - With `render.shadows.enabled: false`, request 96 took 10,489 with 10,138 CPU, 8,418 in
+    prepare draws, 1,655 in streaming demand and 347 GPU in the G-buffer. The first move
+    took 25.63 s. By request 105 the frame took 156 ms. The `lights` interval overlaps
+    draw preparation in `scheduleViewPreparation`. Do not add it or the nested demand timers.
+- Next: work in this order, with the memory guard in std.prism.211 from the start.
+  1. Automate this route with a held movement, stop and return. Capture preview, world swap,
+     first useful full view, streaming and settled frames separately. Join request, revision,
+     queue waits, CPU tasks, GPU timestamps and present. Fix the invalid JSON returned by
+     `prism.view.deviceProfile` for `features.name` and `identity` and test the complete MCP reply.
+     Replay with frozen residency, fixed resolution and identical poses for each shadow mode.
+  2. Split the CPU timers in `renderer.streaming.swg` and `renderer.draws.swg`. Count candidate
+     items, occlusion tests, level choices, pipeline misses, waits and accepted draws.
+     `measureViewDemand` can transform every item and `cullOccludedDraws` walks keys again
+     with up to 32 proofs per candidate. Isolate these from `prepareDraws` before choosing
+     the fix. Reuse visibility by cell and changed instance, aggregate demand by asset and
+     cap integration per frame. Keep a drawable coarse level while refinement waits.
+  3. Resolve std.prism.209 before expanding the cut. In `lighting/virtualslots.swg` measure
+     buckets bypassing page lists above 8,192 entries or the 16 MiB list limit. Tile large
+     buckets spatially, retain unaffected pages on stream completion and schedule by measured
+     caster work and GPU time as well as pages. Bound classic cascades too. With shadows off,
+     measure submitted triangles, overdraw and coarse fallback cost at fixed pixel count.
+  4. Coalesce obsolete camera requests before expensive preparation, preserve the newest pose
+     across the preview swap and bound work already queued. Measure GUI event gaps independently.
+- Done when: proposed gate on this PC, three cold and three warm runs, default lighting,
+  same output and recorded internal resolution. Show the preview within 3 s and a controllable
+  full view within 10 s. Over a 60 s route from handoff, target p95 displayed intervals
+  at most 50 ms, p95 input to present at most 100 ms and no stall above 250 ms. Report
+  misses and worst cases per run. Check matched frames for holes, missing foliage, shadow
+  loss and detail recovery after stopping. Also pass std.prism.211 without device loss.
+- Related: app.scope.model.035, app.scope.model.049, std.prism.058, std.prism.geometry.007,
+  std.prism.shadows.006, std.prism.shadows.020, std.prism.streaming.003, std.prism.209, std.prism.211.
+
+### std.prism.211 — Admit large worlds against host and device memory together
+
+- Tags: #memory #robustness #streaming #gpu #3d #test
+- Evidence: on the repeat in std.prism.210, sampling the process every 200 ms, private commit
+  reached 9,956 MiB at 45.95 s with 4,926 MiB resident. Available system RAM fell to 1,456 MiB.
+  At 49.39 s `prism.view.memory` reported 3,837 MiB local usage against a 5,156 MiB budget,
+  830 MiB nonlocal, about 38 MiB mesh and 1 MiB image resident, 700 MiB streaming share,
+  zero manual overcommit and no warnings. It still reported 314 meshes and 53 images missing.
+  `cookStats` reported six mesh failures. Identify each asset and reason before attributing
+  them to oversize cooks. These samples neither prove a leak nor show a local heap overrun.
+- Evidence: the 4 GiB default in `assets/cook/memory.swg` limits estimated concurrent cook
+  workspace. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
+  eighth of the local budget. Neither caps total host commit. Process, driver and Vulkan
+  counters can overlap. Adding them would double count shared or mapped memory.
+- Next:
+  1. Sample private commit, working set, available RAM, commit headroom, hard faults and both
+     Vulkan heaps on one timeline with std.prism.210. Attribute live, reserved and retiring
+     bytes to preview and full worlds, import, caches, cooks, staging, draw and cut tables,
+     shadows, acceleration structures, frame slots and driver pools. Reconcile deltas against
+     allocation stacks, including the unexplained balance. Expose peaks and denials by owner.
+  2. Set independent host and heap limits from startup headroom and live pressure. Reserve
+     before allocation including old plus replacement until fence retirement. Reject or
+     defer work before crossing either limit. First throttle prefetch and parallel cooks,
+     then evict cold detail and shrink optional pools with hysteresis. Keep visible bases,
+     split oversized meshes and report a reason when even a base cannot fit.
+  3. Reduce the measured dominant allocations in std.prism.208. Test preview cancellation,
+     repeated swaps, travel back through streamed cells, idle, close and reopen in the same
+     process. Inject low limits to prove admission and recovery without exhausting the host.
+- Done when: proposed initial targets for the same route and PC with about 5 GiB RAM available
+  at launch are at most 6 GiB peak private commit and at least 1.5 GiB system RAM available.
+  Stay within each reported heap budget including replacement peaks. After three open/close
+  cycles retain only attributed bounded caches, with no upward drift, unexplained cook failure,
+  permanently missing visible base or eviction loop. Meet the latency and quality gates together.
+- Related: app.scope.model.035, std.prism.208, std.prism.209, std.prism.210,
+  std.prism.streaming.168, std.prism.streaming.178, std.prism.streaming.179.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

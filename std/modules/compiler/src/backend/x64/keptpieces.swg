@@ -326,20 +326,7 @@ impl KeptPieces
     // Returns the pieces of the function with this key, or nothing.
     mtd const find(key: u64, dataSize: u64)->[..] const u8
     {
-        var first = 0_u64
-        var last  = .entries.count
-        while first < last
-        {
-            let middle = (first + last) / 2
-            if .entries[middle].key < key
-            {
-                first = middle + 1
-            }
-            else
-            {
-                last = middle
-            }
-        }
+        let first = countFirst(.entries, it.key < key)
 
         if key == 0 or first == .entries.count or .entries[first].key != key
         {

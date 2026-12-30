@@ -856,20 +856,7 @@ private impl KeptCode
             return position - #wrap .moves[deref last].now + #wrap .moves[deref last].before
         }
 
-        var first = 0_u64
-        var end   = .moves.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if .moves[middle].now <= position
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        var first = countFirst(.moves.toSlice(), it.now <= position)
 
         // An empty part can start where another one does.
         while first != 0
@@ -951,20 +938,7 @@ private impl KeptCode
     // Returns the value that holds a byte, or the one after its last. The next value wins.
     internal func findPlace(places: [..] const KeptPlace, offset: u64)->u32
     {
-        var first = 0_u64
-        var end   = places.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if places[middle].offset <= offset
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        let first = countFirst(places, it.offset <= offset)
 
         return first != 0 and offset - places[first - 1].offset < places[first - 1].size ? cast(u32, first - 1) : NoValue
     }

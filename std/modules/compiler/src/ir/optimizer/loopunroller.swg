@@ -902,14 +902,9 @@ private impl LoopUnroller
             return
         }
 
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            last.a = .targetOf(last.a, loop, turn)
-        }
-
-        if last.op == .Branch
-        {
-            last.b = .targetOf(last.b, loop, turn)
+            deref target = .targetOf(deref target, loop, turn)
         }
     }
 

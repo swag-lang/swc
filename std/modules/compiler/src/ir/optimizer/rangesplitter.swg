@@ -303,14 +303,9 @@ private impl RangeSplitter
             .code.add(rangeOf(ref function.code, block.first, block.count))
             .blocks.add({first, block.count})
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(cast(u32, i), last.b)
+                deref target = .targetOf(cast(u32, i), deref target)
             }
 
             if .lastOf[i] != NoValue

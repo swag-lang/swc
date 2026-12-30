@@ -649,7 +649,7 @@ private impl ColumnPacker
                 }
 
                 let detail = packedDetail(.Insert, .F32, false, cast(u8, k))
-                node.result = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: node.result, b: lane, imm: node.result, detail: detail, position: .position})
+                node.result = function.compute(ref .code, packedInst(detail, node.result, lane, .position))
             }
         }
 
@@ -754,7 +754,7 @@ private impl ColumnPacker
     // Returns a vector whose four lanes are `value`.
     mtd spread(function: *IrFunction, value: u32)->u32
     {
-        return function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: packedDetail(.Splat, .F32, false), position: .position})
+        return function.compute(ref .code, packedInst(packedDetail(.Splat, .F32, false), value, value, .position))
     }
 
     // Returns the name of `value` in the new loop.

@@ -170,14 +170,9 @@ private impl CallLiveness
         let range = function.blocks[block]
         let last  = ref function.code[range.first + range.count - 1]
         var live  = 0_u64
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            live = .starts[last.a]
-        }
-
-        if last.op == .Branch
-        {
-            live |= .starts[last.b]
+            live |= .starts[deref target]
         }
 
         for i in range.count

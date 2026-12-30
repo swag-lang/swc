@@ -144,16 +144,7 @@ private impl StoreUpdater
         return isLoad ? def : null
     }
 
-    mtd isSamePlace(left, right: u32)->bool
-    {
-        let a = ref .body().addresses[left]
-        let b = ref .body().addresses[right]
-        return a.kind == b.kind and
-               a.base == b.base and
-               a.index == b.index and
-               a.scale == b.scale and
-               a.disp == b.disp
-    }
+    mtd isSamePlace(left, right: u32)->bool => .body().addresses[left].isSame(ref .body().addresses[right])
 
     // Tells whether nothing after the instruction at `from` writes memory before `store`, or changes its address.
     mtd isQuiet(from: u32, store: *const Inst)->bool

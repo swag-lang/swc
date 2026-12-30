@@ -498,20 +498,7 @@ private impl Emitter
         .regionSlots.clear()
         .regionFirst = 1
         .regionLast  = 0
-        var low  = 0_u64
-        var high = .allocator.regions.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .allocator.regions[middle].last < block
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        let low = countFirst(.allocator.regions.toSlice(), it.last < block)
 
         if low == .allocator.regions.count or block < .allocator.regions[low].first
         {

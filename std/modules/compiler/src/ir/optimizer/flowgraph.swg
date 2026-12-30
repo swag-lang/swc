@@ -74,6 +74,12 @@ impl IrFunction
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
     }
+
+    internal mtd const terminatorOf(block: u32)->*const IrInst
+    {
+        let it = .blocks[block]
+        return ref .code[it.first + it.count - 1]
+    }
 }
 
 impl FlowGraph

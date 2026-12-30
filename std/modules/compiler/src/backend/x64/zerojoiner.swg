@@ -71,7 +71,7 @@ private impl ZeroJoiner
             }
 
             if .zeros.isEmpty() or
-               not .isSameBase(address) or
+               not .address.isNear(ref address) or
                .touches(part) or
                .zeros.count == MaxZeros
             {
@@ -104,14 +104,6 @@ private impl ZeroJoiner
         {
             .join(body)
         }
-    }
-
-    mtd const isSameBase(address: Address)->bool
-    {
-        return address.kind == .address.kind and
-               address.base == .address.base and
-               address.index == .address.index and
-               address.scale == .address.scale
     }
 
     // Tells whether `part` has bytes in common with one of those already met.

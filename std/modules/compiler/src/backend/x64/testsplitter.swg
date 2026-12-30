@@ -181,14 +181,9 @@ private impl TestSplitter
         for ref block in .blocks
         {
             let last = ref .insts[block.end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = last.a & IsNew ? last.a & ~IsNew : .newIndex[last.a]
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .newIndex[last.b]
+                deref target = deref target & IsNew ? deref target & ~IsNew : .newIndex[deref target]
             }
         }
 

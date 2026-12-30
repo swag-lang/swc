@@ -6,10 +6,15 @@ using Core, Core.Math
 // Compares two strings. A null one is equal to an empty one.
 private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
-    let type  = body.program.types.withFlags(Native.String, .Maybe)
+    return callPair(body, node, list, values, body.program.types.withFlags(Native.String, .Maybe), "equalTexts")
+}
+
+// Calls the function `name` of the library with two values, both of type `type`.
+private func callPair(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand}, type: TypeId, name: string)->Operand
+{
     let left  = convert(body, values[0], type, list[0])
     let right = convert(body, values[1], type, list[1])
-    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "equalTexts", [left, right], node)
+    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, name, [left, right], node)
 }
 
 // Returns whether an intrinsic computes a number from numbers, and thus also works on each lane of a vector.
@@ -230,10 +235,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Evaluates `Swag.tableOf(type, Interface)`.
 private func lowerTableOf(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
-    let type  = infoPointer(body.program)
-    let left  = convert(body, values[0], type, list[0])
-    let right = convert(body, values[1], type, list[1])
-    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "tableOf", [left, right], node)
+    return callPair(body, node, list, values, infoPointer(body.program), "tableOf")
 }
 
 // Evaluates `Swag.typeCmp(left, right, how)`.

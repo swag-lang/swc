@@ -447,14 +447,9 @@ private impl Inliner
     mtd endBlock(first: u32)
     {
         let last = .code.backPtr()
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            last.a = .newIndex[last.a]
-        }
-
-        if last.op == .Branch
-        {
-            last.b = .newIndex[last.b]
+            deref target = .newIndex[deref target]
         }
 
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})

@@ -34,14 +34,9 @@ impl OldLoop
         }
 
         let last = code.backPtr()
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            last.a = .targetOf(index, last.a)
-        }
-
-        if last.op == .Branch
-        {
-            last.b = .targetOf(index, last.b)
+            deref target = .targetOf(index, deref target)
         }
     }
 

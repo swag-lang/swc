@@ -188,6 +188,21 @@ struct Address
     disp:   s64
 }
 
+impl Address
+{
+    // Tells whether both only differ by their offset.
+    mtd const isNear(other: *const Address)->bool
+    {
+        return .kind == other.kind and
+               .base == other.base and
+               .index == other.index and
+               .scale == other.scale
+    }
+
+    // Tells whether both are the same one.
+    mtd const isSame(other: *const Address)->bool => .isNear(other) and .disp == other.disp
+}
+
 // Holds one block, in the order of the machine code.
 struct Block
 {
@@ -966,15 +981,9 @@ private impl Body
     {
         for i in .blocks.count
         {
-            let last = .insts[.blocks[i].end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(ref .insts[.blocks[i].end - 1])
             {
-                .addEdge(cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                .addEdge(cast(u32, i), last.b)
+                .addEdge(cast(u32, i), deref target)
             }
         }
     }

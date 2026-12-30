@@ -1347,10 +1347,7 @@ private impl LoopGuardMover
 
     mtd lanes(function: *IrFunction, op: IrVector, a, b, pos: u32)->u32
     {
-        let detail = packedDetail(op, .I32, true)
-        let result = function.addValue(packedResult(detail))
-        .code.add(IrInst{op: .Packed, type: packedResult(detail), dst: result, a: a, b: b, imm: a, detail: detail, position: pos})
-        return result
+        return function.compute(ref .code, packedInst(packedDetail(op, .I32, true), a, b, pos))
     }
 
     // Before reading ahead, check the whole source range and exclude stores that could

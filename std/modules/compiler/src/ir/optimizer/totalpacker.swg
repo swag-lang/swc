@@ -591,7 +591,7 @@ private impl TotalPacker
         for k in 1_u32 until lanesOf(type)
         {
             let detail = packedDetail(.Insert, type, false, cast(u8, k))
-            result = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: values[k], imm: result, detail: detail, position: position})
+            result = function.compute(ref .code, packedInst(detail, result, values[k], position))
         }
 
         return result
@@ -600,6 +600,6 @@ private impl TotalPacker
     // Returns a vector whose every lane is `value`.
     mtd spread(function: *IrFunction, value: u32, type: IrType, position: u32)->u32
     {
-        return function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: packedDetail(.Splat, type, false), position: position})
+        return function.compute(ref .code, packedInst(packedDetail(.Splat, type, false), value, value, position))
     }
 }

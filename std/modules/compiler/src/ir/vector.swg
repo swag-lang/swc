@@ -140,6 +140,12 @@ func packedResult(detail: u32)->IrType
     return op == .SignMask ? .I32 : op == .Extract ? packedLane(detail) : packedType(detail)
 }
 
+// Returns the instruction that computes a new value as `detail` says. The second operand is `a` again when there is one only.
+internal func packedInst(detail, a, b, position: u32)->IrInst
+{
+    return {op: .Packed, type: packedResult(detail), dst: NoValue, a: a, b: b, imm: a, detail: detail, position: position}
+}
+
 // Returns the type of the first operand of the `Packed` operation of `detail`.
 func packedFirst(detail: u32)->IrType
 {

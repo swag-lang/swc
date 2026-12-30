@@ -733,14 +733,9 @@ private impl EntrySplitter
     // Gives a jump the new places of its targets.
     mtd const turn(inst: *IrInst)
     {
-        if inst.op == .Jump or inst.op == .Branch
+        visitTargets(inst)
         {
-            inst.a = .places[inst.a]
-        }
-
-        if inst.op == .Branch
-        {
-            inst.b = .places[inst.b]
+            deref target = .places[deref target]
         }
     }
 

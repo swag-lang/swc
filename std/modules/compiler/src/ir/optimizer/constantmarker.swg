@@ -168,20 +168,8 @@ internal impl ConstantAddresses
     // Returns the addresses that have a byte among the `size` ones from `offset`.
     mtd const within(offset, size: u64)->[..] const IrRelocation
     {
-        var first = 0_u64
-        var end   = .items.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if .items[middle].offset + 8 <= offset
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        let first = countFirst(.items.toSlice(), it.offset + 8 <= offset)
+        var end   = first
 
         while end < .items.count and .items[end].offset < offset + size
         {

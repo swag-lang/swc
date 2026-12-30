@@ -226,20 +226,7 @@ private func findUsedSources(module: *const IrModule, sources: [..] const Loweri
     {
         for ref inst in function.code where (inst.position < first or inst.position >= last) and inst.position < next
         {
-            var low  = 0_u64
-            var high = sources.count
-            while high - low > 1
-            {
-                let middle = (low + high) / 2
-                if starts[middle] <= inst.position
-                {
-                    low = middle
-                }
-                else
-                {
-                    high = middle
-                }
-            }
+            let low = Swag.max(countFirst(starts.toSlice(), deref it <= inst.position), 1) - 1
 
             result[low] = true
             first       = starts[low]

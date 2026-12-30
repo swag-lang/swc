@@ -748,13 +748,7 @@ private impl Linker
     }
 
     // Adds an instruction that reads a place of the data.
-    mtd addLoad(code: [..] const u8, place: u32)
-    {
-        let text = .out.part(.Text)
-        text.add(code)
-        text.addLittleEndian(0_u32)
-        .out.add(.Text, .Distance, cast(u32, text.count - 4), Native.LinkedPlace{.Part, .Data, 0, place}, -4)
-    }
+    mtd addLoad(code: [..] const u8, place: u32) { .out.addCode(code, {.Part, .Data, 0, place}) }
 
     // Lists the places of the addresses of the constructors, in the order that they run.
     mtd constructors()->Array!{u32}

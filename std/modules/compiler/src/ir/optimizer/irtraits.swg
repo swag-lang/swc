@@ -197,6 +197,22 @@ func visitReads(function: *IrFunction, inst: *IrInst, stmt: #code(operand: *u32)
     }
 }
 
+// Visits the blocks that `inst`, the last one of its block, goes to. `target` points to each one, and another block can be
+// written there. It is an instruction of the code, or one of the backend.
+#[Swag.Macro]
+func visitTargets!{T}(inst: *T, stmt: #code(target: *u32))
+{
+    if inst.op == .Jump or inst.op == .Branch
+    {
+        #inject(stmt, target = ref inst.a)
+    }
+
+    if inst.op == .Branch
+    {
+        #inject(stmt, target = ref inst.b)
+    }
+}
+
 #[Swag.Inline]
 {
     // Tells whether `inst` writes a value.

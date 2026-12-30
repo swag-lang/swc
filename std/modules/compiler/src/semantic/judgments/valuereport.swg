@@ -83,6 +83,25 @@ private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32
     })
 }
 
+// Returns the parameter whose value is the parameter `wanted` of a function of the module, or its first half, or null.
+func paramAt(program: *Program, function, wanted: u32)->maybe *const Parameter
+{
+    let info  = program.function(program.owners[function])
+    var index = program.module.functions[function].hasNewResult ? 1_u32 : 0
+    for i in info.paramCount
+    {
+        let param = ref program.params[info.firstParam + i]
+        if index == wanted
+        {
+            return param
+        }
+
+        index += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
+    }
+
+    return null
+}
+
 // Shows where a variable takes part in the mistake just reported.
 func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "")
 {

@@ -181,18 +181,6 @@ private func nameOfOwner(program: *Program, function: u32, analyzer: *const Borr
 // Returns the name of the parameter that a register receives.
 private func nameOfParam(program: *Program, function, wanted: u32)->string
 {
-    let info  = program.function(program.owners[function])
-    var index = program.module.functions[function].hasNewResult ? 1_u32 : 0
-    for i in info.paramCount
-    {
-        let param = ref program.params[info.firstParam + i]
-        if index == wanted
-        {
-            return program.names.get(param.name)
-        }
-
-        index += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
-    }
-
-    return ""
+    let param = paramAt(program, function, wanted)
+    return param ? program.names.get(param.name) : ""
 }

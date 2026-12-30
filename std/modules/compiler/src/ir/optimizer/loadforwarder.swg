@@ -529,14 +529,9 @@ private impl LoadForwarder
         for block in .blocks
         {
             let jump = ref .code[block.first + block.count - 1]
-            if jump.op == .Jump or jump.op == .Branch
+            visitTargets(jump)
             {
-                jump.a = .targetOf(jump.a)
-            }
-
-            if jump.op == .Branch
-            {
-                jump.b = .targetOf(jump.b)
+                deref target = .targetOf(deref target)
             }
         }
 

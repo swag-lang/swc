@@ -223,21 +223,6 @@ private func isAfterCall(bytes: [*] const u8)->bool
 // Returns the position of the last row that starts at `offset` or before.
 private func positionAt(map: *const FaultMap, offset: u32)->u32
 {
-    let lines = map.lines.storage()
-    var low   = 0_u64
-    var high  = map.lines.count
-    while low < high
-    {
-        let middle = (low + high) / 2
-        if lines[middle].at <= offset
-        {
-            low = middle + 1
-        }
-        else
-        {
-            high = middle
-        }
-    }
-
-    return low == 0 ? NoValue : lines[low - 1].position
+    let count = countFirst(map.lines.toSlice(), it.at <= offset)
+    return count == 0 ? NoValue : map.lines[count - 1].position
 }

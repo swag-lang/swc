@@ -147,14 +147,9 @@ private impl Switcher
         for i in cast(u32, .body().blocks.count)
         {
             let last = .lastOf(i)
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                .predecessors[last.a] += 1
-            }
-
-            if last.op == .Branch
-            {
-                .predecessors[last.b] += 1
+                .predecessors[deref target] += 1
             }
         }
 
@@ -803,14 +798,9 @@ private impl Switcher
         for ref block in .blocks
         {
             let last = ref .insts[block.end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .newIndex[last.a]
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .newIndex[last.b]
+                deref target = .newIndex[deref target]
             }
         }
 

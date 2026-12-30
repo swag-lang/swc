@@ -386,14 +386,9 @@ private impl PlaceKeeper
             }
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, cast(u32, i), last.b)
+                deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})

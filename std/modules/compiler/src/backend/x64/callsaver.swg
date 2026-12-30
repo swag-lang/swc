@@ -259,22 +259,7 @@ impl Allocator
     // Returns the first clobber at `position` or after it.
     private mtd const firstClobberFrom(position: u32)->u64
     {
-        var low  = 0_u64
-        var high = .clobbers.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .clobbers[middle].at < position
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low
+        return countFirst(.clobbers.toSlice(), it.at < position)
     }
 
     private mtd const registerFor(type: IrType, interval: *const Interval, forbidden: u32, abi: *const Abi)->Reg

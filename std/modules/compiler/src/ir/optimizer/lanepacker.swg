@@ -1515,7 +1515,7 @@ private impl LanePacker
         }
 
         let lane = .laneOf(function, value, position)
-        return function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: lane, b: lane, imm: lane, detail: packedDetail(.Splat, function.values[lane], false), position: position})
+        return function.compute(ref .packed, packedInst(packedDetail(.Splat, function.values[lane], false), lane, lane, position))
     }
 
     // Returns a vector whose lanes are `lanes`.
@@ -1527,11 +1527,11 @@ private impl LanePacker
         {
             let lane   = .laneOf(function, lanes[i], position)
             let detail = packedDetail(.Insert, function.values[lane], false, cast(u8, i))
-            result = function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: lane, imm: result, detail: detail, position: position})
+            result = function.compute(ref .packed, packedInst(detail, result, lane, position))
         }
 
         // The low half again, for what reads it.
-        return isTwice and .width == Lanes ? function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
+        return isTwice and .width == Lanes ? function.compute(ref .packed, packedInst(packedDetail(.UnpackLow, .I64, false), result, result, position)) : result
     }
 
     // Returns the vector of floats that the integers of a narrow row become.
@@ -1566,7 +1566,7 @@ private impl LanePacker
     // Returns the vector that an operation makes of `value` alone.
     mtd change(function: *IrFunction, value, detail, position: u32)->u32
     {
-        return function.compute(ref .packed, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: detail, position: position})
+        return function.compute(ref .packed, packedInst(detail, value, value, position))
     }
 }
 

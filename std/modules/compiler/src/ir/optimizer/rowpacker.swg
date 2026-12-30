@@ -641,9 +641,6 @@ private struct RowShift
 // The new code.
 private impl RowPacker
 {
-    func packedInst(op: IrVector, lane: IrType, a, b: u32, position: u32, selector: u8 = 0)->IrInst
-        => IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: b, imm: a, detail: packedDetail(op, lane, false, selector), position: position}
-
     // Returns the vector of a row, with lane `turn` first.
     mtd vectorOf(function: *IrFunction, source: RowSource, position: u32)->u32
     {
@@ -658,7 +655,7 @@ private impl RowPacker
             return known.result
         }
 
-        let turned = function.compute(ref .packed, packedInst(.ByteAlign, .I8, result, result, position, cast(u8, source.turn * 4)))
+        let turned = function.compute(ref .packed, packedInst(packedDetail(.ByteAlign, .I8, false, cast(u8, source.turn * 4)), result, result, position))
         .turned.add(TurnedRow{source.row, source.turn, turned})
         return turned
     }
@@ -674,7 +671,7 @@ private impl RowPacker
             let low    = Orders[bits / 8 - 1]
             let first  = function.compute(ref .outside, IrInst{op: .Const, type: .V128, dst: NoValue, imm: low, position: position})
             let second = function.compute(ref .outside, IrInst{op: .Const, type: .I64, dst: NoValue, imm: low + 0x0808_0808_0808_0808, position: position})
-            deref mask = function.compute(ref .outside, packedInst(.Insert, .I64, first, second, position, 1))
+            deref mask = function.compute(ref .outside, packedInst(packedDetail(.Insert, .I64, false, 1), first, second, position))
         }
 
         return deref mask
@@ -691,7 +688,7 @@ private impl RowPacker
         }
 
         let value = side ? inst.b : inst.a
-        return function.compute(ref .outside, packedInst(.Splat, .I32, value, value, inst.position))
+        return function.compute(ref .outside, packedInst(packedDetail(.Splat, .I32, false), value, value, inst.position))
     }
 
     mtd writeRow(function: *IrFunction, row: *Row)
@@ -709,7 +706,7 @@ private impl RowPacker
 
         if row.bits != 0 and row.bits % 8 == 0
         {
-            row.result = function.compute(ref .packed, packedInst(.Permute, .I8, .rows[row.source].result, .maskOfTurn(function, row.bits, position), position))
+            row.result = function.compute(ref .packed, packedInst(packedDetail(.Permute, .I8, false), .rows[row.source].result, .maskOfTurn(function, row.bits, position), position))
             return
         }
 
@@ -717,7 +714,7 @@ private impl RowPacker
         {
             let source = .operand(function, row, 0)
             let amount = function.compute(ref .outside, IrInst{op: .ExtendU, type: .I64, dst: NoValue, a: inst.b, position: position})
-            row.result = function.compute(ref .packed, packedInst(inst.op == .Shl ? .Shl : inst.op == .ShrU ? .ShrU : .ShrS, .I32, source, amount, position))
+            row.result = function.compute(ref .packed, packedInst(packedDetail(inst.op == .Shl ? .Shl : inst.op == .ShrU ? .ShrU : .ShrS, .I32, false), source, amount, position))
             return
         }
 
@@ -725,7 +722,7 @@ private impl RowPacker
         {
             let a = .operand(function, row, 0)
             let b = .operand(function, row, 1)
-            row.result = function.compute(ref .packed, packedInst(Vectors[i], .I32, a, b, position))
+            row.result = function.compute(ref .packed, packedInst(packedDetail(Vectors[i], .I32, false), a, b, position))
         }
     }
 

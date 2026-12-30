@@ -280,7 +280,7 @@ private impl BitRows
 
     mtd emit(f: *IrFunction, position, detail, a, b: u32)->u32
     {
-        return f.compute(ref .code, IrInst{op: .Packed, type: packedResult(detail), dst: NoValue, a: a, b: b, imm: a, detail: detail, position: position})
+        return f.compute(ref .code, packedInst(detail, a, b, position))
     }
 
     // Four consecutive applications of mask op (input shifted by k)

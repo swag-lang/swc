@@ -963,10 +963,10 @@ private impl TwinPacker
 
         let a      = lanes[0]
         let b      = lanes[1]
-        var vector = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: a, imm: a, detail: packedDetail(.Splat, .F64, false), position: position})
+        var vector = function.compute(ref .code, packedInst(packedDetail(.Splat, .F64, false), a, a, position))
         if a != b and not .isSameLoad(function, lanes)
         {
-            vector = function.compute(ref .code, IrInst{op: .Packed, type: .V128, dst: NoValue, a: vector, b: b, imm: vector, detail: packedDetail(.Insert, .F64, false, 1), position: position})
+            vector = function.compute(ref .code, packedInst(packedDetail(.Insert, .F64, false, 1), vector, b, position))
         }
 
         // A value that changes gives another vector later.

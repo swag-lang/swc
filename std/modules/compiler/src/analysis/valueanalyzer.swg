@@ -432,38 +432,12 @@ private impl ValueAnalyzer
     // Finds the first marks that follow instruction `first`.
     mtd startMarks(marks: *const KeptMarks, first: u32)
     {
-        var low, high = 0_u64
-        high = marks.ranges.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if marks.ranges[middle].at < first
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        var low = countFirst(marks.ranges, it.at < first)
 
         .nextRange = low
         .checks    = low == 0 ? .All : marks.ranges[low - 1].checks
 
-        low  = 0
-        high = marks.values.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if marks.values[middle].at < first
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        low = countFirst(marks.values, it.at < first)
 
         .nextMark = low
         .nextMove = 0

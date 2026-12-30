@@ -1153,11 +1153,7 @@ private impl Vectorizer
         var group = 0_u32
         while group < .groups.count
         {
-            let known = ref .groups[group].address
-            if known.kind == address.kind and
-               known.base == address.base and
-               known.index == address.index and
-               known.scale == address.scale
+            if .groups[group].address.isNear(ref address)
             {
                 break
             }
@@ -1283,12 +1279,6 @@ private impl Vectorizer
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
     }
 
-    // Tells whether two addresses only differ by their offset.
-    func areNear(a, b: Address)->bool
-    {
-        return a.kind == b.kind and a.base == b.base and a.index == b.index and a.scale == b.scale
-    }
-
     // Returns the operation that reads one byte, or two, of each element of eight, in lanes of four bytes.
     //
     // The element is read whole, once for all its parts.
@@ -1309,7 +1299,7 @@ private impl Vectorizer
 
             let known = ref .groups[access.group].address
             let disp  = known.disp + access.disp
-            if areNear(deref known, start) and disp <= place and place + size <= disp + 8
+            if known.isNear(ref start) and disp <= place and place + size <= disp + 8
             {
                 start.disp = disp
             }
@@ -1326,7 +1316,7 @@ private impl Vectorizer
                 }
 
                 let from = .body().addresses[inst.c]
-                if not areNear(from, start)
+                if not from.isNear(ref start)
                 {
                     continue
                 }
@@ -1403,7 +1393,7 @@ private impl Vectorizer
             }
 
             let from   = .body().addresses[inst.c]
-            let isNear = areNear(from, known)
+            let isNear = from.isNear(ref known)
             if isNear and from.disp == known.disp - 4
             {
                 other  = inst.c
@@ -1454,7 +1444,7 @@ private impl Vectorizer
             for access in .accesses where access.op == i
             {
                 let group = .groups[access.group].address
-                if areNear(group, address) and group.disp + access.disp == address.disp
+                if group.isNear(ref address) and group.disp + access.disp == address.disp
                 {
                     return i
                 }
@@ -3661,14 +3651,9 @@ private impl Vectorizer
         for ref block in .blocks
         {
             let last = ref .insts[block.end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .finalTarget(last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .finalTarget(last.b)
+                deref target = .finalTarget(deref target)
             }
         }
 

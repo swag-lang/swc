@@ -294,7 +294,7 @@ using Swag
         {
             for unit in units
             {
-                texts.add(Format.toString("%%", texts[index].toString(), unit))
+                texts.add(Format.toString("%{#0}%{#1}", texts[index].toString(), unit))
             }
         }
 

@@ -84,9 +84,7 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
         b.begin(next)
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 1), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 1, loop, done)
     var total = zero
     for variable in variables
     {

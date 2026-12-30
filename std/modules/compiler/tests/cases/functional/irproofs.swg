@@ -1537,3 +1537,74 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectOutput(Format.toString("%\n#main { Swag.print(run(false)) }", Walk), "-7")
     expectTrap(Format.toString("%\n#main { Swag.print(run(true)) }", Walk), .Bounds, 8, 29)
 }
+
+// Base-128 groups of lengths one to ten exercise every early exit and the residual loop.
+// A shorter shift overlaps adjacent groups and must not trigger this optimization.
+#test
+{
+    const Groups = """
+        var bytes: [64] u8
+
+        func read(at: *u64)->u64
+        {
+            var i = deref at
+            var value = 0_u64
+            var shift = 0_u32
+            while bytes[i] & 128
+            {
+                value |= cast(u64, bytes[i] & 127) << shift
+                i += 1
+                shift += %
+            }
+
+            value |= cast(u64, bytes[i]) << shift
+            deref at = i + 1
+            return value
+        }
+
+        func run(end: u64)->u64
+        {
+            if end > 64 { return 0 }
+            var at = 0_u64
+            var sum = 0_u64
+            while at < end
+            {
+                let n = read(ref at)
+                sum = sum * #wrap 31 + #wrap n
+            }
+
+            return sum
+        }
+        """
+    const Fill   = """
+        #main
+        {
+            var end = 0_u64
+            for length in 10
+            {
+                for _ in length
+                {
+                    bytes[end] = cast(u8, 128 + (end * 13 + 19) % 128)
+                    end += 1
+                }
+
+                bytes[end] = length == 9 ? 1 : cast(u8, (end * 23 + 7) % 128)
+                end += 1
+            }
+
+            Swag.print(run(end))
+        }
+        """
+    let source  = Format.toString(Groups, 7)
+    let program = optimized(source, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .Shl) > 2)
+    let overlaps = optimized(Format.toString(Groups, 6), #curlocation)
+    Swag.require(countOf(ref overlaps.module, overlaps.run, .Shl) <= 2)
+    for checked in [true, false]
+    {
+        expectOutput(Format.toString("%\n%", source, Fill), "885946565504097777", {safety: {bounds: checked, overflow: checked}})
+    }
+
+    expectTrap(Format.toString("%\n#main { bytes[63] = 128\n Swag.print(run(64)) }", source), .Bounds, 8, 17)
+    expectTrap(Format.toString("%\n#main { for i in 10 { bytes[i] = 128 }\n Swag.print(run(11)) }", source), .BadShift, 15, 34)
+}

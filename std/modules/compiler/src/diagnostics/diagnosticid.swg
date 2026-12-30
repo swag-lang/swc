@@ -281,6 +281,10 @@ enum DiagnosticId: u16
     SemaErrContinueInScope
     SemaErrOrelseNotNullableType
     SemaErrOrelseExitOutsideBody
+    SemaErrFormatSignature
+    SemaErrFormatIndex
+    SemaErrFormatMissingArgument
+    SemaErrFormatUnusedArgument
     SemaErrUnknownScopeName
     SemaErrTaggedUnionTagNotEnum
     SemaErrTaggedUnionTagFlags
@@ -1021,6 +1025,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrContinueInScope,                      "sema_err_continue_in_scope",                        .Error,   "cannot restart a 'scope' with 'continue'; [help] use a 'for' or 'while' loop when the block needs to repeat"},
     {.SemaErrOrelseNotNullableType,                "sema_err_orelse_not_nullable_type",                 .Error,   "'orelse' substitutes a missing value, but '{type}' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"},
     {.SemaErrOrelseExitOutsideBody,                 "sema_err_orelse_exit_outside_body",                   .Error,   "cannot use an 'orelse' exit in a constant expression; [help] give 'orelse' a fallback value"},
+    {.SemaErrFormatSignature,                      "sema_err_format_signature",                            .Error,   "'Core.Format.CheckedArguments' needs a string and an untyped variadic pack as the last two parameters"},
+    {.SemaErrFormatIndex,                          "sema_err_format_index",                                .Error,   "format needs a valid argument index after '#'"},
+    {.SemaErrFormatMissingArgument,                "sema_err_format_missing_argument",                     .Error,   "format needs an argument at index {value}; [help] supply a value for this placeholder or remove it"},
+    {.SemaErrFormatUnusedArgument,                 "sema_err_format_unused_argument",                      .Error,   "format leaves the argument at index {value} unused; [help] add a placeholder for this argument or remove it"},
     {.SemaErrUnknownScopeName,                     "sema_err_unknown_scope_name",                       .Error,   "cannot find an enclosing 'scope' named '{sym}'; [help] check the name, or add the matching enclosing scope"},
     {.SemaErrTaggedUnionTagNotEnum,                "sema_err_tagged_union_tag_not_enum",                .Error,   "a tagged union needs an enum as its tag, found '{type}'"},
     {.SemaErrTaggedUnionTagFlags,                  "sema_err_tagged_union_tag_flags",                   .Error,   "a tagged union needs mutually exclusive tag values, but '{type}' is a flags enum; [help] tag the union with an enum declared without '#[Swag.EnumFlags]'"},

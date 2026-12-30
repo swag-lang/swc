@@ -33,10 +33,7 @@ private func addLoops(module: *IrModule, type: IrType, hasCall: bool)->u32
 
     b.begin(inner)
     b.copy(sum, b.op(add, type, b.op(mul, type, sum, 1), 1))
-    b.copy(j, b.op(.Add, .I64, j, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, j, 0), inner, next)
-
-    b.begin(next)
+    b.nextTurn(j, 0, inner, next)
     b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
     let isDone = b.addBlock()
     b.branch(b.op(.Eq, .I64, i, b.integer(.I64, 3)), early, isDone)
@@ -53,10 +50,7 @@ private func addLoops(module: *IrModule, type: IrType, hasCall: bool)->u32
 
     b.begin(again)
     b.copy(sum, b.op(add, type, sum, work(ref b, hasCall, type, sum)))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 0), again, end)
-
-    b.begin(end)
+    b.nextTurn(i, 0, again, end)
     b.ret(type == .F64 ? sum : b.op(.IntToFloatS, .F64, sum))
     return b.index
 }
@@ -136,9 +130,7 @@ private func countValues(function: *const IrFunction, type: IrType)->u32
     b.jump(loop)
     b.begin(loop)
     b.copy(sum, b.op(.AddF, .F64, b.op(.MulF, .F64, sum, 1), 1))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 0), loop, end)
-    b.begin(end)
+    b.nextTurn(i, 0, loop, end)
     b.ret(sum)
 
     let original = module

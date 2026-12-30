@@ -8,15 +8,17 @@ enum DifferenceShape
 {
     Unsigned     // It ends the loop, and the numbers are extended without their sign
     Signed
-    Mixed        // One of them has its sign
-    Plain        // Nothing extends them
-    Shared       // Something else reads an extended number
-    Swapped      // The loop goes on when they are equal
-    Total        // The loop also adds the difference
-    Changing     // One of the numbers is a variable that changes after
-    Inside       // The difference is read in the loop only
-    Later        // Only the turns that go on read it
-    Joined       // Another way goes to the end
+    Mixed         // One of them has its sign
+    Plain         // Nothing extends them
+    Shared        // Something else reads an extended number
+    Guarded       // A branch separates the extensions
+    Rewritten     // The branch changes the first byte after its extension
+    Swapped       // The loop goes on when they are equal
+    Total         // The loop also adds the difference
+    Changing      // One of the numbers is a variable that changes after
+    Inside        // The difference is read in the loop only
+    Later         // Only the turns that go on read it
+    Joined        // Another way goes to the end
 }
 
 const FirstRefused = DifferenceShape.Total
@@ -57,7 +59,24 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
     }
     else
     {
-        x = b.op(shape == .Signed ? .ExtendS : .ExtendU, .I32, left)
+        let first = shape == .Rewritten ? b.value(.I8) : left
+        if shape == .Rewritten
+        {
+            b.copy(first, left)
+        }
+
+        x = b.op(shape == .Signed ? .ExtendS : .ExtendU, .I32, first)
+        if shape == .Guarded or shape == .Rewritten
+        {
+            let more = b.addBlock()
+            b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 24)), more, done)
+            b.begin(more)
+            if shape == .Rewritten
+            {
+                b.copy(first, right)
+            }
+        }
+
         y = b.op(shape == .Signed or shape == .Mixed ? .ExtendS : .ExtendU, .I32, right)
     }
 
@@ -131,8 +150,12 @@ func addDifference(module: *IrModule, shape: DifferenceShape)
         Swag.require(checkModule(ref module, ref source), Format.toString("%", shape).toString())
 
         // Numbers extended in the same way are compared as they are read.
-        let isNarrow = shape == .Unsigned or shape == .Signed or shape == .Shared or shape == .Swapped
-        var isFound  = false
+        let isNarrow = shape == .Unsigned or
+                       shape == .Signed or
+                       shape == .Shared or
+                       shape == .Guarded or
+                       shape == .Swapped
+        var isFound = false
         for inst in module.functions[0].code
         {
             isFound = isFound or (inst.op == .Eq or inst.op == .Ne) and inst.type == .I8

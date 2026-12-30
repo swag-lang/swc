@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if true
 #global private
 

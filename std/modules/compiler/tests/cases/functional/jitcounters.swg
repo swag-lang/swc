@@ -65,7 +65,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                 for distance in [100_u64, 0, 1, 2, 9]
                 {
                     var bytes, wanted: [200] s32
-                    for i in 200
+                    for i in 200_u32
                     {
                         bytes[i]  = cast #wrap (s32, i * 0x9E37_79B9)
                         wanted[i] = bytes[i]
@@ -129,7 +129,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         {
             var numbers: [72] s32
             discard cast(Numbers, program.address(0))(1000, ref numbers, last)
-            for i in 72
+            for i in 72_u32
             {
                 Swag.require(numbers[i] == (i < last ? 1000 + #wrap cast(s32, i) * #wrap step : 0))
             }
@@ -294,7 +294,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                 for offset in [0_u64, 1, 5, 24, 80]
                 {
                     var bytes, wanted: [160]u32
-                    for i in 160
+                    for i in 160_u32
                     {
                         bytes[i]  = cast #wrap (u32, i * 0x9E37_79B9)
                         wanted[i] = bytes[i]

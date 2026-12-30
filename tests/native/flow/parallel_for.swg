@@ -82,9 +82,9 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
             })
         }
     }
-    for row in 8
+    for row in 8_u32
     {
-        for index in 257
+        for index in 257_u32
         {
             var expected = 100_u64 + index
             for round in row % 3

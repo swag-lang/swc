@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Functions cover more than calls and returns: Swag supports expression bodies,

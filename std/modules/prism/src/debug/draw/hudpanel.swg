@@ -85,7 +85,7 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
     const Anchors: [HudAnchorCount] HudAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
     let hasBadges   = not content.badges.items.isEmpty()
     let hasWarnings = not content.warnings.isEmpty()
-    for row in 2
+    for row in 2_u32
     {
         let first     = row * 3
         let hasLeft   = not content.lines[first].isEmpty() or (row == 0 and hasBadges)

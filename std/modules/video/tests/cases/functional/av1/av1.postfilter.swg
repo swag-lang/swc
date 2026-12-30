@@ -127,7 +127,7 @@ func checkUpscale!{T}(probe: *Av1Probe, depth: u32)
         let codedWidth  = sourceWidth + probe.below(8)
         probe.fill!{T}(source.buffer, 600 * 4, depth)
         Memory.clear(output.buffer, #sizeof(output))
-        Av1.upscaleRows!{T}(output.buffer, 512, source.buffer + 20, 600, width, sourceWidth, codedWidth - 1, 3, depth)
+        Av1.upscaleRows!{T}(Slice.asMutableBytes(output[until]), 512, Slice.asBytes(source[20 until]), 600, width, sourceWidth, codedWidth - 1, 3, depth)
         probe.addSamples!{T}(output.buffer, 512, 512, 3)
     }
 

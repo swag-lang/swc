@@ -85,7 +85,7 @@ func addUpdate(b: *IrBuilder, op: IrOp, type: IrType, isUsed: bool, constant: ma
                                     Swag.require(result == (isUsed ? clip(type, old) : 7_u64))
                                     let number = clip(type, form == 0 ? given : Values[form - 1])
                                     let next   = updated(op, clip(type, old), number, clip(type, wanted))
-                                    for i in memory.count
+                                    for i in cast(u32, memory.count)
                                     {
                                         let isInside = i >= 11 and i < 11 + widthOf(type)
                                         let byte     = isInside ? cast #wrap (u8, next >> cast(u32, (i - 11) * 8)) : 0xA5_u8

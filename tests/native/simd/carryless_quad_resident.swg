@@ -8,9 +8,9 @@ alias Vec   = #simd [4] u64
 func sampleState()->State
 {
     var result: State
-    for row in 6
+    for row in 6_u32
     {
-        for word in 8
+        for word in 8_u32
         {
             result[row, word] = (row * 59 + word * 17 + 13) * 0xD6E8_FEB8_6659_FD93_u64
         }

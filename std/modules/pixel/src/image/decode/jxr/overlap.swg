@@ -114,14 +114,14 @@ private func filterRegionRows(values: [..] s64, stride, width, strips: u64)
         {
             let start = row[x * 4 + 2 until x * 4 + 2 + 3 * stride + 4]
             var group: [16]s64
-            for yy in 4
+            for yy in 4_u32
             {
                 Slice.storeAt(group, yy * 4, Slice.loadAt!{Math.Simd.S64x2}(start, yy * stride))
                 Slice.storeAt(group, yy * 4 + 2, Slice.loadAt!{Math.Simd.S64x2}(start, yy * stride + 2))
             }
 
             filterCenter(ref group)
-            for yy in 4
+            for yy in 4_u32
             {
                 Slice.storeAt(start, yy * stride, Slice.loadAt!{Math.Simd.S64x2}(group, yy * 4))
                 Slice.storeAt(start, yy * stride + 2, Slice.loadAt!{Math.Simd.S64x2}(group, yy * 4 + 2))

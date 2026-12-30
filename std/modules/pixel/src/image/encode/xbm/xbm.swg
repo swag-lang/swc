@@ -49,7 +49,7 @@ internal impl IImageEncoder for Encoder
             for byteIndex in rowBytes
             {
                 var packed: u8
-                for bit in 8
+                for bit in 8_u32
                 {
                     let x = byteIndex * 8 + bit
                     if x < width and row[x] < 128

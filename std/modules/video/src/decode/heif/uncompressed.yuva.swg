@@ -25,7 +25,7 @@ func copyUncompressedYuvaAlpha(image: *Image, alpha: [..] const u8, alphaStride:
         while x + 16 <= width
         {
             let source = Slice.loadAt!{Math.Simd.U8x16}(samples, x)
-            for i in 4
+            for i in 4_u32
             {
                 let at   = 4 * x + 16 * i
                 let mask = (Slice.loadAt!{Math.Simd.U8x16}(pixels, at) & Pixels) | Math.Simd.shuffle(source, Samples + cast(u8, 4 * i))

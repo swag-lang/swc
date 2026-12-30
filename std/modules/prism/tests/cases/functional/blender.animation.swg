@@ -53,7 +53,7 @@ func clipNamed(scene: *const Scene, name: string)->u32
     let frames: [4] Vector4 = [{1, 0, 0, 1}, {-1, 0, 0, -1}, {0, 0, 1, 1}, {0, 0, 1, 1}]
     for frame, triangle in frames
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let vertex = part.indices[triangle * 3 + corner]
             Swag.require(part.tangents[vertex].isEqualEpsilon(frame, 1e-5))

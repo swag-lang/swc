@@ -316,7 +316,7 @@ private func decodeByteFieldsRow(source: [..] const u8, target: [..] u8, width, 
 
     while x < width
     {
-        for channel in 4
+        for channel in 4_u32
         {
             let field = (deref fields)[channel]
             target[x * 4 + channel] = field.mask ? source[offset + field.shift / 8] : field.fallback
@@ -354,7 +354,7 @@ private func decodeRgb10Row(source: [..] const u8, target: [..] u8, width: u64, 
     for i in x until width
     {
         let word = Slice.loadAt!{u32}(source, i * 4)
-        for channel in 4
+        for channel in 4_u32
         {
             target[i * 4 + channel] = maskToByte(word, (deref fields)[channel])
         }
@@ -397,7 +397,7 @@ func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits
     var fallbackBytes: [16] u8
     if byteFields
     {
-        for lane in 4
+        for lane in 4_u32
         {
             for channel in 4
             {

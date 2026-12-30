@@ -246,7 +246,7 @@ func readDistances(module: *const IrModule)->Array!{u64}
     for offset in module.distances
     {
         var distance = 0_u32
-        for i in 4
+        for i in 4_u32
         {
             distance |= cast(u32, module.data[offset + i]) << cast(u32, i * 8)
         }
@@ -263,7 +263,7 @@ func writeDistances(module: *IrModule, targets: [..] const u64)
     for offset, i in module.distances
     {
         let distance = targets[i] - #wrap (offset + 4)
-        for k in 4
+        for k in 4_u32
         {
             module.data[offset + k] = cast(u8, distance >> cast(u32, k * 8) & 0xFF)
         }

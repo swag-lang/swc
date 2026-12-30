@@ -4,7 +4,7 @@ using Core, Pixel, Gui, Audio, Viewers
 
 func storeWavSize(bytes: *Array!{u8}, at: u64, value: u32)
 {
-    for index in 4
+    for index in 4_u32
     {
         bytes[at + index] = cast(u8, (value >> (index * 8)) & 0xFF)
     }

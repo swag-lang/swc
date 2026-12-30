@@ -201,7 +201,7 @@ private impl Lanes
         switch op
         {
         case .MulWideU, .MulWideS:
-            for i in 2
+            for i in 2_u32
             {
                 let x = .a(.I32, (base + i * 8) / 4)
                 let y = .b(.I32, (base + i * 8) / 4)
@@ -210,10 +210,10 @@ private impl Lanes
             }
 
         case .MulAddPairs:
-            for i in 4
+            for i in 4_u32
             {
                 var sum = 0_s64
-                for j in 2
+                for j in 2_u32
                 {
                     let lane = base / 2 + i * 2 + j
                     sum += signedOf(.a(.I16, lane), .I16) * signedOf(.b(.I16, lane), .I16)
@@ -223,10 +223,10 @@ private impl Lanes
             }
 
         case .MulAddPairsSat:
-            for i in 8
+            for i in 8_u32
             {
                 var sum = 0_s64
-                for j in 2
+                for j in 2_u32
                 {
                     let lane = base + i * 2 + j
                     sum += cast(s64, .a(.I8, lane)) * signedOf(.b(.I8, lane), .I8)
@@ -236,10 +236,10 @@ private impl Lanes
             }
 
         case .SumAbsDiff:
-            for i in 2
+            for i in 2_u32
             {
                 var sum = 0_u64
-                for j in 8
+                for j in 8_u32
                 {
                     let x = .a(.I8, base + i * 8 + j)
                     let y = .b(.I8, base + i * 8 + j)
@@ -266,14 +266,14 @@ private impl Lanes
             }
 
         case .Permute:
-            for i in 16
+            for i in 16_u32
             {
                 let place = .b(.I8, base + i)
                 .write(.I8, base + i, place & 0x80 ? 0 : .a(.I8, base + (place & 15)))
             }
 
         case .ByteAlign:
-            for i in 16
+            for i in 16_u32
             {
                 let place = i + selector
                 .write(.I8, base + i, place < 16 ? .a(.I8, base + place) : place < 32 ? .b(.I8, base + place - 16) : 0)
@@ -394,7 +394,7 @@ private impl Lanes
             }
 
         case .PickHalves:
-            for i in 32
+            for i in 32_u32
             {
                 let half  = selector >> cast(u32, i / 16 * 4) & 3
                 let place = cast(u64, half & 1) * 16 + i % 16

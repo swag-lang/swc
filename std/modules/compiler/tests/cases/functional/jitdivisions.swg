@@ -124,7 +124,7 @@ func addDivision(b: *IrBuilder, op: IrOp, type: IrType, form: Shortening, diviso
                     // The multiples of the divisor and the numbers around them are where a factor fails first.
                     let d = clip(type, divisor)
                     var dividends: [32] u64
-                    for i in 32
+                    for i in 32_u32
                     {
                         let ones     = clip(type, Swag.U64.Max)
                         let multiple = i < 8 ? d * (i + 1) : i < 16 ? ones - ones % d - d * (i - 8) : i < 24 ? (ones >> cast(u32, i - 15)) / d * d : ones / 2 + i - 27

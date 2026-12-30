@@ -23,7 +23,7 @@ using Core, Core.Math
     defer catch Directory.delete(directory, true)
     let options = CookOptions{directory: directory, racyWindow: 0}
     var stats: Cook.CacheStats
-    for attempt in 2
+    for attempt in 2_u32
     {
         let proxy = expect scene.buildHlod(placements, ratio: 1, cook: options, cookStats: ref stats)
         Swag.require(stats.localHits == attempt)

@@ -74,6 +74,64 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 
 #test
 {
+    const Count = 3
+    var sum: s32
+    for index in Count
+    {
+        #assert(#typeof(index) == s32)
+        sum += index
+    }
+    Swag.require(sum == 3)
+
+    let values = [10, 20, 30]
+    const ValueCount = values.count
+    var total = 0
+    for index in values.count
+    {
+        #assert(#typeof(index) == s32)
+        total += values[index]
+    }
+    Swag.require(total == 60)
+
+    for index in ValueCount
+    {
+        #assert(#typeof(index) == s32)
+        total -= values[index]
+    }
+    Swag.require(total == 0)
+}
+
+#test
+{
+    var visits = 0
+    for index in 2_147_483_647
+    {
+        #assert(#typeof(index) == s32)
+        Swag.require(index == 0)
+        visits += 1
+        break
+    }
+
+    for index in 2_147_483_648
+    {
+        #assert(#typeof(index) == s64)
+        Swag.require(index == 0)
+        visits += 1
+        break
+    }
+
+    for index in 9_223_372_036_854_775_808
+    {
+        #assert(#typeof(index) == u64)
+        Swag.require(index == 0)
+        visits += 1
+        break
+    }
+    Swag.require(visits == 3)
+}
+
+#test
+{
     var first = -1
     var last  = -1
     var sum   = 0
@@ -652,9 +710,9 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
     var sum   = 0
     for idx in Bits.count
     {
-        #assert(#typeof(idx) == u32)
+        #assert(#typeof(idx) == s32)
         count += 1
-        sum   += cast(s32, idx)
+        sum   += idx
     }
 
     Swag.require(count == 3)

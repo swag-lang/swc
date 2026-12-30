@@ -44,7 +44,7 @@ func fitsBytes(cards: [..] const string, samples: [..] const u8)->Array!{u8}
 
     const Pixels = 38_u64
     var planar: [3 * Pixels] u8
-    for channel in 3
+    for channel in 3_u32
     {
         for pixel in Pixels
         {
@@ -576,7 +576,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     var gzip:        Compress.Gzip
     var heap:        Array!{u8}
     var descriptors: [4] u32
-    for tile in 2
+    for tile in 2_u32
     {
         let count = tile == 0 ? 2 * Width : Width
         var shuffled: [2 * Width * 8] u8
@@ -586,7 +586,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
             let sample     = cast(f64, imageIndex - 509) * 0.125
             let word       = Math.nativeToBigEndian(cast #bit(u64, sample))
             let bytes      = Slice.asBytes([word])
-            for byte in 8
+            for byte in 8_u32
             {
                 shuffled[byte * count + index] = bytes[byte]
             }

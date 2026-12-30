@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 # The 'swc' Command Line

@@ -650,7 +650,7 @@ impl Streaming.ISource for PackSpanSource
     var data   = testBytes(8192, 17, false)
     var parts:    Array!{[..] const u8}
     var original: Array!{u8}
-    for index in 17
+    for index in 17_u32
     {
         let part = data.toSlice()[index until data.count - index]
         parts.add(part)
@@ -665,7 +665,7 @@ impl Streaming.ISource for PackSpanSource
     let page  = index.find("page")
     Swag.require(index.partCount(page) == 17)
     var offset = 0_u64
-    for part in 17
+    for part in 17_u32
     {
         let range = index.part(page, cast(u32, part))
         Swag.require(range.offset == offset and range.size == 8192 - part * 2)

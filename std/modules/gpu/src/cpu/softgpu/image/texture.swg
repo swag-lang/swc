@@ -506,7 +506,7 @@ impl Texture
                 decodeBlock(.format, source[blockIndex * blockSize until (blockIndex + 1) * blockSize], block)
                 for ty in 4
                 {
-                    for tx in 4
+                    for tx in 4_u32
                     {
                         let x = blockX * 4 + tx
                         let y = blockY * 4 + ty

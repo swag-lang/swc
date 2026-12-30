@@ -137,7 +137,7 @@ func checkFrame(image: *const Image, reference: *const Image, index: s32)
     for bar, index in Bars
     {
         let start = row + (index * 8 + 4) * 3 * #sizeof(f32)
-        for channel in 3
+        for channel in 3_u32
         {
             let light = Slice.loadAt!{f32}(image.pixels.toSlice(), start + channel * #sizeof(f32))
             Swag.require(Math.abs(light - bar[channel]) < 0.01)

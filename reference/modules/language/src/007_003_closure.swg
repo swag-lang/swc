@@ -50,7 +50,8 @@ before the parameter list. The type uses 'func||(...)'.
 
 Use 'name = expr' to capture the value of an expression under a chosen name.
 This is useful when capturing a member path, a computed value, or 'me' under a
-clear callback-local name.
+clear callback-local name. A '|' at the level of the capture list closes it.
+Write bitwise OR inside parentheses, as in 'mask = (left | right)'.
 */
 #test
 {

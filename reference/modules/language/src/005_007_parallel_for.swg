@@ -545,18 +545,21 @@ synchronization, because no two iterations touch the same storage.
 
 Like an ordinary 'for', the loop names its index only when the body reads it:
 'parallel for |...| 8' runs eight iterations that do not need to know which
-one they are.
+one they are. When the last capture has an initializer, parenthesize a bitwise
+OR in the count or write '_ in' before the count to mark where it begins.
 */
 #test
 {
-    var started = 0_u64
+    var total = 0_u64
+    let low   = 1_u64
+    let high  = 2_u64
 
-    parallel for |ref started| 8
+    parallel for |ref total, step = (low | high)| 8
     {
-        discard Swag.atomicAdd(ref started, 1)
+        discard Swag.atomicAdd(ref total, step)
     }
 
-    Swag.require(started == 8)
+    Swag.require(total == 24)
 }
 
 /**

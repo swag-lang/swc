@@ -104,7 +104,7 @@ impl JointInfluences
             for ref set, index in primitive.influences
             {
                 var weights: [4] f32
-                for slot in 4 where index * 4 + slot < count
+                for slot in 4_u32 where index * 4 + slot < count
                 {
                     let influence = ref .influences[start + index * 4 + slot]
                     set.joints[vertex * 4 + slot] = cast(u16, influence.joint)

@@ -299,35 +299,9 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    // A literal counts without sign, but a constant with a name has the type that a variable would have.
-    let count = body.detach(settle(body, value, what, not hasName(body, what)))
+    let count = body.detach(settle(body, value, what))
     checkCount(body, count, what)
     lowerCounter(body, node, names, Operand.constant(count.type, 0), count, false)
-}
-
-// Tells whether an expression uses the name of something else than a number of elements.
-private func hasName(body: *Body, node: NodeId)->bool
-{
-    let tree = body.tree()
-    let kind = tree.kindOf(node)
-    if kind == .Identifier
-    {
-        return true
-    }
-
-    if kind == .MemberAccessExpr
-    {
-        return body.program.names.get(body.nameOf(tree.slot(node, 1))) != "count"
-    }
-
-    var children: Array!{NodeId}
-    tree.children(node, ref children)
-    for child in children where child != 0 and hasName(body, child)
-    {
-        return true
-    }
-
-    return false
 }
 
 private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range: NodeId)

@@ -113,14 +113,14 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
                 let into  = cast(u64, ref target[start])
                 let index = cast(u32, k) * 2
                 Swag.require(variant.call(index, into, from, 0, 0) == into + from)
-                for i in target.count
+                for i in cast(u32, target.count)
                 {
                     let isInside = i >= start and i < start + size
                     Swag.require(target[i] == (isInside ? source[i - start + 8] : 0xEE))
                 }
 
                 Swag.require(variant.call(index + 1, into, from, 0, 0) == into + from)
-                for i in target.count
+                for i in cast(u32, target.count)
                 {
                     let isInside = i >= start and i < start + size
                     Swag.require(target[i] == (isInside ? 0 : 0xEE))
@@ -161,7 +161,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
         for size in MaxSize + 1
         {
             var left, right: [MaxSize + 16] u8
-            for i in left.count
+            for i in cast(u32, left.count)
             {
                 left[i]  = cast(u8, ((i * 0x9E37) >> 8) & 0xFF)
                 right[i] = i >= 7 and i < 7 + size ? left[i] : ~left[i]
@@ -306,7 +306,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
             let value = cast #bit(u64, 1.25_f64 + cast(f64, size))
             let twice = cast #bit(u64, 2.5_f64 + 2 * cast(f64, size))
             Swag.require(variant.call(index, cast(u64, ref first[8]), cast(u64, ref second[8]), value, 0) == twice)
-            for i in first.count
+            for i in cast(u32, first.count)
             {
                 let at = i - #wrap 8
                 Swag.require(first[i] == (at < size ? b.module.data[at + 3] : 0xEE))

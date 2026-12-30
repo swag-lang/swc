@@ -106,7 +106,7 @@ private func classify(program: *const Program, type: TypeId)->Registers
 
     var result: Registers
     visit(program, type, 0, ref result)
-    for i in 2 where result.parts[i] == .Void and size > i * 8
+    for i in 2_u32 where result.parts[i] == .Void and size > i * 8
     {
         // It only holds padding.
         result.parts[i] = .F64

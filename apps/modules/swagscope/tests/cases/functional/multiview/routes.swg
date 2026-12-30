@@ -70,7 +70,7 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
         workspace.openScene([first, other], layout)
         openViews(ref host, workspace)
         let scene = unwrap workspace.scene()
-        for index in 2
+        for index in 2_u32
         {
             workspace.selectView(index)
             let pane     = workspace.activeDocument()
@@ -255,7 +255,7 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     let colors = workspace.themeColors()
     let tabs   = workspace.tabs
     Swag.require(colors.tabItem_PushButtonSelectedText.contrastRatio(colors.tabItem_PushButtonSelected) >= 3.5)
-    for active in 2
+    for active in 2_u32
     {
         workspace.selectView(active)
         let image  = host.renderSettled(ref host.surfaceWnd)

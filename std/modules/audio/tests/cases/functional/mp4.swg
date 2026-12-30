@@ -88,7 +88,7 @@ private func unsupportedMessage(bytes: [..] const u8)->String
     {
         func putHeader(copy: *Array!{u8}, at, size: u64, kind: string)
         {
-            for shift in 4
+            for shift in 4_u32
             {
                 copy[at + shift]     = cast(u8, (size >> (24 - 8 * shift)) & 255)
                 copy[at + 4 + shift] = kind[shift]
@@ -133,7 +133,7 @@ private func unsupportedMessage(bytes: [..] const u8)->String
     {
         var bytes = expect File.readAllBytes(audioGetTestFixturePath(name))
         let boxes = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "moov"))
-        for index in 240
+        for index in 240_u32
         {
             let at    = (boxes + index * 3) % bytes.count
             let saved = bytes[at]

@@ -539,7 +539,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
 
         for sample in Boundaries where sample.width == width
         {
-            for lane in 3
+            for lane in 3_u32
             {
                 let offset = edge - width + lane * width
                 var input  = source
@@ -759,7 +759,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         deref value = 'a'
     }
 
-    for length in 66
+    for length in 66_u32
     {
         Swag.require(Utf8.countRunes(ascii[until length]) == length)
     }
@@ -776,7 +776,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     var values: [96] u8
     const ByteNeedles: [4] u8   = ['w', 'x', 'y', 'z']
     const RuneNeedles: [1] rune = ['z']
-    for position in 96
+    for position in 96_u32
     {
         for ref value in values
         {
@@ -794,7 +794,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         Swag.require(Utf8.lastIndexOf(text, 'z'_rune) == position)
     }
 
-    for position in 94
+    for position in 94_u32
     {
         for ref value in values
         {
@@ -833,7 +833,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         deref value = 'a'
     }
 
-    for index in 81
+    for index in 81_u32
     {
         let result = Utf8.byteIndex(ascii, index)
         Swag.require(result.index == index)

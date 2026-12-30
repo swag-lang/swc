@@ -632,7 +632,7 @@ func transcodeBc7(source: [..] const u8, target: [..] u8)
         block.mode      = 7
         block.partition = Bc7Patterns2Ids[unpacked.pattern]
         let invert = Bc7Invert2[unpacked.pattern]
-        for subset in 2
+        for subset in 2_u32
         {
             let slot = invert ? 1 - subset : subset
             uniquePBits(ref block, slot, 4, PBitCodes5, endpointValues(ref unpacked, subset * components * 2, components))

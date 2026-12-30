@@ -1488,7 +1488,7 @@ impl Renderer
         var mirrors: Array!{bool}
         for mesh in .meshFirst.count - 1
         {
-            for mirrored in 2
+            for mirrored in 2_u32
             {
                 let index    = cast(u64, mesh) * 2 + mirrored
                 let capacity = index < table.meshCounts.count ? table.meshCounts[index] : 0

@@ -50,7 +50,7 @@ func sumSignedBytes(values: [*] const u8, origin, count: s32, total: u32)->u32
     var bytes:  [66] u8
     var words:  [65] u32
     var qwords: [65] u64
-    for index in words.count
+    for index in cast(u32, words.count)
     {
         bytes[index + 1] = cast(u8, index * 19 + 11)
         words[index]     = 0xFFFF_FFFF_u32 - cast(u32, index * 97)

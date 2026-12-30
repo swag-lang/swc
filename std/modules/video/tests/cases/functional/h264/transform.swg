@@ -21,7 +21,7 @@ func assertIdct4x4Case(seed: u64)
         block[0] = cast(s16, (cast(s64, ((seed * 977) & 8191)) - 4096))
     }
 
-    for index in expected.count
+    for index in cast(u32, expected.count)
     {
         let value = cast(u8, ((index * (seed * 13 + 7) + seed * 29) & 255))
         expected[index] = value
@@ -51,7 +51,7 @@ func assertDc8x8QuadCase(seed: u64)
     const Stride = 16_u64
     var expected: [8 * Stride + 16] u8
     var actual:   [8 * Stride + 16] u8
-    for index in expected.count
+    for index in cast(u32, expected.count)
     {
         let value = cast(u8, ((index * (seed * 23 + 5) + seed * 17) & 255))
         expected[index] = value
@@ -98,7 +98,7 @@ func assertIdct8x8Case(seed: u64)
         block[0] = cast(s16, (cast(s64, ((seed * 977) & 4095)) - 2048))
     }
 
-    for index in expected.count
+    for index in cast(u32, expected.count)
     {
         let value = cast(u8, ((index * (seed * 19 + 3) + seed * 41) & 255))
         expected[index] = value

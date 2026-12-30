@@ -1,6 +1,7 @@
 //! Format: AV1 dequantization.
 //! Role: Finds the factors of coefficients and expands the matrices that vary them by frequency.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 
@@ -101,7 +102,7 @@ func acFactor(index: s32, bitDepth: u32)->u32 => AcFactors[(bitDepth - 8) >> 1, 
 
 const NoMatrix = 0xFFFFFFFF_u32
 
-private func squareWeight(triangle: [*] const u8, row, column: u32)->u8
+private func squareWeight(triangle: [..] const u8, row, column: u32)->u8
 {
     let long  = max(row, column)
     let short = min(row, column)
@@ -109,10 +110,10 @@ private func squareWeight(triangle: [*] const u8, row, column: u32)->u8
 }
 
 // Fills the matrix of a transform of up to 32 samples a side from the two that are stored.
-private func fillMatrix(matrix: [*] u8, level, kind, widthLog2, heightLog2: u32)
+private func fillMatrix(matrix: [..] u8, level, kind, widthLog2, heightLog2: u32)
 {
-    let square     = cast([*] const u8, SquareMatrices[level, kind].buffer)
-    let wide       = cast([*] const u8, WideMatrices[level, kind].buffer)
+    let square     = SquareMatrices[level, kind][until]
+    let wide       = WideMatrices[level, kind][until]
     let isWide     = widthLog2 > heightLog2
     let longLog2   = max(widthLog2, heightLog2)
     let shortLog2  = min(widthLog2, heightLog2)
@@ -131,27 +132,25 @@ private func fillMatrix(matrix: [*] u8, level, kind, widthLog2, heightLog2: u32)
     }
 }
 
-impl FrameState
+// Expands the matrices of the frame, by plane and transform size.
+func prepareMatrices(matrices: *Array!{u8}, offsets: *([3, 19] u32), quantization: Quantization, planes: u32)
+    where ends matrices.buffer
 {
-    // Expands the matrices of the frame, by plane and transform size.
-    mtd prepareMatrices()
+    matrices.clear()
+    for plane in planes
     {
-        let quantization = ref .header.quantization
-        .matrices.clear()
-        for plane in .planeCount()
+        let level = quantization.matrixLevels[plane]
+        for size in 19_u32
         {
-            let level = quantization.matrixLevels[plane]
-            for size in 19_u32
+            (deref offsets)[plane, size] = NoMatrix
+            if quantization.usesMatrices and level < 15
             {
-                .matrixOffsets[plane, size] = NoMatrix
-                if quantization.usesMatrices and level < 15
-                {
-                    let widthLog2  = min(cast(u32, TransformWidthLog2[size]), 5_u32)
-                    let heightLog2 = min(cast(u32, TransformHeightLog2[size]), 5_u32)
-                    .matrixOffsets[plane, size] = cast(u32, .matrices.count)
-                    .matrices.resize(.matrices.count + (1_u32 << (widthLog2 + heightLog2)))
-                    fillMatrix(.matrices.storage() + .matrixOffsets[plane, size], level, plane ? 1 : 0, widthLog2, heightLog2)
-                }
+                let widthLog2  = min(cast(u32, TransformWidthLog2[size]), 5_u32)
+                let heightLog2 = min(cast(u32, TransformHeightLog2[size]), 5_u32)
+                let start      = matrices.count
+                (deref offsets)[plane, size] = cast(u32, start)
+                matrices.resize(start + (1_u32 << (widthLog2 + heightLog2)))
+                fillMatrix(matrices.toSlice()[start until], level, plane ? 1 : 0, widthLog2, heightLog2)
             }
         }
     }

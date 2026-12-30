@@ -724,7 +724,7 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
                 {
                     let dx     = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
                     let weight = dx * dy
-                    for channel in 3
+                    for channel in 3_u32
                     {
                         let code = pixels[col * 4 + channel]
                         if curve

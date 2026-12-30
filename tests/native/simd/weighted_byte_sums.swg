@@ -10,10 +10,10 @@ func scalarSums(input: [*] const u8, weights: *const Weights, groups: u64)->Sums
     var result: Sums
     for group in groups
     {
-        for lane in 16
+        for lane in 16_u32
         {
             result[1, lane] += 64 * result[0, lane]
-            for slot in 4
+            for slot in 4_u32
             {
                 let index   = lane * 4 + slot
                 let value   = cast(u32, input[group * 64 + index])

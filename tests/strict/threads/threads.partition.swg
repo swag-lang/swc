@@ -42,7 +42,7 @@ func twoForms(count: u64)
     parallel for |ref values| index in count
     {
         values[index] = 1     // swc-expected-error@+0..+3 {{strict_err_shared_write}}
-        for k in 4
+        for k in 4_u32
         {
             values[index * 4 + k] = 2
         }
@@ -63,7 +63,7 @@ func partTooLarge()
     var values: [40] u32
     parallel for |ref values| index in 8
     {
-        for k in 5
+        for k in 5_u32
         {
             values[index * 4 + k] = 1     // swc-expected-error {{strict_err_shared_write}}
         }
@@ -136,7 +136,7 @@ func ownPart()
     var values: [32] u32
     parallel for |ref values| index in 8
     {
-        for k in 4
+        for k in 4_u32
         {
             values[index * 4 + k] = 1
         }

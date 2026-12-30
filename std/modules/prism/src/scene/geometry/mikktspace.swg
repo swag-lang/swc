@@ -897,7 +897,7 @@ private impl MikkTSpace
             ordered.resize(.itemCount())
             for flags, triangle in .flags where flags != Degenerate and (flags & GroupWithAny or .isTangled)
             {
-                for corner in 3
+                for corner in 3_u32
                 {
                     ordered[.ids[triangle * 3 + corner]] = true
                 }
@@ -954,7 +954,7 @@ private impl MikkTSpace
         var work:   MikkTSpaceWork
         for flags, triangle in .flags where flags != Degenerate
         {
-            for corner in 3
+            for corner in 3_u32
             {
                 let start = cast(u32, triangle * 3 + corner)
                 if .flags[triangle] & GroupWithAny or

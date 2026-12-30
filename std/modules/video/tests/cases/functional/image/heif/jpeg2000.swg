@@ -39,7 +39,7 @@ using Swag, Core, Core.Errors, Pixel
             Swag.require(thumbs[at + 1] == ((911 * x + 13979 * y + 11) & 65535))
             Swag.require(thumbs[at + 2] == ((3359 * x + 3311 * y + 523) & 65535))
             Swag.require(thumbs[at + 3] == ((1187 * x + 997 * y + 137) & 65535))
-            for k in 4
+            for k in 4_u32
             {
                 Swag.require(thumbs[at + k] == rotated[destination + k])
             }

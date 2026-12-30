@@ -154,13 +154,13 @@ func addTitled(output: *Array!{u8}, fixture, title: string)
     output[start + 26] = 1
     output.add(cast(u8, packet.count))
     output.add(packet.toSlice())
-    for index in 4
+    for index in 4_u32
     {
         output[start + 22 + index] = 0
     }
 
     let checksum = Ogg.pageChecksum(output.toSlice()[start to])
-    for index in 4
+    for index in 4_u32
     {
         output[start + 22 + index] = cast(u8, (checksum >> cast(u32, index * 8)) & 0xFF)
     }

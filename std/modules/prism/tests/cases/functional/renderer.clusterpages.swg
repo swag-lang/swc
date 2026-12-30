@@ -180,7 +180,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     Swag.require(normal <= DirectionBound and tangent <= DirectionBound)
 
     // Each channel within half its step, which is at most its range over 65535.
-    for channel in 4
+    for channel in 4_u32
     {
         var low  = Swag.F32.Max
         var high = -Swag.F32.Max

@@ -151,7 +151,7 @@ private func readDngProfileGainTable(field: DngSensorField)->DngProfileGainTable
     result.stepX   = cast(f32, 1.0 / spacingX)
     result.originY = cast(f32, originY / spacingY)
     result.originX = cast(f32, originX / spacingX)
-    for index in 5
+    for index in 5_u32
     {
         let weight = cast #bit (f32, reader.read32(at + 44 + 4 * index))
         if not Math.isFinite(weight) or Math.abs(weight) > 64

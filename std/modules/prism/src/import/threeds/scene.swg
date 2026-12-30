@@ -355,7 +355,7 @@ impl SceneBuilder
             {
                 // Keep the shortest way from one rotation to the next.
                 var cosine: f32
-                for slot in 4
+                for slot in 4_u32
                 {
                     cosine += values[slot] * sampler.values[count - 4 + slot]
                 }

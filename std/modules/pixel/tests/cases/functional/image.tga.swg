@@ -255,7 +255,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     {
         for candidate in Candidates
         {
-            for channel in 4
+            for channel in 4_u32
             {
                 candidates[1 + candidate * 4 + channel] = pixel[1 + channel]
             }
@@ -1229,7 +1229,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             if pixelFormat == .Gray8
             {
                 let grayOffset = pixel * 3
-                for channel in 3
+                for channel in 3_u32
                 {
                     Swag.require(img.pixels[grayOffset + channel] == src.pixels[pixel])
                 }
@@ -1399,7 +1399,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
         for pixel in Width * Height
         {
             let offset = cast(u64, pixel) * 3
-            for channel in 3
+            for channel in 3_u32
             {
                 Swag.require(decoded.pixels[offset + channel] == image.pixels[pixel])
             }

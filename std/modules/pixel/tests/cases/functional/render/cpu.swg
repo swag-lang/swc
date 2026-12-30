@@ -2130,7 +2130,7 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
         {
             let destination = cast(u64, (255 - (27 + y))) * atlas.width + cast(u64, (52 + x)) * 4
             let source      = cast(u64, (y * 3 + x)) * 4
-            for channel in 4
+            for channel in 4_u32
             {
                 atlas.data[destination + channel] = Texels[source + channel]
             }

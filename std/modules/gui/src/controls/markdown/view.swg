@@ -2760,7 +2760,7 @@ impl View
             .jumpToEnd = true
         }
 
-        for adjustment in 4
+        for adjustment in 4_u32
         {
             let actual    = Math.min(start + adjustment, .fileSize)
             let chunkSize = exactHeading and not headingTail ? StreamChunkSize : RevealChunkSize

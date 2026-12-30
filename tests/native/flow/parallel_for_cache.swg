@@ -31,12 +31,12 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
     {
         fillManyProfiles!{0, 512}(ref values, 3, 100, 32768)
     }
-    for leaf in 512
+    for leaf in 512_u32
     {
-        for index in 3
+        for index in 3_u32
         {
             var expected = leaf + index + 1
-            for round in 32768
+            for round in 32768_u32
             {
                 expected = (expected * 33 + round) & 0xFFFF
             }
@@ -61,9 +61,9 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
         {
             fillManyProfiles!{0, 512}(ref values, width, 0xFFFF_FFFF_FFFF_FFE0)
         }
-        for leaf in 512
+        for leaf in 512_u32
         {
-            for index in 17
+            for index in 17_u32
             {
                 Swag.require(values[leaf][index] == (index < width ? 17 * (leaf + index + 1) : 0))
             }
@@ -91,9 +91,9 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
     }
     for lane in 3
     {
-        for leaf in 512
+        for leaf in 512_u32
         {
-            for index in 17
+            for index in 17_u32
             {
                 Swag.require(grids[lane][leaf][index] == 17 * (leaf + index + 1))
             }

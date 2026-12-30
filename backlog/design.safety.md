@@ -210,7 +210,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`). A call that takes the object by `#move`, keeps it
   or returns it is such a somebody (`memory.shared_given.swg`): until 2026-12-26, `Own.create` or a function that returns what it receives lost
   the two views. This gives no new error in `core`, `swagvault` and the compiler.
-- Refused though right: a union that owns something and gets another case (`tests/strict/open/memory.union_owner.swg`).
 - Evidence: a variable that has the address of another variable when a call ends the content of a list keeps a good address, though it can have
   an address of the list at another time (`memory.address_replaced.swg`). This changes no error of `core`, `swagvault` and `gui`.
 - Refused though right: a view of an object made here, taken before a call that ends what a global shows, when the global receives this object
@@ -508,9 +507,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `Swag.splitAt(values, position)` gives two sides that are apart (`threads.split_at.swg`), which two slices with bounds that are not
   constants are not. When the cut runs again in a loop, both sides have to come from its last run, by variables that are written once. The
   tasks of a group can only have the sides of a cut that runs once.
-- Evidence: a task that has a list of views uses what they show, as the elements of `Array!{[..] u32}` (`threads.list_views.swg`). The list of
-  `tests/strict/support/core.swg` does not say that `add` keeps its value, as the one of `core` does, so that `tests/strict/open/threads.list_borrows.swg`
-  still passes. With this clause, three right cases of the memory are refused: `memory.made_after.swg`, `memory.own_view.swg` and `memory.self_view.swg`.
 - Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
   lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
 - Evidence: `waitUntil` looks again after 1 to 8 milliseconds, and nothing wakes it. 100 threads that wait for 10 seconds take 0.7 seconds of
@@ -825,9 +821,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` still has 21 fixtures outside the normal strict suite. There are 20 for
-  memory and one for threads, including two memory cases that depend on unfinished arena and pin rules.
-  The support module still differs from real `core` in the clause used by `threads.list_borrows.swg`.
+- Evidence: `tests/strict/open` has 19 memory fixtures outside the normal strict suite. Twelve
+  produce an unexpected diagnostic, five miss an expected diagnostic, and two depend on the
+  unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -844,6 +840,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #refactor #test #safety #language
 - Evidence: the table counts tracked files still without a file-level `Swag.StrictSafety` annotation,
   across both platforms. It counts `module.swg` separately. An annotation in `module.swg` covers that file.
+  An annotation inside a compiler test fixture string does not cover the test driver that contains it.
   Marked files also need semantic checks on their targets, exercise of their generic instances and review
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
@@ -858,10 +855,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 77 of 160 | 29 of 167 | |
-  | `video` | 120 of 315 | 156 of 202 | 1 |
-  | `gui` | 215 of 281 | 333 of 358 | 1 |
-  | `compiler` | 533 of 534 | 372 of 387 | 1 |
+  | `gpu` | 74 of 160 | 29 of 167 | |
+  | `video` | 116 of 315 | 156 of 202 | 1 |
+  | `gui` | 213 of 281 | 333 of 358 | 1 |
+  | `compiler` | 533 of 534 | 386 of 387 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -935,6 +932,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   makes the closure proves the two apart. It cannot prove it for an allocator that it read from the context, which it must
   take as a parameter instead (`compress/deflate/parallel.swg`). A call of a method of the captured interface itself after
   the list changed is still refused.
+- Waiting in `gpu`: the shader buffer accessors of `canvas/resources.swg` need a bound at their
+  public boundary. The generic `Elements.opIndexPtr` and `ConstElements.opIndex` are instantiated by
+  Pixel parallel dispatch when consumers such as Video compile. The portable GPU tests alone miss
+  these instantiations.
+- Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
+  as already ended. A local temporary and explicit provenance from the sink buffer did not remove
+  the refusal. Preserve the in-place write and check both memory and file output when fixing it.
+- Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
+  The encoder retains bounded byte views for final assembly, and the decoder writes through a
+  reflected destination. Check the clipboard envelope and Capture copy and paste together with
+  Core named serialization. `undomgr.swg` needs an owning erased command or a transfer contract
+  that carries its destructor. Check redo-tail truncation, grouped commands and manager drop.
+  In `commandpresentation.swg`, owned snapshots protect the supplied labels during assignment.
+  The event still holds a borrowed `WndId` whose independence from the rewritten string fields
+  cannot be stated in the current signature. Model that independence at the routing boundary or
+  give the event a stable owner for the ID. Check the Scope command presentation caller.
+  The PDF destination, outline and page label readers need parser views that distinguish node
+  storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
+  and recursive appends to its output.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.
@@ -943,8 +959,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
   part ends the stream of `me`, which no clause can set apart from these pixels.
 - Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
-  (`tests/strict/open/memory.fixed_array_element_end.swg`); a function that takes the array as `*[4] Array!{u32}` is accepted, which
-  `device/cpu/scancoverage.swg` uses. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
+  (`tests/strict/open/memory.fixed_array_element_end.swg`). The varying index loses its offset in the
+  checker, so clause comparison asks for `ends me`. Carry the bounds of the indexed field into that
+  comparison while retaining uncertainty about its individual elements. A function taking the array
+  as `*[4] Array!{u32}` is accepted, as in `device/cpu/scancoverage.swg`. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
   is refused: the clause that is accepted is `where ends rows`.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
@@ -1038,8 +1056,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   design.safety.034, design.safety.036, design.safety.039, std.audio.041, std.compiler.141, std.gui.081,
   std.pixel.065, std.screen.006, std.truetype.029
 - On the Windows target, the Vulkan slot tests in `gpu/tests/cases/integration/vulkan/slots.swg`
-  still report ended views after `createHeap`. Check the device and heap lifetime contracts before
-  using the Windows cross-build as a whole-module gate for `gpu`.
+  still report ended views after `IDevice.createHeap`. Reborrowing the original device and rebuilding
+  its interface did not remove the two refusals. Check whether the heap mutation can have a narrower
+  contract than `where ends me` before using the Windows target check as a whole-module gate for `gpu`.
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills. Test helpers and tests also wait on: a function with a clause given as a provider or a builder (`ray`, `parallelfill.gpu`), a `func||` release closure that captures a `*CpuDevice` (placement tests), a waiting closure given to `submitTransferWork`, and counters that driver callbacks write (`streampools`, `descriptorreservation`, `rayqueries`).
 
 ### design.safety.013 — `never recurses` is not checked through an interface
@@ -1230,9 +1249,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module files and
-  all 764 application test files remain unmarked. Vault still has application-level trust around
-  platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
+  setup files are strict. Of 764 application test files, 761 remain unmarked. The three strict
+  Vault test files passed their eight tests natively on Linux and passed the Windows target check.
+  Vault still has application-level trust around platform calls. Window creation and stored callbacks
+  depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation
@@ -1253,9 +1274,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 155 of the 315 tracked example sources or scripts still lack the file attribute. The existing
-  reference describes safety guards and borrow checks separately. The strict guarantee and its tested
-  conditions still need their reference page.
+- Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
+  All 31 example module setup files and both reference module setup files are strict. The language
+  reference has 27 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
+  need their reference page.
+- Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
+  bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

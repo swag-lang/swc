@@ -121,9 +121,9 @@ impl ArmatureRig
             let name = try document.name(bone, try document.field(bone, "name"))
             let start = try document.fieldOffset(bone, try document.field(bone, "arm_mat"), 64)
             var rest: Matrix4x4
-            for row in 4
+            for row in 4_u32
             {
-                for column in 4
+                for column in 4_u32
                 {
                     rest.m[row, column] = document.reader.floatAt(start + (row * 4 + column) * 4)
                 }

@@ -547,7 +547,7 @@ func decodeBlock(block: [..] const u8, pixels: *[16] u32)
             return
         }
 
-        for i in 16
+        for i in 16_u32
         {
             let weight = cast(u32, bitsAt(packed[0], packed[1], i * weightBits, weightBits))
             (deref pixels)[i] = palette[(cast(u32, subsetOf[i]) << weightBits) | weight]

@@ -63,7 +63,7 @@ func buildJng(width, height: u8, jpeg: [..] const u8, alphaDepth: u8 = 0, rawAlp
     for expected, i in ExpectedAlpha
     {
         Swag.require(image.pixels[4 * i + 3] == expected)
-        for c in 3
+        for c in 3_u32
         {
             Swag.require(image.pixels[4 * i + c] == color.pixels[3 * i + 2 - c])
         }

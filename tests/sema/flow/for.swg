@@ -273,7 +273,7 @@ func semaTest029()
 
     for idx in Bits.count
     {
-        #assert(#typeof(idx) == u32)
+        #assert(#typeof(idx) == s32)
         var x = idx
         discard x
     }

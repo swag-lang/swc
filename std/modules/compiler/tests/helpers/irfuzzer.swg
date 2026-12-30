@@ -551,7 +551,7 @@ func checkModule(module, reference: *const IrModule)->bool
 func inputsOf(index: u64)->[4] u64
 {
     var result: [4] u64
-    for i in 4
+    for i in 4_u32
     {
         result[i] = FuzzInputs[(index + i) % FuzzInputs.count]
     }

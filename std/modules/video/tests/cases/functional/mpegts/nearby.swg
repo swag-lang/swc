@@ -237,7 +237,7 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
     var positions: [6] FramePosition
     var picture:   PlanarFrame
     let total  = count * FixtureFrames
-    for index in positions.count
+    for index in cast(u32, positions.count)
     {
         let position = ref positions[index]
 

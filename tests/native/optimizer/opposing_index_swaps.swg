@@ -40,7 +40,7 @@ func reverseFromFirst(items: [*] u64)
             items[i] = i * 5 + 17
         }
         reversePrefix(cast([*] u64, ref items), cast(s64, length) - 1)
-        for i in items.count
+        for i in cast(u32, items.count)
         {
             let source = i < length ? length - 1 - i : i
             Swag.require(items[i] == source * 5 + 17)
@@ -56,7 +56,7 @@ func reverseFromFirst(items: [*] u64)
         }
         items[0] = length - 1
         reverseFromFirst(cast([*] u64, ref items))
-        for i in items.count
+        for i in cast(u32, items.count)
         {
             let source   = i < length ? length - 1 - i : i
             let expected = source == 0 ? length - 1 : source * 5 + 17

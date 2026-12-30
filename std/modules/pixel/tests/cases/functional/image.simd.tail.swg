@@ -49,7 +49,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     var image    = Image.create(width, Height, pf, expected.toSlice())
     for pixel in cast(u64, (width * Height))
     {
-        for channel in 3
+        for channel in 3_u32
         {
             expected[pixel * bytesPerPixel + channel] ^= 255
         }
@@ -62,7 +62,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     image    = Image.create(width, Height, pf, expected.toSlice())
     for pixel in cast(u64, (width * Height))
     {
-        for channel in 3
+        for channel in 3_u32
         {
             let offset = pixel * bytesPerPixel + channel
             expected[offset] = cast(u8, Math.min(cast(s32, expected[offset]) + 51, 255))

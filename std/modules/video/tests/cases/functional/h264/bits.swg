@@ -463,7 +463,7 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
 {
     const Blocks: [2, 3] u8 = [[0x07, 0x80, 0x3E], [0x07, 0x80, 0x17]]
     const Expected = [-10_s16, 11]
-    for index in Expected.count
+    for index in cast(u32, Expected.count)
     {
         var bits:         BitReader
         var coefficients: [16] s16

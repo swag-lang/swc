@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Right code that is refused: the words of the text go where the rows had `source`, and count as an address that this field shows. The program
-// must be accepted.
+// Replacing the list case with owned text leaves no view of the old rows. The text may occupy
+// the same bytes as the source pointer, but it does not carry that pointer.
 
 struct Rows
 {
@@ -32,7 +32,7 @@ func setText(content: *Content)
     deref content = .Text{String.from("x")}
 }
 
-// Accepted today: the case stays.
+// Right: replacing the list case with another list also ends the old rows.
 func setList(content: *Content)
     where ends content
 {

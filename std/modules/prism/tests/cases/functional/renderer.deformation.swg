@@ -524,7 +524,7 @@ using Core, Core.Math, Gpu.Vulkan
     {
         let matrix   = skin.inverseBindMatrices[position].multiplied(instance.nodeWorld(joint).multiplied(inverse))
         let expected = jointColumns(matrix)
-        for column in 3
+        for column in 3_u32
         {
             let value = frame[first + position * 3 + column]
             let error = (value - expected[column]).absolute()

@@ -1214,7 +1214,7 @@ impl Decoder
         let luma   = anchor.reference(0)
         let x      = mbX * 16
         let y      = mbY * 16
-        let target = .current.samplesAt(0, x, y).buffer
+        let target = .current.samplesAt(0, x, y)
         let stride = .current.strideLuma
         switch motion.shape
         {
@@ -1226,11 +1226,11 @@ impl Decoder
             for field in 2_u64
             {
                 let source = luma.field(motion.selects[field])
-                let into   = target + field * stride
+                let into   = target[field * stride until]
                 if quarter and .habits.splitFields
                 {
                     fetch!{8, 8}(into, stride * 2, ref source, x, y / 2, motion.fields[field], header.rounding, true, average)
-                    fetch!{8, 8}(into + 8, stride * 2, ref source, x + 8, y / 2, motion.fields[field], header.rounding, true, average)
+                    fetch!{8, 8}(into[8 until], stride * 2, ref source, x + 8, y / 2, motion.fields[field], header.rounding, true, average)
                 }
                 else
                 {
@@ -1241,12 +1241,12 @@ impl Decoder
             for plane in 1_u64 until 3
             {
                 let whole = anchor.reference(plane)
-                let into  = .current.samplesAt(plane, mbX * 8, mbY * 8).buffer
+                let into  = .current.samplesAt(plane, mbX * 8, mbY * 8)
                 for field in 2_u64
                 {
                     let source = whole.field(motion.selects[field])
                     let vector = chromaFieldVector(motion.fields[field], quarter, .habits.fieldChroma)
-                    fetch!{8, 4}(into + field * .current.strideChroma, .current.strideChroma * 2, ref source, mbX * 8, mbY * 4, vector, header.rounding, false, average)
+                    fetch!{8, 4}(into[field * .current.strideChroma until], .current.strideChroma * 2, ref source, mbX * 8, mbY * 4, vector, header.rounding, false, average)
                 }
             }
 
@@ -1262,7 +1262,7 @@ impl Decoder
                 {
                     let bx = cast(s32, (block & 1)) * 8
                     let by = cast(s32, (block >> 1)) * 8
-                    fetch!{8, 8}(.current.samplesAt(0, x + bx, y + by).buffer, stride, ref luma, x + bx, y + by, motion.vectors[block], header.rounding, quarter, average)
+                    fetch!{8, 8}(.current.samplesAt(0, x + bx, y + by), stride, ref luma, x + bx, y + by, motion.vectors[block], header.rounding, quarter, average)
                 }
             }
             else
@@ -1282,7 +1282,7 @@ impl Decoder
     private mtd predictWhole(anchor: *const Frame, rounding: u32, mbX, mbY: s32, vector: Vector, average: bool)
     {
         let luma = anchor.reference(0)
-        fetch!{16, 16}(.current.samplesAt(0, mbX * 16, mbY * 16).buffer, .current.strideLuma, ref luma, mbX * 16, mbY * 16, vector, rounding, false, average)
+        fetch!{16, 16}(.current.samplesAt(0, mbX * 16, mbY * 16), .current.strideLuma, ref luma, mbX * 16, mbY * 16, vector, rounding, false, average)
         .predictChroma(anchor, rounding, mbX, mbY, singleChromaVector(vector), average)
     }
 
@@ -1290,10 +1290,9 @@ impl Decoder
     private mtd predictChroma(anchor: *const Frame, rounding: u32, mbX, mbY: s32, vector: Vector, average: bool)
     {
         var source = anchor.reference(1)
-        let at     = .current.chromaOrigin() + cast(u64, mbY * 8) * .current.strideChroma + cast(u64, mbX * 8)
-        fetch!{8, 8}(.current.chromaB.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
+        fetch!{8, 8}(.current.samplesAt(1, mbX * 8, mbY * 8), .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
         source.samples = anchor.chromaR.toSlice()
-        fetch!{8, 8}(.current.chromaR.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
+        fetch!{8, 8}(.current.samplesAt(2, mbX * 8, mbY * 8), .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
     }
 
     // Fills one macroblock under the motion of the whole picture.
@@ -1622,7 +1621,7 @@ impl Decoder
             let destination = .blockDestination(mbX, mbY, block)
             for row in 8_u64
             {
-                Math.Simd.storeLow8(destination.pixels + row * destination.stride, samples)
+                storeLow8(destination.pixels, row * destination.stride, samples)
             }
 
             return
@@ -1718,7 +1717,8 @@ impl Decoder
     }
 
     #[Swag.Inline]
-    private mtd blockDestination(mbX, mbY: s32, block: u64)->struct {pixels: [*] u8, stride: u64}
+    private mtd blockDestination(mbX, mbY: s32, block: u64)->struct {pixels: [..] u8, stride: u64}
+        where result from .current.luma or .current.chromaB or .current.chromaR
     {
         if block < 4
         {
@@ -1728,15 +1728,15 @@ impl Decoder
             let x      = cast(u64, mbX) * 16 + (block & 1) * 8
             let y      = cast(u64, mbY) * 16 + (block >> 1) * lines
             let at     = .current.lumaOrigin() + y * stride + x
-            return {.current.luma.storage() + at, .mode.fieldDct ? stride * 2 : stride}
+            return {.current.luma.toSlice()[at until], .mode.fieldDct ? stride * 2 : stride}
         }
 
         let x      = cast(u64, mbX) * 8
         let y      = cast(u64, mbY) * 8
         let stride = .current.strideChroma
-        let plane  = block == 4 ? .current.chromaB.storage() : .current.chromaR.storage()
+        let plane  = block == 4 ? .current.chromaB.toSlice() : .current.chromaR.toSlice()
         let at     = .current.chromaOrigin() + y * stride + x
-        return {plane + at, stride}
+        return {plane[at until], stride}
     }
 
     // Writes one reconstructed block, either outright or on top of what motion left.
@@ -1744,16 +1744,16 @@ impl Decoder
     {
         let destination = .blockDestination(mbX, mbY, block)
         let stride      = destination.stride
-        let rows        = (deref samples).buffer
+        let rows        = (deref samples)[until]
 
         // Two rows fill one register once the unsigned pack has clamped them to the byte range.
         if intra
         {
             for pair in 4_u64
             {
-                let first  = Math.Simd.load(rows + pair * 16)
-                let second = Math.Simd.load(rows + pair * 16 + 8)
-                storePixelPair(destination.pixels + pair * 2 * stride, stride, Math.Simd.packUnsigned(first, second))
+                let first  = Slice.loadAt!{Math.Simd.S16x8}(rows, pair * 16)
+                let second = Slice.loadAt!{Math.Simd.S16x8}(rows, pair * 16 + 8)
+                storePixelPair(destination.pixels, pair * 2 * stride, stride, Math.Simd.packUnsigned(first, second))
             }
 
             return
@@ -1761,10 +1761,10 @@ impl Decoder
 
         for pair in 4_u64
         {
-            let line   = destination.pixels + pair * 2 * stride
-            let first  = Math.Simd.load(rows + pair * 16) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(line)))
-            let second = Math.Simd.load(rows + pair * 16 + 8) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(line + stride)))
-            storePixelPair(line, stride, Math.Simd.packUnsigned(first, second))
+            let at     = pair * 2 * stride
+            let first  = Slice.loadAt!{Math.Simd.S16x8}(rows, pair * 16) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(destination.pixels, at)))
+            let second = Slice.loadAt!{Math.Simd.S16x8}(rows, pair * 16 + 8) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(destination.pixels, at + stride)))
+            storePixelPair(destination.pixels, at, stride, Math.Simd.packUnsigned(first, second))
         }
     }
 }

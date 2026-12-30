@@ -111,3 +111,28 @@ func symbolizationFixture()->u32 => 7
     let truncated = Swag.readCompressedDebugTable(ref packed[0], packed.count)
     Swag.require(not truncated.decodedSize)
 }
+
+// A match can copy an earlier span or repeat bytes it is writing now.
+#test
+{
+    let payload: [20] u8 = [
+        0x80, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 8, 0,
+        0x03, 2, 0,
+        0x50, '1', '2', '3', '4', '5']
+    var packed: [36] u8
+    writeDebugU32(packed, 0, 0x4244_5753)
+    writeDebugU32(packed, 4, 4)
+    writeDebugU32(packed, 8, 24)
+    writeDebugU32(packed, 12, payload.count)
+    for byte, index in payload
+    {
+        packed[16 + index] = byte
+    }
+
+    var decoded: [24] u8
+    let block = Swag.readCompressedDebugTable(ref packed[0], packed.count)
+    Swag.require(block.decodedSize == decoded.count)
+    let success = block.decode(ref packed[0], ref decoded[0])
+    Swag.require(success)
+    Swag.require(cast(string, decoded[until decoded.count]) == "abcdefghabcdcdcdcdc12345")
+}

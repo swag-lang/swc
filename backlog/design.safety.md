@@ -936,6 +936,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   over bounded byte slices. The native fixtures use explicit table bytes and compare both build
   configurations. The tested Linux executable uses DWARF. The loaded table, its mapped storage
   and the raw entry points still belong to `runtime/symbols.swg`.
+- Evidence: compressed debug-table decoding uses bounded spans in strict code. The native
+  fixtures include LZ4 matches with and without overlap. On a synthetic 2 MB decoded table,
+  the trimmed spans gave median decode times within 1.05 times the original in both Release
+  configurations, for literal and overlapping streams.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
   The full transform selection passes 50 tests natively in Release and Release Safe.

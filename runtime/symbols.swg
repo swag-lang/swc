@@ -32,91 +32,6 @@ private var __dbgMutex:  MutexRW
 
 func __dbgU32(p: [*] u8, off: u64)->u32 => deref cast(*const u32, (ref p[off]))
 
-func __dbgDecodeLz4(source: [*] const u8, sourceSize: u64, target: [*] u8, targetSize: u64)->bool
-{
-    func readLength(source: [*] const u8, size: u64, cursor: *u64, length: *u64)->bool
-    {
-        if deref length != 15
-        {
-            return true
-        }
-
-        while deref cursor < size
-        {
-            let extra = source[deref cursor]
-            deref cursor += 1
-            deref length += extra
-            if extra != 255
-            {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    var input, output: u64
-    while input < sourceSize
-    {
-        let token = source[input]
-        input += 1_u64
-        var literals = cast(u64, token >> 4)
-        if not readLength(source, sourceSize, ref input, ref literals) or
-           literals > sourceSize - input or
-           literals > targetSize - output
-        {
-            return false
-        }
-
-        if literals
-        {
-            Swag.memcpy(ref target[output], ref source[input], literals)
-        }
-
-        input  += literals
-        output += literals
-        if input == sourceSize
-        {
-            return output == targetSize
-        }
-
-        if sourceSize - input < 2_u64
-        {
-            return false
-        }
-
-        let distance = cast(u64, source[input]) | (cast(u64, source[input + 1]) << 8)
-        input += 2_u64
-        var match = cast(u64, token & 15)
-        if not distance or
-           distance > output or
-           not readLength(source, sourceSize, ref input, ref match) or
-           match + 4_u64 > targetSize - output
-        {
-            return false
-        }
-
-        match += 4_u64
-
-        // A match can repeat bytes produced by the same sequence.
-        if distance >= match
-        {
-            Swag.memcpy(ref target[output], ref target[output - distance], match)
-        }
-        else
-        {
-            for index in match
-            {
-                target[output + index] = target[output - distance + index]
-            }
-        }
-
-        output += match
-    }
-
-    return false
-}
-
 struct SwagDebugTableBlock
 {
     format:        u32
@@ -129,94 +44,11 @@ struct SwagDebugTableBlock
 
 impl SwagDebugTableBlock
 {
+    // Native callers supply the validated section and a separate allocation for the decoded bytes.
     mtd decode(section: [*] u8, target: [*] u8)->bool
     {
-        func readVarUInt(input: [*] const u8, limit: u64, cursor: *u64, value: *u32)->bool
-        {
-            deref value = 0
-            for index in 5
-            {
-                if deref cursor == limit
-                {
-                    return false
-                }
-
-                let byte = input[deref cursor]
-                deref cursor += 1
-                if index == 4 and byte > 15
-                {
-                    return false
-                }
-
-                deref value |= cast(u32, byte & 127) << (index * 7)
-                if byte < 128
-                {
-                    return true
-                }
-            }
-
-            return false
-        }
-
         let payload = ref section[.payloadOffset]
-        if .format == 4
-        {
-            return __dbgDecodeLz4(payload, .payloadSize, target, .decodedSize)
-        }
-
-        if .format != 5
-        {
-            return false
-        }
-
-        // The compact stream ends at the same address as the final table.
-        // Expanding its rows forward leaves the string blob in its final position.
-        var cursor = .decodedSize - .compactSize
-        if not __dbgDecodeLz4(payload, .payloadSize, ref target[cursor], .compactSize)
-        {
-            return false
-        }
-
-        let stringsOffset = SwagDebugHeaderSize + .entryCount * SwagDebugEntrySize
-        var fields: [5] u32
-        for entry in .entryCount
-        {
-            for column in fields.count
-            {
-                var encoded: u32
-                if not readVarUInt(target, stringsOffset, ref cursor, ref encoded)
-                {
-                    return false
-                }
-
-                if column == 1
-                {
-                    fields[column] = encoded
-                }
-                else
-                {
-                    let delta = (encoded >> 1) ^ ((encoded & 1) * Swag.U32.Max)
-                    fields[column] = cast(u32, (cast(u64, fields[column]) + cast(u64, delta)) & cast(u64, Swag.U32.Max))
-                }
-            }
-
-            let offset = SwagDebugHeaderSize + entry * SwagDebugEntrySize
-            if offset + SwagDebugEntrySize > cursor
-            {
-                return false
-            }
-
-            Swag.memcpy(ref target[offset], ref fields[0], SwagDebugEntrySize)
-        }
-
-        if cursor != stringsOffset
-        {
-            return false
-        }
-
-        let header: [4] u32 = [SwagDebugMagic, 1, cast(u32, .entryCount), cast(u32, stringsOffset)]
-        Swag.memcpy(target, ref header[0], SwagDebugHeaderSize)
-        return true
+        return .decodePayload(payload[until .payloadSize], target[until .decodedSize])
     }
 }
 

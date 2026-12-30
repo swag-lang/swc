@@ -58,7 +58,7 @@ private func analyzeValues(program: *Program, workers: u32, waiting: *Array!{u32
     found.resize(list.count)
     let guards = writeGuards(program)
     let count  = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    Driver.forEachIndex(count, count, func|program, list, guards, found, ref next|(_: u64)
+    forEachIndex(count, count, func|program, list, guards, found, ref next|(_: u64)
     {
         var analyzer: ValueAnalyzer
         analyzer.guards = guards

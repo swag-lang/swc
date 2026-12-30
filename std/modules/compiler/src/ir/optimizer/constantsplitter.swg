@@ -190,7 +190,7 @@ private impl ConstantSplitter
             copied.add(cast(u32, i))
         }
 
-        Driver.forEachIndex(copied.count, names.workers, func|me, module, ref copied|(i: u64)
+        forEachIndex(copied.count, names.workers, func|me, module, ref copied|(i: u64)
         {
             me.split(module, module.variables[copied[i]], ref me.constants[copied[i]])
         })

@@ -179,6 +179,9 @@ struct IrInst
     public imm:      u64        // Constant operand
 }
 
+// Position of the first source that the compiler adds, after all those of a program.
+internal const LibraryBase = 0xC000_0000_u32
+
 // Adds `inst` to `code`, for what the source has at `position`.
 #[Swag.Inline]
 internal func addAt(code: *Array!{IrInst}, inst: IrInst, position: u32)

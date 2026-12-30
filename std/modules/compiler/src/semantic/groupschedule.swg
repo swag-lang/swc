@@ -149,7 +149,7 @@ private impl GroupSchedule
 
     mtd judgeAll(workers: *Array!{GroupWorker})
     {
-        Driver.forEachIndex(.threads, .threads, func|me, workers|(index: u64)
+        forEachIndex(.threads, .threads, func|me, workers|(index: u64)
         {
             me.work(ref workers[index])
         })

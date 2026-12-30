@@ -989,7 +989,7 @@ impl CallGroups
         .named.clear()
         .named.resize(parts)
         .ends.resize(count)
-        Driver.forEachIndex(parts, workers, func|me, module, summaries, count|(part: u64)
+        forEachIndex(parts, workers, func|me, module, summaries, count|(part: u64)
         {
             var lister = CallLister{summaries: summaries}
             lister.linked.resize(count)

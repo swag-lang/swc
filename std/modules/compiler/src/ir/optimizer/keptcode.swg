@@ -170,7 +170,7 @@ impl KeptCode
         .isRead  = .read()
         let count = module.functions.count
         .indexPlaces()
-        Driver.forEachIndex(.sources.count, workers, func|me|(i: u64)
+        forEachIndex(.sources.count, workers, func|me|(i: u64)
         {
             me.sources[i].text = hashItems(me.texts[i])
         })
@@ -475,7 +475,7 @@ private impl KeptCode
         // Read the lines.
         var lines: Array!{Array!{u32}}
         lines.resize(.sources.count)
-        Driver.forEachIndex(.sources.count, .workers, func|me, ref lines|(i: u64)
+        forEachIndex(.sources.count, .workers, func|me, ref lines|(i: u64)
         {
             readLines(me.texts[i], ref lines[i])
         })
@@ -566,7 +566,7 @@ private impl KeptCode
                 parts.add(list.toSlice())
             }
 
-            Driver.writeCachedParts(me.path, parts.toSlice())
+            writeCachedParts(me.path, parts.toSlice())
         })
     }
 
@@ -846,7 +846,7 @@ private impl KeptCode
     mtd const positionBefore(position: u32, last: *u64)->u32
     {
         // The sources of the compiler always have the same place when the program reads the same ones.
-        if position >= Semantic.LibraryBase or position == 0
+        if position >= LibraryBase or position == 0
         {
             return position
         }
@@ -882,7 +882,7 @@ private impl KeptCode
     mtd const positionNow(position: u32, last: *u64)->u32
     {
         // The sources of the compiler always have the same place when the program reads the same ones.
-        if position >= Semantic.LibraryBase or position == 0
+        if position >= LibraryBase or position == 0
         {
             return position
         }

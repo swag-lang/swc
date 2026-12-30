@@ -455,7 +455,7 @@ func compileLowered(module: *IrModule, workers: u32)->Array!{SpirvShader}
     optimizeModule(module, .Full, workers)
     var codes: #returntype
     codes.resize(module.device.shaders.count)
-    Driver.forEachIndex(codes.count, workers, func|module, ref codes|(i: u64)
+    forEachIndex(codes.count, workers, func|module, ref codes|(i: u64)
     {
         codes[i] = compileShader(module, cast(u32, i))
     })
@@ -595,7 +595,7 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
         let file     = program.units[unit].source
         let offset   = positionOf(program, unit, node) - program.units[unit].base
         let location = (cast #unconst (*SourceFile, file)).locationOf(offset)
-        let path     = Driver.displayPath(program.sourceRoot, file.path.toString())
+        let path     = displayPath(program.sourceRoot, file.path.toString())
         let source   = Path.isRooted(path) ? Path.fileName(path) orelse "" : path
         var shown    = String.from(source)
         Path.normalize(ref shown)

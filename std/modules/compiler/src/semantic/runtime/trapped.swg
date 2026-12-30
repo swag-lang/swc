@@ -153,7 +153,7 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
         first = end
     }
 
-    Driver.forEachIndex(known.count, workers, func|ref known, sources, positions|(i: u64)
+    forEachIndex(known.count, workers, func|ref known, sources, positions|(i: u64)
     {
         let it       = ref known[i]
         let source   = ref sources[it.source]

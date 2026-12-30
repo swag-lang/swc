@@ -301,14 +301,8 @@ func appendAscii(text: *String, value: string)
     text.append(value[from until value.count])
 }
 
-// Returns a path as the records show it: relative to `root` when it is inside, else unchanged.
-func displayPath(root, path: string)->string
-    where result from path
-{
-    let prefix = root.count and root[root.count - 1] == '/' ? root.count - 1 : root.count
-    let inside = prefix != 0 and path.count > prefix + 1 and Path.equals(path[until prefix], root[until prefix])
-    return inside and Path.isDirectorySeparator(path[prefix]) ? path[prefix + 1 to] : path
-}
+// Returns a path as the records show it: relative to a root when it is inside, else unchanged.
+alias displayPath = Compiler.displayPath
 
 // Returns a number with its unit, as in `1 file` and `3 files`.
 func countText(value: u64, unit: string)->String

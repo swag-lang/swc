@@ -428,7 +428,7 @@ impl KeptPieces
         first.add(Swag.makeSlice(cast([*] const u8, ref head), #sizeof(KeptHead)))
         first.add(Swag.makeSlice(cast([*] const u8, list.buffer), list.count * #sizeof(KeptPiece)))
         lists[0] = first.toSlice()
-        Driver.writeCachedParts(.path, lists.toSlice())
+        writeCachedParts(.path, lists.toSlice())
     }
 }
 

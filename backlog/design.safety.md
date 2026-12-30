@@ -908,9 +908,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.
 - Waiting in the compiler formatter: `Model` still retains the formatter option markers.
-  Separate their lifetime from the reusable text buffer. The option line parser uses bounded
-  views of names and values in strict code. The formatter options still need typed reflection
-  for the fields read and written by address.
+  Separate their lifetime from the reusable text buffer. The configuration cursor is strict
+  and keeps only byte and line positions. Each entry borrows bounded names and values
+  from the caller's text. The formatter options still need typed reflection for the fields
+  read and written by address.
   The formatter entry still reports retained model views across reparsing and an ended
   view when tokenizing the returned text.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths

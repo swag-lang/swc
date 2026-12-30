@@ -678,7 +678,7 @@ impl ViewerReadingState
             }
         }
 
-        session.sidePanelButton?.setChecked(.panelOpen)
+        .restoreSidePanel(session)
 
         if restoreScrolls
         {
@@ -707,6 +707,29 @@ impl ViewerReadingState
         }
 
         return sound or not session.isLoading or not session.isLoading()
+    }
+
+    // Opens or closes the panel of `session` as it was, through its toggle, so the lane and what it
+    // lists follow the button. The keyboard stays where it is.
+    private mtd restoreSidePanel(session: *ViewerSession)
+    {
+        let button = session.sidePanelButton
+        if not button or button.isChecked == .panelOpen
+        {
+            return
+        }
+
+        let focus = button.focusedWindow()
+        button.setChecked(.panelOpen)
+        button.sigCheckedChanged.call(button)
+        if focus
+        {
+            focus.setFocus()
+        }
+        else
+        {
+            button.surface?.clearFocus()
+        }
     }
 }
 

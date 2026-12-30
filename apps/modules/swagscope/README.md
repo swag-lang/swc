@@ -158,8 +158,9 @@ descriptions. Scope assigns materials by mesh
 slot, applies placed component overrides and follows inherited material parameters and static switches.
 It reads local texture source pixels and evaluates supported graph
 operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
-color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
-resolution to fit the preview memory budget. The information bar reports unresolved references
+color, normal, metallic, roughness, occlusion, emission and opacity inputs. Large meshes and
+textures stay in their packages: Prism reads and cooks them from there when the view needs them,
+with no intermediate file. The information bar reports unresolved references
 and materials that required approximation. An approximated material retains the inputs the reader
 can translate and uses representative values where it cannot preserve the original graph.
 The `scope.model.unreal.report` command lists the affected assets and the reason available for

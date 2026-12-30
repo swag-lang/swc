@@ -735,6 +735,42 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// Only a private centered operand can shrink with the low product. Keeping a
+// use of the full product also keeps the original arithmetic at full width.
+#test
+{
+    enum Shared
+    {
+        None
+        Offset
+        Product
+    }
+
+    for shared in Shared
+    {
+        var source: IrModule
+        var b       = IrWriter.start(ref source, "centered", .I64, [.I64, .I64, .I64, .I64])
+        let pixel   = b.op(.ExtendU, .I64, b.op(.Truncate, .I8, 0))
+        let center  = b.op(.Add, .I64, pixel, b.integer(.I64, -128))
+        let weight  = b.op(.ExtendS, .I64, b.op(.Truncate, .I32, 1))
+        let wide    = b.op(.Mul, .I64, center, weight)
+        let low     = b.op(.ExtendU, .I64, b.op(.Truncate, .I32, wide))
+        let other   = shared == .Offset ? center : shared == .Product ? wide : 2
+        b.ret(b.op(.Xor, .I64, low, other))
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        var products: ProductNarrower
+        Swag.require(products.run(function, ref graph) == (shared != .Product))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(function.values[center] == (shared == .None ? IrType.I32 : IrType.I64))
+        requireSame(274, ref source, ref module)
+    }
+}
+
 // For x <= 10 and y <= 3 the highest common bit can be supplied by
 // either side. Eleven is attainable even though neither side reaches it.
 #test
@@ -1079,6 +1115,59 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
             Swag.require(countOf(ref module, 0, .ExtendU) == (limit == 0x8000_0000 ? 1 : 0))
             Swag.require(countOf(ref module, 0, .Branch) == 1)
             requireSame(237, ref source, ref module)
+        }
+    }
+}
+
+// A bounds check on a narrowed index can send signed underflow to the cold path
+// only when the smallest wrapped result already lies outside the collection.
+#test
+{
+    const LastBound = 0x7FFF_FFFD_s64
+    for width in [10_s64, LastBound, LastBound + 1]
+    {
+        var source: IrModule
+        var b        = IrWriter.start(ref source, "index", .I64, [.I64, .I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let range    = b.addBlock()
+        let bounds   = b.addBlock()
+        let done     = b.addBlock()
+        let old      = b.op(.Truncate, .I32, 0)
+        let index    = b.op(.Add, .I32, old, b.integer(.I32, -3))
+        b.branch(b.op(.LtS, .I32, old, index), overflow, range)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(range)
+        let wide  = b.op(.ExtendS, .I64, index)
+        let count = b.integer(.I64, width)
+        b.branch(b.op(.LeU, .I64, count, wide), bounds, done)
+        b.begin(bounds)
+        b.trap(.Bounds)
+        b.begin(done)
+        b.ret(wide)
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var optimizer: Optimizer
+        optimizer.graph.build(function)
+        discard optimizer.guards.run(function, ref optimizer.graph)
+        discard optimizer.cfg.run(function)
+        Swag.require(verifyModule(ref module).isValid())
+        var narrowed = false
+        for ref inst in function.code where inst.op == .LeU and inst.type == .I32
+        {
+            narrowed = true
+        }
+
+        Swag.require(narrowed == (width <= LastBound))
+        for value in [0_u64, 2, 3, 12, 13, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0001, 0x8000_0002, 0x8000_0003, 0xFFFF_FFFF]
+        {
+            var before = IrInterpreter{module: ref source, steps: 100}
+            var after  = IrInterpreter{module: ref module, steps: 100}
+            let args = [value, 0, 0, 0]
+            let expected = before.run(0, args)
+            Swag.require(after.run(0, args) == expected and before.trap == after.trap)
         }
     }
 }

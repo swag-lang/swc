@@ -461,9 +461,20 @@ private struct CodedTheta
 }
 
 // For qn = 2 * row, the preceding rows contain row * row - 1 coded angles.
-private const CodedThetas: [129 * 129 - 1] CodedTheta = #run
+//
+// The first frame makes them: the program does not hold these 130 KB.
+private struct CodedThetas
 {
-    var table: [129 * 129 - 1] CodedTheta
+    items: [129 * 129 - 1] CodedTheta
+}
+
+private var g_CodedThetas: Swag.Once!{CodedThetas}
+
+private func codedThetas()->*const CodedThetas => g_CodedThetas.get(func()->CodedThetas => buildCodedThetas())
+
+private func buildCodedThetas()->CodedThetas
+{
+    var table: #returntype
     for row in 1_s32 until 129
     {
         let base = row * row - 1
@@ -473,10 +484,10 @@ private const CodedThetas: [129 * 129 - 1] CodedTheta = #run
             let angle  = rank * 16384 / qn
             let middle = bitexactCos(angle)
             let side   = bitexactCos(16384 - angle)
-            table[base + rank] = {cast(u16, angle), cast(u16, middle), cast(u16, side), cast(s16, bitexactLog2Tan(side, middle))}
+            table.items[base + rank] = {cast(u16, angle), cast(u16, middle), cast(u16, side), cast(s16, bitexactLog2Tan(side, middle))}
         }
 
-        table[base + qn].angle = 16384
+        table.items[base + qn].angle = 16384
     }
 
     return table
@@ -776,6 +787,9 @@ private struct BandContext
     disableInv:      bool
     avoidSplitNoise: bool
     lm:              u32
+
+    #[Swag.View]
+    thetas: *const CodedThetas
 }
 
 // Decodes CELT frames of the 48 kHz mode, carrying the overlap, energy, and post-filter state
@@ -1824,7 +1838,7 @@ internal impl CeltDecoder
             }
 
             let row = qn >> 1
-            th     = CodedThetas[row * row - 1 + itheta]
+            th     = ctx.thetas.items[row * row - 1 + itheta]
             itheta = cast(s32, th.angle)
         }
         else if stereo
@@ -2332,7 +2346,7 @@ internal impl CeltDecoder
         var balance       = balanceIn
         var lowbandOffset = 0_u32
         var updateLowband = true
-        var ctx: BandContext
+        var ctx           = BandContext{thetas: codedThetas()}
         ctx.intensity       = intensity
         ctx.spread          = spread
         ctx.seed            = .rng

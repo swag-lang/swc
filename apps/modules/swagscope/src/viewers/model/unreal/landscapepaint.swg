@@ -30,7 +30,7 @@ func readLandscapeReferences(reader: *Archive)->Array!{s32} fail
 
 func readLandscapeWeightmaps(package: *const Package, reader: *Archive)->Array!{LandscapeWeightmap} fail
 {
-    let count = try package.beginStructArray(reader, 256)
+    let count = try package.beginStructArray(reader)
     var result: Array!{LandscapeWeightmap}
     for _ in count
     {

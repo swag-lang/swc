@@ -269,6 +269,7 @@ internal struct ImageStreaming
     localFiles:   Streaming.FileSource
     late source:  *Streaming.FileSource
     retiredPacks: Array!{*Streaming.Pack.Source}     // Kept through reads awaiting source submission.
+    decoders:     Array!{*ImageDecoder}             // Source decoders the decodes borrow, freed with the streaming.
     lookupBytes:  u64                              // Upper bound on file bytes held by pending lookups.
     images:       Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:       StreamingIndices
@@ -281,7 +282,7 @@ internal struct ImageStreaming
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
     decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
-    vulkanBc7:    maybe *VulkanBc7Encoder
+    vulkanBc7:    maybe *TextureCookDevice
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -375,7 +376,7 @@ internal impl ImageStreaming
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         if gpuCook
         {
-            result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+            result.vulkanBc7 = Memory.new!{TextureCookDevice}()
         }
 
         for format in TextureFormat where features.samplesFormat(format)
@@ -407,6 +408,11 @@ internal impl ImageStreaming
         for pack in .retiredPacks
         {
             Memory.delete(pack)
+        }
+
+        for decoder in .decoders
+        {
+            Memory.delete(decoder)
         }
 
         Memory.delete(.vulkanBc7)
@@ -597,6 +603,15 @@ internal impl ImageStreaming
 
         image.cook.maxPixels       = file.maxPixels
         image.cook.maxDecodedBytes = file.maxDecodedBytes
+        if not file.decoder.isEmpty()
+        {
+            // Decodes can outlive the image, but not this streaming.
+            let decoder = Memory.new!{ImageDecoder}()
+            deref decoder = file.decoder
+            .decoders.add(decoder)
+            image.cook.decoder = decoder
+        }
+
         if active
         {
             if .active.items.isEmpty()
@@ -1291,7 +1306,7 @@ internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, 
         fail Errors.BadParameterError{"the image input exceeds the CPU decode memory budget"}
     }
 
-    let (width, height) = try textureSourceExtent(context.input)
+    let (width, height) = try cook.sourceExtent(context.input)
     try cook.checkOutput(width, height)
     let bytes = Cook.addWorkingBytes(input, cast(u64, width) * cast(u64, height), 32)
     let workspace = try reserveImageDecode(context, bytes, budget)
@@ -1300,7 +1315,7 @@ internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, 
         return
     }
 
-    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    let image = try cook.decodeSource(context.input)
     try cook.checkOutput(image.width, image.height)
     var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()

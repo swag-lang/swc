@@ -300,7 +300,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let workspace = testWorkspace(ref host, width: 780, height: 520)
+    let workspace = testWorkspace(ref host, width: 640, height: 520)
     defer host.shutdown()
     workspace.openScene([scopeTestFixturePath("ods/sample.ods"), scopeTestFixturePath("txt/comprehensive.txt")], .SideBySide)
     openViews(ref host, workspace)

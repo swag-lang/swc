@@ -5,6 +5,7 @@
 //
 #global namespace Mpeg4
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel
 
@@ -186,6 +187,11 @@ impl IDecoder for ElementaryReader
     mtd impl format()->StreamFormat => {"MPEG-4 Part 2 video stream", ".m4e"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
+        where ends me
+        where me apart from source
+        where ends source.window
+        where source.window apart from me
+        where waits
     {
         var frames: Array!{SampleEntry}
         try .indexPlanes(source, ref frames)
@@ -222,7 +228,16 @@ impl IDecoder for ElementaryReader
         .video.IPictureTrack.seekTo(index)
     }
 
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .video.IPictureDecoder.decodeNext(source, target)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
+        where lends target
+        where ends me
+        where me apart from source, target
+        where ends source.window
+        where source.window apart from me, target
+        where ends target
+        where target apart from me, source
+        where waits
+            => try .video.IPictureDecoder.decodeNext(source, target)
     mtd impl syncFrameAt(index: u64)->u64 => .video.IPictureTrack.syncRankAt(index)
 }
 
@@ -269,7 +284,16 @@ impl IVideoSignatureProbe for ElementaryReader
 impl IPlanarDecoder for ElementaryReader
 {
     mtd impl hasPlanarFrames()->bool => true
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .video.IPictureDecoder.decodeNextPlanes(source, target)
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where lends target
+        where ends me
+        where me apart from source, target
+        where ends source.window
+        where source.window apart from me, target
+        where ends target
+        where target apart from me, source
+        where waits
+            => try .video.IPictureDecoder.decodeNextPlanes(source, target)
 }
 
 impl ITimedDecoder for ElementaryReader

@@ -509,7 +509,7 @@ internal impl HlodBuild
                 {
                     vertices = Math.max(vertices, indices)
                 }
-                let sets   = deferred ? (file.hlod ? cast(u64, file.hlodSets) : 4_u64) : primitive.texCoordSets.count
+                let sets   = deferred ? (file.flagsStreams() ? cast(u64, file.hlodSets) : 4_u64) : primitive.texCoordSets.count
                 let stride = Cook.addWorkingBytes(64, sets, 8)
                 let part   = Cook.addWorkingBytes(Cook.addWorkingBytes(256, vertices, stride), indices, 4)
                 bytes      = Cook.addWorkingBytes(bytes, part, 1)

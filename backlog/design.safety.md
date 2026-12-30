@@ -821,8 +821,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` still has 19 memory fixtures outside the normal strict suite. Two
-  depend on unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 19 memory fixtures outside the normal strict suite. Twelve
+  produce an unexpected diagnostic, five miss an expected diagnostic, and two depend on the
+  unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -955,8 +956,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
   part ends the stream of `me`, which no clause can set apart from these pixels.
 - Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
-  (`tests/strict/open/memory.fixed_array_element_end.swg`); a function that takes the array as `*[4] Array!{u32}` is accepted, which
-  `device/cpu/scancoverage.swg` uses. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
+  (`tests/strict/open/memory.fixed_array_element_end.swg`). The varying index loses its offset in the
+  checker, so clause comparison asks for `ends me`. Carry the bounds of the indexed field into that
+  comparison while retaining uncertainty about its individual elements. A function taking the array
+  as `*[4] Array!{u32}` is accepted, as in `device/cpu/scancoverage.swg`. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
   is refused: the clause that is accepted is `where ends rows`.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
@@ -1268,10 +1271,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 156 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files are strict. The reference has 108 unmarked sources and two unmarked
   module files. It describes safety guards and borrow checks separately. The strict guarantee and
   its tested conditions still need their reference page.
+- Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
+  bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

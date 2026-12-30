@@ -40,14 +40,14 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <div class="line score"><div class="ok">Release gagne 54 fois</div><div class="bad">Le concurrent gagne 21 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>6,0 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,9 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:84.00000%"></i></div>
 <div class="line score"><div class="ok">Release gagne 63 fois</div><div class="bad">Release-safe gagne 12 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>1,7 %</b> de temps en plus</span></div>
-<div class="bar"><i style="width:42.66667%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 32 fois</div><div class="bad">Le concurrent gagne 43 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>1,6 %</b> de temps en plus</span></div>
+<div class="bar"><i style="width:44.00000%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 33 fois</div><div class="bad">Le concurrent gagne 42 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -73,7 +73,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>digits</td><td><b class="ok">180,862</b></td><td>245,588</td><td>Clang O3 v3</td><td>202,088</td></tr>
 <tr><td>edit</td><td><b class="ok">229,319</b></td><td>236,899</td><td>Clang O3 v3</td><td>283,983</td></tr>
 <tr><td>expr</td><td><b class="ok">216,146</b></td><td>242,244</td><td>Clang O3 v3</td><td>238,153</td></tr>
-<tr><td>fannkuch</td><td><b class="ok">156,861</b></td><td>191,578</td><td>GCC O3 v3</td><td>177,590</td></tr>
+<tr><td>fannkuch</td><td><b class="ok">165,994</b></td><td>167,285</td><td>Rust</td><td>177,692</td></tr>
 <tr><td>fft</td><td>76,617</td><td><b class="ok">68,257</b></td><td>Clang O3 v3</td><td>91,821</td></tr>
 <tr><td>fib</td><td><b class="ok">0,620</b></td><td>1,236</td><td>GCC O2</td><td>457,835</td></tr>
 <tr><td>filter</td><td><b class="ok">81,829</b></td><td>85,215</td><td>Clang O3 v3</td><td>89,411</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 465149e366, 5 mesures après échauffement. <code>label</code> sur d60848457a, 9 mesures. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 465149e366, 5 mesures après échauffement. <code>label</code> sur d60848457a et <code>fannkuch</code> sur 979724cd82, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

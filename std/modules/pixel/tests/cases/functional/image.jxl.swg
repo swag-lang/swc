@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -6,7 +7,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 {
     let image = expect Image.load(getTestFixturePath(name))
     Swag.require(image.width == width and image.height == height and image.pixelFormat == format)
-    let raster  = cast([*] const u16, image.pixels.storage())
+    let raster  = pixelValues!{u16}(image.pixels.toSlice())
     let maximum = (1_u32 << depth) - 1
     for y in height
     {
@@ -68,7 +69,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 func appendWord(out: *Array!{u8}, value: u32)
 {
     let word = Math.nativeToBigEndian(value)
-    out.add(Swag.makeSlice(cast([*] const u8, ref word), 4))
+    out.add(Slice.asBytes([word]))
 }
 
 func appendPart(out: *Array!{u8}, part: [..] const u8, index: u32)
@@ -212,7 +213,7 @@ func createMetadataContainer(packet: [..] const u8)->struct {bytes: Array!{u8}, 
     Swag.require(header.width == 5 and header.height == 7 and not header.pixels.count)
     let picture = expect Image.load(path)
     Swag.require(picture.width == 5 and picture.height == 7 and picture.pixelFormat == .RGBA16)
-    let pixels = cast([*] const u16, picture.pixels.storage())
+    let pixels = pixelValues!{u16}(picture.pixels.toSlice())
     for y in 7_u32
     {
         for x in 5_u32

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -5,12 +6,12 @@ using Swag, Core, Core.Errors
 func pagePattern(width, height: s32, format: PixelFormat, seed: u32)->Image
 {
     var image = Image.create(width, height, format)
-    let bytes = image.pixels.storage()
+    let bytes = image.pixels.toSlice()
     if format.bitDepth() == 32
     {
         for index in image.byteCount / 4
         {
-            cast([*] f32, bytes)[index] = cast(f32, index * 7 + seed) / 16
+            pixelValues!{f32}(bytes)[index] = cast(f32, index * 7 + seed) / 16
         }
     }
     else

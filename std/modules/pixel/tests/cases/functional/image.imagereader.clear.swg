@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -16,17 +17,17 @@ using Swag, Core
             behind[x] = (state >> 3) & 0xFFFFFF
         }
 
-        let input  = cast([*] const u8, source.buffer)
-        let canvas = cast([*] u8, behind.buffer)
-        let output = cast([*] u8, expected.buffer)
+        let input  = Slice.asBytes(source)
+        let canvas = Slice.asMutableBytes(behind)
+        let output = Slice.asMutableBytes(expected)
         for x in Width
         {
-            let value = readPixelValue(Swag.makeSlice(input + x * 4, 4), .RGBA8)
-            let prior = readPixelValue(Swag.makeSlice(canvas + x * 4, 4), .RGBA8)
-            writePixelValue(Swag.makeSlice(output + x * 4, 4), .RGBA8, ImageReader.blendOver(value, prior))
+            let value = readPixelValue(input[x * 4 until x * 4 + 4], .RGBA8)
+            let prior = readPixelValue(canvas[x * 4 until x * 4 + 4], .RGBA8)
+            writePixelValue(output[x * 4 until x * 4 + 4], .RGBA8, ImageReader.blendOver(value, prior))
         }
 
-        ImageReader.copyOverTransparentRgba8(Swag.makeSlice(input, Width * 4), Swag.makeSlice(canvas, Width * 4), Width)
-        Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
+        ImageReader.copyOverTransparentRgba8(input[0 until Width * 4], canvas[0 until Width * 4], Width)
+        Swag.require(Slice.equals(output[0 until Width * 4], canvas[0 until Width * 4]))
     }
 }

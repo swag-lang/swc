@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -21,7 +22,7 @@ const FloatColors = "AAAADEpYTCANCocKAAAAFGZ0eXBqeGwgAAAAAGp4bCAAAAAJanhsbAoAAAJ
 {
     const Special: [6] u32 = [0x7FC0_0000, 0x7F80_0000, 0xFF80_0000, 0x8000_0000, 1, 0xFF7F_FFFF]
     let image  = load(WideFloats, 24, 16, .RGBF32)
-    let raster = cast([*] const u32, image.pixels.storage())
+    let raster = pixelValues!{u32}(image.pixels.toSlice())
     for y in 16_u32
     {
         for x in 24_u32
@@ -41,13 +42,13 @@ const FloatColors = "AAAADEpYTCANCocKAAAAFGZ0eXBqeGwgAAAAAGp4bCAAAAAJanhsbAoAAAJ
 {
     const Colors: [7] u32 = [0xBF00_0000, 0x3F80_0000, 0x4228_0000, 1, 0x7F80_0000, 0x3DCC_CCCD, 0xC2F6_E979]
     let image  = load(FloatColors, 24, 16, .RGBF32)
-    let raster = cast([*] const u32, image.pixels.storage())
+    let raster = pixelValues!{u32}(image.pixels.toSlice())
     for y in 16_u32
     {
         for x in 24_u32
         {
             let index = (y * 3 + x) % 7
-            let pixel = raster + ((15 - y) * 24 + x) * 3
+            let pixel = raster[((15 - y) * 24 + x) * 3 until raster.count]
             Swag.require(pixel[0] == Colors[index] and pixel[2] == Colors[index])
             Swag.require(pixel[1] == Colors[(index + 2) % 7])
         }
@@ -66,12 +67,12 @@ const Bt709       = "/wpYMBBQiggAAQBQBUsSCRIYOATBJAUF8sEYFRUVIxkZWUS1sku7pZEPlc1
 func assertLight(image: *const Image, x, y: u64, expected: [..] const f32)
 {
     let isHalf   = image.pixelFormat == .RGBF16
-    let row      = image.pixels.storage() + (cast(u64, image.height) - 1 - y) * cast(u64, image.rowStride)
+    let row      = image.pixels.toSlice()[(cast(u64, image.height) - 1 - y) * cast(u64, image.rowStride) until image.pixels.count]
     let channels = cast(u64, image.pixelFormat.channels())
     for value, index in expected
     {
         let position = (x + index / 3) * channels + index % 3
-        let sample   = isHalf ? halfToFloat(cast([*] const u16, row)[position]) : cast([*] const f32, row)[position]
+        let sample   = isHalf ? halfToFloat(Slice.loadAt!{u16}(row, position * 2)) : Slice.loadAt!{f32}(row, position * 4)
         Swag.require(Math.abs(sample - value) <= 0.002 * Math.max(Math.abs(value), 0.1))
     }
 }
@@ -106,7 +107,7 @@ func assertLight(image: *const Image, x, y: u64, expected: [..] const f32)
 func assertBytes(encoded: string, expected: [..] const u8)
 {
     let image = load(encoded, 16, 12, .RGB8)
-    let row   = image.pixels.storage() + 11 * cast(u64, image.rowStride)
+    let row   = image.pixels.toSlice()[11 * cast(u64, image.rowStride) until image.pixels.count]
     for value, index in expected
     {
         Swag.require(Math.abs(cast(s32, row[index]) - cast(s32, value)) <= 1)
@@ -137,7 +138,7 @@ const Concatenated = "AAAADEpYTCANCocKAAAAFGZ0eXBqeGwgAAAAAGp4bCAAAAFoanhsY/8KWD
         {
             for x in 16_u32
             {
-                let pixel = image.pixels.storage() + ((11 - y) * 16 + x) * channels
+                let pixel = image.pixels.toSlice()[((11 - y) * 16 + x) * channels until image.pixels.count]
                 let black = 255 - pattern(x, y, 5)
                 for c in 3_u32
                 {

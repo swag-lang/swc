@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -5,12 +6,12 @@ using Swag, Core, Core.Errors
 func appendMngChunk(out: *Array!{u8}, kind: string, data: [..] const u8)
 {
     let length = Math.nativeToBigEndian(cast(u32, data.count))
-    out.add(Swag.makeSlice(cast([*] const u8, ref length), 4))
+    out.add(Slice.asBytes([length]))
     let start = out.count
     out.add(cast([..] const u8, kind))
     out.add(data)
     let crc = Math.nativeToBigEndian(Hash.Crc32.compute(out.toSlice()[start to]))
-    out.add(Swag.makeSlice(cast([*] const u8, ref crc), 4))
+    out.add(Slice.asBytes([crc]))
 }
 
 #test

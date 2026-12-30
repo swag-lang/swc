@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private const Width  = 53
@@ -7,18 +8,18 @@ private func createPattern(format: PixelFormat, alphaMode = AlphaMode.Straight)-
 {
     var result  = Image.create(Width, Height, format, alphaMode: alphaMode)
     let samples = cast(u64, Width * Height * format.channels())
-    let bytes   = result.pixels.storage()
+    let bytes   = result.pixels.toSlice()
     for i in samples
     {
         // Runs and varied values exercise every encoder path; floats stay finite and signed.
         let value = i % 40 < 12 ? 9_u64 : (i * 7919) & 0xFFFF
         if format.bitDepth() == 32
         {
-            cast([*] f32, bytes)[i] = cast(f32, value) / 1024 - 20
+            pixelValues!{f32}(bytes)[i] = cast(f32, value) / 1024 - 20
         }
         else if format.bitDepth() == 16
         {
-            cast([*] u16, bytes)[i] = cast(u16, format.isFloat() ? value & 0x7BFF : value)
+            pixelValues!{u16}(bytes)[i] = cast(u16, format.isFloat() ? value & 0x7BFF : value)
         }
         else
         {

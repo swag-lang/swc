@@ -173,6 +173,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     sweeps:    SweepMover
+    split:     PolynomialSplit
     rows:      RowPairs
     squares:   SquareTail
     tester:    DifferenceTester
@@ -981,6 +982,13 @@ internal impl Optimizer
         }
 
         if not .mover.isForDevice and .sweeps.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .split.run(function, ref .graph)
         {
             .graph.forgetValues()
             discard .cfg.run(function)

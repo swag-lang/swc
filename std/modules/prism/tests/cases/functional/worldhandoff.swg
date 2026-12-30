@@ -1119,7 +1119,7 @@ func checkDuplicateTransforms(slotCount: u32)
     var world, mirror: RenderWorld
     world.extract(ref scene)
     let instances: [2] InstanceHandle = [world.instancesOf(NodeIndex)[0], world.instancesOf(NodeIndex)[1]]
-    let rest = world.localBoxes[instances[0].slot]
+    let rest = world.localBox(instances[0].slot)
     var handoff:   WorldHandoff
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
 
@@ -1139,7 +1139,7 @@ func checkDuplicateTransforms(slotCount: u32)
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
     for instance in instances
     {
-        let local = mirror.localBoxes[instance.slot]
+        let local = mirror.localBox(instance.slot)
         Swag.require(local.center == rest.center and local.extent == rest.extent)
         Swag.require(mirror.isMoving(instance.slot))
     }
@@ -1231,6 +1231,39 @@ func checkDuplicateTransforms(slotCount: u32)
     world.setMorphWeights(instance, [])
     Swag.require(world.changeCursor().serial == cursor.serial + 1)
     Swag.require(world.deformationData()[world.deformationOf(instance.slot).weights].x == 0)
+}
+
+// Only the instances that can leave the box of their mesh keep a box of their own, on both sides
+// of a hand-off, and a reused or dropped slot returns to the box of its mesh.
+#test
+{
+    let scene = rowScene(0)
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    var handoff: WorldHandoff
+    let rigid = world.add(0, Matrix4x4.createIdentity())
+    let moved = world.add(0, Matrix4x4.createIdentity())
+    let morph = world.addDeformed(0, Matrix4x4.createIdentity(), 0, 5)
+    let rest  = world.meshBoxes[0]
+    Swag.require(world.ownBoxes.count == 1 and world.localBox(morph.slot) == rest)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+
+    let far = Bounds{{-40, 0, 0}, {-30, 1, 1}}
+    world.setLocalBounds(moved, far)
+    world.setLocalBounds(morph, far)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    for each in [world, mirror]
+    {
+        Swag.require(each.ownBoxes.count == 2 and each.localBox(rigid.slot) == rest)
+        Swag.require(each.localBox(moved.slot) == WorldBox.from(far) and each.localBox(morph.slot) == WorldBox.from(far))
+    }
+
+    world.remove(moved)
+    let reused = world.add(0, Matrix4x4.createIdentity())
+    world.remove(morph)
+    Swag.require(reused.slot == moved.slot and world.localBox(reused.slot) == rest and world.ownBoxes.isEmpty())
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.localBox(reused.slot) == rest and mirror.ownBoxes.isEmpty())
 }
 
 // A mirror continues the change log of its source, and so does a mirror of that mirror: the

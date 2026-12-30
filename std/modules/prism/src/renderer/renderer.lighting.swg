@@ -236,7 +236,7 @@ internal impl Renderer
                 }
 
                 let box = world.primitiveBoxes[primitive]
-                virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBoxes[slot] : box, slot), world.transforms[slot], levels})
+                virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBox(slot) : box, slot), world.transforms[slot], levels})
             }
 
             if virtual.streamedParts.count != first

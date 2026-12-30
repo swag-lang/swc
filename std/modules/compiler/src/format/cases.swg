@@ -95,11 +95,23 @@ private func readArm(model: *const Model, colon: u32)->Arm
     return arm
 }
 
+// Returns whether a piece opens a list, in parentheses, brackets or the braces of a literal.
+func opensList(piece: *const Piece)->bool
+{
+    return piece.kind == .SymLeftParen or piece.kind == .SymLeftBracket or piece.has(.LiteralOpen)
+}
+
+// Returns whether a piece closes a list.
+func closesList(piece: *const Piece)->bool
+{
+    return piece.kind == .SymRightParen or piece.kind == .SymRightBracket or piece.has(.LiteralClose)
+}
+
 // Returns whether a body is one statement without comment nor line break outside a list.
 //
 // The breaks inside a list do not count: wrapping comes later and can remove them, and the next run
 // would then give another result.
-private func isOneStatement(model: *const Model, first, last, depth: u32)->bool
+func isOneStatement(model: *const Model, first, last, depth: u32, canHoldBlock = true)->bool
 {
     if last == NoPiece
     {
@@ -111,17 +123,19 @@ private func isOneStatement(model: *const Model, first, last, depth: u32)->bool
     for i in first until last + 1 where not model.pieces[i].removed
     {
         let piece = ref model.pieces[i]
-        if piece.comment != .None or (i != first and listDepth == 0 and model.hasBreak(i))
+        if piece.comment != .None or
+           (not canHoldBlock and piece.has(.BlockOpen)) or
+           (i != first and listDepth == 0 and model.hasBreak(i))
         {
             return false
         }
 
         statements += piece.has(.StmtStart) and piece.depth == depth ? 1 : 0
-        if piece.kind == .SymLeftParen or piece.kind == .SymLeftBracket or piece.has(.LiteralOpen)
+        if opensList(piece)
         {
             listDepth += 1
         }
-        else if listDepth != 0 and (piece.kind == .SymRightParen or piece.kind == .SymRightBracket or piece.has(.LiteralClose))
+        else if listDepth != 0 and closesList(piece)
         {
             listDepth -= 1
         }

@@ -193,7 +193,7 @@ func shapeOf(model: *const Model, body: *const FunctionBody)->BodyShape
     }
 
     let hasTrailingComment = isTrailingComment(model, model.next(shape.last))
-    let isCompact = not hasTrailingComment and hasOneStatement(model, shape.first, shape.last)
+    let isCompact = not hasTrailingComment and isOneStatement(model, shape.first, shape.last, model.pieces[shape.first].depth, canHoldBlock: false)
     shape.compact = isCompact and isOneLine(model, shape.first, shape.last)
     if not isBraced
     {
@@ -240,46 +240,6 @@ private func compareCandidates(a, b: Candidate)->s32
 private func isTrailingComment(model: *const Model, piece: u32)->bool
 {
     return piece != NoPiece and model.pieces[piece].comment != .None and not model.hasBreak(piece)
-}
-
-private func opensList(piece: *const Piece)->bool
-{
-    return piece.kind == .SymLeftParen or piece.kind == .SymLeftBracket or piece.has(.LiteralOpen)
-}
-
-private func closesList(piece: *const Piece)->bool
-{
-    return piece.kind == .SymRightParen or piece.kind == .SymRightBracket or piece.has(.LiteralClose)
-}
-
-// Returns whether a body has one statement, without comment, block, or line break outside a list.
-private func hasOneStatement(model: *const Model, first, last: u32)->bool
-{
-    let depth      = model.pieces[first].depth
-    var statements = 0_u32
-    var listDepth  = 0_u32
-    for i in first until last + 1 where not model.pieces[i].removed
-    {
-        let piece = ref model.pieces[i]
-        if piece.comment != .None or
-           piece.has(.BlockOpen) or
-           (i != first and listDepth == 0 and model.hasBreak(i))
-        {
-            return false
-        }
-
-        statements += piece.depth == depth and piece.has(.StmtStart) ? 1 : 0
-        if opensList(piece)
-        {
-            listDepth += 1
-        }
-        else if listDepth != 0 and closesList(piece)
-        {
-            listDepth -= 1
-        }
-    }
-
-    return statements <= 1
 }
 
 private func hasWhere(model: *const Model, first, end: u32)->bool

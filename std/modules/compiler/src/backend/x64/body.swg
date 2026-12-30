@@ -566,6 +566,19 @@ impl Body
         }
     }
 
+    // Exchanges the code for the one that a pass wrote. `newIndex` gives the new number of each block, and `moved` the new positions.
+    mtd replaceCode(insts: *Array!{Inst}, blocks: *Array!{Block}, moved: *const Array!{u32}, newIndex: [..] const u32)
+    {
+        for ref block in .tableEntries
+        {
+            deref block = newIndex[deref block]
+        }
+
+        .moveDefs(moved)
+        swap(ref .insts, insts)
+        swap(ref .blocks, blocks)
+    }
+
     private mtd const addressUses(index: u32, uses: *UseList)
     {
         let address = ref .addresses[index]

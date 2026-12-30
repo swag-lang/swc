@@ -1262,8 +1262,8 @@ impl Renderer
 
     const OcclusionPyramidShaders = ShaderSources{compute: #run screenShader("reduceDepth", "hzb.swg", #include("shaders/hzb.swg"), [1]), name: "hzb.comp"}
 
-    private const InstanceCullModes = 2     // The reset, then the culling.
-    private const InstanceCullSwag: [InstanceCullModes] string = #run [instanceCullSwag("resetInstances"), instanceCullSwag("cullInstances")]
+    private const InstanceCullModes    = 2     // The reset, then the culling.
+    private const InstanceCullSwag: [InstanceCullModes] StageSource = #run [instanceCullSwag("resetInstances"), instanceCullSwag("cullInstances")]
     private const CompactDemandShaders = ShaderSources{compute: #run instanceCullSwag("compactInstanceDemand"), name: "instance-demand.comp"}
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
@@ -1275,9 +1275,9 @@ impl Renderer
     }
 
     // Returns the text of a stage of the culling.
-    private func instanceCullSwag(entry: string)->string
+    private func instanceCullSwag(entry: string)->StageSource
     {
-        return kept(swagStage(entry, [SwagCommon, SwagCullRecords, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))]))
+        return stageOf(entry, [SwagCommon, SwagCullRecords, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))])
     }
 
     // Returns the stage of the reset or of the culling.

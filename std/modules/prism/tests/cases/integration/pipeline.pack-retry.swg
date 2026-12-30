@@ -20,7 +20,8 @@ const LateCompute = #run testStage("recoverCompute", "#[Swag.Shader.Compute(1)] 
 
     var baker: ShaderCache
     baker.open({cook: {tiers: [{path: source}]}})
-    discard expect baker.load({text: CoverScreenSwag, stage: .Vertex})
+    let vertex = CoverScreenSwag.wholeText()
+    discard expect baker.load({text: vertex, stage: .Vertex})
     discard expect baker.load({text: PaintSwag, stage: .Fragment})
     discard expect baker.load({text: LateCompute, stage: .Compute})
     expect File.duplicate(Path.combine(baked, ShaderToolchainFileName), Path.combine(source, ShaderToolchainFileName))

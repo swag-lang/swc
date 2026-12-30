@@ -54,8 +54,7 @@ func lowerSwitch(body: *Body, node: NodeId)
         followCase(body, ref state, valueNode)
         if state.value.isValue() and not isSwitchable(body, state.value.type)
         {
-            body.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
-            state.value = Operand.error()
+            state.value = body.reject(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
         }
 
         if state.value.isError()
@@ -831,8 +830,7 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
        not isSwitchable(outer, state.value.type) and
        not isInfoPointer(program, state.value.type)
     {
-        outer.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
-        state.value = Operand.error()
+        state.value = outer.reject(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
     }
 
     if state.value.isError()

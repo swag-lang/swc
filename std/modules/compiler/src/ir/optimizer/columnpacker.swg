@@ -718,26 +718,12 @@ private impl ColumnPacker
                 let a    = .nodes[node.a].result
                 let b    = .nodes[node.b].result
                 var next = IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: b, imm: a, position: inst.position}
-                switch inst.op
+                next.detail = floatDetail(inst.op, .F32)
+                if inst.op == .MulAddF
                 {
-                case .AddF:
-                    next.detail = packedDetail(.Add, .F32, false)
-
-                case .SubF:
-                    next.detail = packedDetail(.Sub, .F32, false)
-
-                case .MulF:
-                    next.detail = packedDetail(.Mul, .F32, false)
-
-                case .DivF:
-                    next.detail = packedDetail(.Div, .F32, false)
-
-                default:
-
                     // The operation changes its first factor into the sum.
-                    next.a      = b
-                    next.b      = .nodes[node.c].result
-                    next.detail = packedDetail(.MulAdd, .F32, false)
+                    next.a = b
+                    next.b = .nodes[node.c].result
                 }
 
                 node.result = function.compute(ref .code, next)

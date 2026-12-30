@@ -2123,7 +2123,7 @@ impl MemoryChecker
             }
         }
 
-        .judgeOwnedResult()
+        .judgeResultViews()
     }
 
     // Finds the types of what a store gives as bytes, where a caller that looks for bytes finds none. `Invalid` is there too when it can also
@@ -2834,8 +2834,8 @@ impl MemoryChecker
         }
     }
 
-    // Judges the views of what the result owns, as an object of an `Own`: the result takes them all at once, and no store has them one by one.
-    private mtd judgeOwnedResult()
+    // Judges views that went into the result without a store of their own, when a call writes it or a moved owner carries them.
+    private mtd judgeResultViews()
     {
         if .result == NoValue or .graph.isOver()
         {
@@ -2862,9 +2862,9 @@ impl MemoryChecker
                         seen.add(next)
                     }
                 }
-                else if k != 0 and item.use == .View and not .resultShows.contains(next)
+                else if item.use == .View and not .resultShows.contains(next)
                 {
-                    let at = .resultWrite(start)
+                    let at = .resultWrite(start, needsCall: k == 0)
                     if at != NoValue
                     {
                         let store = MemoryStore{at: at, target: {region: start}, source: next, first: 0, size: WholeSize, callee: NoValue}
@@ -2877,8 +2877,8 @@ impl MemoryChecker
         }
     }
 
-    // Returns the last instruction that writes the whole result, or `NoValue`.
-    private mtd const resultWrite(region: u32)->u32
+    // Returns the last write of the whole result. For a view in the result itself, only a call can leave a write that stores did not judge.
+    private mtd const resultWrite(region: u32, needsCall = false)->u32
     {
         var at = .code!.code.count
         while at != 0
@@ -2891,7 +2891,26 @@ impl MemoryChecker
                .graph.find(.regionOf[address]) == region and
                not .isEnd[at]
             {
-                return cast(u32, at)
+                if not needsCall
+                {
+                    return cast(u32, at)
+                }
+
+                if inst.op == .MemCopy
+                {
+                    return NoValue
+                }
+
+                let callee = .callees[at]
+                if callee != NoValue and .shiftOf[address] == 0
+                {
+                    let program = unwrap .program
+                    let type    = program.functions[callee].returnType
+                    if returnsInMemory(program, type) and program.types.plainOf(type) == program.types.plainOf(.info!.returnType)
+                    {
+                        return cast(u32, at)
+                    }
+                }
             }
         }
 

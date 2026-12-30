@@ -438,20 +438,7 @@ private impl BorrowAnalyzer
             return
         }
 
-        if .freeRows.isEmpty()
-        {
-            row       = .rowCount
-            .rowCount += 1
-            if .rows.count < .rowCount
-            {
-                .rows.resize(.rowCount)
-            }
-        }
-        else
-        {
-            row = .freeRows.popBack()
-        }
-
+        row               = takeRow(ref .rows, ref .freeRows, ref .rowCount)
         .rowOf[block]     = row
         .isWaiting[block] = true
         .isChanged        = .isChanged or .keepsRow(block)

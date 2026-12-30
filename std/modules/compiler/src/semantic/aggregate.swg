@@ -557,9 +557,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     {
         for child in children where not isPositional(tree, child) and fieldNamed(program, layout, body.nameOf(child)) == layout.fieldCount
         {
-            let name = program.names.get(body.nameOf(child))
-            body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
-            noteFields(program, layout)
+            reportMissingField(body, type, layout, child)
             return Operand.error()
         }
 
@@ -595,9 +593,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         {
             if index == layout.fieldCount or isTuple
             {
-                let name = program.names.get(body.nameOf(child))
-                body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
-                noteFields(program, layout)
+                reportMissingField(body, type, layout, child)
                 writer.isFailed = true
                 continue
             }

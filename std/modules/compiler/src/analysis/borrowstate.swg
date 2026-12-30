@@ -155,13 +155,19 @@ impl BorrowState
         return countFirst(.entries.toSlice(), it.region < region or it.region == region and it.offset < offset)
     }
 
+    // Returns whether the entry at `index`, which can be past the last one, is the one of a register.
+    private mtd const isRegisterAt(index: u64, value: IrValue)->bool
+    {
+        return index < .entries.count and
+               .entries[index].region == RegisterRegion and
+               .entries[index].offset == value
+    }
+
     // Returns what a register is.
     mtd const register(value: IrValue)->PlaceSet
     {
         let index = .find(RegisterRegion, value)
-        let isSet = index < .entries.count and
-                    .entries[index].region == RegisterRegion and
-                    .entries[index].offset == value
+        let isSet = .isRegisterAt(index, value)
         return isSet ? .entries[index].set : NoPlace
     }
 
@@ -170,9 +176,7 @@ impl BorrowState
         where ends .entries
     {
         let index = .find(RegisterRegion, value)
-        let isSet = index < .entries.count and
-                    .entries[index].region == RegisterRegion and
-                    .entries[index].offset == value
+        let isSet = .isRegisterAt(index, value)
         if set <= NullPlace
         {
             if isSet

@@ -1503,7 +1503,7 @@ impl Prism.IDevice for RecordingDevice
                                         depthBias: desc.depthBias, slopeBias: desc.slopeBias,
                                         dynamicDepthBias: desc.dynamicDepthBias, dynamicFrontFace: desc.dynamicFrontFace,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.fragment.text), attachments: desc.attachments, mesh: meshed}
+                                        fragment: desc.shaders.fragment.wholeText(), attachments: desc.attachments, mesh: meshed}
         .pipelines.add(#move recorded)
         return {id}
     }

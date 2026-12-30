@@ -134,6 +134,9 @@ A text is for a shader whose variants are only known while the program runs, as 
 its function, with the bits of its generic arguments, then the files that declare it, each after a line with its name.
 The files use each other and `Swag`, and nothing else.
 
+[[Gpu.StageSource]] can give the first line alone in `text` and the files in `files`. Stages that share files then
+refer to the same texts, and the program holds each file once. [[Gpu.StageSource.wholeText]] joins them.
+
 ```swag
 const Tint = """
     //@swag tint

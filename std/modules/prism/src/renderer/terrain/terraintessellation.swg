@@ -16,11 +16,11 @@ struct TerrainTessellationOptions
 }
 
 internal const TerrainTessellationShaders = ShaderSources{
-    compute: #run kept(swagStage("tessellateTerrain", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
+    compute: #run stageOf("tessellateTerrain", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))]),
     name: "terraintessellation.comp"}
 
 internal const TerrainDetailShaders = ShaderSources{
-    compute: #run kept(swagStage("bakeTerrainDetail", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))])),
+    compute: #run stageOf("bakeTerrainDetail", [SwagSurface, swagFile("terraintessellation.swg", #include("shaders/terraintessellation.swg"))]),
     name: "terraintessellation.detail.comp"}
 
 private const PaintStride = 4_u64 * #sizeof(f32)

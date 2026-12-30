@@ -1096,9 +1096,9 @@ internal impl LightGrid
     // Returns the stage of a pass.
     func clusterShaders(pass: u32)->ShaderSources
     {
-        const Swags: [ClusterPassCount] string = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
-                                                  #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
-                                                  #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
+        const Swags: [ClusterPassCount] StageSource = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
+                                                       #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
+                                                       #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
         return {compute: Swags[pass], name: "lightclusters.comp"}
     }
 

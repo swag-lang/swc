@@ -498,11 +498,13 @@ internal impl Renderer
         {
             if let store = device.shaderStore()
             {
-                let clear = store.specializeCompute(AlphaClearShaders.compute.text, storageBytes, false)
-                let resolve = alphaResolveDesc().shaders
+                let clear    = store.specializeCompute(AlphaClearShaders.compute.wholeText(), storageBytes, false)
+                let resolve  = alphaResolveDesc().shaders
+                let vertex   = resolve.vertex.wholeText()
+                let fragment = resolve.fragment.wholeText()
                 let stages: [3] ShaderTextSource = [{clear, .Compute, AlphaClearShaders.name, localCacheOnly: true},
-                                                     {resolve.vertex.text, .Vertex, resolve.name, localCacheOnly: true},
-                                                     {resolve.fragment.text, .Fragment, resolve.name, localCacheOnly: true}]
+                                                    {vertex, .Vertex, resolve.name, localCacheOnly: true},
+                                                    {fragment, .Fragment, resolve.name, localCacheOnly: true}]
                 for stage in stages
                 {
                     if store.findStage(stage).origin == .Missing
@@ -531,7 +533,7 @@ impl Renderer
 {
     // The stage that empties the exact alpha layers.
     const AlphaClearShaders = ShaderSources{
-        compute: #run kept(swagStage("clearAlphaLayers", [SwagCommon, SwagAlphaLayers, swagFile("alphaclear.swg", #include("shaders/alphaclear.swg"))])),
+        compute: #run stageOf("clearAlphaLayers", [SwagCommon, SwagAlphaLayers, swagFile("alphaclear.swg", #include("shaders/alphaclear.swg"))]),
         name: "alphaclear.comp"}
 
     // Returns the description of the resolve of the exact alpha layers.
@@ -547,24 +549,24 @@ impl Renderer
 private impl Renderer
 {
     const SwagAlphaResolve = #run swagFile("alpharesolve.swg", #include("shaders/alpharesolve.swg"))
-    const CoverAlphaSwag   = #run kept(swagStage("coverAlphaRegion", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
-    const ResolveAlphaSwag = #run kept(swagStage("resolveAlphaLayers", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
+    const CoverAlphaSwag   = #run stageOf("coverAlphaRegion", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve])
+    const ResolveAlphaSwag = #run stageOf("resolveAlphaLayers", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve])
 
-    const BackgroundSwag = #run kept(swagStage("paintBackground", [SwagCommon, SwagIbl, SwagFrame,
-                                                 swagFile("backgrounddata.swg", #include("shaders/backgrounddata.swg")),
-                                                 swagFile("background.swg", #include("shaders/background.swg"))]))
+    const BackgroundSwag = #run stageOf("paintBackground", [SwagCommon, SwagIbl, SwagFrame,
+                                                            swagFile("backgrounddata.swg", #include("shaders/backgrounddata.swg")),
+                                                            swagFile("background.swg", #include("shaders/background.swg"))])
 
     const CopySwag = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 
     const SwagTonemap     = #run swagFile("tonemap.swg", #include("shaders/tonemap.swg"))
-    const CoverOutputSwag = #run kept(swagStage("coverOutput", [SwagCommon, SwagFullScreen, SwagTonemap]))
-    const ToneMapSwag     = #run kept(swagStage("presentScene", [SwagCommon, SwagFullScreen, SwagTonemap]))
+    const CoverOutputSwag = #run stageOf("coverOutput", [SwagCommon, SwagFullScreen, SwagTonemap])
+    const ToneMapSwag     = #run stageOf("presentScene", [SwagCommon, SwagFullScreen, SwagTonemap])
 
     const ResolveSwag = #run swagShader("resolveScene", "sceneresolve.swg", #include("shaders/sceneresolve.swg"))
 
     const SwagCompose     = #run swagFile("compose.swg", #include("shaders/compose.swg"))
-    const PlaceViewSwag   = #run kept(swagStage("placeView", [SwagCommon, SwagFullScreen, SwagCompose]))
-    const ComposeViewSwag = #run kept(swagStage("composeView", [SwagCommon, SwagFullScreen, SwagCompose]))
+    const PlaceViewSwag   = #run stageOf("placeView", [SwagCommon, SwagFullScreen, SwagCompose])
+    const ComposeViewSwag = #run stageOf("composeView", [SwagCommon, SwagFullScreen, SwagCompose])
 }
 
 internal impl Renderer
@@ -624,12 +626,12 @@ internal impl Renderer
     func particleShaders(capture: bool)->ShaderTexts
     {
         const Particle = #run swagFile("particle.swg", #include("particles/shaders/particle.swg"))
-        const Place = #run kept(swagStage("placeParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
-        const Paint = #run kept(swagStage("paintParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
-        const Capture = #run kept(swagStage("captureParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle]))
+        const Place    = #run stageOf("placeParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle])
+        const Paint    = #run stageOf("paintParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle])
+        const Capture  = #run stageOf("captureParticle", [SwagSurface, SwagSurfaceLight, ParticleRecordSource, Particle])
         var result: #returntype
-        result.vertex   = String.from(Place)
-        result.fragment = String.from(capture ? Capture : Paint)
+        result.vertex   = Place.wholeText()
+        result.fragment = (capture ? Capture : Paint).wholeText()
         return result
     }
 }

@@ -130,6 +130,14 @@ private func sizeOfLoop(function: *IrFunction, graph: *FlowGraph, loop: u32)->u3
     return hasStop ? size : 0
 }
 
+// Returns whether a value is computed once, before the end of block `entry`.
+private func isKnownBefore(defs: *const Definitions, graph: *const FlowGraph, value, entry: u32)->bool
+{
+    return not defs.isVariable[value] and
+           defs.at[value] != NoValue and
+           graph.dominates(defs.block[value], entry)
+}
+
 // Returns the only block outside of `loop` that goes to it, or [[Compiler.NoValue]].
 private func entryOf(graph: *FlowGraph, loop: u32)->u32
 {
@@ -546,7 +554,7 @@ private impl LoopGuardMover
         let dest   = code[c].a
         for v in [source, dest, bias]
         {
-            if defs.isVariable[v] or defs.at[v] == NoValue or not graph.dominates(defs.block[v], entry)
+            if not isKnownBefore(defs, graph, v, entry)
             {
                 return {}
             }
@@ -727,7 +735,7 @@ private impl LoopGuardMover
 
         for v in [base, bias.a, distance]
         {
-            if defs.isVariable[v] or defs.at[v] == NoValue or not graph.dominates(defs.block[v], entry)
+            if not isKnownBefore(defs, graph, v, entry)
             {
                 return {}
             }

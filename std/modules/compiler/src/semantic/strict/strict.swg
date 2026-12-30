@@ -663,7 +663,7 @@ private func checkAgain(program: *const Program, founds: *Array!{StrictFound}, u
 }
 
 // Returns what the checkers read of a function.
-private func functionOf(program: *const Program, signatures: *StrictSignatures, index: u32, effects: *const ThreadEffects)->StrictFunction
+private func functionOf(program: *const Program, signatures: *const StrictSignatures, index: u32, effects: *const ThreadEffects)->StrictFunction
 {
     let info = program.functions.opIndexPtr(index)
     return StrictFunction{
@@ -833,14 +833,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
         }
 
         lends.clear()
-        let function = StrictFunction{
-            program: program,
-            signatures: signatures,
-            index: index,
-            info: info,
-            code: ref program.module.functions[info.target],
-            marks: program.marksOf(info.target),
-            effects: effects}
+        let function = functionOf(program, signatures, index, effects)
         checker.readLends(ref function, ref lends)
         effects.setLends(index, ref lends)
         effects.leaveOwnLocks(program, index, ref checker)

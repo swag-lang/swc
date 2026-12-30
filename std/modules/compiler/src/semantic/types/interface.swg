@@ -529,20 +529,10 @@ private func takesSame(program: *const Program, method, other: u32)->bool
 {
     let left  = program.paramsOf(method)
     let right = program.paramsOf(other)
-    if left.count != right.count or right.count == 0 or not right[0].isMe
-    {
-        return false
-    }
-
-    for i in 1 until left.count
-    {
-        if left[i].type != right[i].type or left[i].isMove != right[i].isMove
-        {
-            return false
-        }
-    }
-
-    return true
+    return left.count == right.count and
+           right.count != 0 and
+           right[0].isMe and
+           areSameParams(left, right, 1)
 }
 
 // Returns whether a method can be called as the one of an interface.

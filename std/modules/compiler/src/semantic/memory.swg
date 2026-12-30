@@ -294,11 +294,17 @@ func checkElementRange(body: *Body, address: IrValue, size: Operand, unit: u64)
     }
 }
 
+// Returns the type of what an address shows, without the names given to it, or `Invalid`.
+private func itemShown(types: *const TypeTable, address: Operand)->TypeId
+{
+    return types.plainOf(types.get(types.plainOf(address.type)).element)
+}
+
 // Returns whether an address shows numbers, which no copy makes into the address of something else.
 private func showsNumbers(body: *Body, address: Operand)->bool
 {
     let types = ref body.program.types
-    let item  = types.plainOf(types.get(types.plainOf(address.type)).element)
+    let item  = itemShown(types, address)
     return item != Native.Invalid and
            item != Native.Void and
            isNumber(body.program, types.kindOf(item) == .Array ? types.leafOf(item) : item)
@@ -337,7 +343,7 @@ func writesValues(body: *Body, address, source, fill: Operand)->bool
 private func writtenItem(body: *Body, address: Operand)->TypeId
 {
     let types = ref body.program.types
-    let item  = types.plainOf(types.get(types.plainOf(address.type)).element)
+    let item  = itemShown(types, address)
     return item != Native.Invalid and types.kindOf(item) == .Array ? types.plainOf(types.leafOf(item)) : item
 }
 

@@ -56,8 +56,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
   in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
-  does not take any bytes (`memory.plain_union.swg`). A union of this kind that shows something is refused when a function returns it as it came
-  (`tests/strict/open/memory.union_copied.swg`).
+  does not take any bytes (`memory.plain_union.swg`). A whole copy of an untagged union with scalar or view alternatives
+  carries its possible views to the destination (`memory.union_copied.swg`).
 - Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
@@ -824,7 +824,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 18 memory fixtures outside the normal strict suite. Eleven
+- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
   produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
   diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
   `raw_release`. Two depend on the unfinished arena and pin rules.
@@ -861,7 +861,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 96 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 73 of 160 | 29 of 167 |
+  | `gpu` | 73 of 161 | 29 of 168 |
   | `video` | 113 of 316 | 152 of 202 |
   | `gui` | 209 of 281 | 336 of 361 |
   | `compiler` | 539 of 540 | 365 of 389 |
@@ -1260,8 +1260,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
-  setup files are strict. Of 764 application test files, 743 remain unmarked. Scope has strict DOCX,
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 576 of 576. All three module
+  setup files are strict. Of 765 application test files, 744 remain unmarked. Scope has strict DOCX,
   ODT and PPTX fixtures, but the remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.

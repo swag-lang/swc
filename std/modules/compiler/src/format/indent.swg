@@ -335,14 +335,12 @@ private impl Indenter
         for item, i in .columns
         {
             let piece = ref .model.pieces[item.piece]
-            if piece.kind == .SymLeftParen or piece.kind == .SymLeftBracket or piece.has(.LiteralOpen)
+            if opensList(piece)
             {
                 let next = i + 1 < .columns.count ? .columns[i + 1].column : NoColumn
                 .brackets.add(OpenBracket{item.piece, item.column, next, next})
             }
-            else if piece.kind == .SymRightParen or
-                    piece.kind == .SymRightBracket or
-                    piece.has(.LiteralClose)
+            else if closesList(piece)
             {
                 if .brackets.count != 0
                 {

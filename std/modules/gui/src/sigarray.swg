@@ -89,7 +89,9 @@ impl SigArray
 
     // Invokes all registered callbacks in registration order unless disabled.
     //
-    // `params` must match the parameters of `T`, which can declare at most four.
+    // `params` must match the parameters of `T`, which can declare at most four. A callback can
+    // change the registered ones: those it adds wait for the next call, and once it clears them
+    // no other runs.
     mtd call(params: ...)
     {
         if .suspendDepth
@@ -101,8 +103,14 @@ impl SigArray
         const ParameterCount = signalParameterCount!{T}()
         Swag.assert(params.count == ParameterCount)
 
-        for fn in .callbacks
+        for index in .callbacks.count
         {
+            if index >= .callbacks.count
+            {
+                break
+            }
+
+            let fn = .callbacks[index]
             #static if ParameterCount == 0
             {
                 fn()

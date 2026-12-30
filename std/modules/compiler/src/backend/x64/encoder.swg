@@ -964,6 +964,14 @@ impl Assembler
         return .size()
     }
 
+    // Jumps back to `start`, by less than 128 bytes.
+    mtd repeatIf(cond: Cond, start: u32)
+        where ends .code
+    {
+        let end = .skipIf(cond)
+        .code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+    }
+
     mtd skip()->u32
     {
         .byte(0xEB)

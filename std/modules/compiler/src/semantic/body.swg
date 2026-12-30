@@ -447,15 +447,7 @@ impl Body
                     continue
                 }
 
-                if known.isParam
-                {
-                    .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
-                    .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
-                    known.isUsed = true
-                    break
-                }
-
-                .program.reportToken(unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
+                .program.reportToken(unit, known.isParam ? .SemaErrGhosting : .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
                 .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                 known.isUsed = true
                 break

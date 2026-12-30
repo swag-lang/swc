@@ -217,13 +217,10 @@ private func findExit(body: *Body, node: NodeId)->FlowExit
         return continues(body, other) ? {.SemaNoteBindingMissContinues, first, other} : {.SemaNoteBindingMatchContinues, first, tree.child(node, Slot.IfVarDecl.Then)}
 
     case .SwitchStmt:
-        for child in tree.childList(node, Slot.SwitchStmt.Cases)
+        let open = findOpenCase(body, node)
+        if open != 0
         {
-            let inner = tree.child(child, Slot.SwitchCaseStmt.Body)
-            if findBreak(body, inner, 0) != 0 or continues(body, inner)
-            {
-                return {.SemaNoteSwitchCaseContinues, child, inner}
-            }
+            return {.SemaNoteSwitchCaseContinues, open, tree.child(open, Slot.SwitchCaseStmt.Body)}
         }
 
         // A `default` can go on in the tests that follow it, which can all fail.
@@ -289,6 +286,22 @@ private func lastStatement(body: *Body, block: NodeId)->NodeId
     }
 }
 
+// Returns the first case of a `switch` that the code after it can follow, or zero.
+private func findOpenCase(body: *Body, node: NodeId)->NodeId
+{
+    let tree = body.tree()
+    for child in tree.childList(node, Slot.SwitchStmt.Cases)
+    {
+        let inner = tree.child(child, Slot.SwitchCaseStmt.Body)
+        if findBreak(body, inner, 0) != 0 or continues(body, inner)
+        {
+            return child
+        }
+    }
+
+    return 0
+}
+
 // Returns whether the code can go past a statement, as far as its form tells.
 private func continues(body: *Body, block: NodeId)->bool
 {
@@ -318,16 +331,9 @@ private func continues(body: *Body, block: NodeId)->bool
         return continues(body, tree.child(node, Slot.IfVarDecl.Then)) or continues(body, tree.child(node, Slot.IfVarDecl.Else))
 
     case .SwitchStmt:
-        for child in tree.childList(node, Slot.SwitchStmt.Cases)
-        {
-            let inner = tree.child(child, Slot.SwitchCaseStmt.Body)
-            if findBreak(body, inner, 0) != 0 or continues(body, inner)
-            {
-                return true
-            }
-        }
-
-        return not isCompleteSwitch(body, node) and not body.wholeSwitches.contains(node)
+        return findOpenCase(body, node) != 0 or
+               not isCompleteSwitch(body, node) and
+               not body.wholeSwitches.contains(node)
 
     case .ScopeStmt, .InfiniteLoopStmt, .WhileStmt, .WhileVarDecl, .ForCStyleStmt:
         return findExit(body, node).node != 0

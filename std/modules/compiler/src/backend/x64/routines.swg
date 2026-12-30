@@ -144,10 +144,7 @@ private impl Emitter
             .routines[cast(u8, Routine.Raise)] = asm.size()
             asm.mov(true, Rbx, .abi.intArgs[2])
             asm.aluImm(.And, true, regOperand(Rsp), -16)
-            if .abi.shadow
-            {
-                asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
-            }
+            .reserveShadow()
 
             asm.callTo(.Function, .module.trapped)
             asm.mov(true, Rax, Rbx)
@@ -189,6 +186,15 @@ private impl Emitter
         asm.dword(leaveThread - #wrap (asm.size() + 4))
     }
 
+    // Reserves on the stack the place where a function of the system can keep its arguments.
+    mtd reserveShadow()
+    {
+        if .abi.shadow
+        {
+            .asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+        }
+    }
+
     // Passes the stack arguments again, the last one first, and calls the function in `rax`.
     mtd emitEnterCall(vectorBytes, saves: s32)
     {
@@ -207,10 +213,7 @@ private impl Emitter
         asm.byte(0x75)
         asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
         asm.bind(noStack)
-        if .abi.shadow
-        {
-            asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
-        }
+        .reserveShadow()
 
         asm.callOperand(regOperand(Rax))
     }
@@ -286,10 +289,7 @@ private impl Emitter
         asm.mov(true, Rbp, Rsp)
         .noteFrame(16, base: Rbp)
         asm.aluImm(.And, true, regOperand(Rsp), -16)
-        if .abi.shadow
-        {
-            asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
-        }
+        .reserveShadow()
 
         if .module.trapped != NoValue
         {

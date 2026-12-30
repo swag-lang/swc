@@ -1737,7 +1737,7 @@ private impl Emitter
             return
         }
 
-        if (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
+        if inst.isFused()
         {
             return
         }

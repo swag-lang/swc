@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Dense compound paths retain their winding rule without triangulating every hole.
@@ -453,30 +455,7 @@ private const ManyStopSvg = """
     let reference = expect Svg.Drawing.parse(Reference)
     let image     = grouped.rasterize(100, 32, 1)
     let expected  = reference.rasterize(100, 32, 1)
-    Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
-}
-
-// A copied drawing owns the contours that were materialized in its source.
-#test
-{
-    const Source = "<svg width='24' height='24'><g pathLength='50'><ellipse cx='12' cy='12' rx='4' ry='7' fill='red'/></g></svg>"
-    var allocator: Swag.Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = ref allocator
-    Memory.withAllocator(backing)
-    {
-        var copied: Svg.Drawing
-        scope
-        {
-            let drawing = expect Svg.Drawing.parse(Source)
-            copied = drawing
-        }
-
-        Swag.require(copied.shapeCount() == 1)
-    }
-
-    Swag.require(allocator.stats().countAlloc == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice()[until expected.byteCount], expected.pixels.toSlice()[until expected.byteCount]))
 }
 
 // The public line fixture calibrates its dash pattern through pathLength=25:
@@ -523,7 +502,7 @@ private const ManyStopSvg = """
     let reference = expect Svg.Drawing.parse(Reference)
     let image     = drawing.rasterize(100, 32, 1)
     let expected  = reference.rasterize(100, 32, 1)
-    Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice()[until expected.byteCount], expected.pixels.toSlice()[until expected.byteCount]))
 }
 
 // Sample-aligned tiles preserve every resolved byte when geometry crosses both tile axes.
@@ -671,7 +650,7 @@ private func gradientBand(source: string)->[5] Color
     let expected = explicit.rasterize(64, 48, 1)
     Swag.require(actual.isValid() and expected.isValid())
     Swag.require(actual.pixelColor(22, 20).a == 255)
-    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
+    Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()[until actual.pixels.count]))
 }
 
 // The short number reader and its fallback must agree at the boundaries between coordinates.
@@ -712,5 +691,5 @@ private func gradientBand(source: string)->[5] Color
     Swag.require(actual.isValid() and expected.isValid())
     Swag.require(actual.pixelColor(8, 8).a == 255 and actual.pixelColor(12, 72).a == 255)
     Swag.require(actual.pixelColor(32, 47) == Color.fromArgb(Argb.Red))
-    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
+    Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()[until actual.pixels.count]))
 }

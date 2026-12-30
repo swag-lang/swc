@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 2: Red-Nosed Reports ---
 Each input line is a report containing a sequence of integer levels. A report is safe

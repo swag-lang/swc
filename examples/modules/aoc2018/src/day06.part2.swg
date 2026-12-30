@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 On the other hand, if the coordinates are safe, maybe the best you can do is try to find a region near as many coordinates as possible.

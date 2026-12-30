@@ -105,9 +105,9 @@ private func outputOf(work: *DriverWorkspace, body, command, engine, configurati
             for configuration in ["devmode", "release"]
             {
                 let actual = outputOf(ref work, body, "run", engine, configuration)
-                let bytes  = cast([..] const u8, actual)
-                Swag.require(Utf8.contains(bytes, "panic: in the handler"), actual.toString())
-                Swag.require(not Utf8.contains(bytes, "after") and not Utf8.contains(bytes, "exit 0\n"), actual.toString())
+                requirePart(actual, "panic: in the handler")
+                requireNoPart(actual, "after")
+                requireNoPart(actual, "exit 0\n")
             }
         }
     }

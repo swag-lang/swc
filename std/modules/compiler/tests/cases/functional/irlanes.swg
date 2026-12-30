@@ -467,8 +467,7 @@ private func buildSigns(place: u32)->IrModule
         requireValid(ref source)
         var module = source
         optimizeModule(ref module, .Full)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         var hasFloats = false
         for ref op in body.vectorOps
         {

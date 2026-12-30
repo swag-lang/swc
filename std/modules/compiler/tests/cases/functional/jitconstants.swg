@@ -98,8 +98,7 @@ private func termsOf(x: u32)->u32
 {
     var module: IrModule
     buildTerms(ref module)
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     Swag.require(body.vectorLoops.count == 1)
 
     var numPooled = 0
@@ -158,8 +157,7 @@ private func termsOf(x: u32)->u32
         b.branch(b.op(.LtU, .I64, index, b.integer(.I64, count)), loop, done)
         b.begin(done)
         b.ret(NoValue)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         let homes = body.vectorLoops[0].homes
         Swag.require((homes <= 1) == (count == 8), Format.toString("count %, homes %", count, homes).toString())

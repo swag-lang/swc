@@ -43,14 +43,7 @@ const Header =
                      Swag.require(pair.vertex.arguments[0] == 3)
                  }
                  """)
-    var parsed  = ParsedSources.from([source.toString()])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source.toString(), 2)
     expectCompiledOutput(source.toString(), "")
 }
 

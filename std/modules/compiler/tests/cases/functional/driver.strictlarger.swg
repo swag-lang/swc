@@ -96,7 +96,7 @@ private func check(first, second, third: string)->String
     work.add("w/modules/mm/module.swg", CoreLibrarySetup)
     work.add("w/modules/mm/src/m.swg", Shelves)
     let alone = work.run("sema -w w -m mm")
-    Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())
+    requireNoPart(alone, "error[")
 
     for name in ["emptied", "passes"]
     {
@@ -104,11 +104,11 @@ private func check(first, second, third: string)->String
         let second = Format.toString("return Mm.%(page, shelf)", name)
         let result = check(first.toString(), second.toString(), "return reader.reads(ref whole.page, shelf)")
         let text   = Format.toString("error[strict_err_shared_argument]: this argument cannot show what '%' ends", name)
-        Swag.require(Utf8.contains(result.toSlice(), text.toString()), result.toString())
-        Swag.require(Utf8.contains(result.toSlice(), "u.swg:13:"), result.toString())
-        Swag.require(Utf8.contains(result.toSlice(), "u.swg:18:"), result.toString())
-        Swag.require(Utf8.contains(result.toSlice(), "u.swg:24:"), result.toString())
-        Swag.require(not Utf8.contains(result.toSlice(), "m.swg:"), result.toString())
+        requirePart(result, text.toString())
+        requirePart(result, "u.swg:13:")
+        requirePart(result, "u.swg:18:")
+        requirePart(result, "u.swg:24:")
+        requireNoPart(result, "m.swg:")
     }
 }
 
@@ -117,9 +117,9 @@ private func check(first, second, third: string)->String
 {
     let far    = "var pocket: Mm.Pocket\npocket.page = ref whole.page\nreturn Mm.looks(ref pocket, shelf)"
     let result = check(far, "var pocket: Mm.Pocket\npocket.page = page\nreturn Mm.looks(ref pocket, shelf)", Format.toString("discard reader\n%", far).toString())
-    Swag.require(Utf8.contains(result.toSlice(), "u.swg:15:"), result.toString())
-    Swag.require(Utf8.contains(result.toSlice(), "u.swg:22:"), result.toString())
-    Swag.require(Utf8.contains(result.toSlice(), "u.swg:31:"), result.toString())
+    requirePart(result, "u.swg:15:")
+    requirePart(result, "u.swg:22:")
+    requirePart(result, "u.swg:31:")
 }
 
 // Right: a page that is in no object of the shelf.
@@ -129,5 +129,5 @@ private func check(first, second, third: string)->String
     let pocket = "var own: Mm.Page\nvar pocket: Mm.Pocket\npocket.page = ref own\nown.count = whole.page.count\nreturn Mm.looks(ref pocket, shelf)"
     let read   = "var own: Mm.Page\nown.count = whole.page.count\nreturn reader.reads(ref own, shelf)"
     let result = check(pocket, own, read)
-    Swag.require(not Utf8.contains(result.toSlice(), "error["), result.toString())
+    requireNoPart(result, "error[")
 }

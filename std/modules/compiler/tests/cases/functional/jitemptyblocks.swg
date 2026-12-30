@@ -134,8 +134,7 @@ impl EmptyBlockWriter
         var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV)}
         emitter.prepare(0)
         skipped += emitter.skippedCount()
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         tables += body.tables.count
         loops  += body.vectorLoops.count
     }

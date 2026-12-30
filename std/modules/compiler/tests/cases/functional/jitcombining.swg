@@ -454,8 +454,7 @@ func fieldOf(type: IrType, shift, mask: u64, change: FieldChange = .Nothing)->St
     }
 
     b.ret(.I64, type == .I64 ? result : b.emit(.ExtendU, .I64, .I64, result))
-    var body: X64.Body
-    body.build(ref b.module, 0)
+    let body = bodyOf(ref b.module)
     var text: String
     for ref inst in body.insts where inst.dst != NoValue and body.values[inst.dst].uses
     {
@@ -613,8 +612,7 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
             let both    = b.op(.Xor, .I64, left, right)
             b.ret(isRead ? b.op(.Xor, .I64, both, product) : both)
 
-            var body: X64.Body
-            body.build(ref module, 0)
+            let body = bodyOf(ref module)
             var scaled: u32
             for ref inst in body.insts where inst.form == .Scaled
             {
@@ -650,8 +648,7 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
                     b.ret(b.op(.Select, .I64, next, 1, truth))
                 }
 
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found: bool
                 for ref inst in body.insts where inst.form == .Count
                 {

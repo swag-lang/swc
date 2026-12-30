@@ -54,8 +54,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     work.add("compiler", "1")
     work.add("modules/lib/module.swg", "#run {}\n")
     work.add("modules/lib/src/lib.swg", Library)
-    work.options.cacheDirectory = Path.combine(work.directory, "cache/scripts")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache/scripts")
     requireRun(ref work, "a.swgs", "42 3\nexit 0\n", false)
     requireRun(ref work, "a.swgs", "42 3\nexit 0\n", true)
     requireRun(ref work, "a.swgs one", "one|42 3\nexit 0\n", true)
@@ -99,8 +98,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     work.add("compiler", "1")
     work.add("lib/lib/module.swg", "#run {}\n")
     work.add("lib/lib/src/lib.swg", Library)
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     requireRun(ref work, "a.swgs", "42\nexit 0\n", false)
     let files = expect Directory.enumerateFiles(work.options.cacheDirectory)
     Swag.require(files.count == 1)
@@ -120,8 +118,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     var work: DriverWorkspace
     work.add("a.swgs", "#main { Swag.print(#hastag(\"Swag.NoSandboxArgument\"), \"\\n\") }\n")
     work.add("compiler", "1")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache/scripts")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache/scripts")
     requireRun(ref work, "a.swgs one", "true\nexit 0\n", false)
     requireRun(ref work, "a.swgs", "true\nexit 0\n", true)
     requireRun(ref work, "a.swgs swag.sandbox=x", "false\nexit 0\n", false)
@@ -141,8 +138,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     work.add("modules/lib/module.swg", "#run {}\n")
     work.add("modules/lib/src/lib.swg", "#global public\nfunc half(x: s32)->s32\n{\n    Swag.assert(x % 2 == 0, \"odd\")\n    return x / 2\n}\n")
     work.add("modules/lib/src/none.swg", "#global if #os == Swag.TargetOs.Windows and #os == Swag.TargetOs.Linux\nfunc none() {}\n")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     let kept = Path.combine(work.directory, "cache/modules")
     work.require("a.swgs", "4\nexit 0\n")
     let first = expect Directory.enumerateFiles(kept)
@@ -231,7 +227,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     for line in [5, 31, 57, 83]
     {
         let place = Format.toString("a.swgs:%:", line)
-        Swag.require(Utf8.contains(cast([..] const u8, expected), place.toString()), expected.toString())
+        requirePart(expected, place.toString())
     }
 
     for _ in 5

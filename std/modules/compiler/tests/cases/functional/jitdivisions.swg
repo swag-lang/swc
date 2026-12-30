@@ -306,8 +306,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         b.ret(.I64, rest)
         Swag.require(checkModule(ref b.module))
 
-        var body: X64.Body
-        body.build(ref b.module, 0)
+        let body = bodyOf(ref b.module)
         var divisions = 0_u32
         for ref inst in body.insts where inst.op == .DivU
         {
@@ -373,8 +372,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
             b.begin(stop)
             b.trap(.Assert)
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
+            let body = bodyOf(ref module)
             let guarded = kind == .Direct or kind == .Copies
             for ref inst in body.insts where inst.op == op
             {
@@ -460,8 +458,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
                 let value = b.op(op, type, 0, by)
                 b.ret(type == .I64 ? value : b.op(.ExtendU, .I64, value))
                 Swag.require(verifyModule(ref module).isValid())
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 let safe = kind <= .Negative
                 for ref inst in body.insts where inst.op == op
                 {
@@ -552,8 +549,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
             let d     = kind == .Shift ? b.op(.ShrU, .I64, 1, shift) : right
             b.ret(b.op(op, .I64, a, d))
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
+            let body = bodyOf(ref module)
             var found = false
             for ref inst in body.insts where inst.op == op
             {
@@ -607,8 +603,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
                 let right = b.op(.Or, .I64, input, b.op(.Const, .I64, imm: mask))
                 b.ret(b.op(op, .I64, left, right))
                 Swag.require(verifyModule(ref module).isValid())
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 for ref inst in body.insts where inst.op == op
                 {
                     Swag.require((inst.flags & .NonZero != .Zero) == (mask != 0))
@@ -658,8 +653,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
 
             b.ret(b.op(.DivS, .I64, 0, b.op(extension, .I64, odd)))
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
+            let body = bodyOf(ref module)
             for ref inst in body.insts where inst.op == .DivS
             {
                 Swag.require((inst.flags & .NonZero != .Zero) == not changed)
@@ -737,8 +731,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
 
                 b.ret(type == .I64 ? result : b.op(.ExtendU, .I64, result))
                 Swag.require(verifyModule(ref module).isValid())
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found = false
                 for ref inst in body.insts where inst.form == .RoundShift
                 {
@@ -807,8 +800,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
                 graph.build(code)
                 discard prover.run(code, ref graph)
                 Swag.require(verifyModule(ref module).isValid())
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found = false
                 for ref inst in body.insts where inst.op == op
                 {

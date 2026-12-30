@@ -2,7 +2,8 @@
 
 func requireArguments(commandLine: string, expected: [..] const string)
 {
-    let found = Swag.testSplitCommandLine(commandLine)
+    var storage: [8] string
+    let found = Swag.testSplitCommandLine(commandLine, storage)
     Swag.require(found.count == expected.count)
     for argument, index in found
     {
@@ -15,12 +16,25 @@ func requireArguments(commandLine: string, expected: [..] const string)
     requireArguments("", [])
     requireArguments("   ", [])
     requireArguments("program", ["program"])
+    requireArguments("program ignored"[until 7], ["program"])
+    requireArguments("program\0 ignored", ["program"])
     requireArguments("  program  one   two ", ["program", "one", "two"])
     requireArguments("\"C:\\Program Files\\app.exe\" -x \"a b\"", ["C:\\Program Files\\app.exe", "-x", "a b"])
 
     // An unterminated quote runs to the end of the line, and an empty one is an empty argument.
     requireArguments("run \"a b", ["run", "a b"])
     requireArguments("run \"\" end", ["run", "", "end"])
+}
+
+// A small table receives its prefix, and separate calls keep separate results.
+#test
+{
+    var first:  [1] string
+    var second: [1] string
+    let left  = Swag.testSplitCommandLine("one ignored", first)
+    let right = Swag.testSplitCommandLine("two ignored", second)
+    Swag.require(left.count == 1 and left[0] == "one")
+    Swag.require(right.count == 1 and right[0] == "two")
 }
 
 // The arguments land in a buffer of exactly the size the runtime asks for, between guard bytes.

@@ -175,11 +175,15 @@ private const SchedulerText = """
     """
 
 // Those that only the test command has.
-private const RuntimeTestSources: [4] [..] const u8 = [
-    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")), #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
-    #run codeOf(#include("../../../../../../runtime/error.testing.swg")), #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
+private const RuntimeTestSources: [5] [..] const u8 = [
+    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/commandline.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/error.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
 
-private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
+private const RuntimeTestNames: [5] string = [
+    "allocator.testing.swg", "commandline.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
 
 // Holds these sources for a program.
 #[Swag.NoCopy]

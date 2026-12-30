@@ -115,7 +115,7 @@ func containsText(bytes: [..] const u8, text: string)->bool
         {
             let refusal = expect cast(Errors.BadParameterError, e)
             let found   = refusal.message orelse ""
-            Swag.require(Utf8.contains(cast([..] const u8, found), message), found)
+            requirePart(found, message)
             return
         }
 

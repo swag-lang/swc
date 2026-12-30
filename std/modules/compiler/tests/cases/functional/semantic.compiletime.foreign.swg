@@ -101,7 +101,7 @@ func messageOf(source: string)->String
     for item in Cases
     {
         let message = messageOf(withForeign(String.join(item[0], "\n#main {}")))
-        Swag.require(Utf8.contains(cast([..] const u8, message), item[1]), message)
+        requirePart(message, item[1])
     }
 }
 

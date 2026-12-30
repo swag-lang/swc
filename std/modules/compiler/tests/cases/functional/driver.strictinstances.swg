@@ -73,13 +73,13 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
     for call in Calls
     {
         let plain = check("", "", call)
-        Swag.require(not Utf8.contains(plain.toSlice(), "error["), plain.toString())
+        requireNoPart(plain, "error[")
 
         // The field of a strict source says that it is a view, and the error says for which type.
         let strict = check(Strict, "#[Swag.View]", call)
-        Swag.require(Utf8.contains(strict.toSlice(), "error[strict_err_ended_view]: '.other' still shows storage that 'releaseBytes' ended"), strict.toString())
-        Swag.require(Utf8.contains(strict.toSlice(), "T = "), strict.toString())
-        Swag.require(Utf8.contains(strict.toSlice(), "Node"), strict.toString())
+        requirePart(strict, "error[strict_err_ended_view]: '.other' still shows storage that 'releaseBytes' ended")
+        requirePart(strict, "T = ")
+        requirePart(strict, "Node")
     }
 }
 
@@ -109,6 +109,6 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
     work.add("w/modules/use/module.swg", CoreProgramSetup)
     work.add("w/modules/use/src/u.swg", Own)
     let result = work.run("sema -w w -m use")
-    Swag.require(Utf8.contains(result.toSlice(), "error[strict_err_untrusted_operation]"), result.toString())
+    requirePart(result, "error[strict_err_untrusted_operation]")
 }
 

@@ -34,8 +34,7 @@ using Core
     var work: DriverWorkspace
     work.add("a.swgs", "#main { Swag.print(1, \"\\n\") }\n")
     work.add("compiler", "1")
-    work.options.cacheDirectory = Path.combine(work.directory, "cache")
-    work.options.compiler       = Path.combine(work.directory, "compiler")
+    work.keepIn("cache")
     work.require("a.swgs", "1\nexit 0\n")
     work.require("clean -s --cache --cache-days 1", "exit 0\n")
     Swag.require(Directory.exists(work.options.cacheDirectory))

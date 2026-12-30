@@ -52,7 +52,6 @@ private const Source = """
 
     // An executable stops at the first assertion: the next tests could wait for what the test held.
     let actual = work.run("test -f t.swg -od out -e native")
-    let bytes  = cast([..] const u8, actual)
     for expected in [
         "goes on caught\n[swag.test] event=fail executed=1 failed=1 name=t.swg:4\n",
         "other\n[swag.test] event=pass executed=2 failed=1 name=t.swg:14\n",
@@ -64,7 +63,7 @@ private const Source = """
         "error[cmd_err_native_tests_failed]: generated executable 'out/t.test' result: 2 did not pass\n",
         "1 passed, 2 did not pass"]
     {
-        Swag.require(Utf8.contains(bytes, expected), actual.toString())
+        requirePart(actual, expected)
     }
 }
 
@@ -86,8 +85,8 @@ private const Source = """
 
         """)
     let actual = work.run("test -f t.swg --engine jit")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "t.swg:8:14-21: error[sema_err_assert_failed]: assertion does not hold: second\n"), actual.toString())
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "1 passed, 2 did not pass"), actual.toString())
+    requirePart(actual, "t.swg:8:14-21: error[sema_err_assert_failed]: assertion does not hold: second\n")
+    requirePart(actual, "1 passed, 2 did not pass")
 }
 
 // Outside a test, a check that does not hold ends the program, at compile time too.
@@ -104,7 +103,8 @@ private const Source = """
     for item in Expected
     {
         let actual = work.run(Format.toString("run -f %.swg", item[0]))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), item[1]) and not Utf8.contains(cast([..] const u8, actual), "after\n"), actual.toString())
+        requirePart(actual, item[1])
+        requireNoPart(actual, "after\n")
     }
 }
 
@@ -116,9 +116,9 @@ private const Source = """
     for engine in ["interpreter", "jit", "native"]
     {
         let actual = work.run(Format.toString("test -f t.swg -od out --engine %", engine))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "event=pass executed=1 failed=0 name=t.swg:1\n") and Utf8.contains(bytes, "1 passed, 1 did not pass"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "t.swg:5:6"), actual.toString())
+        requirePart(actual, "event=pass executed=1 failed=0 name=t.swg:1\n")
+        requirePart(actual, "1 passed, 1 did not pass")
+        requirePart(actual, "t.swg:5:6")
     }
 }
 
@@ -134,8 +134,8 @@ private const Source = """
     for engine in ["jit", "native"]
     {
         let actual = work.run(Format.toString("test --module app -od out --engine %", engine))
-        let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "event=pass executed=1 failed=0 name=app.swg:1\n") and Utf8.contains(bytes, "1 passed, 1 did not pass"), actual.toString())
+        requirePart(actual, "event=pass executed=1 failed=0 name=app.swg:1\n")
+        requirePart(actual, "1 passed, 1 did not pass")
     }
 }
 
@@ -168,14 +168,14 @@ private const Source = """
         var work: DriverWorkspace
         work.add("t.swg", Source)
         let actual = work.run(Format.toString("test -f t.swg -od out -e native -bc %", config))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), "test ok: 2 passed"), actual.toString())
+        requirePart(actual, "test ok: 2 passed")
     }
 
     // The others still stop the build.
     var work: DriverWorkspace
     work.add("t.swg", "#run { Swag.assert(false) }\n#test {}\n")
     let actual = work.run("test -f t.swg -od out -e native")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "cannot build the program: assertion does not hold"), actual.toString())
+    requirePart(actual, "cannot build the program: assertion does not hold")
 }
 
 // The configuration chooses the check of the writes to a value that a call uses. The code of this check does not hide
@@ -217,7 +217,8 @@ private const Source = """
         let actual   = work.run(Format.toString("run -f t.swg -bc %", configuration))
         let bytes    = cast([..] const u8, actual)
         let isLooked = configuration == "devmode"
-        Swag.require(Utf8.contains(bytes, "42 ") and not Utf8.contains(bytes, "sanity_err"), actual.toString())
+        requirePart(actual, "42 ")
+        requireNoPart(actual, "sanity_err")
         Swag.require(Utf8.contains(bytes, "command ok") != isLooked, actual.toString())
     }
 }
@@ -235,6 +236,6 @@ private const Source = """
         ("c", "error[sema_err_too_few_arguments]: call to 'require' is missing required parameter 'value'\n")]
     {
         let actual = work.run(Format.toString("run -f %.swg", item.item0))
-        Swag.require(Utf8.contains(cast([..] const u8, actual), item.item1), actual.toString())
+        requirePart(actual, item.item1)
     }
 }

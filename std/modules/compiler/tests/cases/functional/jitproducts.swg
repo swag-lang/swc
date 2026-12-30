@@ -129,8 +129,7 @@ func scaleOf(size: u64, isShared: bool)->struct {scale: u8, rest: u64}
     let product = b.op(.Mul, .I64, 1, b.integer(.I64, size))
     let left    = b.op(.Load, .I64, b.op(.Add, .I64, 0, product))
     b.ret(isShared ? b.op(.Xor, .I64, left, product) : left)
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     var scale = 0_u8
     for address in body.addresses
     {

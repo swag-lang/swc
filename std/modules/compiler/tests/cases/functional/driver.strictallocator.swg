@@ -92,15 +92,15 @@ private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator c
 #test
 {
     let library = check(Strict, "", "sema -w w -m mm")
-    Swag.require(not Utf8.contains(library.toSlice(), "error["), library.toString())
+    requireNoPart(library, "error[")
     for command in ["sema -w w -m use", "sema -w w"]
     {
         let wrong = check(Strict, "", command)
-        Swag.require(Utf8.contains(wrong.toSlice(), Refused), wrong.toString())
-        Swag.require(not Utf8.contains(wrong.toSlice(), "m.swg:"), wrong.toString())
-        Swag.require(not Utf8.contains(wrong.toSlice(), "'growsUnderALock'"), wrong.toString())
+        requirePart(wrong, Refused)
+        requireNoPart(wrong, "m.swg:")
+        requireNoPart(wrong, "'growsUnderALock'")
         let right = check(Strict, "#[Swag.Level(\"Swag\")]", command)
-        Swag.require(not Utf8.contains(right.toSlice(), "error["), right.toString())
+        requireNoPart(right, "error[")
     }
 }
 
@@ -110,6 +110,6 @@ private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator c
     for command in ["sema -w w -m mm", "sema -w w -m use", "sema -w w"]
     {
         let result = check("", "", command)
-        Swag.require(not Utf8.contains(result.toSlice(), "error["), result.toString())
+        requireNoPart(result, "error[")
     }
 }

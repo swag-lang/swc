@@ -288,3 +288,62 @@ const Types: [4] IrType = [.I8, .I16, .I32, .I64]
         }
     }
 }
+
+// A zero word eventually overflows the counter. Nonzero words can take at most
+// 31 turns, and a live shifted word or a narrow counter must keep the loop.
+#test
+{
+    for seed in [Swag.S32.Max - 31, Swag.S32.Max - 30]
+    {
+        for readsLast in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "lowest", .I64, [.I32])
+            let word  = b.value(.I32)
+            let count = b.value(.I32)
+            let seen  = b.value(.I32)
+            let loop  = b.addBlock()
+            let step  = b.addBlock()
+            let done  = b.addBlock()
+            let stop  = b.addBlock()
+            let zero  = b.integer(.I32, 0)
+            let one   = b.integer(.I32, 1)
+            b.copy(word, 0)
+            b.copy(count, b.integer(.I32, seed))
+            b.jump(loop)
+
+            b.begin(loop)
+            b.copy(seen, count)
+            let bit = b.op(.And, .I32, word, one)
+            b.branch(b.op(.Eq, .I32, bit, zero), step, done)
+
+            b.begin(step)
+            b.emit({op: .ShrU, type: .I32, dst: word, a: word, b: one})
+            b.emit({op: .Add, type: .I32, dst: count, a: count, b: one})
+            b.branch(b.op(.LtS, .I32, count, seen), stop, loop)
+
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, readsLast ? word : seen))
+            b.begin(stop)
+            b.trap(.Overflow)
+            requireValid(ref source)
+
+            var module = source
+            let function = ref module.functions[0]
+            var graph: FlowGraph
+            graph.build(function)
+            var counter: BitCounter
+            Swag.require(counter.run(function, ref graph) == (seed == Swag.S32.Max - 31 and not readsLast))
+            requireValid(ref module)
+
+            for input in [0_u64, 1, 2, 3, 7, 256, 0x80000000, 0xFFFFFFFF]
+            {
+                var before = IrInterpreter{module: ref source, steps: 1000}
+                var after  = IrInterpreter{module: ref module, steps: 1000}
+                let wanted = before.run(0, [input])
+                let found  = after.run(0, [input])
+                Swag.require(wanted == found and before.trap == after.trap)
+            }
+        }
+    }
+}

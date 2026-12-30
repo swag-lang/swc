@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -20,7 +21,11 @@ func resolveOwnedPath(currentName, legacyName: string)->String
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = ref allocator
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        backing = ref allocator
+    }
     let context = Swag.getContext()
     let originalAllocator        = context.allocator
     context.allocator = backing
@@ -70,7 +75,11 @@ func requireConditionalFileRead(fileName, expected: string, strict: bool, alloca
         var allocator: Swag.Allocator
         allocator.setup()
         allocator.configure(false, false, false, false, false)
-        let backing: Swag.IAllocator = ref allocator
+        var backing: Swag.IAllocator
+        #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+        {
+            backing = ref allocator
+        }
         Memory.withAllocator(backing)
         {
             requireConditionalFileRead(fileName, Content, strict, ref allocator)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -190,10 +191,16 @@ func assertBitArray(values: BitArray, expected: [..] const bool)->bool
     var values: BitArray
     values.resize(1, true)
     let oldAllocator = values.allocator
-    values.allocator = ref reject
+    #[Swag.Trusted("The reject allocator is declared before the array, and the old allocator is back before the array is dropped")]
+    {
+        values.allocator = ref reject
+    }
 
     let failed = Swag.catchPanic(func|ref values|() { values.resize(65) })
-    values.allocator = oldAllocator
+    #[Swag.Trusted("The reject allocator is declared before the array, and the old allocator is back before the array is dropped")]
+    {
+        values.allocator = oldAllocator
+    }
 
     Swag.require(failed.raised)
     Swag.require(values.count == 1 and values[0])

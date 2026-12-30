@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
 
-var CoreAliasLifecycleDropCount:     s32
-var CoreAliasLifecyclePostCopyCount: s32
-var CoreAliasLifecyclePostMoveCount: s32
+tls var CoreAliasLifecycleDropCount:     s32
+tls var CoreAliasLifecyclePostCopyCount: s32
+tls var CoreAliasLifecyclePostMoveCount: s32
 
 struct CoreAliasLifecycleProbe
 {
@@ -46,6 +47,7 @@ func hasCoreAliasLifecycleFlags(type: typeinfo)->bool
            (type.flags & TypeInfoFlags.HasPostMove)
 }
 
+#[Swag.Trusted("The function works on storage that it allocates with the size of the described type, and frees before it returns")]
 func testCoreAliasLifecycleRuntimeFlags()->bool
 {
     let aliasType = #typeof(CoreAliasLifecycleStrict)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 struct CoreNonNullDynamicItem
@@ -11,6 +12,7 @@ union CoreNonNullZeroUnion
 
     // The pointer view of the same bits: it starts null so the union keeps a valid zero
     // default, which is exactly what the reflection guards below are written against.
+    #[Swag.View]
     late pointer: *CoreNonNullDynamicItem
 }
 
@@ -28,6 +30,7 @@ alias CoreNonNullRuntimeDefaultPair  = [2] CoreNonNullRuntimeDefault
 alias CoreNonNullRuntimeDefaultAlias = CoreNonNullRuntimeDefault
 
 // Each guard panics before it touches its target, so the target is checked after the catch.
+#[Swag.Trusted("Each address that the function gives with a type description shows a value of that type, which the function owns")]
 func testCoreNonNullDynamicInitialization()->bool
 {
     var item         = CoreNonNullDynamicItem{value: 71}

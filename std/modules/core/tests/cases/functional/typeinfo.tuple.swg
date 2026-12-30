@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
 
-var CoreTupleLifecycleDropOrder:     s32
-var CoreTupleLifecyclePostCopyOrder: s32
-var CoreTupleLifecyclePostMoveOrder: s32
+tls var CoreTupleLifecycleDropOrder:     s32
+tls var CoreTupleLifecyclePostCopyOrder: s32
+tls var CoreTupleLifecyclePostMoveOrder: s32
 
 struct CoreTupleLifecycleProbe
 {
@@ -33,12 +34,14 @@ impl CoreTupleLifecycleProbe
 #[Swag.Strict]
 alias CoreTupleLifecycleStrict = #decltype({first: CoreTupleLifecycleProbe{}, second: CoreTupleLifecycleProbe{}})
 
+#[Swag.Trusted("The caller gives the storage of a value of this type, whose description gives the offset of each field")]
 func coreTupleLifecycleProbeAt(base: [*] u8, type: *const TypeInfoStruct, index: u64)->*CoreTupleLifecycleProbe
 {
     let fields = unwrap type.fields
     return cast(*CoreTupleLifecycleProbe, (base + fields[index].offset))
 }
 
+#[Swag.Trusted("The function works on storage that it allocates with the size of the described type, and frees before it returns")]
 func testCoreTupleRuntimeLifecycle(tupleType: typeinfo, flag: TypeInfoFlags)->bool
 {
     if tupleType.kind != TypeInfoKind.Struct or not (tupleType.flags & flag)
@@ -108,6 +111,7 @@ func testCoreTupleRuntimeLifecycle(tupleType: typeinfo, flag: TypeInfoFlags)->bo
     return CoreTupleLifecycleDropOrder == 77
 }
 
+#[Swag.Trusted("The function works on storage that it allocates with the size of the described type, and frees before it returns")]
 func testCoreTupleArrayRuntimeLifecycle()->bool
 {
     let arrayType = #typeof([
@@ -166,6 +170,7 @@ func testCoreTupleArrayRuntimeLifecycle()->bool
     return CoreTupleLifecycleDropOrder == 2143
 }
 
+#[Swag.Trusted("The function works on storage that it allocates with the size of the described type, and frees before it returns")]
 func testCoreTupleAliasRuntimeLifecycle()->bool
 {
     let aliasType = #typeof(CoreTupleLifecycleStrict)

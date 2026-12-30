@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -37,7 +38,11 @@ using Swag
     allocator.setup()
     allocator.configure(false, false, false, false, false)
     defer allocator.releaseAll()
-    let backing: Swag.IAllocator = ref allocator
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        backing = ref allocator
+    }
 
     Memory.withAllocator(backing)
     {

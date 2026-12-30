@@ -859,7 +859,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 114 of 316 | 156 of 202 |
-  | `gui` | 213 of 281 | 333 of 358 |
+  | `gui` | 211 of 281 | 333 of 358 |
   | `compiler` | 539 of 540 | 386 of 387 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -952,7 +952,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   give the event a stable owner for the ID. Check the Scope command presentation caller.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
-  and recursive appends to its output.
+  and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries
+  whose lifetime is separate from the resizable index. Keep workers stopped before releasing
+  the entries, and preserve the lock around ready-state publication.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.

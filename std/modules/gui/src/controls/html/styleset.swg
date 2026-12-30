@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -21,6 +22,8 @@ impl HtmlStyleSet
 {
     // Forgets the rules of a document that is being replaced.
     mtd clear()
+        where ends .sheet
+        where ends .parsedStyleNodes
     {
         .sheet.clear()
         .parsedStyleNodes.clear()
@@ -30,6 +33,11 @@ impl HtmlStyleSet
     // Appends the stylesheets that became complete since the previous call. `source` resolves the
     // linked ones and `baseChanged` tells that it moved, which starts the set again.
     mtd collect(document: *const HtmlDocument, documentStyle: HtmlStyle, readerMode: bool, source: HtmlStyleSource, baseChanged = false)
+        where ends .sheet
+        where ends .styleFiles
+        where ends .parsedStyleNodes
+        where ends any HtmlStyleFiles.active
+        where ends any HtmlStyleFiles.urls
     {
         // A reading measure the host asked for applies before anything the document says. A host
         // showing arbitrary web pages sets `pageOwnsWidth`: a page with an authored stylesheet owns
@@ -96,6 +104,10 @@ impl HtmlStyleSet
     }
 
     private mtd appendStyleSheets(document: *const HtmlDocument, node: u32, source: HtmlStyleSource)
+        where ends .sheet
+        where ends .parsedStyleNodes
+        where ends any HtmlStyleFiles.active
+        where ends any HtmlStyleFiles.urls
     {
         let current = document.constNode(node)
         if current.tag == .Svg
@@ -154,6 +166,9 @@ impl HtmlStyleSet
     // Only a relative or absolute local path is followed; a document is displayed without
     // reaching the network, whatever it links to.
     private mtd appendExternalStyleSheet(document: *const HtmlDocument, node: u32, source: HtmlStyleSource)
+        where ends .sheet
+        where ends any HtmlStyleFiles.active
+        where ends any HtmlStyleFiles.urls
     {
         let href = document.attribute(node, "href")
         if not href.count or not source.directory.count

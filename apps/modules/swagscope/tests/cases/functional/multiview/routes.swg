@@ -28,6 +28,7 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     Swag.require(scene.views[0].path == second and scene.views[1].path == third)
 
     host.keyPress(.W, .Control)
+    host.keyPress(.W, .Control)
     host.acceptModalFileDialog(first)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.CompareWith) and host.autoHandled)
     openViews(ref host, workspace)
@@ -150,13 +151,17 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     host.surface.surfaceToScreen(ref empty)
     Swag.require(host.dragFilesOver(left, [path]) == .Copy and workspace.dropView == 0)
     let highlight = unwrap workspace.dropHighlight
-    let zones = unwrap workspace.dropZones
-    Swag.require(not highlight.isLocallyVisible() and zones.isLocallyVisible() and zones.position == workspace.dropRect(scene, 0))
+    let zones     = unwrap workspace.dropZones
+    Swag.require(not highlight.isLocallyVisible() and
+                 zones.isLocallyVisible() and
+                 zones.position == workspace.dropRect(scene, 0))
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     Swag.require(zones.position == workspace.dropRect(scene, 1) and zones.hot == .Centre)
     Swag.require(workspace.activeDocument() == original)
     Swag.require(host.dragFilesOver(empty, [path]) == .Copy and workspace.dropView == 3)
-    Swag.require(not zones.isLocallyVisible() and highlight.isLocallyVisible() and highlight.position == workspace.gridCellRect(scene, 3))
+    Swag.require(not zones.isLocallyVisible() and
+                 highlight.isLocallyVisible() and
+                 highlight.position == workspace.gridCellRect(scene, 3))
     Swag.require(workspace.activeDocument() == original and scene.views.count == 3)
     Swag.require(scene.views[1].path == second)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
@@ -229,7 +234,9 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     Swag.require(host.dragFilesOver(own, [file.toString()]) == .None and not highlight.isLocallyVisible())
     Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and not highlight.isLocallyVisible())
     let zones = unwrap workspace.dropZones
-    Swag.require(zones.isLocallyVisible() and zones.position == workspace.dropRect(scene, 1) and zones.hot == .Centre)
+    Swag.require(zones.isLocallyVisible() and
+                 zones.position == workspace.dropRect(scene, 1) and
+                 zones.hot == .Centre)
     host.cancelDrag()
     Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
 }
@@ -274,7 +281,7 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     for view in scene.views
     {
         let pane = (unwrap view.document).paneBar
-        let bar = pane.surfaceRect()
+        let bar  = pane.surfaceRect()
         Swag.require(image.pixelColor(cast(s32, bar.x + 5), cast(s32, bar.vertCenter())) != colors.arc)
         Swag.require(not isSelectorOutlined(ref image, pane.form))
     }
@@ -377,8 +384,14 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
                  workspace.activeDocument().isExploring() and
                  scene.cellOf(scene.active) == 8)
     let saved = saveViewerState(workspace.primary)
+
+    // Each pane empties first and closes on the next press.
     host.keyPress(.W, .Control)
-    Swag.require(scene.cellOf(scene.active) == 3)
+    Swag.require(scene.cellOf(scene.active) == 8 and workspace.isEmptyView(workspace.activeDocument()))
+    host.keyPress(.W, .Control)
+    Swag.require(scene.views.count == 3 and workspace.activeDocument().currentFile == other)
+    host.keyPress(.W, .Control)
+    host.keyPress(.W, .Control)
     host.keyPress(.W, .Control)
     host.keyPress(.W, .Control)
     Swag.require(scene.views.count == 1 and scene.layout == .Single and workspace.activeDocument() == original)
@@ -460,8 +473,8 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let closeMiddle = middle.paneBar.close
     Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
     let beforeHover = middle.paneBar.address.surfaceRect()
-    let closeRect = closeMiddle.surfaceRect()
-    var over = workspace.localToSurface(workspace.viewRect(scene, 1).center())
+    let closeRect   = closeMiddle.surfaceRect()
+    var over        = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref over)
     host.moveMouse(over)
     Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
@@ -472,12 +485,18 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(closeMiddle.id == "scope.pane.close")
 
     host.clickWnd(closeMiddle)
+    Swag.require(scene.views.count == 3 and scene.views[1].document == middle and scene.views[1].path.isEmpty())
+    Swag.require(workspace.activeDocument() == original and scene.layout == .Grid2)
+    host.finishAnimations()
+    host.clickWnd(middle.home.closePane)
     Swag.require(scene.views.count == 2 and scene.views[1].document == last)
     Swag.require(workspace.activeDocument() == original)
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
     host.clickWnd(last.paneBar.close)
+    host.finishAnimations()
+    host.clickWnd(last.home.closePane)
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == original)
     Swag.require(scene.layout == .Single and not scene.linked and not scene.compared)
     Swag.require(original.position == workspace.clientRect())
@@ -704,7 +723,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.keyPress(.F8, .CtrlShift)
     Swag.require(scene.maximized)
     host.keyPress(.F9, .CtrlShift)
-    Swag.require(workspace.scene() == scene and scene.views.count == 1 and not scene.maximized)
+    Swag.require(workspace.scene() == scene and scene.views.count == 2 and workspace.isEmptyView(document) and not scene.maximized)
 }
 
 // A title-ground press leaves the grid in charge of global keys. Files, folders and empty
@@ -759,6 +778,8 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.click(title)
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
     host.clickWnd(code.paneBar.close)
+    host.finishAnimations()
+    host.clickWnd(code.home.closePane)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
     host.click(title)
     Swag.require(not workspace.focusOnGrid)
@@ -990,7 +1011,12 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.finishAnimations()
     Swag.require(dropped.paneBar.close.isVisible())
     host.clickWnd(dropped.paneBar.close)
-    Swag.require(scene.cellCount() == 1 and scene.views.count == 1 and workspace.activeDocument() == workspace.primary)
+    Swag.require(scene.cellCount() == 2 and scene.views.count == 2)
+    host.finishAnimations()
+    host.clickWnd(dropped.home.closePane)
+    Swag.require(scene.cellCount() == 1 and
+                 scene.views.count == 1 and
+                 workspace.activeDocument() == workspace.primary)
 }
 
 // Closing an empty pane keeps the live viewer, its file and the tab.

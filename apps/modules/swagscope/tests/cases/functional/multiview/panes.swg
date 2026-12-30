@@ -419,3 +419,112 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
         }
     }
 }
+
+// A pane opened by dragging a place out of another one is linked with it: a listing or a tree
+// leads what came out of it, one listing and one reader each, and a listing dragged out of a
+// reader leads that reader.
+#test
+{
+    let root   = Testing.tempFilePath("scope-pane-drag-", "")
+    let file   = Path.combine(root, "Notes.txt")
+    let inside = Path.combine(root, "Inside")
+    expect Directory.create(inside, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    for form in [PaneForm.Folder, .Tree]
+    {
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host, width: 1600)
+        defer host.shutdown()
+        let origin = workspace.primary
+        origin.openExplorer(root)
+        completeExplorer(ref host, explorerOf(origin))
+        Swag.require(workspace.setPaneForm(origin, form))
+
+        workspace.dragSource = origin
+        let area = origin.surfaceRect()
+        Swag.require(dropOnPanes(workspace, file, {area.right() - 10, area.vertCenter()}))
+        let scene  = unwrap workspace.scene()
+        let reader = paneAt(scene, 1)
+        completeQueuedViewerFile(ref host, reader)
+        Swag.require(followedPane(scene, reader) == origin and scene.linked and scene.links.explorer)
+
+        let edge = reader.surfaceRect()
+        Swag.require(dropOnPanes(workspace, inside, {edge.right() - 10, edge.vertCenter()}))
+        let listing = paneAt(scene, 2)
+        completeExplorer(ref host, explorerOf(listing))
+        Swag.require(followedPane(scene, listing) == origin and followedPane(scene, reader) == origin)
+
+        let last = listing.surfaceRect()
+        Swag.require(dropOnPanes(workspace, file, {last.right() - 10, last.vertCenter()}))
+        Swag.require(scene.views.count == 4 and followedPane(scene, paneAt(scene, 3)) == null)
+    }
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openDocument(file)
+    let reader = workspace.activeDocument()
+    completeQueuedViewerFile(ref host, reader)
+    workspace.dragSource = reader
+    let area = reader.surfaceRect()
+    Swag.require(dropOnPanes(workspace, root, {area.x + 10, area.vertCenter()}))
+    let scene = unwrap workspace.scene()
+    Swag.require(followedPane(scene, reader) == paneAt(scene, 0) and paneAt(scene, 1) == reader)
+}
+
+// Choosing a file in a tree that leads no other pane shows nothing. A direct opening reads it in
+// the pane of the tree.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-click-", "")
+    let file = Path.combine(root, "Notes.txt")
+    expect Directory.create(root, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let pane = workspace.primary
+    pane.openExplorer(root)
+    completeExplorer(ref host, explorerOf(pane))
+    Swag.require(workspace.setPaneForm(pane, .Tree))
+
+    explorerOf(pane).openTreeFile(file, direct: false)
+    Swag.require(pane.paneForm() == .Tree and pane.pendingFile.isEmpty() and workspace.documentCount() == 1)
+    explorerOf(pane).openTreeFile(file, direct: true)
+    completeQueuedViewerFile(ref host, pane)
+    Swag.require(pane.paneForm() == .File and Path.equals(pane.currentFile, file))
+}
+
+// An emptied view keeps its place among the others and takes the next file.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let files = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("srt/sample.srt")]
+    workspace.openScene(files, .Columns3)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let first = paneAt(scene, 0)
+    let last  = paneAt(scene, 2)
+    let place = last.position
+    workspace.closeDocument(first)
+    Swag.require(scene.views.count == 3 and paneAt(scene, 0) == first and last.position == place)
+    Swag.require(workspace.isEmptyView(first) and not workspace.isEmptyView(last))
+
+    // Leaving the tab and coming back shows the same empty view.
+    workspace.openDocument(files[0], newTab: true)
+    openViews(ref host, workspace)
+    workspace.selectScene(0)
+    openViews(ref host, workspace)
+    let again = unwrap workspace.scene()
+    Swag.require(again.views.count == 3 and workspace.isEmptyView(paneAt(again, 0)))
+
+    workspace.replaceDocument(again.viewInCell(0), files[1])
+    openViews(ref host, workspace)
+    Swag.require(again.views.count == 3 and Path.equals(paneAt(again, 0).currentFile, files[1]))
+}

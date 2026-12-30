@@ -82,6 +82,7 @@ struct ExplorerFolderTree
     private clicked    = Swag.U32.Max     // Row the last click opened, which a double click folds.
     private dragOrigin:   Math.Point
     private dragging:     bool            // Whether the pointer moves the pressed pin.
+    private menuHeld:     bool            // The right button gave up a move; its release opens no menu.
     private dragPath:     String          // Folder or file of the pressed row, dragged once the pointer leaves it.
     private hovered    = Swag.U32.Max     // Drive under the pointer.
     private hoverPoint:   Math.Point
@@ -153,7 +154,7 @@ impl ExplorerFolderTree
 
                 if evt.key == .Return and evt.modifiers == .None
                 {
-                    tree.openLine(tree.list.focusedLine())
+                    tree.openLine(tree.list.focusedLine(), direct: true)
                     evt.accepted = true
                 }
             }
@@ -1948,7 +1949,9 @@ impl ExplorerFolderTree
         .readBranches()
     }
 
-    private mtd openLine(line: maybe *ListLine)
+    // Follows a click on `line`. `direct` is a double click or Return, which also opens a file no
+    // other pane is there to show.
+    private mtd openLine(line: maybe *ListLine, direct = false)
     {
         if not line
         {
@@ -1969,7 +1972,7 @@ impl ExplorerFolderTree
 
         if .entries[line.index].file
         {
-            .explorer.openTreeFile(path)
+            .explorer.openTreeFile(path, direct)
             return
         }
 
@@ -2207,7 +2210,17 @@ impl ExplorerFolderTree
             return true
 
         case .Right:
-            if release
+
+            // The button gives up moving a pin, and its release then opens no menu.
+            if press
+            {
+                .menuHeld = .dragging
+                if .dragging
+                {
+                    .endPinDrag()
+                }
+            }
+            else if release and not .menuHeld
             {
                 let pinned = .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places.contains(line)
                 .showContextMenu(evt.surfacePos, line ? .entries[line.index].path.toString() : "", line and pinned)
@@ -2260,9 +2273,16 @@ impl ExplorerFolderTree
         case .DoubleClick:
 
             // The first click may have moved another row under the pointer.
-            if body and .clicked == line.index and not .entries[line.index].file
+            if body and .clicked == line.index
             {
-                .list.toggleExpand(line)
+                if .entries[line.index].file
+                {
+                    .openLine(line, direct: true)
+                }
+                else
+                {
+                    .list.toggleExpand(line)
+                }
             }
 
             .clicked = Swag.U32.Max

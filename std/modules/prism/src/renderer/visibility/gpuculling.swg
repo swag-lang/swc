@@ -896,7 +896,11 @@ impl GpuCullBuffer
         return bytes ? Math.min(bytes / #sizeof(u32), cast(u64, Swag.U32.Max)) : Swag.U32.Max
     }
 
-    // Leaves room for a later frame within the range one descriptor names.
+    // Most words of the room that a large buffer leaves, unless a sixteenth of it is more.
+    const GrowthWords = 4_u64 * 1024 * 1024
+
+    // Leaves room for a later frame within the range one descriptor names: half of the words, or
+    // less for a large buffer, whose half would take hundreds of megabytes.
     func grownWords(words, limit: u64)->u64 fail
     {
         if Math.max(words, 1) > limit
@@ -904,7 +908,8 @@ impl GpuCullBuffer
             fail Errors.OverflowError{Errors.mkString(Format.toString("the draw buffer needs % words and the storage binding fits %", words, limit))}
         }
 
-        return Math.min(Math.max(words + words / 2, 1024), limit)
+        let room = Math.min(words / 2, Math.max(words / 16, GrowthWords))
+        return Math.min(Math.max(words + room, 1024), limit)
     }
 
     // Makes the slot's readback buffer hold the dense or compact demand.

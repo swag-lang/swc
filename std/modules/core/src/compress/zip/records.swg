@@ -304,3 +304,15 @@ func readEntry(data: [..] const u8, at: u64, directoryOffset: u64, prefix = 0_u6
     entry.nameDigest = Hash.Sha256.compute(entry.name)
     return result
 }
+
+// Copies only complete ranges from the borrowed archive.
+internal func readMemoryRange(bytes: [..] const u8, offset: u64, buffer: [..] u8)->bool
+{
+    if offset > bytes.count or buffer.count > bytes.count - offset
+    {
+        return false
+    }
+
+    Slice.copy(buffer, bytes[offset until offset + buffer.count])
+    return true
+}

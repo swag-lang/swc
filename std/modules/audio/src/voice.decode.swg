@@ -120,10 +120,7 @@ impl Voice
     {
         let file = unwrap .file
         .destroyCodec()
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = 0
-        .readFrame         = target
+        .resetSourceCursor(target)
         if not file.usesPacketCodec()
         {
             let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
@@ -138,31 +135,7 @@ impl Voice
         }
 
         .packetCodec?.reset()
-        if target >= file.frameCount
-        {
-            .streamPacketIdx = file.packets.count
-            return
-        }
-
-        // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
-        // so a random seek has the same samples as uninterrupted playback.
-        let decodedTarget = target + file.leadingTrim
-        let preroll       = file.prerollPacket(file.packetAtDecodedFrame(decodedTarget))
-        .streamPacketIdx   = preroll
-        .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
-    }
-
-    // Returns the packet of the source that the next buffer starts in.
-    mtd const nextPacket()->u64
-    {
-        let file = unwrap .file
-        if file.usesPacketCodec()
-        {
-            return .streamPacketIdx
-        }
-
-        let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
-        return .streamCurSeek < file.dataSize ? file.packetAtDecodedFrame(.streamCurSeek / bytesPerFrame) : file.packets.count
+        .seekPacketCursor(file, target)
     }
 
     // Moves decoding to `next`, which indexes other packets of the same stored sound, and keeps the decoder.
@@ -170,44 +143,7 @@ impl Voice
     // `heard` is the frame that the output plays. Returns its number in `next`. The caller holds `dataMutex`.
     mtd continueSource(next: *const SoundFile, heard: u64)->u64 fail
     {
-        let file = unwrap .file
-        if not file.hasSameStream(next) or .requestedEncoding != next.voiceEncoding()
-        {
-            fail BadParameterError{"the sound is not another part of the one that the voice plays"}
-        }
-
-        // A source read to its end continues behind its last packet.
-        let wanted = .nextPacket()
-        let isRead = wanted == file.packets.count
-        let shared = isRead ? wanted - 1 : wanted
-        if isRead and file.trailingTrim
-        {
-            fail BadParameterError{"the voice has played its sound to the end"}
-        }
-
-        let found = file.findPacket(shared, next)
-        if found == next.packets.count
-        {
-            fail BadParameterError{"the sound does not hold what the voice plays next"}
-        }
-
-        let advance = cast(s64, next.packetStarts[found]) - cast(s64, file.packetStarts[shared])
-        let shift   = advance - cast(s64, next.leadingTrim) + cast(s64, file.leadingTrim)
-        if cast(s64, heard) + shift < 0
-        {
-            fail BadParameterError{"the sound does not hold what the voice plays now"}
-        }
-
-        if file.usesPacketCodec()
-        {
-            .streamPacketIdx = found + cast(u64, isRead)
-            .packetCodecEnd  = next.packets.count
-        }
-        else
-        {
-            let bytesPerFrame = cast(s64, file.channelCount) * cast(s64, (file.bitsPerSample / 8))
-            .streamCurSeek = cast(u64, (cast(s64, .streamCurSeek) + advance * bytesPerFrame))
-        }
+        let shift = try .continuePacketIndex(next, heard)
 
         // The opened stream can present its bytes through the sound that goes away.
         .stream.close()
@@ -421,34 +357,8 @@ impl Voice
                                                       bytesPerFrame,
                                                       ref .packetWhole,
                                                       .packetScratch.toSlice())
-                if producedBytes > packetDecodedBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
-                }
-
-                let missingBytes  = packetDecodedBytes - producedBytes
-                let discardFrames = Math.min(.seekDiscardFrames, packet.sampleFrameCount)
-                let discardBytes  = cast(u64, discardFrames) * bytesPerFrame
-                if discardBytes < missingBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet decoded fewer frames than its index states"}
-                }
-
-                let availableDiscardBytes = discardBytes - missingBytes
-                if trimBytes > producedBytes - availableDiscardBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet ends before its audible frames"}
-                }
-
-                let keptBytes = producedBytes - availableDiscardBytes - trimBytes
-                if keptBytes
-                {
-                    Slice.copy(destination[writtenBytes until writtenBytes + keptBytes],
-                               .packetScratch.toSlice()[availableDiscardBytes until availableDiscardBytes + keptBytes])
-                    writtenBytes += keptBytes
-                }
-
-                .seekDiscardFrames -= discardFrames
+                writtenBytes += try .copySeekPacket(destination, packet.sampleFrameCount, writtenBytes, producedBytes,
+                                                    packetDecodedBytes, bytesPerFrame, trimBytes)
             }
             else
             {
@@ -585,10 +495,7 @@ impl Voice
         where ends .codec
         where ends .packetCodec
     {
-        .readFrame         = 0
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = .file ? cast(u32, .file.leadingTrim) : 0
+        .resetSourceCursor(0, .file ? cast(u32, .file.leadingTrim) : 0)
         .destroyCodec()
         if .file and not .file.linkTable.isEmpty()
         {
@@ -601,10 +508,7 @@ impl Voice
     mtd closeData(releaseSource = true)
         where ends .stream
     {
-        .readFrame         = 0
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = 0
+        .resetSourceCursor(0)
         if releaseSource
         {
             .stream.close()

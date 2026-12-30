@@ -801,6 +801,43 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(renderer.viewState.gpuCulling.overflows == 2 and renderer.shadows.virtual.redrawAll)
 }
 
+// A small buffer grows by half, a large one by a bounded room. The cut buffer of a slot gives a large
+// room back once enough frames in a row used less than half of it, their tail included.
+#test
+{
+    const Large = GpuCullBuffer.GrowthWords
+    Swag.require(expect GpuCullBuffer.grownWords(10_000, Swag.U32.Max) == 15_000)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 10, Swag.U32.Max) == Large * 11)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 32, Swag.U32.Max) == Large * 34)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 10, Large * 10) == Large * 10)
+
+    var frame = ClusterCutFrame{outputCapacity: Large * 10}
+    for _ in ClusterCutFrame.SpareFrames - 1
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    Swag.require(not frame.sparesOutput(Large * 6) and not frame.sparesOutput(Large), "a frame that uses the room did not start over")
+    for _ in ClusterCutFrame.SpareFrames - 2
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    Swag.require(frame.sparesOutput(Large))
+    frame.tailWords   = Large * 5
+    frame.outputSpare = 0
+    for _ in ClusterCutFrame.SpareFrames * 2
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    frame = {outputCapacity: Large}
+    for _ in ClusterCutFrame.SpareFrames * 2
+    {
+        Swag.require(not frame.sparesOutput(1))
+    }
+}
+
 // The culling feedback grows rooms for both kinds of view. A camera shortage leaves the
 // virtual shadow cache ready to use even when the camera and shadow views share seed room.
 #test

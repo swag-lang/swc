@@ -55,15 +55,6 @@ struct IdInfo
     defCopies:  bool     // The definition is a run of copies, otherwise one instruction that writes its first operand.
 }
 
-// A decoration of an id or of a member of a struct.
-struct Deco
-{
-    member: u32     // Position of the member, or `WholeId`.
-    kind:   SpvDeco
-    value:  u32     // First operand of the decoration, zero without one.
-    next:   u32     // Next decoration of the same id, or `NoValue`.
-}
-
 // Decodes a SPIR-V module into the form that the interpreter runs.
 //
 // The decoder lives only while a [[Gpu.SoftGpu.Spirv.Module]] is being parsed.
@@ -77,9 +68,7 @@ struct Decoder
     glslSet:       u32 = NoValue
     entries:       Array!{EntryDecl}
     functionAt:    Array!{u32}     // Word offset of each OpFunction.
-    hazards:       Array!{Hazard}
-    stores:        Array!{StoreSite}
-    spans:         Array!{Span}
+    analysis:      FunctionAnalysis
     phis:          Array!{PhiInfo}
     phiOps:        Array!{u32}
     patches:       Array!{Patch}
@@ -278,34 +267,6 @@ impl Decoder
         .emit(.site())
         .emit(index.slot)
         .emit(count)
-    }
-
-    // Returns a decoration of `id`, or of a member of the struct `id`, or null.
-    mtd findDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->maybe *const Deco
-    {
-        var index = .decoHead[id]
-        while index != NoValue
-        {
-            let deco = ref .decos[index]
-            if deco.member == member and deco.kind == kind
-            {
-                return deco
-            }
-
-            index = deco.next
-        }
-
-        return null
-    }
-
-    // Returns whether `id`, or a member of the struct `id`, has the decoration `kind`.
-    mtd hasDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->bool => .findDeco(id, kind, member) != null
-
-    // Returns the first operand of a decoration of `id`, or of a member of the struct `id`, `fallback` without it.
-    mtd decoValue(id: u32, kind: SpvDeco, fallback: u32 = 0, member: u32 = WholeId)->u32
-    {
-        let deco = .findDeco(id, kind, member)
-        return deco ? deco.value : fallback
     }
 
     // Reads a nul-terminated string of an instruction and returns its length in words.

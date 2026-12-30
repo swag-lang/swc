@@ -99,7 +99,9 @@ impl Decoder
     mtd emitFunction(at, index: u32) fail
     {
         .curFunction = index
-        .analyzeFunction(at, index)
+        let analysisInput = FunctionAnalysisInput{words: .words, ids: .ids.toSlice(), types: .mod.types.toSlice(),
+                                                  heads: .decoHead.toSlice(), decos: .decos.toSlice()}
+        .analysis.analyze(analysisInput, at, index)
         .curOrd = 0
         .mod.functions[index].entryPc = cast(u32, .mod.code.count)
         .mergeStack.clear()

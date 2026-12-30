@@ -94,35 +94,6 @@ func selfUpdate(options: SelfUpdateOptions)->Env.UpdateSteps
     return result
 }
 
-private func selfAsset(state: *const SelfUpdateState)->maybe *const ReleaseAsset
-{
-    #static if #os == Swag.TargetOs.Windows
-    {
-        const System    = "windows"
-        const Extension = ".zip"
-    }
-
-    #static if #os != Swag.TargetOs.Windows
-    {
-        const System    = "linux"
-        const Extension = ".tar.gz"
-    }
-
-    let suffix = #cfg == "devmode" ? "-devmode" : ""
-    var name   = Format.toString("%-%-%-x86_64", state.application, state.release.version, System)
-    name += suffix
-    name += Extension
-    for ref asset in state.release.assets
-    {
-        if asset.name == name
-        {
-            return asset
-        }
-    }
-
-    return null
-}
-
 private func selfCheck()->String fail
 {
     var state  = selfState()
@@ -131,7 +102,7 @@ private func selfCheck()->String fail
     if status.isNewer
     {
         state.release = status.release
-        if selfAsset(ref state)
+        if updatePackage(ref state.release, state.application)
         {
             result = state.release.version
         }
@@ -146,7 +117,7 @@ private func selfCheck()->String fail
 private func selfPrepare(progress: *Env.UpdateProgress) fail
 {
     let state = selfState()
-    let asset = selfAsset(ref state)
+    let asset = updatePackage(ref state.release, state.application)
     if not asset
     {
         fail InvalidFormatError{"the release has no archive for this system"}
@@ -207,22 +178,7 @@ private func selfInstall() fail
     let installed = try File.readAllText(Path.combine(state.directory, FileListName))
     let next      = try File.readAllText(Path.combine(state.root, FileListName))
 
-    var kept: HashTable!{string, bool}
-    for line in Tokenize.splitLines(next.toString())
-    {
-        kept.add(line, true)
-    }
-
-    let previous = Tokenize.splitLines(installed.toString())
-    var removed: Array!{string}
-    for line in previous
-    {
-        if line.count and not kept.contains(line)
-        {
-            removed.add(line)
-        }
-    }
-
+    let removed = updateFilesToRemove(installed, next)
     try Env.replaceInstallation(state.root, state.directory, removed.toSlice())
     discard catch Directory.delete(Path.combine(state.directory, WorkName).toString(), recurse: true)
 }

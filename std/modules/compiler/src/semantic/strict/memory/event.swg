@@ -3505,7 +3505,7 @@ impl MemoryChecker
 
             if event.closure != NoValue and
                event.kind != .Class and
-               .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
+               .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureSize)
             {
                 .canAssume = .canAssume or .hasLost
                 .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})

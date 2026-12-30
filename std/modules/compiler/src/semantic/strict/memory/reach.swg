@@ -369,7 +369,7 @@ impl MemoryChecker
         let target = .codeOf(ref closure)
         if target == NoValue or not .graph.isKnownCode(target)
         {
-            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
+            .endCaptured(run.at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureSize})
         }
 
         if target == NoValue

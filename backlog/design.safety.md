@@ -909,16 +909,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 76 of 336 |
+  | `core` | 58 of 407 | 81 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 107 of 485 |
-  | `gpu` | 65 of 168 | 28 of 172 |
+  | `pixel` | 43 of 487 | 103 of 485 |
+  | `gpu` | 65 of 170 | 28 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 496 of 566 | 354 of 410 |
+  | `compiler` | 496 of 567 | 356 of 412 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
@@ -985,6 +985,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
   and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Evidence: the compiler SPIR-V writer lowers individual instructions in strict code. Shader
+  initialization and recursive control emission remain in `writer.control.swg`. The checker still
+  refuses views held by the writer passes of sibling storage and needs precise effects through
+  recursive emission. The nested-loop shader with a synthetic exit flag retains exactly the same
+  SPIR-V bytes.
+- Evidence: SoftGpu raster coverage and interpolation use bounded vector loads in strict code.
+  The remaining rasterizer retains input and quad views across clipping and shading.
 - Evidence: SoftGpu SPIR-V scalar conversions are strict. Narrow and two-word accesses
   use the bounds of each lane's value and definedness arrays. The other typed instruction
   families still use the raw instruction adapters.

@@ -119,7 +119,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     view.setZoom(150)
     Swag.require(outline.rows.count == 2 and outline.list.selectedLine() == outline.rows[1])
     outline.list.selectLine(0)
-    Swag.require(scroll.scrollPosition().y < 2)
+
+    // The heading stands below its own margin.
+    Swag.require(scroll.scrollPosition().y < 40)
 }
 
 // A long outline remains reachable with the wheel after the panel itself fills its viewport.
@@ -270,7 +272,11 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
             host.fireTimer(window.fileWatchTimer)
             window.layoutFileInfo()
             host.pump()
-            Swag.check(glyph.isChecked and glyph.isLocallyVisible() and glyph.isEnabled() and glyph.surfaceRect() == area, file)
+            Swag.check(glyph.isChecked and
+                       glyph.isLocallyVisible() and
+                       glyph.isEnabled() and
+                       glyph.surfaceRect() == area,
+                       file)
         }
 
         let later = host.renderSettled(ref host.surfaceWnd)

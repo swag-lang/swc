@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Math
 
 // A sparse capture follows the active count. A catalog change during a partial capture
 // restarts it, and equal priorities still rank by stable primitive index.
@@ -108,7 +108,8 @@ enum ClassicPolicyEdit
 }
 
 // Before the root of a hierarchy is resident, every instance of its primitive asks for the root
-// and nothing else, unless the coarsest classic level is already within the error.
+// and nothing else. Where the coarsest classic level is already within the error, only a view that
+// sees a cheap enough part of the root asks for it.
 #test
 {
     var device: RecordingDevice
@@ -132,19 +133,22 @@ enum ClassicPolicyEdit
     mesh.priority = 1
     mesh.pack     = ref pack
     defer mesh.pack = null
-    mesh.levels.add(StreamedMeshLevel{bytes: 8, error: 0.5})
+    mesh.levels.add(StreamedMeshLevel{bytes: 8, error: 0.5, indexCount: 90})
     mesh.clusters.groups.add({childCount: 1})
     mesh.clusters.groups.add({firstChild: 1, childCount: 2, poolBytes: 64})
     mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 0})
-    mesh.clusters.clusters.add({source: 0, group: 1})
-    mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 1})
+    mesh.clusters.clusters.add({source: 0, group: 1, indexCount: 45, bounds: {{-3, -1, -1}, {-2, 1, 1}}})
+    mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 1, indexCount: 45, bounds: {{2, -1, -1}, {3, 1, 1}}})
 
     let item: DrawItem
+    let whole = Math.Geometry.Frustum3.fromMatrix(Matrix4x4.createScale({0.1, 0.1, 0.1}))
+    let half  = Math.Geometry.Frustum3.fromMatrix(Matrix4x4.createTranslation({2, 0, 0}))
     streaming.resetClusterDemand()
-    Swag.require(not renderer.demandClusterRoot(item, 0, 1) and streaming.clusterDemand.isEmpty())
+    Swag.require(not renderer.demandClusterRoot(item, 0, 1, whole) and streaming.clusterDemand.isEmpty())
+    Swag.require(renderer.demandClusterRoot(item, 0, 1, half) and streaming.clusterDemand.count == 2)
     for _ in 3
     {
-        Swag.require(renderer.demandClusterRoot(item, 0, 4))
+        Swag.require(renderer.demandClusterRoot(item, 0, 4, whole))
     }
 
     Swag.require(streaming.clusterDemand.count == 2)
@@ -155,7 +159,7 @@ enum ClassicPolicyEdit
     dag.clusters[1].resident = true
     Swag.require(not dag.isGroupResident(1))
     mesh.clustersFailed = true
-    Swag.require(not renderer.demandClusterRoot(item, 0, 4))
+    Swag.require(not renderer.demandClusterRoot(item, 0, 4, whole))
 }
 
 // The roots of the visible hierarchies keep their room beside finer levels that would fill the
@@ -168,6 +172,7 @@ enum ClassicPolicyEdit
     var planner: MeshPlanScratch
     let active = [0_u32, 1]
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 0)
+    Swag.require(planner.needed == 20)
     Swag.require(meshes[0].target == 0 and meshes[1].target == 0)
 
     meshes[1].rootBytes = 30

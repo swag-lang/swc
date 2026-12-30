@@ -788,6 +788,7 @@ struct ClusterSeeding
     tests:           u64     // Clusters those views may list for the second phase of occlusion.
     slots:           u64     // Instance slots of the world,
     slotWords:       u32     // and the words of the visibility of the seeded views of one slot.
+    visibilityLimit: u64 = Swag.U64.Max     // Most words of that visibility ([[GpuClusterCut.visibilityLimit]]): past them, the cut does not occlude.
     drawTable:       u32     // Buffer table entry of the draw records, where the views read their transforms.
     cullTable:       u32     // Buffer table entry of the culling flags, where the history reads the slot generation.
     classicStride:   u32     // At least the primitive offset plus one of each camera gate that switches levels.
@@ -1048,6 +1049,29 @@ impl GpuClusterCut
     // the stamp of the frame that visited it, and its place in the visited list.
     const ViewGroupWords = 4_u64
 
+    // Parts of the memory of the device that one pool of gated values takes at most.
+    const GatedPoolShare = 128_u64
+
+    // Parts of the memory of the device that the visibility of the views takes at most.
+    const VisibilityShare = 16_u64
+
+    // Returns the most words of the visibility of the views. It holds the clusters of the largest
+    // seeded mesh for every instance slot of the world: a world of millions of slots would take
+    // gigabytes, for a history that only saves the draws of hidden clusters.
+    func visibilityLimit(memory: DeviceMemory)->u64
+        => memory.heapCount ? memory.localSize() / VisibilityShare / #sizeof(u32) : Swag.U64.Max
+
+    // Reports whether `queued` words of the views the CPU queues, and `slotWords` words of each of
+    // `slots` instance slots, hold in `limit` words.
+    func visibilityFits(queued, slots: u64, slotWords: u32, limit: u64)->bool
+        => queued <= limit and (not slotWords or slots <= (limit - queued) / slotWords)
+
+    // Returns the most words of a pool of gated values: the camera's or the casters'. A view that
+    // finds no room there draws its classic level, while a buffer that holds every group of every
+    // instance of a forest would not fit in the memory of the device.
+    func gatedPoolLimit(memory: DeviceMemory)->u64
+        => memory.heapCount ? Math.max(memory.localSize() / GatedPoolShare / #sizeof(u32), 1024 * 1024) : Swag.U64.Max
+
     // Header words of the cut buffer that count the groups the traversal of every view visited,
     // the clusters in view their normal cones left out, the most workgroups a step dispatched,
     // and the frames whose resident cuts needed a workgroup per view.
@@ -1255,10 +1279,10 @@ impl GpuClusterCut
 
         // The second phase may be omitted without dropping any draw. Keep the
         // second buckets' table entries so the shadow bucket indices stay valid.
-        let mandatory      = queue + baseQueue * 2 + pairs * 2 + firstWords
-        let extra          = revisits * 2 + secondWords
-        let visibilityFits = seedBits <= limit and (not seeding.slotWords or seeding.slots <= (limit - seedBits) / seeding.slotWords)
-        let occludes       = occlusion.occludes and visibilityFits and extra <= limit - Math.min(mandatory, limit)
+        let mandatory = queue + baseQueue * 2 + pairs * 2 + firstWords
+        let extra     = revisits * 2 + secondWords
+        let fits      = visibilityFits(seedBits, seeding.slots, seeding.slotWords, Math.min(limit, seeding.visibilityLimit))
+        let occludes  = occlusion.occludes and fits and extra <= limit - Math.min(mandatory, limit)
         let hides          = occludes and seeds and .groupOcclusion
         let queueSize      = baseQueue + (occludes ? revisits : 0)
         let listBase       = queue + queueSize * 2
@@ -3114,6 +3138,8 @@ impl Renderer
             var visibility: Array!{u32}
             visibility.resize(.meshFirst.count - 1)
             seeds.slots = world.slotCount()
+            seeds.visibilityLimit = GpuClusterCut.visibilityLimit(.deviceMemory)
+            let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
             var ungatedSeeds, ungatedPool = 0_u64
             for mesh in .meshFirst.count - 1
             {
@@ -3197,7 +3223,7 @@ impl Renderer
             if shadowCasters.count and shadowViews.count
             {
                 seeds.runs = shadowViews.count * shadowCasters.count
-                seeds.casterPoolWords = culling.casterPool.ofShare(casterPool, startPool)
+                seeds.casterPoolWords = Math.min(culling.casterPool.ofShare(casterPool, startPool), poolLimit)
                 seeds.casterPoolFull  = casterPool
             }
 
@@ -3231,7 +3257,7 @@ impl Renderer
             seeds.seedsFull  = seeds.seeds
             seeds.poolFull   = seeds.poolWords
             seeds.gatedSeeds = culling.seedRoom.ofShare(seeds.seeds)
-            seeds.gatedPool  = culling.cameraPool.ofShare(seeds.poolWords)
+            seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords), poolLimit)
             seeds.seeds      = seeds.gatedSeeds + ungatedSeeds
             seeds.poolWords  = seeds.gatedPool + ungatedPool
 
@@ -3493,16 +3519,19 @@ impl Renderer
             return
         }
 
+        // A pool at its limit gives all it can: what does not fit there is no shortage to repair.
+        let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
         if last.seedsFull
         {
             shortSeeds  = culling.seedRoom.observeShare(header[GpuClusterCut.SeedsWord], last.gatedSeeds, last.seedsFull)
-            shortCamera = culling.cameraPool.observeShare(header[GpuClusterCut.CameraPoolWord], last.gatedPool, last.poolFull)
+            shortCamera = culling.cameraPool.observeShare(asked(header[GpuClusterCut.CameraPoolWord], last.gatedPool, poolLimit), last.gatedPool, last.poolFull)
         }
 
         if last.casterPoolFull and (not last.retainsShadows or header[GpuClusterCut.CasterPoolWord] > last.casterPoolWords)
         {
-            shortShadow = culling.casterPool.observeShare(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, last.casterPoolFull)
+            shortShadow = culling.casterPool.observeShare(asked(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, poolLimit), last.casterPoolWords, last.casterPoolFull)
         }
 
         let reports   = Swag.makeSlice(cast([*] const Shading.CutFeedback, words.buffer), last.casters.count)

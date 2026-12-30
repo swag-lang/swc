@@ -51,13 +51,13 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "display:flex;flex-direction:column;justify-content:flex-end;box-sizing:border-box;z-index:1;width:288.00px;height:67.00px;"), html)
 }
 
-// Pictures the text runs around float to their side, one between lines stands centered in the flow, and one behind the
+// Pictures the text runs around float to their side below the margin of the paragraph before, one between lines stands centered in the flow, and one behind the
 // text is a layer that takes no room.
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/layout/floating-pictures.docx"))
     let html     = document.html.toString()
-    Swag.require(Utf8.contains(html, "width:192.00px;height:144.00px;float:right;margin-left:12.00px;margin-right:0.00px;margin-bottom:0.00px;margin-top:10.67px;\"><img"), html)
+    Swag.require(Utf8.contains(html, "width:192.00px;height:144.00px;float:right;margin-left:12.00px;margin-right:0.00px;margin-bottom:0.00px;margin-top:0.00px;\"><img"), html)
     Swag.require(Utf8.contains(html, "width:144.00px;height:96.00px;float:left;margin-left:0.00px;margin-right:12.00px;"), html)
     Swag.require(Utf8.contains(html, "width:192.00px;height:96.00px;margin-left:auto;margin-right:auto;"), html)
     Swag.require(Utf8.contains(html, "z-index:-1;width:96.00px;height:72.00px;margin-left:384.00px;"), html)
@@ -83,7 +83,7 @@ using Core, Gui, Viewers
     // An ellipse, an arrow, a star and a rounded box in the line, then a line with an arrow head.
     Swag.require(countText(html, "src=\"data:image/svg+xml") == 5, html)
     Swag.require(Utf8.contains(html, ">Round</span>"), html)
-    Swag.require(Utf8.contains(html, "z-index:1;width:288.00px;height:0.00px;margin-left:96.00px;transform:translateY(42.67px);"), html)
+    Swag.require(Utf8.contains(html, "z-index:1;width:288.00px;height:0.00px;margin-left:96.00px;transform:translateY(32.00px);"), html)
 }
 
 // A group places its shapes, its connector and its picture; an older VML text box and a horizontal rule are drawn too.

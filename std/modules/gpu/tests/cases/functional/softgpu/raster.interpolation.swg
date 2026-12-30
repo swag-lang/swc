@@ -147,8 +147,9 @@ func valueVertex(px, py, size: f32, value: Math.Vector4, w: f32 = 1)->VertexOutp
         valueVertex(2, 0, 8, {2, 0, 0, 1}),
         valueVertex(0, 2, 8, {0, 2, 0, 1})]
     drawChecked(ref state, vertices, ref attachments, ref runner)
-    Swag.require(runner.recorded.count == 1)
-    let quad = ref runner.recorded[0]
+    Swag.require(runner.recordedCount() == 1)
+    let quad = runner.recordedQuad(0)
+    Swag.require(quad.rasterizer == null)
     Swag.require(quad.x == 0 and quad.y == 0 and quad.primitiveId == 0)
     Swag.require(quad.lanes[0].active and
                  not quad.lanes[1].active and
@@ -187,7 +188,7 @@ func valueVertex(px, py, size: f32, value: Math.Vector4, w: f32 = 1)->VertexOutp
     drawChecked(ref state, vertices, ref attachments, ref runner)
 
     // Pixel (0, 0): lane 0 of the first quad; depth = b1 = 0.5 / 8 over w = 2 (z / w: 0, 0.5, 0).
-    let lane = ref runner.recorded[0].lanes[0]
+    let lane = runner.recordedQuad(0).lanes[0]
     Swag.require(lane.fragCoord.z == 0.5 / 8 * 0.5)
     Swag.require(lane.fragCoord.w == 0.5)
 }
@@ -222,7 +223,7 @@ func valueVertex(px, py, size: f32, value: Math.Vector4, w: f32 = 1)->VertexOutp
     var scratch  = MemoryAttachment.create(2, 2, 4)
     var scratchAttachments = colorOnly(ref scratch)
     drawChecked(ref state, [a, b, c], ref scratchAttachments, ref centroid)
-    let lane = ref centroid.recorded[0].lanes[0]
+    let lane = centroid.recordedQuad(0).lanes[0]
     Swag.require(lane.varyings[0].x == 0.5)
 
     // The first covered sample is sample 1 at x = 0.875.

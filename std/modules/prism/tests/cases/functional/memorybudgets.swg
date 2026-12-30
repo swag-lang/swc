@@ -347,6 +347,19 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(report.imageBudget == larger.image and not report.imageBudgetSet)
 }
 
+// The geometry grows past its third only for the bytes it cannot drop, up to two thirds.
+#test
+{
+    let share = 3 * GiB
+    let usual = StreamingBudgets.splitShare(share)
+    Swag.require(usual.mesh == 1 * GiB and usual.image == 2 * GiB)
+    Swag.require(StreamingBudgets.splitShare(share, 512 * MiB) == usual)
+    let larger = StreamingBudgets.splitShare(share, 1536 * MiB)
+    Swag.require(larger.mesh == 1536 * MiB and larger.image == 1536 * MiB)
+    let most = StreamingBudgets.splitShare(share, 8 * GiB)
+    Swag.require(most.mesh == 2 * GiB and most.image == 1 * GiB)
+}
+
 // A manual target leaves only the remaining share to the other stream.
 #test
 {

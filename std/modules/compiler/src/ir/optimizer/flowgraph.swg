@@ -81,6 +81,7 @@ impl Successors
 // Lists the blocks that `inst`, the last instruction of a block, can go to.
 #[Swag.Inline]
 func successorsOf(inst: *const IrInst)->Successors
+    where never writes
 {
     switch inst.op
     {
@@ -95,6 +96,8 @@ impl IrFunction
     // Returns the last instruction of `block`.
     #[Swag.Inline]
     internal mtd terminatorOf(block: u32)->*IrInst
+        where result from .code.buffer
+        where never writes
     {
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
@@ -105,6 +108,8 @@ impl IrFunction
     internal mtd const lastOf(block: *const IrBlock)->*const IrInst => ref .code[block.first + block.count - 1]
 
     internal mtd const terminatorOf(block: u32)->*const IrInst
+        where result from .code.buffer
+        where never writes
     {
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
@@ -123,7 +128,8 @@ impl FlowGraph
 
     // Tells whether every path to `other` goes through `block`.
     #[Swag.Inline]
-    mtd const dominates(block, other: u32)->bool => .enter[block] <= .enter[other] and .leave[other] <= .leave[block]
+    mtd const dominates(block, other: u32)->bool
+        where never writes => .enter[block] <= .enter[other] and .leave[other] <= .leave[block]
 
     // Tells whether `block` is in `loop` or in a loop inside of it.
     mtd const isInLoop(block, loop: u32)->bool

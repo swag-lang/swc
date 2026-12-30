@@ -389,6 +389,13 @@ internal impl Optimizer
         {
             .countBits(module, function)
             .removeGuards(module, function)
+            .graph.build(function)
+            var records: RecordDispatch
+            if records.run(function, ref .graph, module, .plan.places.toSlice())
+            {
+                .renumber(module, function)
+            }
+
             .unrollLoops(module, function)
             .splitEdges(module, function)
             .moveInvariants(module, function)
@@ -1145,6 +1152,13 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if not .mover.isForDevice and .sweeps.repeatPrefix(function, ref .graph, .plan!.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumberLoops(module, function)
+        }
+
         if .checked.run(function, ref .graph, .plan!.places.toSlice())
         {
             .renumberLoops(module, function)

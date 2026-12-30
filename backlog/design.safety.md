@@ -939,7 +939,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 109 |
+  | `audio` | 7 of 141 | 22 of 110 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 492 | 98 of 487 |
   | `gpu` | 64 of 172 | 26 of 173 |
@@ -1179,6 +1179,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
   on Linux and check on Windows in Release and Release Safe.
+- Evidence: 13 direct Vorbis cases use named path owners and bounded reference PCM samples.
+  The existing seek and restart playback case still exercises the no-sound engine. All 14
+  cases pass natively on Linux and check for Windows in Release and Release Safe.
+- Waiting in Audio: the clause audit attributes the update callback's effects to `Thread.init`,
+  even when a check-only variant removes `Thread.start`. Init only keeps the callback in its
+  owner. Start publishes it to the native thread, where it can close voices. The engine startup
+  contracts still carry that effect while the two steps share a checker model.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

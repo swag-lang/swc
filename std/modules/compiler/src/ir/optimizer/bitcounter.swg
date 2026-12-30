@@ -83,8 +83,9 @@ impl BitCounter
                 continue
             }
 
-            var loop = BitLoop{block: i}
-            if .find(function, graph.describeValues(function), ref loop)
+            let definitions = graph.describeValues(function)
+            var loop        = BitLoop{block: i}
+            if .find(function, definitions, ref loop)
             {
                 if .canBeSkipped(loop)
                 {
@@ -92,10 +93,15 @@ impl BitCounter
                 }
 
                 .replace(function, loop)
-                graph.forgetValues()
-                graph.build(function)
-                hasFound = true
             }
+            else if not .countDivisions(function, definitions, i)
+            {
+                continue
+            }
+
+            graph.forgetValues()
+            graph.build(function)
+            hasFound = true
         }
 
         return hasFound
@@ -104,6 +110,118 @@ impl BitCounter
 
 private impl BitCounter
 {
+    // A turn divides by a constant and increments a counter. Only the counter is read afterwards.
+    // The test already uses the dividend: the quotient is at least the base when the dividend
+    // is at least its square. The five instructions leave no room for an overflow guard.
+    mtd countDivisions(function: *IrFunction, defs: *const Definitions, block: u32)->bool
+    {
+        let range = function.blocks[block]
+        if range.count != 5
+        {
+            return false
+        }
+
+        let saved = function.code[range.first]
+        let div   = function.code[range.first + 1]
+        let add   = function.code[range.first + 2]
+        let test  = function.code[range.first + 3]
+        let last  = function.code[range.first + 4]
+        let type  = div.type
+        if saved.op != .Copy or
+           div.op != .DivU or
+           (type != .I64 and type != .I32) or
+           div.dst != div.a or
+           div.a != saved.a or
+           saved.dst == saved.a or
+           add.op != .Add or
+           add.type != type or
+           add.dst != add.a or
+           add.dst == saved.a or
+           add.dst == saved.dst or
+           test.op != .LeU or
+           test.b != saved.dst or
+           last.dst != test.dst or
+           last.a != block or
+           not isNumber(function, defs, add.b, 1)
+        {
+            return false
+        }
+
+        let base = defs.numberOf(function, div.b, 0)
+        let most = maskOf(type)
+        if base < 2 or
+           base > most / base or
+           not isNumber(function, defs, test.a, base * base) or
+           isReadOutside(function, saved.dst, range) or
+           isReadOutside(function, div.dst, range) or
+           isReadOutside(function, test.dst, range)
+        {
+            return false
+        }
+
+        // A group of four divisions is equivalent to one by the fourth power.
+        // The loop always executes once, even on zero. Count that turn first, then take
+        // four at a time while the quotient will still be at least the base afterwards.
+        let square = base * base
+        if square > most / square
+        {
+            return false
+        }
+
+        let group = square * square
+        if group > most / base
+        {
+            return false
+        }
+
+        .code.clear()
+        .code.add(function.code.toSlice()[0 until range.first])
+        let place = div.position
+        let first = cast(u32, function.blocks.count)
+        let value = div.a
+        let count = add.a
+        .code.add(add)
+        let more = .emit(function, .LeU, type, test.a, value, place)
+        .code.add(IrInst{op: .Branch, dst: more, a: first, b: last.b, position: place})
+        let size = cast(u32, .code.count) - range.first
+        .code.add(function.code.toSlice()[range.first + range.count until function.code.count])
+        function.blocks[block].count = size
+        for ref next in function.blocks where next.first > range.first
+        {
+            next.first = next.first - range.count + size
+        }
+
+        var start = cast(u32, .code.count)
+        let limit = .constant(function, type, group * base, place)
+        let large = .emit(function, .LeU, type, limit, value, place)
+        .code.add(IrInst{op: .Branch, dst: large, a: first + 1, b: first + 2, position: place})
+        function.blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+
+        start = cast(u32, .code.count)
+        let divisor = .constant(function, type, group, place)
+        let four    = .constant(function, type, 4, place)
+        .code.add(IrInst{op: .DivU, type: type, dst: value, a: value, b: divisor, position: place})
+        .code.add(IrInst{op: .Add, type: type, dst: count, a: count, b: four, position: add.position})
+        let again = .emit(function, .LeU, type, limit, value, place)
+        .code.add(IrInst{op: .Branch, dst: again, a: first + 1, b: first + 2, position: place})
+        function.blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+
+        // The quotient is below the fifth power. Every remaining turn is just a comparison.
+        start = cast(u32, .code.count)
+        var total = count
+        for threshold in [square, square * base, group]
+        {
+            let yes = .emit(function, .LeU, type, .constant(function, type, threshold, place), value, place)
+            total = .emit(function, .Add, type, total, .convert(function, yes, type, place), place)
+        }
+
+        .code.add(IrInst{op: .Copy, type: type, dst: count, a: total, position: add.position})
+        .code.add(IrInst{op: .Jump, dst: NoValue, a: last.b, position: last.position})
+        function.blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+        swap(ref .code, ref function.code)
+        return true
+    }
+
     mtd find(function: *IrFunction, definitions: *const Definitions, loop: *BitLoop)->bool
     {
         let range = function.blocks[loop.block]

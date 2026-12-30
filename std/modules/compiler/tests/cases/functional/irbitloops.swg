@@ -193,3 +193,98 @@ const Types: [4] IrType = [.I8, .I16, .I32, .I64]
         Swag.require(endless != 0)
     }
 }
+
+// The quotient is divided at least once. After a turn the old value tells whether
+// another turn follows. The count can wrap in the middle of a group.
+#test
+{
+    enum Shape
+    {
+        Count
+        Saved
+        Quotient
+        Condition
+        Step
+        Limit
+    }
+
+    const Widths: [2] IrType = [.I32, .I64]
+    const Bases:  [6] u64    = [3, 5, 10, 31, 255, 65535]
+    for type in Widths
+    {
+        let mask: u64 = type == .I32 ? 0xFFFF_FFFF : 0xFFFF_FFFF_FFFF_FFFF
+        for base in Bases
+        {
+            for shape in Shape
+            {
+                var module: IrModule
+                var b       = IrWriter.start(ref module, "divisions", .I64, [type, type])
+                let number  = b.value(type)
+                let total   = b.value(type)
+                let saved   = b.value(type)
+                let divisor = b.integer(type, cast(s64, base))
+                let step    = b.integer(type, shape == .Step ? 2 : 1)
+                let bound   = b.integer(type, cast(s64, base * base) + (shape == .Limit ? 1 : 0))
+                let loop    = b.addBlock()
+                let done    = b.addBlock()
+                b.copy(number, 0)
+                b.copy(total, 1)
+                b.jump(loop)
+                b.begin(loop)
+                b.copy(saved, number)
+                b.emit({op: .DivU, type: type, dst: number, a: number, b: divisor})
+                b.emit({op: .Add, type: type, dst: total, a: total, b: step})
+                let test = b.op(.LeU, type, bound, saved)
+                b.branch(test, loop, done)
+                b.begin(done)
+                let result = shape == .Saved ? saved : shape == .Quotient ? number : shape == .Condition ? test : total
+                b.ret(shape == .Condition or type == .I32 ? b.op(.ExtendU, .I64, result) : result)
+                requireValid(ref module)
+
+                let function = ref module.functions[0]
+                var graph: FlowGraph
+                graph.build(function)
+                var pass: BitCounter
+                let fits = base * base <= mask / (base * base * base)
+                Swag.require(pass.run(function, ref graph) == (shape == .Count and fits))
+                requireValid(ref module)
+                if shape != .Count
+                {
+                    continue
+                }
+
+                var folded: Interpreter
+                requireLoaded(ref folded, ref module)
+                let compiled = compileVariant(ref module, 0)
+                var power    = 1_u64
+                for
+                {
+                    for value in [power - 1, power, power + 1, mask]
+                    {
+                        var wanted = mask - 1
+                        var x      = value
+                        for
+                        {
+                            wanted = (wanted + #wrap 1) & mask
+                            x      /= base
+                            if x < base
+                            {
+                                break
+                            }
+                        }
+
+                        Swag.require(folded.call(0, [value, mask - 1]).value == wanted)
+                        Swag.require(compiled.call(0, value, mask - 1, 0, 0) == wanted)
+                    }
+
+                    if power > mask / base
+                    {
+                        break
+                    }
+
+                    power *= base
+                }
+            }
+        }
+    }
+}

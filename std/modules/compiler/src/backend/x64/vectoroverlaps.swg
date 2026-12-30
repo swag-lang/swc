@@ -79,8 +79,7 @@ private impl Vectorizer
                         extra  = range.extra
                     }
 
-                    let distance = .distanceTo(b, a)
-                    let shifted  = .binary(.Add, .I64, distance, constant(.I64, Swag.U64.Max))
+                    let shifted = .distanceTo(b, a, Swag.U64.Max)
                     if not .require(.LeU, .I64, constant(.I64, bytes - 1 + extra), shifted)
                     {
                         return false
@@ -272,12 +271,25 @@ private impl Vectorizer
         return true
     }
 
-    // Returns how far `access` is after `other`, in the direction of the loop, when their elements have one size.
-    mtd distanceTo(access, other: Access)->Known
+    // Returns the distance in the direction of the loop, shifted for the unsigned test.
+    mtd distanceTo(access, other: Access, shift: u64)->Known
     {
+        let a = .groups[access.group].start
+        let b = .groups[other.group].start
+        if a.kind == .Value and b.kind == .Value
+        {
+            // When the offsets cancel the shift, only the distance between the bases remains.
+            let delta = cast #bit(u64, a.disp + #wrap access.disp - #wrap b.disp - #wrap other.disp)
+            if delta == (.way < 0 ? shift : 0 - #wrap shift)
+            {
+                return .compute(.Sub, .I64, .way < 0 ? b.base : a.base, .way < 0 ? a.base : b.base)
+            }
+        }
+
         let place = .addressValue(access)
         let from  = .addressValue(other)
-        return .way < 0 ? .binary(.Sub, .I64, from, place) : .binary(.Sub, .I64, place, from)
+        let gap   = .way < 0 ? .binary(.Sub, .I64, from, place) : .binary(.Sub, .I64, place, from)
+        return .binary(.Add, .I64, gap, constant(.I64, shift))
     }
 
     // Returns what `rounds` iterations touch from access `low` to access `high`, of the same group.

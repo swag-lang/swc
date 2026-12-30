@@ -410,3 +410,50 @@ private func buildTest(module: *IrModule, operand: Operand)
         Swag.require(checkModule(ref module))
     }
 }
+
+// A search may leave before the counted test. Its preparation block
+// cannot be copied if another path enters it without advancing the index.
+#test
+{
+    for bypass in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "search", .I64, [.I64])
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let loop  = b.addBlock()
+        let check = b.addBlock()
+        let next  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(index, b.integer(.I64, 0))
+        b.copy(total, b.integer(.I64, 0))
+        b.jump(loop)
+        b.begin(loop)
+        b.branch(b.op(.Eq, .I64, index, 0), bypass ? next : done, check)
+        b.begin(check)
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 5)), next, done)
+        b.begin(next)
+        b.copy(total, b.op(.Add, .I64, total, index))
+        b.jump(loop)
+        b.begin(done)
+        b.ret(total)
+        Swag.require(verifyModule(ref module).isValid())
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var unroller: LoopUnroller
+        Swag.require(unroller.run(function, ref graph) == not bypass)
+        Swag.require(verifyModule(ref module).isValid())
+        if not bypass
+        {
+            for i in 7_u64
+            {
+                var after = IrInterpreter{module: ref module, steps: 1000}
+                let last = Swag.min(i, 4)
+                Swag.require(after.run(0, [i]) == last * (last + 1) / 2)
+            }
+        }
+    }
+}

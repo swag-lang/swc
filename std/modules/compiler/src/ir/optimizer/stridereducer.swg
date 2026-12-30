@@ -2,7 +2,7 @@
 
 using Core
 
-// Walks a table with a stride that only the loop knows by additions.
+// Walks a table by addition, even when only the loop knows the stride.
 //
 // ```text
 // address = table + ((k * step) << 4)      // walk += step << 4, and address = table + walk
@@ -11,6 +11,7 @@ using Core
 // The counter grows by a constant, and the stride does not change in the loop: their product becomes a variable, that
 // the block before the loop starts and that grows right after the counter, so it is right wherever the loop reads it.
 // Vectors cannot do such a loop, so the shifts of the same counters that an address cannot do become variables too.
+// With a fixed stride and a shared record address, advance that address itself. Its base must stay the same.
 //
 // Only innermost loops are looked at. Each variable needs a register, so a loop that already reads many values stays
 // as it is.
@@ -33,9 +34,10 @@ private const MaxWalks      = 3_u64      // Of one loop
 private const MaxLoopValues = 10_u64     // Integers that the loop reads, the new ones included
 private const MinShift      = 4_u64      // Addresses do the smaller ones
 
-// Holds a variable that is `(counter * stride) << shift` in a loop.
+// Holds a variable that is `base + ((counter * stride) << shift)` in a loop.
 private struct Walk
 {
+    base:    u32 = NoValue     // `NoValue` for zero
     counter: u32
     stride:  u32 = NoValue     // `NoValue` for one
     shift:   u64
@@ -56,7 +58,7 @@ impl StrideReducer
         where ends indices.firstWriter
         where ends indices.writers
     {
-        if not graph.loops.count or not hasProduct(function, graph)
+        if not graph.loops.count or not hasProduct(function, graph, includeShifts: true)
         {
             return false
         }
@@ -82,7 +84,7 @@ impl StrideReducer
         }
 
         var prepared: bool
-        for ref walk, i in .walks where walk.stride == NoValue
+        for ref walk, i in .walks where walk.stride == NoValue and walk.base == NoValue
         {
             if not prepared
             {
@@ -116,7 +118,7 @@ private impl StrideReducer
         }
     }
 
-    // Finds the loops that have a product by a stride, and tells whether there is one.
+    // Finds the loops that multiply by a stride or use a shared record address, and tells whether there is one.
     mtd findLoops(function: *IrFunction, graph: *const FlowGraph)->bool
     {
         reset(ref .hasStride, graph.loops.count, false)
@@ -125,10 +127,10 @@ private impl StrideReducer
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if inst.op == .Mul and
-                   inst.type == .I64 and
+                if inst.type == .I64 and
+                   (inst.op == .Mul or inst.op == .Shl) and
                    .isAddress[inst.dst] and
-                   not .constantOf(function, inst.b)
+                   (inst.op == .Mul ? not .constantOf(function, inst.b) : .isRecord(function, block, at))
                 {
                     .hasStride[graph.loopOf[i]] = true
                 }
@@ -143,7 +145,8 @@ private impl StrideReducer
         return .hasStride.contains(true)
     }
 
-    // Finds what the addresses of a loop multiply, then what they shift when there is such a product.
+    // Find products first. Without one, keep the index for vectorization
+    // unless several accesses share the cost of a new register.
     mtd findWalks(function: *IrFunction, graph: *const FlowGraph, loop: u32)
     {
         let before = .entryOf(function, graph, loop)
@@ -155,6 +158,7 @@ private impl StrideReducer
         let first = .walks.count
         for isStride in [true, false]
         {
+            let recordsOnly = not isStride and .walks.count == first
             for ref block, i in function.blocks where graph.loopOf[i] == loop
             {
                 for at in block.first until block.first + block.count
@@ -162,17 +166,38 @@ private impl StrideReducer
                     var walk = Walk{before: before}
                     if .readWalk(function, graph, block, at, ref walk) and
                        (walk.stride != NoValue) == isStride and
+                       (not recordsOnly or .isRecord(function, block, at)) and
                        .findStep(function, graph, loop, ref walk)
                     {
+                        if recordsOnly
+                        {
+                            let base = function.code[at + 1].a
+                            if .definitions!.isVariable[base] or
+                               .definitions.at[base] != NoValue and
+                               graph.isInLoop(.definitions.block[base], loop)
+                            {
+                                continue
+                            }
+
+                            // With only the shift and the increment reading
+                            // the index, a scaled test can remove it altogether.
+                            if .reads[walk.counter] > 2
+                            {
+                                walk.base = base
+                                .addWalk(at + 1, ref walk, first)
+                                continue
+                            }
+                        }
+
                         .addWalk(at, ref walk, first)
                     }
                 }
             }
+        }
 
-            if .walks.count == first
-            {
-                return
-            }
+        if .walks.count == first
+        {
+            return
         }
 
         if .countIntegers(function, graph, loop) + .walks.count - first > MaxLoopValues
@@ -186,6 +211,26 @@ private impl StrideReducer
                 }
             }
         }
+    }
+
+    // An address shared by several fields needs both the shift and
+    // the base addition before any load can start.
+    mtd isRecord(function: *IrFunction, block: *const IrBlock, at: u32)->bool
+    {
+        if at + 1 >= block.first + block.count
+        {
+            return false
+        }
+
+        let shift = function.code[at]
+        let sum   = function.code[at + 1]
+        return shift.op == .Shl and
+               .constantOf(function, shift.b) >= MinShift and
+               sum.op == .Add and
+               sum.b == shift.dst and
+               .reads[shift.dst] == 1 and
+               not .definitions!.isVariable[sum.dst] and
+               .reads[sum.dst] >= 4
     }
 
     // Returns the only block that enters the loop, when it always does, or `NoValue`.
@@ -359,6 +404,7 @@ private impl StrideReducer
         {
             let other = ref .walks[i]
             if other.counter == walk.counter and
+               other.base == walk.base and
                other.stride == walk.stride and
                other.shift == walk.shift
             {
@@ -505,7 +551,13 @@ private impl StrideReducer
         {
             let count = function.addValue(.I64)
             .code.add(IrInst{op: .Const, type: .I64, dst: count, imm: walk.count, position: position})
-            .startWalk(function, walk, walk.value, walk.counter, position)
+            let initial = walk.base == NoValue ? walk.value : function.addValue(.I64)
+            .startWalk(function, walk, initial, walk.counter, position)
+            if walk.base != NoValue
+            {
+                .code.add(IrInst{op: .Add, type: .I64, dst: walk.value, a: walk.base, b: initial, position: position})
+            }
+
             .startWalk(function, walk, walk.growth, count, position)
             if walk.test != NoValue
             {

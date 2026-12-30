@@ -1087,7 +1087,7 @@ private func isVectorized(module: *const IrModule)->bool
             let high = b.op(.Load, .I8, from, imm: 2)
             let low  = b.op(.Load, .I8, from)
             let mid  = b.op(.Load, .I8, from, imm: 1)
-            b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Add, .I8, b.op(.Add, .I8, high, low), mid))
+            b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Add, .I8, b.op(.Add, .I8, high, low), mid), 1)
         })
 
         var body: X64.Body
@@ -1099,6 +1099,8 @@ private func isVectorized(module: *const IrModule)->bool
             let last = body.insts[block.end - 1]
             if last.op == .Branch and body.insts[block.end - 2].op == .LeU
             {
+                // The middle store cancels the shift in either direction.
+                Swag.require(body.insts[block.end - 3].op == .Sub)
                 checks += 1
             }
         }
@@ -1121,7 +1123,7 @@ private func isVectorized(module: *const IrModule)->bool
                 for j in count
                 {
                     let i = reverse ? count - 1 - j : j
-                    wanted[start + i] = wanted[i + base + 2] + #wrap wanted[i + base] + #wrap wanted[i + base + 1]
+                    wanted[start + i + 1] = wanted[i + base + 2] + #wrap wanted[i + base] + #wrap wanted[i + base + 1]
                 }
 
                 let last = reverse ? count - 1 : 0

@@ -130,14 +130,19 @@ private impl DifferenceTester
         .isGone[place] = true
 
         // Two numbers with more bits are equal when the numbers that they come from are.
-        var move   = DifferenceMove{block: target}
-        let one    = .homeIn(function, sum.a, block)
-        let two    = .homeIn(function, sum.b, block)
+        var move = DifferenceMove{block: target}
+
+        // A bounds check on the second load may separate the two extensions.
+        // Both extended values have a single definition. Keep loop invariants where they are.
+        let one    = .definitions.at[sum.a]
+        let two    = .definitions.at[sum.b]
         let left   = one != NoValue ? function.code[one] : IrInst{}
         let right  = two != NoValue ? function.code[two] : IrInst{}
         let isSame = one != NoValue and
                      two != NoValue and
                      one != two and
+                     graph.loopOf[.definitions.block[sum.a]] == graph.loopOf[block] and
+                     graph.loopOf[.definitions.block[sum.b]] == graph.loopOf[block] and
                      left.op == right.op and
                      (left.op == .ExtendU or left.op == .ExtendS) and
                      function.values[left.a] == function.values[right.a] and

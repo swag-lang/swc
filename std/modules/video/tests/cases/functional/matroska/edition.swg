@@ -222,7 +222,7 @@ func readStoredPictures(reader: *Reader)->Array!{PlanarFrame}
     }
 
     // Until the whole file is indexed, a window around the wanted time holds the same sound.
-    let decoder = cast(*Matroska.Decoder, (unwrap file.decoder).buffer)
+    let decoder = cast(*Matroska.Decoder, unwrap file.decoder?.buffer)
     let index   = unwrap decoder.fileIndex
     for seconds in [0.0, 1.9, 3.0, 4.7, 6.3]
     {

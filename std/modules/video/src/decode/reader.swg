@@ -781,7 +781,7 @@ impl Reader
         if .decoder
         {
             let type     = unwrap .decoderType
-            let instance = (.decoder).buffer
+            let instance = unwrap .decoder.buffer
             if type.opDrop
             {
                 type.opDrop(instance)

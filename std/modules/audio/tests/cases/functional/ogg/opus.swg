@@ -401,7 +401,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 
     let codec   = findPacketCodec(.Opus)
     let decoder = codec.create(.Opus, unwrap Swag.getContext().allocator)
-    defer Memory.delete(cast(*Codec, decoder.buffer))
+    defer Memory.delete(cast(maybe *Codec, decoder.buffer))
     expect decoder.initialize(Head, 48_000, 6)
     var samples: [6 * 960] s16
 

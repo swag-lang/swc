@@ -389,7 +389,7 @@ impl Writer
         }
 
         let type     = unwrap .encoderType
-        let instance = (.encoder).buffer
+        let instance = unwrap .encoder.buffer
         if type.opDrop
         {
             type.opDrop(instance)

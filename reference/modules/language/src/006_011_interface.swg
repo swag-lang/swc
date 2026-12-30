@@ -127,7 +127,13 @@ field name cannot collide on the same struct.
 
 /**
 # Interface as a Type
-An interface occupies two pointers: object pointer + virtual table pointer.
+An interface occupies two pointers: the object pointer and the method table pointer.
+For a `maybe` interface, presence means that the method table is available.
+A present interface can have no object, as when `Swag.makeInterface` receives `null`
+for an implementation whose methods do not need instance storage.
+
+`.buffer` yields a `maybe [*] void` or `maybe [*] const void` for an interface,
+even if its method table is known to be present. Bind or check the pointer before using it.
 */
 #test
 {
@@ -142,11 +148,16 @@ An interface occupies two pointers: object pointer + virtual table pointer.
     itf = cast(IReset, pt3)
     Swag.require(Swag.kindOf(itf) == Point3)
 
-    // Retrieve the concrete data with '.buffer'
+    // Retrieve the concrete data with '.buffer'. These interfaces were made from instances.
     itf = cast(IReset, pt2)
-    Swag.require(itf.buffer == ref pt2)
+    Swag.require(unwrap itf.buffer == ref pt2)
     itf = cast(IReset, pt3)
-    Swag.require(itf.buffer == ref pt3)
+    Swag.require(unwrap itf.buffer == ref pt3)
+
+    // The method table also describes a type without choosing an object.
+    let withoutObject = Swag.makeInterface(null, Point2, IReset)
+    Swag.require(Swag.kindOf(withoutObject) == Point2)
+    Swag.require(withoutObject.buffer == null)
 }
 
 /**

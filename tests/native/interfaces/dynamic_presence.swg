@@ -34,6 +34,23 @@ func metadata(type: *const Swag.TypeInfoStruct)->maybe IMetadata
     Swag.require(raw.itable != null)
     let present = unwrap value
     Swag.require(present.answer() == 42)
+    Swag.require(present.buffer == null)
+}
+
+#test
+{
+    var instance      = Metadata{marker: 17}
+    let value         = cast(IMetadata, instance)
+    let readonlyValue = Swag.makeInterface(cast(*const Metadata, ref instance), Metadata, IMetadata)
+    let payload       = value.buffer
+    let readonlyData  = readonlyValue.buffer
+    #assert(#typeof(payload) == #type maybe [*] void)
+    #assert(#typeof(readonlyData) == #type maybe [*] const void)
+    Swag.require(unwrap payload == ref instance)
+    Swag.require(unwrap readonlyData == ref instance)
+
+    var empty: maybe IMetadata
+    Swag.require(empty?.buffer == null)
 }
 
 #test
@@ -89,6 +106,7 @@ func metadata(type: *const Swag.TypeInfoStruct)->maybe IMetadata
     const value = #run metadata(#typeof(Metadata))
     #assert(cast(bool, value))
     #assert(value != null)
+    #assert((unwrap value).buffer == null)
     const missing = #run metadata(#typeof(Other))
     #assert(not cast(bool, missing))
     #assert(missing == null)

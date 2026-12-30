@@ -710,6 +710,55 @@ indent-style = spaces</span></div>
     <span class="SKwd">mtd</span> <span class="SFct">value</span>()-&gt;<span class="STpe">u64</span>
     <span class="SKwd">mtd</span> <span class="SFct">reset</span>()
 }</span></div>
+<h3 id="_002_005_semicolons_swg_Lines_That_Continue">Lines That Continue</h3>
+<p>An expression goes on over the next line when the line above ends with what needs more, such as an operator, a comma, an opening delimiter or the <span class="code-inline">.</span> of a chain. It also goes on when the next line starts with a binary operator. That operator takes a blank after it: a line that starts with <span class="code-inline">-x</span>, <span class="code-inline">+x</span> or <span class="code-inline">&amp;x</span> reads as a prefix, and is reported.</p>
+<p>A <span class="code-inline">(</span> or a <span class="code-inline">[</span> that starts a line never continues the line above. Neither does a <span class="code-inline">.</span>: <span class="code-inline">.name</span> there is a member of the receiver, and starts a statement. Indented under the statement above, it would read as a chain, so it is reported.</p>
+<p>The compiler can also warn at statement indentation. Consider a <span class="code-inline">let</span> named <span class="code-inline">part</span>, initialized with <span class="code-inline">.make()</span> and followed on the next line by <span class="code-inline">.advance()</span>. It asks for an explicit receiver if <span class="code-inline">me</span> and <span class="code-inline">part</span> are non-null pointers and each has a single visible, direct <span class="code-inline">advance</span> method that takes no arguments and whose result may be ignored. The unqualified call still uses <span class="code-inline">me</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> width = <span class="SNum">10</span>
+    <span class="SKwd">let</span> total = width
+                - <span class="SNum">2</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(total == <span class="SNum">8</span>)
+
+    <span class="SKwd">let</span> sum = width +
+              total
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">18</span>)
+}
+
+<span class="SKwd">struct</span> <span class="SCst">ChainPart</span> { steps: <span class="STpe">s32</span> }
+
+<span class="SKwd">impl</span> <span class="SCst">ChainPart</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">advance</span>() { .steps += <span class="SNum">10</span> }
+}
+
+<span class="SKwd">struct</span> <span class="SCst">ChainBuilder</span>
+{
+    part: <span class="SCst">ChainPart</span>
+    steps: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">ChainBuilder</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">make</span>()-&gt;*<span class="SCst">ChainPart</span> =&gt; <span class="SKwd">ref</span> .part
+    <span class="SKwd">mtd</span> <span class="SFct">advance</span>() { .steps += <span class="SNum">1</span> }
+
+    <span class="SKwd">mtd</span> <span class="SFct">advanceBoth</span>()-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SKwd">let</span> part = .<span class="SFct">make</span>()
+        <span class="STpe">me</span>.<span class="SFct">advance</span>()
+        part.<span class="SFct">advance</span>()
+        <span class="SLgc">return</span> part.steps
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> builder: <span class="SCst">ChainBuilder</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(builder.<span class="SFct">advanceBoth</span>() == <span class="SNum">10</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(builder.steps == <span class="SNum">1</span>)
+}</span></div>
 <h3 id="_002_005_semicolons_swg_Semicolons">Semicolons</h3>
 <p>A trailing semicolon is accepted but redundant. Its useful role is to separate multiple statements written on the same line. Use that compact form sparingly because it can make control flow harder to scan.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -13083,6 +13132,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Semicolons|_002_005_semicolons_swg|",
 "h|Statement Termination in Swag|_002_005_semicolons_swg_Statement_Termination_in_Swag|",
 "h|Bodyless Declarations|_002_005_semicolons_swg_Bodyless_Declarations|",
+"h|Lines That Continue|_002_005_semicolons_swg_Lines_That_Continue|",
 "h|Semicolons|_002_005_semicolons_swg_Semicolons|",
 "h|Identifiers|_002_006_identifiers_swg|",
 "h|Naming|_002_006_identifiers_swg_Naming|",

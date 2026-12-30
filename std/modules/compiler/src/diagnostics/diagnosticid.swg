@@ -430,6 +430,7 @@ enum DiagnosticId: u16
     SemaNoteNotConstant
     SemaWarnUnreachableCode
     SemaWarnAssertInTest
+    SemaWarnLeadingDotAfterCall
     SemaWarnRedundantTry
     SemaWarnCompilerWarning
     SemaNoteFlowStopsHere
@@ -1192,6 +1193,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "this subexpression is not a compile-time constant"},
     {.SemaWarnUnreachableCode,                     "sema_warn_unreachable_code",                        .Warning, "unreachable code; [help] remove it, or move it before the statement that stops the flow"},
     {.SemaWarnAssertInTest,                        "sema_warn_assert_in_test",                          .Warning, "'Swag.assert' states a program invariant, which a safety setting can remove; [help] state what the test verifies with 'Swag.require', or with 'Swag.check' to let it go on"},
+    {.SemaWarnLeadingDotAfterCall,                 "sema_warn_leading_dot_after_call",                   .Warning, "'.{sym}()' calls 'me.{sym}()' here. The result above also accepts '{value}.{sym}()'; [help] write the intended receiver before the dot"},
     {.SemaWarnRedundantTry,                        "sema_warn_redundant_try",                           .Warning, "'try' is implied in '{sym}', which has 'Swag.Propagate'; [help] remove 'try'"},
     {.SemaWarnCompilerWarning,                     "sema_warn_compiler_warning",                        .Warning, "compile-time warning: {because}"},
     {.SemaNoteFlowStopsHere,                       "sema_note_flow_stops_here",                         .Note,    "the flow of the block stops here"},

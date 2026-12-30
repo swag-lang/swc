@@ -279,7 +279,13 @@ func lowerList(body: *Body, children: [..] const u32)
         body.isFollowed   = i + 1 < children.count
         body.isBeforeMore = isEarly or body.isFollowed
         body.isPast       = false
+        let errors        = body.program.errors
         lowerStatement(body, child)
+        if i != 0 and not wasDead and body.program.errors == errors
+        {
+            warnLostCall(body, children[i - 1], child)
+        }
+
         if isTaken and body.trailing != 0
         {
             // An intrinsic takes no block.

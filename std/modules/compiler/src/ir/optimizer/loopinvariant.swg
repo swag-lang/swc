@@ -639,8 +639,7 @@ private impl LoopInvariantMover
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     // Returns the new index of `target`, or the block before its loop when `from` enters that loop.

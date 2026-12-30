@@ -383,8 +383,7 @@ private impl BitCounter
             deref last = IrInst{op: .Jump, dst: NoValue, a: into, position: last.position}
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     mtd copy(function: *IrFunction, block: IrBlock)

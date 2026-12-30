@@ -819,12 +819,23 @@ func argumentAs(body: *Body, node: NodeId, type: TypeId, index: u32)->Operand
     return convert(body, evaluateValue(body, node, type), type, node, {role: .Argument, index: index})
 }
 
+// Returns the name of the function of the runtime that `node` calls, for a message.
+private func calledName(body: *const Body, node: NodeId)->String
+{
+    return Format.toString("Swag.%", body.program.tokenText(body.unit, body.tree().node(node).token))
+}
+
 func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
 {
-    let name = body.program.tokenText(body.unit, body.tree().node(node).token)
-    body.report(.SemaErrNoOverloadMatch, node, {"sym", Format.toString("Swag.%", name)})
+    body.report(.SemaErrNoOverloadMatch, node, {"sym", calledName(body, node)})
     body.report(.SemaNoteOperandHasType, node, {"type", body.program.typeName(value.type)})
     return Operand.error()
+}
+
+// Returns a value when it is a vector, or reports it.
+func requireVector(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    return value.isError() or isVector(body.program, value.type) ? value : rejectArgument(body, value, node)
 }
 
 // Computes a mathematical function of constants, as the code does at run time.
@@ -1006,7 +1017,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     if type == Native.Invalid
     {
         // Both the 32-bit and the 64-bit forms accept a constant or an integer.
-        let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+        let name = calledName(body, node)
         return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", name})
     }
 
@@ -1028,7 +1039,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     {
         if isOutside(kind, values.toSlice())
         {
-            let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+            let name = calledName(body, node)
             return body.reject(.SafetyErrInvalidArgument, list[0], {"sym", name})
         }
 

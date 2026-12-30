@@ -685,8 +685,8 @@ private impl BorrowReview
                     continue
                 }
 
-                let last = code.code[block.first + block.count - 1]
-                for next in [last.op == .Jump or last.op == .Branch ? last.a : NoValue, last.op == .Branch ? last.b : NoValue]
+                let goals = successorsOf(ref code.code[block.first + block.count - 1])
+                for next in [goals.first, goals.second]
                 {
                     if next != NoValue and not after[next]
                     {

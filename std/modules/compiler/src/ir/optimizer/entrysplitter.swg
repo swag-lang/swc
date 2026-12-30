@@ -815,8 +815,7 @@ private impl EntrySplitter
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     mtd const isExit(block: u32)->bool

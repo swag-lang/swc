@@ -557,9 +557,7 @@ func lowerTexts(program: *Program, index: u32)
 
     // The error can come from another program of the process.
     builder.leave(program.meetsOthers ? builder.call(.Call, .I64, runtimeEntry(program, OtherNames[1]), [kind]) : builder.constant(.I64, 0))
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
@@ -1447,9 +1445,7 @@ func lowerView(program: *Program, index: u32)
         builder.leave(builder.constant(.I64, 0))
     }
 
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // Evaluates `value is Type`.

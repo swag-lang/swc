@@ -574,10 +574,10 @@ func lowerDeviceVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.value(Native.U32, result)
 
     case .VecSelect where isMask:
-        let yes = body.detach(evaluateValue(body, list[1]))
-        if yes.isError() or not isVector(body.program, yes.type)
+        let yes = requireVector(body, body.detach(evaluateValue(body, list[1])), node)
+        if yes.isError()
         {
-            return yes.isError() ? yes : rejectArgument(body, yes, node)
+            return yes
         }
 
         let kept = shapeOf(body, yes.type)

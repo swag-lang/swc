@@ -1176,8 +1176,8 @@ private impl ThreadOrigins
         while next.count != 0
         {
             let block = next.popBack()
-            let last  = code.code.opIndexPtr(code.blocks[block].first + code.blocks[block].count - 1)
-            for target in [last.op == .Jump or last.op == .Branch ? last.a : NoValue, last.op == .Branch ? last.b : NoValue]
+            let goals = successorsOf(code.terminatorOf(block))
+            for target in [goals.first, goals.second]
             {
                 if target == NoValue or isSeen[target]
                 {

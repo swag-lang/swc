@@ -160,6 +160,21 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
     Swag.require(main.showRecent and main.recentBar.isLocallyVisible())
     Swag.require(main.editArea.position.height < editorHeight)
     Swag.require(main.recentBar.position.height == RecentBarHeight)
+
+    // The cross closing the strip shows only under the pointer, over a thumbnail as over the panel.
+    let close = unwrap main.recentBar.closeButton
+    Swag.require(not close.isLocallyVisible())
+    host.moveMouse(main.recentBar.surfaceRect().center())
+    Swag.require(close.isLocallyVisible())
+    host.moveMouse(main.editArea.surfaceRect().center())
+    Swag.require(not close.isLocallyVisible())
+    host.moveMouse(main.recentBar.surfaceRect().center())
+    host.clickWnd(close)
+    host.pump()
+    Swag.require(not main.showRecent and not main.recentBar.isLocallyVisible() and not close.isLocallyVisible())
+    host.shortcut(Input.Key.H, Input.KeyModifiers.Control | .Shift)
+    host.finishAnimations()
+    Swag.require(main.showRecent and not close.isLocallyVisible())
     Swag.require(main.sizeReading.surfaceRect().bottom() <= main.editArea.surfaceRect().bottom())
     Swag.require(main.zoomReading.surfaceRect().bottom() <= main.editArea.surfaceRect().bottom())
 

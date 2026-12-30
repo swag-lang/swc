@@ -149,6 +149,7 @@ struct AppStrings
     ui_AimAllScreens:             string = "All screens"                     // Records the whole virtual desktop when chosen explicitly.
     ui_AimCountdown:              string = "Countdown"                       // Option of the aiming overlay counting down before a recording.
     ui_AimRate:                   string = "% fps"                           // Cadence shown on the recording bar.
+    tip_HideRecent:               string = "Hide recent captures"     // Cross closing the recent strip.
     tip_AimRate:                  string = "Change recording frame rate"     // Action of the cadence control.
     ui_AimQuality:                string = "Quality: %"                      // Video quality shown on the recording bar.
     tip_AimQuality:               string = "Change video quality: Maximum keeps every pixel in a very large file, Balanced suits long recordings, Compact makes the smallest file"     // Action of the quality control.

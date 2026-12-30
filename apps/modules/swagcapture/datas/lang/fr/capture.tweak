@@ -115,6 +115,7 @@ ui_AimScreen           Écran %
 ui_AimAllScreens       Tous les écrans
 ui_AimCountdown        Compte à rebours
 ui_AimRate             % i/s
+tip_HideRecent         Masquer les captures récentes
 tip_AimRate            Changer la cadence d'enregistrement
 ui_AimQuality          Qualité : %
 tip_AimQuality         Changer la qualité vidéo : Maximale garde chaque pixel dans un très gros fichier, Équilibrée convient aux longs enregistrements, Compacte donne le plus petit fichier

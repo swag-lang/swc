@@ -257,7 +257,8 @@ struct MainWnd
 
     late
     {
-        editArea, recentBar: *Wnd
+        editArea:            *Wnd
+        recentBar:           *RecentBar
         taskStrip:           *TaskStrip
         editWnd:             *EditWnd
         dock:                *ToolDock
@@ -3133,7 +3134,7 @@ impl MainWnd
     {
         let gutter  = .themeMetrics().panel_GutterSize
         let barRoom = .themeMetrics().scrollBar_HitSize + .themeMetrics().scrollBar_EdgeInset
-        with .recentBar = Wnd.create!{Wnd}(me, {0, 0, 0, RecentBarHeight})
+        with .recentBar = RecentBar.create(me, RecentBarHeight)
         {
             .dockStyle       = .Bottom
             .backgroundStyle = .Panel
@@ -3145,6 +3146,8 @@ impl MainWnd
         {
             .dockStyle = .Center
         }
+
+        .recentBar.createCloseButton()
     }
 
     // Shows or hides the strip of recent captures. Shown, it opens to its height as a panel

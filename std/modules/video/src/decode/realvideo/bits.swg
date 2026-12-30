@@ -15,6 +15,9 @@ struct Bits
     data: [..] const u8 = []
     position: u64
     broken:   bool
+
+    #[Swag.View]
+    prefixes: *const PrefixLookup
 }
 
 private const PrefixBits  = 8_u32
@@ -23,13 +26,14 @@ private const RootCount   = IntraCbpPattern.count + IntraCbp.count + IntraFirst.
                             InterCbpPattern.count + InterCbp.count + InterFirst.count + InterSecond.count + InterThird.count + InterCoeff.count +
                             AicTop.count + AicOne.count + PType.count + BType.count + AicTwo.count
 
-private struct PrefixLookup
+struct PrefixLookup
 {
     roots:   [CodeTree.count / 2] u16
     entries: [RootCount * PrefixCount] u32
 }
 
-private const CodePrefixes: PrefixLookup = #run buildCodePrefixes()
+// The first bits of every code, made for the first stream: the program does not hold these 420 KB.
+private var g_CodePrefixes: Swag.Once!{PrefixLookup}
 
 private func buildCodePrefixes()->PrefixLookup
 {
@@ -71,7 +75,12 @@ private func buildCodePrefixes()->PrefixLookup
 
 impl Bits
 {
-    func open(data: [..] const u8)->Bits => Bits{data: data}
+    func open(data: [..] const u8)->Bits
+        where result from data
+        where result from g_CodePrefixes
+    {
+        return Bits{data: data, prefixes: g_CodePrefixes.get(func()->PrefixLookup => buildCodePrefixes())}
+    }
 
     #[Swag.Inline]
     mtd read(count: u32)->u32
@@ -134,7 +143,7 @@ impl Bits
         {
             let word     = Math.readBigEndian!{u16}(.data, .position >> 3)
             let prefix   = (cast(u32, word) >> (8 - cast(u32, .position & 7))) & 255
-            let entry    = CodePrefixes.entries[cast(u32, CodePrefixes.roots[root]) * PrefixCount + prefix]
+            let entry    = .prefixes.entries[cast(u32, .prefixes.roots[root]) * PrefixCount + prefix]
             let consumed = entry >> 16
             .position += consumed
             node      = cast(s32, entry & 0xFFFF)

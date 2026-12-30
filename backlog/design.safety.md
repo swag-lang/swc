@@ -56,8 +56,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: in a structure with a field `[*] T`, strict code writes this field, whole numbers and interfaces only in the source of the type or
   in trusted code (`memory.block_fields.swg`), and it calls a function with `Swag.NeedsTrust` only in trusted code (`memory.needs_trust.swg`).
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
-  does not take any bytes (`memory.plain_union.swg`). A whole copy of an untagged union with scalar or view alternatives
-  carries its possible views to the destination (`memory.union_copied.swg`).
+  does not take any bytes (`memory.plain_union.swg`). A union of this kind that shows something is refused when a function returns it as it came
+  (`tests/strict/open/memory.union_copied.swg`).
 - Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
@@ -824,13 +824,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 17 memory fixtures outside the normal strict suite. Ten
+- Evidence: `tests/strict/open` has 18 memory fixtures outside the normal strict suite. Eleven
   produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
   diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
   `raw_release`. Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
+- Evidence: a scan of the merged result at its last write misses a view returned by a call in an
+  earlier branch. It also reported seven lifetime or result-clause errors when checking Video
+  and its imports. Collect the view at the call that writes it and check which owner travels
+  with it. Verify the raw union copy and forwarded local views alongside the Audio, Pixel and
+  Video test bodies for both targets before promoting the rule.
 - Next: classify each open fixture by checker and prerequisite. Check that the cases for the documented
   guarantees run in the normal suite when their rule is implemented, including view fields written as
   slices and strings. Rerun the extended watcher on stored closures with real `core` and repeated task orders.

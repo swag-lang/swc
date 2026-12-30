@@ -8,6 +8,8 @@ enum Form
     Empty
     Descending
     Payload
+    Checked
+    Bounds
     Strict
     TooShort
     Alias
@@ -18,6 +20,9 @@ enum Form
     Order
     Step
     Extra
+    GuardWrite
+    GuardExit
+    GuardEffect
 }
 
 func makeRows(module: *IrModule, form: Form)
@@ -48,13 +53,20 @@ func makeRows(module: *IrModule, form: Form)
         }
     }
 
-    let entry  = b.addBlock()
+    let entry   = b.addBlock()
+    let guarded = form == .Checked or
+                  form == .Bounds or
+                  form == .GuardWrite or
+                  form == .GuardExit or
+                  form == .GuardEffect
     let row    = b.addBlock()
+    let check  = guarded ? b.addBlock() : NoValue
     let inner  = b.addBlock()
     let write  = b.addBlock()
     let init   = b.addBlock()
     let dot    = b.addBlock()
     let done   = b.addBlock()
+    let trap   = guarded ? b.addBlock() : NoValue
     let i      = b.value(.I64)
     let j      = b.value(.I64)
     let rowSum = b.value(.F64)
@@ -68,7 +80,18 @@ func makeRows(module: *IrModule, form: Form)
     let cursor = b.op(.Load, .I32, b.op(.Add, .I64, starts, b.op(.Shl, .I64, i, word)))
     let next   = b.op(.Add, .I64, i, step)
     let stop   = b.op(.Load, .I32, b.op(.Add, .I64, starts, b.op(.Shl, .I64, next, word)))
-    b.branch(b.op(.LtS, .I32, cursor, stop), inner, write)
+    b.branch(b.op(.LtS, .I32, cursor, stop), guarded ? check : inner, write)
+    if guarded
+    {
+        b.begin(check)
+        if form == .GuardWrite
+        {
+            b.store(.I32, starts, inc)
+        }
+
+        let bound = form == .Bounds ? one : limit
+        b.branch(b.op(.LeU, .I64, bound, i), trap, inner)
+    }
 
     b.begin(inner)
     b.emit({op: .AddF, type: .F64, dst: rowSum, a: rowSum, b: unit})
@@ -100,6 +123,23 @@ func makeRows(module: *IrModule, form: Form)
     b.branch(b.op(.LtS, .I64, j, limit), dot, done)
     b.begin(done)
     b.ret(b.op(.BitCast, .I64, form == .Escape ? product : total))
+    if guarded
+    {
+        b.begin(trap)
+        if form == .GuardEffect
+        {
+            b.store(.I32, starts, inc)
+        }
+
+        if form == .GuardExit
+        {
+            b.ret(zero)
+        }
+        else
+        {
+            b.trap(.Bounds)
+        }
+    }
 }
 
 func bitsOfRows(module: *const IrModule)->u64
@@ -113,7 +153,7 @@ func bitsOfRows(module: *const IrModule)->u64
 
 #test
 {
-    for form in [Form.Rows, .Empty, .Descending, .Payload, .Strict, .TooShort, .Alias, .Starts, .Modified, .Escape, .Shift, .Order, .Step, .Extra]
+    for form in [Form.Rows, .Empty, .Descending, .Payload, .Checked, .Bounds, .Strict, .TooShort, .Alias, .Starts, .Modified, .Escape, .Shift, .Order, .Step, .Extra, .GuardWrite, .GuardExit, .GuardEffect]
     {
         var module: IrModule
         makeRows(ref module, form)
@@ -125,7 +165,7 @@ func bitsOfRows(module: *const IrModule)->u64
         var pass: RowDot
         let places  = [KeptPlace{16, 261}, {1024, form == .TooShort ? 512 : 513}, {2048, 513}]
         let changed = pass.run(ref module.functions[0], ref graph, places)
-        Swag.require(changed == (form <= .Payload))
+        Swag.require(changed == (form <= .Bounds))
         if changed
         {
             var cfg: CfgSimplifier
@@ -134,11 +174,20 @@ func bitsOfRows(module: *const IrModule)->u64
             Swag.require(after.isValid(), after.message.toString())
             let a = runOnce(ref old, 0, [])
             let b = runOnce(ref module, 0, [])
+            if form == .Bounds
+            {
+                Swag.require(a.status == .Trapped and
+                             b.status == .Trapped and
+                             a.trap == .Bounds and
+                             b.trap == .Bounds)
+                continue
+            }
+
             Swag.require(a.isFinished() and b.isFinished() and a.value == b.value)
             Swag.require(bitsOfRows(ref old) == bitsOfRows(ref module))
             if form != .Payload
             {
-                Swag.require(b.value == cast #bit(u64, form == .Rows ? 96.0_f64 : 0.0_f64))
+                Swag.require(b.value == cast #bit(u64, (form == .Rows or form == .Checked) ? 96.0_f64 : 0.0_f64))
             }
         }
     }

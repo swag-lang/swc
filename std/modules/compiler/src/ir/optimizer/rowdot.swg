@@ -15,6 +15,9 @@ struct RowDot
         output: u32
         starts: u32
         next:   u32
+        entry:  u32
+        head:   u32
+        tail:   u32
     }
 }
 
@@ -40,11 +43,12 @@ impl RowDot
             }
 
             graph.build(f)
+            graph.findLoops()
             let defs = graph.describeValues(f)
             if .flow(f, graph, h) and
                .consumer(f, defs, h) and
-               .producer(f, defs, h - 3) and
-               .memory(f, graph, defs, places, h - 5)
+               .producer(f, defs) and
+               .memory(f, graph, defs, places, .entry)
             {
                 .replace(f, h)
                 return true
@@ -59,35 +63,89 @@ private impl RowDot
 {
     // One entry, one row loop containing a scan that can be empty, then
     // a separate pass over all the rows in the same order.
-    func flow(f: *IrFunction, graph: *const FlowGraph, h: u32)->bool
+    mtd flow(f: *IrFunction, graph: *const FlowGraph, h: u32)->bool
     {
-        let start = f.terminatorOf(h - 5)
-        let first = f.terminatorOf(h - 4)
-        let inner = f.terminatorOf(h - 3)
-        let store = f.terminatorOf(h - 2)
         let enter = f.terminatorOf(h - 1)
-        return start.op == .Jump and
-               start.a == h - 4 and
-               first.op == .Branch and
-               first.a == h - 3 and
-               first.b == h - 2 and
-               inner.op == .Branch and
-               inner.a == h - 3 and
-               inner.b == h - 2 and
-               store.op == .Branch and
-               store.a == h - 4 and
-               store.b == h - 1 and
-               enter.op == .Jump and
-               enter.a == h and
-               graph.predecessorsOf(h - 4).count == 2 and
-               graph.predecessorsOf(h - 3).count == 2 and
-               graph.predecessorsOf(h - 2).count == 2 and
-               graph.predecessorsOf(h - 1).count == 1 and
-               graph.predecessorsOf(h).count == 2
+        if enter.op != .Jump or
+           enter.a != h or
+           graph.predecessorsOf(h).count != 2 or
+           graph.predecessorsOf(h - 1).count != 1
+        {
+            return false
+        }
+
+        .tail = graph.predecessorsOf(h - 1)[0]
+        let store = f.terminatorOf(.tail)
+        if store.op != .Branch or
+           store.b != h - 1 or
+           store.a == 0 or
+           store.a >= .tail or
+           .tail >= h - 1
+        {
+            return false
+        }
+
+        .head  = store.a
+        .entry = .head - 1
+        let start = f.terminatorOf(.entry)
+        let loop  = graph.loopOf[.head]
+        if start.op != .Jump or
+           start.a != .head or
+           graph.predecessorsOf(.head).count != 2 or
+           loop == NoValue or
+           graph.loops[loop].header != .head or
+           not graph.isInLoop(.tail, loop) or
+           graph.isInLoop(.entry, loop) or
+           graph.isInLoop(h - 1, loop)
+        {
+            return false
+        }
+
+        // Both versions of a checked scan can reach the same store. No
+        // other exit may leave the loop except for an existing trap.
+        for i in cast(u32, f.blocks.count) where graph.isInLoop(i, loop)
+        {
+            for source in graph.predecessorsOf(i) where not graph.isInLoop(source, loop)
+            {
+                if i != .head or source != .entry
+                {
+                    return false
+                }
+            }
+
+            if i == .tail
+            {
+                continue
+            }
+
+            let term = f.terminatorOf(i)
+            if term.op != .Jump and term.op != .Branch
+            {
+                return false
+            }
+
+            for target in successorsOf(term)
+            {
+                if not graph.isInLoop(target, loop) and (f.blocks[target].count != 1 or f.terminatorOf(target).op != .Trap)
+                {
+                    return false
+                }
+            }
+
+            let body = f.blocks[i]
+            for at in body.first until body.first + body.count - 1
+            {
+                let op = f.code[at].op
+                if op != .Load and traitsOf(op) & (.LoadsMemory | .Effect)
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
-    // Only the accumulated value and final index survive the reduction.
-    // These are both restored after the last row, even if a row was empty.
     mtd consumer(f: *IrFunction, defs: *const Definitions, h: u32)->bool
     {
         let init = f.blocks[h - 1]
@@ -170,24 +228,14 @@ private impl RowDot
 
     // Only the row store may affect memory. The two offsets read on
     // each turn are adjacent, so carry the second one to the next turn.
-    mtd producer(f: *IrFunction, defs: *const Definitions, inner: u32)->bool
+    mtd producer(f: *IrFunction, defs: *const Definitions)->bool
     {
-        let init = f.blocks[inner - 2]
-        let head = f.blocks[inner - 1]
-        let body = f.blocks[inner]
-        let tail = f.blocks[inner + 1]
-        if init.count != 2 or head.count != 10 or tail.count != 6
+        let init = f.blocks[.entry]
+        let head = f.blocks[.head]
+        let tail = f.blocks[.tail]
+        if init.count != 2 or head.count < 10 or tail.count != 6
         {
             return false
-        }
-
-        for i in body.first until body.first + body.count - 1
-        {
-            let op = f.code[i].op
-            if op != .Load and traitsOf(op) & (.LoadsMemory | .Effect)
-            {
-                return false
-            }
         }
 
         let zero = f.code[init.first]
@@ -200,11 +248,9 @@ private impl RowDot
             return false
         }
 
-        let at    = head.first
-        let first = f.code[at + 3]
-        let step  = f.code[at + 4]
-        let next  = f.code[at + 7]
-        let test  = f.code[at + 8]
+        let at   = head.first
+        let step = f.code[at + 4]
+        let next = f.code[at + 7]
         if f.code[at].op != .Copy or
            step.op != .Add or
            step.a != i or
@@ -213,10 +259,6 @@ private impl RowDot
            not offset(f, defs, at + 1, i) or
            not offset(f, defs, at + 5, step.dst) or
            f.code[at + 2].a != f.code[at + 6].a or
-           test.op != .LtS or
-           test.a != first.dst or
-           test.b != next.dst or
-           test.dst != f.terminatorOf(inner - 1).dst or
            defs.writes[next.dst] != 1
         {
             return false
@@ -246,7 +288,7 @@ private impl RowDot
                more.op == .LtS and
                more.a == step.dst and
                defs.numberOf(f, more.b, 0) == .rows.limit and
-               more.dst == f.terminatorOf(inner + 1).dst
+               more.dst == f.terminatorOf(.tail).dst
     }
 
     func offset(f: *IrFunction, defs: *const Definitions, at, index: u32)->bool
@@ -309,11 +351,11 @@ private impl RowDot
                 for j in block.first until end
                 {
                     let inst = f.code[j]
-                    if index == h - 4 and j == block.first + 3
+                    if index == .head and j == block.first + 3
                     {
                         .code.add(IrInst{op: .Copy, type: .I32, dst: inst.dst, a: saved, position: inst.position})
                     }
-                    else if index == h - 2 and j == block.first + 2
+                    else if index == .tail and j == block.first + 2
                     {
                         // Read the left operand before the store so it
                         // remains first in the product. Keep both roundings.
@@ -332,7 +374,7 @@ private impl RowDot
 
                 // The first row is unconditional, so this is still the
                 // first read of the scan, with no intervening effects.
-                if index == h - 5
+                if index == .entry
                 {
                     .code.add(IrInst{op: .Const, type: .F64, dst: acc, imm: 0, position: position})
                     .code.add(IrInst{op: .Load, type: .I32, dst: saved, a: .starts, position: position})

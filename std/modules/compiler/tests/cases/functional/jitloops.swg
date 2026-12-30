@@ -267,7 +267,7 @@ private func isVectorized(module: *const IrModule)->bool
             }
         })
 
-        Swag.require(reuse or isVectorized(ref module))
+        Swag.require(isVectorized(ref module))
         let program = expect JitProgram.compile(ref module)
         for count in [1_u64, 4, 7, 8, 15, 16, 33, 67]
         {
@@ -282,6 +282,41 @@ private func isVectorized(module: *const IrModule)->bool
 
             Swag.require(out[count] == 0 and copy[count] == 0)
         }
+    }
+}
+
+// Converting the computed dwords uses each half of a register in turn.
+#test
+{
+    var input: [68] s32
+    for i in 68_u32
+    {
+        input[i] = cast(s32, i) * 1234567 - 39000000
+    }
+
+    input[1] = Swag.S32.Min
+    input[6] = Swag.S32.Max
+    var module: IrModule
+    buildLoop(ref module, 4, func(b, offset)
+    {
+        let x    = b.op(.Load, .I32, b.op(.Add, .I64, 1, offset))
+        let bits = b.op(.Xor, .I32, x, b.integer(.I32, 123))
+        let into = b.op(.Add, .I64, 0, b.op(.Add, .I64, offset, offset))
+        b.store(.F64, into, b.op(.IntToFloatS, .F64, bits))
+    })
+
+    Swag.require(isVectorized(ref module))
+    let program = expect JitProgram.compile(ref module)
+    for count in 1_u64 until 68
+    {
+        var out: [68] f64
+        cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+        for i in count
+        {
+            Swag.require(out[i] == cast(f64, input[i] ^ 123))
+        }
+
+        Swag.require(out[count] == 0)
     }
 }
 

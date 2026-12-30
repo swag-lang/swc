@@ -1685,15 +1685,13 @@ private impl Vectorizer
         case .FloatToFloat, .FloatToIntS:
             if inst.type == .F64
             {
-                return .convertLoad(inst, at, .F32)
+                return .convertWidth(inst, at, .F32)
             }
 
             if .body().values[inst.a].type == .F64 and
-               (inst.type == .F32 or inst.type == .I32) and
-               not .hasOneSize()
+               (inst.type == .F32 or inst.type == .I32)
             {
-                let input = .operand(inst.a, .F64, at)
-                return input != NoValue and .setVector(inst.dst, .addOp(VectorOp{shape: .Convert, type: inst.type, a: input}))
+                return .convertWidth(inst, at, .F64)
             }
 
             return inst.type == .I32 and .addUnary(inst, .F32, VectorCode{.PF3, .Op0F, 0x5B}, at)
@@ -1992,6 +1990,30 @@ private impl Vectorizer
         return total
     }
 
+    // A load used once can widen in memory. Otherwise pair two registers
+    // of doubles with one of dwords. A broadcast has no second register.
+    mtd convertWidth(inst: *const Inst, at: u32, from: IrType)->bool
+    {
+        if inst.type == .F64 and .convertLoad(inst, at, from)
+        {
+            return true
+        }
+
+        if .hasOneSize()
+        {
+            return false
+        }
+
+        let input = .operand(inst.a, from, at)
+        if input == NoValue or .body().vectorOps[input].shape.isShared()
+        {
+            return false
+        }
+
+        let shape = inst.type == .F64 ? VectorShape.ToDouble : .FromDouble
+        return .setVector(inst.dst, .addOp(VectorOp{shape: shape, from: from, type: inst.type, a: input}))
+    }
+
     // The conversion to doubles takes exactly half a vector from memory.
     mtd convertLoad(inst: *const Inst, at: u32, from: IrType)->bool
     {
@@ -2063,9 +2085,9 @@ private impl Vectorizer
             return value != NoValue and .setVector(inst.dst, .integerToDouble(value, inst.op == .IntToFloatS))
         }
 
-        if inst.op == .IntToFloatS and from == .I32 and .convertLoad(inst, at, .I32)
+        if inst.op == .IntToFloatS and from == .I32 and inst.type == .F64
         {
-            return true
+            return .convertWidth(inst, at, .I32)
         }
 
         let isSigned = inst.op == .IntToFloatS

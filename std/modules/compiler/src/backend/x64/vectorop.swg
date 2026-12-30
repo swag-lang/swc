@@ -54,13 +54,18 @@ enum VectorShape: u8
     Blend           // The lanes of `a` where mask `c` is set, those of `b` elsewhere
     Widen           // The lanes of `a`, extended to twice their size, with high halves from `b` when present
     Narrow          // The low half of the lanes of `a`, or the high half of lanes of 64 bits when `offset` is not zero
-    Convert         // The doubles of `a` as singles or signed dwords
+    ToDouble        // The singles or signed dwords of `a` as doubles
+    FromDouble      // The doubles of `a` as singles or signed dwords
     Accumulate      // `code` on accumulator `a` and `b`
     Keep            // Accumulator `a` takes the lanes of `b` where mask `c` is set
 }
 
 impl VectorShape
 {
+    // Returns whether input and output registers have different indices.
+    #[Swag.Inline]
+    mtd const changesWidth()->bool => me == .Widen or me == .ToDouble or me == .Narrow or me == .FromDouble
+
     // Returns whether one register serves all the copies.
     #[Swag.Inline]
     mtd const isShared()->bool => me == .Constant or me == .ByteTable or me == .Broadcast
@@ -112,7 +117,7 @@ struct VectorOp
     fields:  u32     // Bit set of the fields it computes
     last:    u32     // Last operation that reads it
     regs:    [MaxVectors] Reg
-    temp:    Reg     // `MulHigh` and `Convert`: a register they can change
+    temp:    Reg     // `MulHigh` and `FromDouble`: a register they can change
 }
 
 impl VectorOp

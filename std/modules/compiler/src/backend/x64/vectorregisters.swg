@@ -51,7 +51,7 @@ private impl Vectorizer
             case .Store:
                 pooled = op.from != op.type ? op.b : NoValue
 
-            case .Widen:
+            case .Widen, .ToDouble:
                 pooled = op.isInterleaved ? op.b : NoValue
 
             case .MulAdd:
@@ -195,7 +195,7 @@ private impl Vectorizer
                 }
             }
 
-            let needsTemp = op.shape == .MulHigh or op.shape == .Convert
+            let needsTemp = op.shape == .MulHigh or op.shape == .FromDouble
             if needsTemp
             {
                 if not .take(op, 0, ref free, ref used)
@@ -218,7 +218,7 @@ private impl Vectorizer
                     .release(op, i, k, copies, ref free)
                 }
 
-            case .Widen:
+            case .Widen, .ToDouble:
 
                 // The part written first may not replace what the other one reads.
                 let first = op.isInterleaved ? 0_u32 : 1
@@ -236,7 +236,7 @@ private impl Vectorizer
                     }
                 }
 
-            case .Narrow, .Convert:
+            case .Narrow, .FromDouble:
                 for k in registers
                 {
                     .release(op, i, k * 2, copies, ref free)

@@ -355,19 +355,19 @@ private impl Emitter
         for c in registers
         {
             let dst = op.regs[c]
-            let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow or op.shape == .Convert ? NoReg : ops[op.a].register(c)
+            let a   = op.a == NoValue or op.shape.changesWidth() ? NoReg : ops[op.a].register(c)
             switch op.shape
             {
             case .Constant, .ByteTable, .Broadcast, .Accumulator, .Index:
                 return
 
-            case .Widen:
+            case .Widen, .ToDouble:
                 if not (c & 1)
                 {
                     .emitWiden(op, c)
                 }
 
-            case .Narrow, .Convert:
+            case .Narrow, .FromDouble:
                 .emitNarrow(op, c)
 
             case .Accumulate:
@@ -698,17 +698,15 @@ private impl Emitter
             return
         }
 
-        const Starts: [3] u8 = [0x20, 0x23, 0x25]
-
-        let opcode = Starts[size] + (op.isSigned or op.isMask ? 0_u8 : 0x10)
-        let high   = op.regs[c + 1]
+        let code = extensionCode(op, from.type)
+        let high = op.regs[c + 1]
         if not .isFewer or op.level > 1
         {
             .takeHighHalf(high, a)
-            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+            asm.vex(not .isHalfStep, code.prefix, code.map, cast(u8, code.opcode), high, NoReg, regOperand(high))
         }
 
-        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, op.regs[c], NoReg, regOperand(a))
+        asm.vex(not .isHalfStep, code.prefix, code.map, cast(u8, code.opcode), op.regs[c], NoReg, regOperand(a))
     }
 
     // Packs two registers in register `c`. Masks keep their sign, and other lanes fit without one.
@@ -722,7 +720,7 @@ private impl Emitter
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
         let isOne  = .isFewer and not op.level     // The second register has nothing
-        if op.shape == .Convert
+        if op.shape == .FromDouble
         {
             let opcode = op.type == .F32 ? 0x5A_u8 : 0xE6
 
@@ -845,25 +843,30 @@ private impl Emitter
             return
         }
 
-        if op.type == .F64
-        {
-            let fromFloat = op.from == .F32
-            .asm.vex(not .isHalfStep, fromFloat ? .None : .PF3, .Op0F, fromFloat ? 0x5A : 0xE6, dst, NoReg, memOperand(mem))
-            return
-        }
-
         .emitExtension(op, dst, memOperand(mem))
     }
 
     // Extends the elements of `source` to the lanes of `op`.
     mtd emitExtension(op: *const VectorOp, dst: Reg, source: Operand)
     {
+        let code = extensionCode(op, op.from)
+        .asm.vex(not .isHalfStep, code.prefix, code.map, cast(u8, code.opcode), dst, NoReg, source)
+    }
+
+    func extensionCode(op: *const VectorOp, source: IrType)->VectorCode
+    {
+        if op.type == .F64
+        {
+            return op.from == .F32 ? VectorCode{.None, .Op0F, 0x5A} : VectorCode{.PF3, .Op0F, 0xE6}
+        }
+
         // 0x20 to 0x25: a byte to 2, 4 and 8 bytes, two bytes to 4 and 8, four bytes to 8.
         const Starts: [3] u8 = [0x20, 0x23, 0x25]
 
-        let from   = sizeLog2(op.from)
-        let opcode = Starts[from] + (sizeLog2(op.type) - from - 1) + (op.isSigned ? 0_u8 : 0x10)
-        .asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, dst, NoReg, source)
+        let from   = sizeLog2(source)
+        let signed = op.isSigned or (op.shape == .Widen and op.isMask)
+        let opcode = Starts[from] + (sizeLog2(op.type) - from - 1) + (signed ? 0_u8 : 0x10)
+        return VectorCode{.P66, .Op0F38, opcode}
     }
 
     // Merges the partial results of accumulator `op` in `value`.

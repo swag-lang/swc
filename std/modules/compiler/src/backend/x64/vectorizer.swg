@@ -1761,6 +1761,43 @@ private impl Vectorizer
         return .setVector(inst.dst, isNegative ? .binaryOp(.Sub, type, .constantOp(type, 0), quotient) : quotient)
     }
 
+    // With byte operands the reciprocal rounded up to 16 fractional bits gives the
+    // exact quotient. Its error times the dividend is below 255 / 65536, smaller
+    // than the distance 1 / divisor between two consecutive fractions.
+    mtd divideBytes(inst: *const Inst, a: u32, divisor: u64, isSigned: bool)->bool
+    {
+        let below     = isSigned and cast #bit(s64, divisor) < 0
+        let magnitude = below ? 0_u64 - #wrap divisor : divisor
+        let wide      = .widen(a, .I16, isSigned)
+        if magnitude <= 1 or wide == NoValue
+        {
+            return false
+        }
+
+        let factor   = .constantOp(.I16, (65535 / magnitude) + 1)
+        let code     = VectorCode{.P66, .Op0F, isSigned ? 0xE5 : 0xE4}
+        var quotient = .addOp(VectorOp{shape: .Binary, type: .I16, code: code, a: wide, b: factor})
+        if isSigned
+        {
+            // Powers of two took the shift path. The reciprocal is strictly above
+            // the exact one, so each negative product rounds down one too far.
+            quotient = .binaryOp(.Add, .I16, quotient, .shiftOp(.ShrU, .I16, wide, 15))
+        }
+
+        if inst.op == .RemS or inst.op == .RemU
+        {
+            let product = .binaryOp(.Mul, .I16, quotient, .constantOp(.I16, magnitude))
+            quotient = .binaryOp(.Sub, .I16, wide, product)
+        }
+        else if below
+        {
+            quotient = .binaryOp(.Sub, .I16, .constantOp(.I16, 0), quotient)
+        }
+
+        let result = .resize(quotient, .I8)
+        return result != NoValue and .setVector(inst.dst, result)
+    }
+
     // Divides by a constant like the scalar code: through the high half of a product.
     mtd classifyDivision(inst: *const Inst, at: u32)->bool
     {
@@ -1801,7 +1838,12 @@ private impl Vectorizer
             }
         }
 
-        if type == .I64 or type == .I8
+        if type == .I8
+        {
+            return .divideBytes(inst, a, divisor, isSigned)
+        }
+
+        if type == .I64
         {
             return false
         }

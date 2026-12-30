@@ -217,6 +217,44 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// A rounded word reciprocal must give exactly the same byte as scalar division.
+#test
+{
+    var input, out: [259] u8
+    for i in 259_u32
+    {
+        input[i] = cast(u8, (i + 127) & 255)
+    }
+
+    for op in [IrOp.DivU, .RemU, .DivS, .RemS]
+    {
+        for divisor in 2_u64 until 256
+        {
+            if divisor == 255 and (op == .DivS or op == .RemS)
+            {
+                continue
+            }
+
+            var module: IrModule
+            buildLoop(ref module, 1, func|op, divisor|(b, offset)
+            {
+                let x     = b.op(.Load, .I8, b.op(.Add, .I64, 1, offset))
+                let value = b.op(op, .I8, x, b.op(.Const, .I8, imm: divisor))
+                b.store(.I8, b.op(.Add, .I64, 0, offset), value)
+            })
+
+            Swag.require(isVectorized(ref module), Format.toString("% %", op, divisor).toString())
+            let program = expect JitProgram.compile(ref module)
+            cast(Loop, program.address(0))(ref out, ref input, ref input, 259)
+            for i in 259
+            {
+                let expected = foldBinary(op, .I8, input[i], divisor).bits
+                Swag.require(out[i] == expected, Format.toString("% % % got % wanted %", op, divisor, input[i], out[i], expected).toString())
+            }
+        }
+    }
+}
+
 // A negative divisor changes only the quotient. Compare every lane with the scalar IR.
 #test
 {

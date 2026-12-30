@@ -1084,6 +1084,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   through packet writes, presentation edits and finalization.
 - Evidence: the classic MP4 edit-list, sample-description and AC-3 fixtures are strict.
   The reader borrows a live path, and the PCM comparison reads each sample from a bounded slice.
+- Evidence: Audio reads computed samples and scattered PCM chunks in strict code through
+  bounded output slices. The chunk reader names the source window it can replace and uses
+  the existing packet search. The 27 tests pass in both native Linux configurations and
+  check on Windows. The source-opening path remains in `voice.decode.swg`.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

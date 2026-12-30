@@ -7,4 +7,4 @@ fn main(){ let mut re0=vec![0f32;N]; let mut im0=vec![0f32;N]; let mut re=vec![0
     for _ in 0..8 { for i in 0..N { let a=re[i]; let b=im[i]; re[i]=a*0.5-b*0.25; im[i]=a*0.25+b*0.5; } }
     s+=re[7] as f64+im[N-1] as f64; }
   for i in 0..N { s+=re[i] as f64+im[i] as f64; }
-  println!("{:.1}",s); }
+  println!("{:.8}",s); }

@@ -13,4 +13,4 @@ fn main(){
   for i in 0..5 { let f=i as f64; b[i]=B{x:f*1.1+0.3,y:f*0.7-1.0,z:f*0.4+0.2,vx:0.01*f,vy:0.02*f,vz:-0.01*f,m:1.0+0.1*f}; }
   for _ in 0..10_000_000u64 { adv(&mut b,0.001); }
   let mut e=0.0; for i in 0..5 { e+=0.5*b[i].m*(b[i].vx*b[i].vx+b[i].vy*b[i].vy+b[i].vz*b[i].vz)+b[i].x+b[i].y+b[i].z; }
-  println!("{:.6}",e); }
+  println!("{:.0}", 100.0 * e); }

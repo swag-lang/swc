@@ -65,5 +65,5 @@ func advance(dt: f64)
         e += 0.5 * g_Bodies[i].m * (g_Bodies[i].vx * g_Bodies[i].vx + g_Bodies[i].vy * g_Bodies[i].vy + g_Bodies[i].vz * g_Bodies[i].vz) + g_Bodies[i].x + g_Bodies[i].y + g_Bodies[i].z
     }
 
-    Swag.print(e, "\n")
+    Swag.print(cast(s64, Swag.round(100.0 * e)), "\n")
 }

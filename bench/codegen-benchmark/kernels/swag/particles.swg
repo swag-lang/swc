@@ -41,5 +41,5 @@ func mul(a: V, s: f32)->V
         t += cast(f64, g_Pos[i].x + g_Pos[i].y + g_Pos[i].z)
     }
 
-    Swag.print(t, "\n")
+    Swag.print(cast(s64, Swag.round(10.0 * t)), "\n")
 }

@@ -13,4 +13,4 @@ func main(){
   for i:=0;i<5;i++ { f:=float64(i); b[i]=B{f*1.1+0.3,f*0.7-1.0,f*0.4+0.2,0.01*f,0.02*f,-0.01*f,1.0+0.1*f} }
   for s:=0;s<10000000;s++ { adv(0.001) }
   e:=0.0; for i:=0;i<5;i++ { e+=0.5*b[i].m*(b[i].vx*b[i].vx+b[i].vy*b[i].vy+b[i].vz*b[i].vz)+b[i].x+b[i].y+b[i].z }
-  fmt.Printf("%.6f\n",e) }
+  fmt.Printf("%.0f\n", 100.0 * e) }

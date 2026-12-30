@@ -128,12 +128,7 @@ private func buildMix(module: *IrModule, type: IrType, stride, first, ahead: u32
 {
     let size  = type == .I8 ? 1_u32 : 2
     var b     = IrWriter.start(module, "loop", .Void, [.I64, .I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let distance = b.op(.Mul, .I64, index, b.integer(.I64, stride * size))
     let from     = b.op(.Add, .I64, 0, distance)
     let into     = b.op(.Add, .I64, 1, distance)
@@ -293,12 +288,7 @@ private enum TransferKind
 private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: TransferKind, isSwap: bool)
 {
     var b     = IrWriter.start(module, "transfer", .Void, [.I64, .I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, size))
     let from   = b.op(.Add, .I64, 0, offset)
     let into   = b.op(.Add, .I64, 1, offset)
@@ -383,12 +373,7 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
         {
             var module: IrModule
             var b     = IrWriter.start(ref module, "take", .Void, [.I64, .I64, .I64, .I64])
-            let index = b.value(.I64)
-            b.copy(index, b.integer(.I64, 0))
-            let loop = b.addBlock()
-            let done = b.addBlock()
-            b.jump(loop)
-            b.begin(loop)
+            let {index, loop, done} = b.beginTurns()
             let from  = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 16)))
             let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
             let place = b.op(.Add, .I64, from, b.integer(.I64, field * 8))

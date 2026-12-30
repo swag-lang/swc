@@ -877,10 +877,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 97 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 72 of 160 | 27 of 168 |
+  | `gpu` | 72 of 161 | 28 of 169 |
   | `video` | 112 of 316 | 152 of 202 |
-  | `gui` | 210 of 283 | 336 of 362 |
-  | `compiler` | 522 of 544 | 368 of 392 |
+  | `gui` | 210 of 283 | 337 of 363 |
+  | `compiler` | 523 of 545 | 369 of 393 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1252,14 +1252,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
   semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
   Building a test artifact uses the build command in those conditions.
-- Evidence: on Windows, the full `gpu` test check reports two ended views after `createHeap` in
-  `cases/integration/vulkan/slots.swg`. The same diagnostics occur before and after the strict
-  soft GPU fixture migration. `IDevice.createHeap` declares `ends me`, which ends the device
-  shown by the interface. The Vulkan body can change `.heaps`, `.freeHeaps` and, on cleanup,
-  `.memory.blocks`. An interface clause cannot name fields of the backend. A dedicated rollback
-  for heap creation avoids ending the free lists used by placed allocations. The Vulkan override
-  still needs a checked view contract for the allocation stored in the heap slot. The two
-  migrated files pass when checked with their module source and test helpers.
+- Evidence: the Linux-hosted compiler on `3611b0a1a6` accepted 396 `gpu` tests for the Windows
+  target through both entry points. The Windows-hosted check on `b8ff9d06eb` still reported
+  failures in `cases/integration/vulkan/slots.swg`. Rerun those cases on a matching revision.
+  The Vulkan override still needs a checked view contract for the allocation stored in the
+  heap slot. Native Vulkan tests require the Khronos validation layer on the test host.
 - Next: include the check-only command for both targets in each migration lot that touches portable
   or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
   platform integration.

@@ -27,12 +27,7 @@ private func numberOf(k: u32)->u32 => (k + 3) * 0x01234567
 private func buildTerms(module: *IrModule)
 {
     var b     = IrWriter.start(module, "loop", .Void, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
     let x      = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
     var total  = x
@@ -149,12 +144,7 @@ private func termsOf(x: u32)->u32
             deref factor = b.op(.Load, .I32, 0, imm: k * 4)
         }
 
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
         let x      = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
         var total  = x

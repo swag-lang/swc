@@ -176,7 +176,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
 // A scaled 64-bit counter and the ordinary index advance independently, even on a tail.
 #test
 {
-    for step in [3_s64, 13579, 1664525, -1, -3, -1025]
+    for step in [1_s64, 3, 13579, 1664525, -1, -3, -1025]
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "scaled", .I64, [.I64, .I64, .I64])
@@ -197,6 +197,13 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         var body: X64.Body
         body.build(ref module, 0)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
+        var starts = 0
+        for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue
+        {
+            starts += 1
+        }
+
+        Swag.require(starts == 2, Format.toString("starts % step %", starts, step).toString())
         let program = expect JitProgram.compile(ref module)
         for last in 1_u64 until Count
         {

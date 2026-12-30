@@ -185,11 +185,18 @@ private impl Emitter
                     }
 
                     asm.vex(true, .None, .Op0F, 0x10, op.regs[c], NoReg, memOperand(.poolVector(indices)))
-                    continue
+                }
+                else
+                {
+                    let bytes = 0x0706_0504_0302_0100_u64 + #wrap repeatLane(.I8, c * lanes)
+                    asm.vex(true, .P66, .Op0F38, op.type == .I64 ? 0x32 : 0x31, op.regs[c], NoReg, memOperand(.poolMem(bytes)))
                 }
 
-                let bytes = 0x0706_0504_0302_0100_u64 + #wrap repeatLane(.I8, c * lanes)
-                asm.vex(true, .P66, .Op0F38, op.type == .I64 ? 0x32 : 0x31, op.regs[c], NoReg, memOperand(.poolMem(bytes)))
+                if op.a != NoValue
+                {
+                    let code = vectorCodeOf(.Add, op.type)
+                    asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), op.regs[c], op.regs[c], .vectorOperand(op.a, 0))
+                }
             }
 
         case .Accumulator:

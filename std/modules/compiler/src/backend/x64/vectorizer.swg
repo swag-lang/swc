@@ -897,11 +897,12 @@ private impl Vectorizer
 
         let isPower = step > 0 and (step & (step - 1)) == 0
         let scale   = isLong and not isPower ? cast #bit(u64, step) : 0_u64
+        let base    = step == 1 or scale ? .broadcastOp(type, value) : NoValue
         var number  = NoValue
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = ref .body().vectorOps[i]
-            if op.shape == .Index and op.type == type and op.imm == scale
+            if op.shape == .Index and op.type == type and op.imm == scale and op.a == base
             {
                 number = i
             }
@@ -909,7 +910,7 @@ private impl Vectorizer
 
         if number == NoValue
         {
-            number = .addOp(VectorOp{shape: .Index, type: type, imm: scale})
+            number = .addOp(VectorOp{shape: .Index, type: type, imm: scale, a: base})
         }
 
         if step != 1 and not scale
@@ -918,7 +919,7 @@ private impl Vectorizer
                      : .binaryOp(.Mul, type, number, .constantOp(type, zeroExtend(type, cast #bit(u64, step))))
         }
 
-        let result = .binaryOp(.Add, type, number, .broadcastOp(type, value))
+        let result = base != NoValue ? number : .binaryOp(.Add, type, number, .broadcastOp(type, value))
         return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, result, .constantOp(type, zeroExtend(type, cast #bit(u64, step)))) : result
     }
 

@@ -2558,8 +2558,13 @@ private impl Body
             if .testsDivisionOperand(side == 0 ? both.a : both.b, inst.a, inst.type, minimum, from.first) and
                .testsDivisionOperand(side == 0 ? both.b : both.a, inst.b, inst.type, mask, from.first)
             {
-                inst.form = .CheckedDiv
-                inst.imm  = trap.position
+                // A proven positive divisor cannot be -1. Keep that proof when removing the explicit check.
+                if inst.form != .BoundedDiv
+                {
+                    inst.form = .CheckedDiv
+                    inst.imm  = trap.position
+                }
+
                 .release(last.c)
                 deref last = Inst{op: .Jump, dst: NoValue, a: block, b: NoValue, position: last.position}
                 return

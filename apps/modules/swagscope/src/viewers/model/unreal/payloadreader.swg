@@ -9,6 +9,7 @@ using Core, Core.Math, Core.Errors
 // A slice returned by `read` stays valid until the next read.
 struct PayloadReader
 {
+    cancelled:   maybe *const Swag.AtomicFlag
     offset:      u64     // Position in the decoded bytes.
     size:        u64     // Decoded bytes.
     stored:      [..] const u8 = []
@@ -18,6 +19,16 @@ struct PayloadReader
     window:      Array!{u8}      // Decoded blocks, from `windowStart`.
     windowStart: u64
     library:     NativeLibrary
+}
+
+func checkPayloadCancellation(cancelled: maybe *const Swag.AtomicFlag) fail
+{
+    if cancelled and cancelled.isRaised()
+    {
+        fail Prism.ImportCancelledError{"Unreal payload read cancelled."}
+    }
+
+    try checkCancellation()
 }
 
 impl PayloadReader
@@ -207,7 +218,7 @@ impl PayloadReader
         var done = 0_u64
         while done < count
         {
-            try checkCancellation()
+            try checkPayloadCancellation(.cancelled)
             let part  = Math.min(Step, count - done)
             let bytes = try .read(part * #sizeof(T))
             Memory.copy(target.storage() + done, bytes.buffer, bytes.count)
@@ -249,7 +260,7 @@ impl PayloadReader
         let starts = .starts.toSlice()
         for round in (end - first + Batch - 1) / Batch
         {
-            try checkCancellation()
+            try checkPayloadCancellation(.cancelled)
             let base  = first + round * Batch
             let count = Math.min(Batch, end - base)
             var native: [Batch] bool

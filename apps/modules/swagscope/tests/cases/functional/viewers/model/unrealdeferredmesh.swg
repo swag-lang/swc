@@ -180,6 +180,12 @@ func meshPackage(raw: [..] const u8, properties: [..] const u8 = [])->Package
 
             let range   = file.ranges[0]
             let bytes   = package.data.toSlice()[range.offset until range.offset + range.size]
+            var stop: Swag.AtomicFlag
+            discard stop.raise()
+            var failure: Swag.Error
+            discard catch file.decodePreview(bytes, 8, ref stop) into failure
+            Swag.require(not failure.isEmpty())
+
             let preview = expect file.decodePreview(bytes, 8)
             Swag.require(preview.positions.count <= 8 * 8 * 8 and preview.indices.count < file.indexCount)
             Swag.require(preview.normals.count == preview.positions.count and preview.texCoords().count == preview.positions.count)

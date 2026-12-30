@@ -2568,7 +2568,7 @@ internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const Pri
     var indices: Array!{u32}
     scope
     {
-        var primitive = try file.decode(ranges.toSlice())
+        var primitive = try file.decodeRanges(ranges.toSlice(), context.cancellationFlag())
         ranges.clear()
         context.releaseSourceRanges()
         if context.isCancelled()

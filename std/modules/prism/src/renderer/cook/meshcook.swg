@@ -597,7 +597,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         }
     }
 
-    var primitive = try file.decode(ranges.toSlice())
+    var primitive = try file.decodeRanges(ranges.toSlice(), context.cancellationFlag())
     let publish = cacheable and
                   digests.count == ranges.count and
                   MeshCook.recipe(file, cook.paged, cook.rawPages).sourceKey(digests.toSlice(), []) == cook.key

@@ -16,6 +16,15 @@ interface IPrimitiveDecoder
     mtd decodePrimitive(ranges: [..] const ([..] const u8), parameters: [..] const u8)->Primitive fail
 }
 
+// Optional cooperative cancellation for an [[Prism.IPrimitiveDecoder]] whose work
+// can outlive a view. The streaming loader calls this entry when it owns a stop flag.
+interface ICancellablePrimitiveDecoder
+{
+    // Produces the same geometry as [[Prism.IPrimitiveDecoder.decodePrimitive]].
+    // Fail on malformed data or cancellation. The flag is borrowed for this call only.
+    mtd decodeUntilCancelled(ranges: [..] const ([..] const u8), parameters: [..] const u8, cancelled: *const Swag.AtomicFlag)->Primitive fail
+}
+
 // Optional reduced decode for a static primitive stored in a single file range.
 // The decoder must be stateless like [[Prism.IPrimitiveDecoder]]. The preview is never cached.
 interface IPrimitivePreviewDecoder
@@ -23,7 +32,8 @@ interface IPrimitivePreviewDecoder
     // Builds a coarse primitive with the original vertex layout. Keep at most one vertex
     // per cell of the bounding box divided into `side` cells per axis and at most four
     // triangles per cell overall. Fail on malformed data or if no surface survives.
-    mtd decodePrimitivePreview(source, parameters: [..] const u8, bounds: Bounds, side: u32)->Primitive fail
+    // Stop when `cancelled` is raised. The flag is valid only during the call.
+    mtd decodePrimitivePreview(source, parameters: [..] const u8, bounds: Bounds, side: u32, cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
 }
 
 // The vertex streams a decoder delivers. A renderer selects its shaders from them before it
@@ -74,8 +84,16 @@ impl PrimitiveDecoder
 
 internal impl PrimitiveDecoder
 {
-    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail
+    mtd const decode(ranges: [..] const ([..] const u8), cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
     {
+        if cancelled
+        {
+            if let worker = Swag.makeInterface(null, unwrap .selection.type, ICancellablePrimitiveDecoder)
+            {
+                return try worker.decodeUntilCancelled(ranges, .parameters.toSlice(), cancelled)
+            }
+        }
+
         let decoder = unwrap Swag.makeInterface(null, unwrap .selection.type, IPrimitiveDecoder)
         return try decoder.decodePrimitive(ranges, .parameters.toSlice())
     }

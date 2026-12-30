@@ -176,6 +176,11 @@ func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const Primitive
         var side = previewSide(file)
         while side > 3 and delivery.levels.count < MeshCook.MaxLevels
         {
+            if context.isCancelled()
+            {
+                fail Swag.SystemError{"the coarse geometry read was cancelled"}
+            }
+
             side = Math.max(3_u32, side / 2)
             let proxy = DistantMesh.build(view, head.center, side)
             let previous = delivery.infos.back()
@@ -212,7 +217,7 @@ private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *co
         let range = ref file.ranges[0]
         var source = try File.MappedFile.open(range.path, share: .Read | .Delete)
         let region = try source.map(range.offset, range.size)
-        return try file.decodePreview(region.bytes(), previewSide(file))
+        return try file.decodePreview(region.bytes(), previewSide(file), context.cancellationFlag())
     }
 
     let source = ref file.recipe.primitive

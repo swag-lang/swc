@@ -175,11 +175,13 @@ impl PrimitiveFile
     // The result holds the vertex arrays and the indices, and the tangents the importer would have
     // generated; its material is left to the deferred primitive. Safe to call from any thread.
     // Fails when the bytes do not hold the geometry the file describes.
-    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail
+    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail => try .decodeRanges(ranges, null)
+
+    internal mtd const decodeRanges(ranges: [..] const ([..] const u8), cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
     {
         if .flagsStreams()
         {
-            var result = .hlod ? try .decodeHlod(ranges) : try .decodeExternal(ranges)
+            var result = .hlod ? try .decodeHlod(ranges) : try .decodeExternal(ranges, cancelled)
             if .recipe.tangentSet != Gltf.Missing and result.tangents.isEmpty()
             {
                 // Decode jobs already share the available worker threads.
@@ -195,8 +197,9 @@ impl PrimitiveFile
     // Decodes a temporary clustered surface from the single range of a primitive whose
     // importer implements [[Prism.IPrimitivePreviewDecoder]]. Each axis of its box is
     // divided into `side` cells. The total cell count must fit in a 16-bit index.
-    // Fails on unsupported input, invalid geometry or a layout different from the source.
-    mtd const decodePreview(source: [..] const u8, side: u32)->Primitive fail
+    // Fails if `cancelled` is raised, the input is unsupported, the geometry is invalid
+    // or its stream layout differs from the source.
+    mtd const decodePreview(source: [..] const u8, side: u32, cancelled: maybe *const Swag.AtomicFlag = null)->Primitive fail
     {
         if .decoder.isEmpty() or .ranges.count != 1 or source.count != .ranges[0].size or
            side < 2 or side > Swag.U16.Max or cast(u64, side) * side * side > Swag.U16.Max
@@ -210,7 +213,12 @@ impl PrimitiveFile
             fail Errors.UnsupportedFormatError{"the primitive decoder has no reduced decode"}
         }
 
-        var result = try decoder.decodePrimitivePreview(source, .decoder.parameters.toSlice(), .bounds, side)
+        if cancelled and cancelled.isRaised()
+        {
+            fail Swag.SystemError{"the coarse geometry read was cancelled"}
+        }
+
+        var result = try decoder.decodePrimitivePreview(source, .decoder.parameters.toSlice(), .bounds, side, cancelled)
         let cells = cast(u64, side) * side * side
         if result.positions.count > cells or result.indices.count > 12 * cells
         {
@@ -234,9 +242,9 @@ internal impl PrimitiveFile
 
     // Checks that an external decoder delivers the streams its description promised: the renderer
     // has already chosen its shaders from them.
-    mtd const decodeExternal(ranges: [..] const ([..] const u8))->Primitive fail
+    mtd const decodeExternal(ranges: [..] const ([..] const u8), cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
     {
-        var result = try .decoder.decode(ranges)
+        var result = try .decoder.decode(ranges, cancelled)
         try .validateExternal(ref result)
         return #move result
     }

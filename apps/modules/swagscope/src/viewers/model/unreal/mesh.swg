@@ -261,10 +261,11 @@ private func readMeshDescription(bytes: [..] const u8, version: u32, source: *Me
 }
 
 // A scan reads the positions only for their box, so it leaves them when `bounds` already holds it.
-private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool, bounds: Prism.Bounds = {})->MeshDescription fail
+private func decodeMeshDescription(bytes: [..] const u8, rawSize: u64, countedNames, scanning: bool, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null)->MeshDescription fail
 {
     var result   = MeshDescription{scanning: scanning, summary: {bounds: bounds}}
     var reader   = try PayloadReader.open(bytes, rawSize)
+    reader.cancelled = cancelled
     let elements = try reader.count(32)
     for _ in elements
     {
@@ -819,7 +820,7 @@ private impl MeshDescription
 
     // Builds the triangles of `groups`, or all of them when it is empty.
     // The preview welds corners by spatial cell before allocating the output streams.
-    mtd const part(groups: [..] const u32, side = 0_u32, bounds: Prism.Bounds = {})->Prism.Primitive fail
+    mtd const part(groups: [..] const u32, side = 0_u32, bounds: Prism.Bounds = {}, cancelled: maybe *const Swag.AtomicFlag = null)->Prism.Primitive fail
     {
         const None = Swag.U32.Max
         var result: Prism.Primitive
@@ -841,7 +842,7 @@ private impl MeshDescription
         {
             if triangle % 16384 == 0
             {
-                try checkCancellation()
+                try checkPayloadCancellation(cancelled)
             }
 
             if not .isActive(triangle)
@@ -1055,9 +1056,17 @@ impl Prism.IPrimitiveDecoder for MeshPrimitiveDecoder
     }
 }
 
+impl Prism.ICancellablePrimitiveDecoder for MeshPrimitiveDecoder
+{
+    mtd impl decodeUntilCancelled(ranges: [..] const ([..] const u8), parameters: [..] const u8, cancelled: *const Swag.AtomicFlag)->Prism.Primitive fail
+    {
+        return try decodeMeshPart(ranges, parameters, {}, 0, cancelled)
+    }
+}
+
 impl Prism.IPrimitivePreviewDecoder for MeshPrimitiveDecoder
 {
-    mtd impl decodePrimitivePreview(source, parameters: [..] const u8, bounds: Prism.Bounds, side: u32)->Prism.Primitive fail
+    mtd impl decodePrimitivePreview(source, parameters: [..] const u8, bounds: Prism.Bounds, side: u32, cancelled: maybe *const Swag.AtomicFlag)->Prism.Primitive fail
     {
         if side < 2 or side > Swag.U16.Max or cast(u64, side) * side * side > Swag.U16.Max or
            bounds.isEmpty() or not bounds.min.isFinite() or not bounds.max.isFinite()
@@ -1065,11 +1074,11 @@ impl Prism.IPrimitivePreviewDecoder for MeshPrimitiveDecoder
             fail InvalidFormatError{"Invalid mesh preview grid."}
         }
 
-        return try decodeMeshPart([source], parameters, bounds, side)
+        return try decodeMeshPart([source], parameters, bounds, side, cancelled)
     }
 }
 
-private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..] const u8, bounds: Prism.Bounds, side: u32)->Prism.Primitive fail
+private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..] const u8, bounds: Prism.Bounds, side: u32, cancelled: maybe *const Swag.AtomicFlag = null)->Prism.Primitive fail
 {
     var reader  = Archive{bytes: parameters}
     let form    = try reader.count(cast(u32, MeshForm.Raw))
@@ -1093,7 +1102,7 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
     let kind = cast #bit(MeshForm, cast(u8, form))
     if kind == .Description or kind == .CountedDescription
     {
-        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false)
+        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false, cancelled: cancelled)
     }
     else
     {
@@ -1112,7 +1121,7 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
         description.uv.resize(Prism.PrimitiveDecoder.MaxTexCoordSets)
     }
 
-    return try description.part(groups.toSlice(), side, bounds)
+    return try description.part(groups.toSlice(), side, bounds, cancelled)
 }
 
 private func requireFinite(values: [..] const Vector3) fail

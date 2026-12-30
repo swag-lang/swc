@@ -183,6 +183,18 @@ func audioRequireTone(samples: [..] const s16, firstFrame, channels, channel: u6
     Swag.require(Math.abs(actual - amplitude) < tolerance * amplitude)
 }
 
+// A flute from 0.5 to 1.5 seconds, then the octave from 2 to 3, on two groups.
+func audioTestMidiSequence()->Midi.SequencePlayer
+{
+    var events: Array!{Midi.Event}
+    events.add({0, 0, 0xC0, 73, 0})
+    events.add({0.5, 0, 0x90, 69, 100})
+    events.add({1.5, 0, 0x80, 69, 0})
+    events.add({2, 1, 0x90, 81, 100})
+    events.add({3, 1, 0x90, 81, 0})
+    return expect Midi.SequencePlayer.create(#move events, 3)
+}
+
 // Returns `samples` as the nearest PCM16 values.
 func audioRoundToPcm16(samples: [..] const f32)->Array!{s16}
 {

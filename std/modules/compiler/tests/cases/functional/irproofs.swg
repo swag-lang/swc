@@ -1478,3 +1478,62 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
         """
     expectOutput(Wrap, "2")
 }
+
+
+// The selector restricts the signed word read from the same record. A jump
+// cannot read the large or negative words that are only used by another case.
+#test
+{
+    const Walk = """
+        #global #[Swag.Safety(.BoundCheck, false)]
+        #global #[Swag.Safety(.Overflow, false)]
+
+        struct Record
+        {
+            kind: u8
+            jump, word: s32
+            pad: u32
+        }
+
+        const Records: [5] Record = [{0, 3, 0, 0}, {1, 1000, 1000, 0}, {0, 4, 0, 0}, {1, -700, -7, 0}, {2, -400, 27, 0}]
+
+        #[Swag.NoInline]
+        func run(index: u64, total: *s64)->s64
+        {
+            if index >= Records.count { return 45 }
+            let record = Records[index]
+            if record.kind == 0
+            {
+                deref total = deref total + record.jump
+                return deref total
+            }
+
+            return record.word
+        }
+        """
+    expectOutput(Format.toString("%\n#main { var total = 0_s64\nSwag.print(run(0, ref total), \" \", run(3, ref total), \" \", run(4, ref total), \" \", run(5, ref total)) }", Walk), "3 -7 27 45")
+}
+
+
+// An instruction can still leave the table even when its selector is known.
+#test
+{
+    const Walk = """
+        struct Entry { kind: u8, word: s32 }
+        const Entries: [2] Entry = [{0, 3}, {1, -7}]
+        func run(skip: bool)->s64
+        {
+            var index = skip ? 0_u64 : 1_u64
+            for
+            {
+                let entry = Entries[index]
+                if entry.kind != 0 { return entry.word }
+                index += cast(u64, entry.word)
+            }
+
+            return 0
+        }
+        """
+    expectOutput(Format.toString("%\n#main { Swag.print(run(false)) }", Walk), "-7")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(true)) }", Walk), .Bounds, 8, 29)
+}

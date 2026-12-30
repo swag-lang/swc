@@ -357,28 +357,52 @@ impl Model
 {
     // Returns the text of a span, valid until a text is added.
     #[Swag.Inline]
-    mtd const view(span: TextSpan)->string => Swag.makeString(.text.storage() + span.start, span.length)
+    mtd const view(span: TextSpan)->string
+        where result from .text
+    {
+        let first = cast(u64, span.start)
+        return cast(string, .text.toSlice()[first until first + span.length])
+    }
 
     // Returns the text of a piece, valid until a text is added.
     #[Swag.Inline]
-    mtd const textOf(piece: u32)->string => .view(.pieces[piece].text)
+    mtd const textOf(piece: u32)->string
+        where result from .text
+            => .view(.pieces[piece].text)
 
     // Returns whether a piece has the text `text`.
     mtd const isText(piece: u32, text: string)->bool => .textOf(piece) == text
 
     // Returns the first line ending of the source.
-    mtd const lineEnding()->string => .eol
+    mtd const lineEnding()->string
+        where result from nothing => .eol
 
     // Returns the byte at `index` of a span.
     #[Swag.Inline]
     mtd const byteAt(span: TextSpan, index: u32)->u8 => .text[span.start + index]
 
-    // Adds a text to the buffer. `text` can be a view of the buffer.
+    // Adds text from outside the buffer. Use `appendSpan` for text already in the buffer.
     mtd addText(text: string)->TextSpan
+        where ends .text
     {
         let start = .textEnd()
-        .text.add(Swag.makeSlice(text.buffer, text.count))
+        .text.add(cast([..] const u8, text))
         return {start, cast(u32, text.count)}
+    }
+
+    // Appends a copy of the text already in the buffer at `span`.
+    mtd appendSpan(span: TextSpan)
+        where ends .text
+    {
+        if not span.length
+        {
+            return
+        }
+
+        let first = cast(u64, span.start)
+        var copy: Array!{u8}
+        copy.add(.text.toSlice()[first until first + span.length])
+        .text.add(copy.toSlice())
     }
 
     // Returns the end of the buffer, where the next text starts.
@@ -386,7 +410,11 @@ impl Model
 
     // Adds one byte to the text being made at the end of the buffer.
     #[Swag.Inline]
-    mtd addByte(byte: u8) { .text.add(byte) }
+    mtd addByte(byte: u8)
+        where ends .text
+    {
+        .text.add(byte)
+    }
 
     // Returns the text added since the end of the buffer was `start`.
     mtd const textSince(start: u32)->TextSpan => {start, .textEnd() - start}
@@ -419,7 +447,11 @@ impl Model
         return .textSince(start)
     }
 
-    mtd replaceText(piece: u32, text: string) { .pieces[piece].text = .addText(text) }
+    mtd replaceText(piece: u32, text: string)
+        where ends .text
+    {
+        .pieces[piece].text = .addText(text)
+    }
 
     // Returns the columns that a text takes when it starts at `column`.
     mtd const columnsOf(text: string, column = 0_u32)->u32 => textColumns(text, .options.tabWidth, column)

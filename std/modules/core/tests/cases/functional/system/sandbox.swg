@@ -112,7 +112,7 @@ func sandboxTestOutsidePath()->String
     catch Env.guardWrite(outside.toString()) as err
     {
         // Reuse whatever the refusal released before reading the path.
-        let filler = Format.toString("%%", wanted, wanted)
+        let filler = Format.toString("%{#0}%{#0}", wanted)
         if err is SandboxError as refusal
         {
             named = (refusal.path orelse "") == wanted.toString() and filler != wanted

@@ -273,6 +273,7 @@
 <li><a href="#Core_FileStore_UserInfo">FileStore.UserInfo</a></li>
 <li><a href="#Core_FileStore_VirtualChild">FileStore.VirtualChild</a></li>
 <li><a href="#Core_FileStore_Writer">FileStore.Writer</a></li>
+<li><a href="#Core_Format_ArgumentUse">Format.ArgumentUse</a></li>
 <li><a href="#Core_Math_Geometry_Bounds3">Geometry.Bounds3</a></li>
 <li><a href="#Core_Math_Geometry_Frustum3">Geometry.Frustum3</a></li>
 <li><a href="#Core_Math_Geometry_Plane3">Geometry.Plane3</a></li>
@@ -478,6 +479,7 @@
 <li><a href="#Core_FileIndex_Freshness">FileIndex.Freshness</a></li>
 <li><a href="#Core_FileIndex_JournalRead">FileIndex.JournalRead</a></li>
 <li><a href="#Core_FileIndex_NameReplay">FileIndex.NameReplay</a></li>
+<li><a href="#Core_Format_ArgumentUseKind">Format.ArgumentUseKind</a></li>
 <li><a href="#Core_Globalization_CurrencyNegativePattern">Globalization.CurrencyNegativePattern</a></li>
 <li><a href="#Core_Globalization_CurrencyPositivePattern">Globalization.CurrencyPositivePattern</a></li>
 <li><a href="#Core_Globalization_DateOrder">Globalization.DateOrder</a></li>
@@ -1382,6 +1384,8 @@
 <li><a href="#Core_Compress_Filters_x86">Filters.x86</a></li>
 <li><a href="#Core_Format_append">Format.append</a></li>
 <li><a href="#Core_Format_byteSize">Format.byteSize</a></li>
+<li><a href="#Core_Format_checkArguments">Format.checkArguments</a></li>
+<li><a href="#Core_Format_CheckedArguments">Format.CheckedArguments</a></li>
 <li><a href="#Core_Format_checkFormat">Format.checkFormat</a></li>
 <li><a href="#Core_Format_countPercent">Format.countPercent</a></li>
 <li><a href="#Core_Format_replaceString">Format.replaceString</a></li>
@@ -3397,6 +3401,7 @@ work.<span class="SFct">push</span>(<span class="SNum">10</span>)
 </table>
 <p>Indexing UTF-8 by byte is appropriate for ASCII delimiters and encoded storage, but not for counting displayed characters. Decode runes when character boundaries matter, and keep byte offsets when slicing the original UTF-8 value.</p>
 <p>Formatting creates text for display; parsing converts text back to typed values. Keep machine-readable formats independent of locale unless a declaration explicitly accepts globalization settings.</p>
+<p>A direct call to <span class="code-inline">Format.toString</span>, <span class="code-inline">Format.replaceString</span>, <span class="code-inline">Format.append</span>, <span class="code-inline">String.appendFormat</span> or <span class="code-inline">StrConv.StringBuilder.appendFormat</span> checks the arguments when the format and argument count are known at compile time. <span class="code-inline">%</span> takes the next argument, <span class="code-inline">%%</span> writes a literal percent, and <span class="code-inline">%{#n}</span> selects the argument at zero-based index <span class="code-inline">n</span>. An indexed placeholder can reuse an argument and leaves the next sequential position unchanged. For example, <span class="code-inline">Format.toString("%{#1} (%{#0})", code, name)</span> puts the name first.</p>
 <p><span class="code-inline">Text.decode</span> keeps any byte-order mark in the decoded text. <span class="code-inline">Text.encode</span> writes one only when <span class="code-inline">includeBom</span> is true. Windows-1252 encoding fails when the text contains a character that code page cannot represent.</p>
 </section>
 <section class="api-guide"><h2 id="guide_Files__paths__and_serialization">Files, paths, and serialization</h2>
@@ -3983,6 +3988,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_FileStore_Writer">FileStore.Writer</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Builds an SCC item with independent payload, reference, and user-info chunks.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Format_ArgumentUse">Format.ArgumentUse</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An argument check and the zero-based index of a missing or unused argument.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Bounds3">Geometry.Bounds3</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An axis-aligned 3D box described by inclusive minimum and maximum corners.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Frustum3">Geometry.Frustum3</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A view frustum represented by six inward-facing normalized planes.</p>
@@ -4386,6 +4393,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_FileIndex_JournalRead">FileIndex.JournalRead</a></td><td><p>Outcome of reading one bounded volume journal batch.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_FileIndex_NameReplay">FileIndex.NameReplay</a></td><td><p>Outcome of replaying the changes since a journal position into a name index.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Format_ArgumentUseKind">Format.ArgumentUseKind</a></td><td><p>Describes the first problem with the arguments of a format string.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Globalization_CurrencyNegativePattern">Globalization.CurrencyNegativePattern</a></td><td><p>Selects how a negative currency amount is represented.</p>
 </td></tr>
@@ -6175,7 +6184,9 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Format_byteSize">Format.byteSize</a></td><td><p>Formats a byte count as a compact human-readable size, such as <span class="code-inline">"312 B"</span>, <span class="code-inline">"4.10 KB"</span> or <span class="code-inline">"13.4 MB"</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Format_checkFormat">Format.checkFormat</a></td><td><p>Raises a compiler error when <span class="code-inline">fmt</span> does not have exactly one placeholder per value.</p>
+<tr><td class="code-type"><a href="#Core_Format_checkArguments">Format.checkArguments</a></td><td><p>Checks that every placeholder selects a supplied argument and every supplied argument is used.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Format_checkFormat">Format.checkFormat</a></td><td><p>Raises a compiler error when a format selects a missing argument or leaves an argument unused.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Format_countPercent">Format.countPercent</a></td><td><p>Returns the number of <span class="code-inline">%</span> placeholders in <span class="code-inline">fmt</span>.</p>
 </td></tr>
@@ -11298,6 +11309,22 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <section class="api-symbol">
 <div class="api-item api-item-namespace"><span id="namespace_Core_Format" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Format</span> <a class="api-item-permalink" href="#namespace_Core_Format" aria-label="Permalink">#</a></span></div>
 <p>Public API declared directly in <span class="code-inline">Core.Format</span>.</p>
+<h3 id="namespace_Core_Format_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Format_ArgumentUse">Format.ArgumentUse</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An argument check and the zero-based index of a missing or unused argument.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Core_Format_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Format_ArgumentUseKind">Format.ArgumentUseKind</a></td><td><p>Describes the first problem with the arguments of a format string.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="namespace_Core_Format_functions">Functions</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
@@ -11306,7 +11333,13 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Format_byteSize">Format.byteSize</a></td><td><p>Formats a byte count as a compact human-readable size, such as <span class="code-inline">"312 B"</span>, <span class="code-inline">"4.10 KB"</span> or <span class="code-inline">"13.4 MB"</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Format_checkFormat">Format.checkFormat</a></td><td><p>Raises a compiler error when <span class="code-inline">fmt</span> does not have exactly one placeholder per value.</p>
+<tr><td class="code-type"><a href="#Core_Format_checkArguments">Format.checkArguments</a></td><td><p>Checks that every placeholder selects a supplied argument and every supplied argument is used.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Format_CheckedArguments">Format.CheckedArguments</a></td><td><p>Checks this formatter's argument use when its format and argument count are known.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Format_CheckedArguments">Format.CheckedArguments</a></td><td><p>Checks this formatter's argument use when its format and argument count are known.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Format_checkFormat">Format.checkFormat</a></td><td><p>Raises a compiler error when a format selects a missing argument or leaves an argument unused.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Format_countPercent">Format.countPercent</a></td><td><p>Returns the number of <span class="code-inline">%</span> placeholders in <span class="code-inline">fmt</span>.</p>
 </td></tr>
@@ -17494,6 +17527,19 @@ environment.<span class="SFct">set</span>(<span class="SStr">"SWAG_PATH"</span>,
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Core_Format_ArgumentUse" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Format.ArgumentUse</span> <a class="api-item-permalink" href="#Core_Format_ArgumentUse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L24">src</a></div>
+<p>An argument check and the zero-based index of a missing or unused argument.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ArgumentUse</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Core_Format_ArgumentUse_index" class="code-type">index</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Core_Format_ArgumentUse_kind" class="code-type">kind</td><td class="code-type"><a href="#Core_Format_ArgumentUseKind">Core.Format.ArgumentUseKind</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Core_Math_Geometry_Bounds3" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Geometry.Bounds3</span> <a class="api-item-permalink" href="#Core_Math_Geometry_Bounds3" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/math/geometry3.swg#L198">src</a></div>
 <p>An axis-aligned 3D box described by inclusive minimum and maximum corners.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Bounds3</span></span></div>
@@ -22904,6 +22950,21 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 </td></tr>
 <tr><td id="Core_FileIndex_NameReplay_Updated" class="code-type">Updated</td><td><p>The changes produced a replacement name index.</p>
 </td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Core_Format_ArgumentUseKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Format.ArgumentUseKind</span> <a class="api-item-permalink" href="#Core_Format_ArgumentUseKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L15">src</a></div>
+<p>Describes the first problem with the arguments of a format string.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ArgumentUseKind</span>: <span class="STpe">u8</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Core_Format_ArgumentUseKind_MalformedIndex" class="code-type">MalformedIndex</td><td></td></tr>
+<tr><td id="Core_Format_ArgumentUseKind_MissingArgument" class="code-type">MissingArgument</td><td></td></tr>
+<tr><td id="Core_Format_ArgumentUseKind_UnusedArgument" class="code-type">UnusedArgument</td><td></td></tr>
+<tr><td id="Core_Format_ArgumentUseKind_Valid" class="code-type">Valid</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -29746,10 +29807,12 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">x86</span>(data: [..] <span class="STpe">u8</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Format_append" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.append</span> <a class="api-item-permalink" href="#Core_Format_append" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L96">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Format_append" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.append</span> <a class="api-item-permalink" href="#Core_Format_append" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L278">src</a></div>
 <p>Appends <span class="code-inline">fmt</span> formatted with <span class="code-inline">values</span> to <span class="code-inline">buf</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">append</span>(buf: *<span class="SCst"><a href="#Core_ConcatBuffer">ConcatBuffer</a></span>, fmt: <span class="STpe">string</span>, values: ...)
-    <span class="SLgc">where</span> ends buf.firstBucket</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Core_Format_CheckedArguments">CheckedArguments</a>]</span>
+<span class="SKwd">func</span> <span class="SFct">append</span>(buf: *<span class="SCst"><a href="#Core_ConcatBuffer">ConcatBuffer</a></span>, fmt: <span class="STpe">string</span>, values: ...)
+    <span class="SLgc">where</span> ends buf.firstBucket
+    <span class="SLgc">where</span> buf.firstBucket apart from fmt, values</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Format_byteSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.byteSize</span> <a class="api-item-permalink" href="#Core_Format_byteSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L195">src</a></div>
@@ -29758,8 +29821,21 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteSize</span>(bytes: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Format_checkFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.checkFormat</span> <a class="api-item-permalink" href="#Core_Format_checkFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L9">src</a></div>
-<p>Raises a compiler error when <span class="code-inline">fmt</span> does not have exactly one placeholder per value.</p>
+<div class="api-item api-item-func"><span id="Core_Format_checkArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.checkArguments</span> <a class="api-item-permalink" href="#Core_Format_checkArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L37">src</a></div>
+<p>Checks that every placeholder selects a supplied argument and every supplied argument is used.</p>
+<p>Escaped percents consume no argument. Indexed placeholders may reorder or reuse arguments without advancing the sequential position.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">checkArguments</span>(fmt: <span class="STpe">string</span>, count: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Format_ArgumentUse">ArgumentUse</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-attr"><span id="Core_Format_CheckedArguments" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Format.CheckedArguments</span> <a class="api-item-permalink" href="#Core_Format_CheckedArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L12">src</a></div>
+<p>Checks this formatter's argument use when its format and argument count are known.</p>
+<p>Apply to a function whose last two parameters are a string and an untyped variadic pack. The format follows the placeholder rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_AttrUsage">AttrUsage</a>(</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_AttributeUsage">AttributeUsage</a>.Function)]</span>
+<span class="SKwd">attr</span> <span class="SFct">CheckedArguments</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Format_checkFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.checkFormat</span> <a class="api-item-permalink" href="#Core_Format_checkFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L102">src</a></div>
+<p>Raises a compiler error when a format selects a missing argument or leaves an argument unused.</p>
 <p><span class="code-inline">fct</span> names the formatting function in the message, which points at <span class="code-inline">values</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">checkFormat</span>(fct: <span class="STpe">string</span>, fmt: <span class="STpe">string</span>, values: ...)</span></div>
 </section>
@@ -29771,15 +29847,17 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 <span class="SKwd">func</span> <span class="SFct">countPercent</span>(fmt: <span class="STpe">string</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Format_replaceString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.replaceString</span> <a class="api-item-permalink" href="#Core_Format_replaceString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L53">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Format_replaceString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.replaceString</span> <a class="api-item-permalink" href="#Core_Format_replaceString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L150">src</a></div>
 <p>Replaces <span class="code-inline">dest</span> with <span class="code-inline">fmt</span> formatted with <span class="code-inline">values</span>, reusing its capacity when sufficient.</p>
 <p>Formatting completes before the destination changes, so <span class="code-inline">fmt</span> and <span class="code-inline">values</span> may borrow it. The destination keeps its allocator and contains a null-terminated string, including when empty.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">replaceString</span>(dest: *<span class="SCst"><a href="#Core_String">String</a></span>, fmt: <span class="STpe">string</span>, values: ...)
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Core_Format_CheckedArguments">CheckedArguments</a>]</span>
+<span class="SKwd">func</span> <span class="SFct">replaceString</span>(dest: *<span class="SCst"><a href="#Core_String">String</a></span>, fmt: <span class="STpe">string</span>, values: ...)
     <span class="SLgc">where</span> ends dest</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Format_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.toString</span> <a class="api-item-permalink" href="#Core_Format_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L88">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Format_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.toString</span> <a class="api-item-permalink" href="#Core_Format_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/format.swg#L189">src</a></div>
 <p>Returns a new <a href="#Core_String">Core.String</a> holding <span class="code-inline">fmt</span> with each <span class="code-inline">%</span> placeholder replaced by the next value.</p>
+<p>Direct calls with a compile-time format and a known argument count check that every supplied argument is used and every selected index has a value.</p>
 <p>Each <span class="code-inline">%</span> stands for the next value of <span class="code-inline">values</span>, and <span class="code-inline">%%</span> writes a single <span class="code-inline">%</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> x = <span class="SCst"><a href="#namespace_Core_Format">Format</a></span>.<span class="SFct">toString</span>(<span class="SStr">"my life is %"</span>, myLife)</span></div>
 <p><span class="code-inline">%</span> can be followed by a format option between <span class="code-inline">{}</span>.</p>
@@ -29790,7 +29868,8 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 <li>See <a href="#Core_StrConv_ConvertFormatInt_setFormat">Core.StrConv.ConvertFormatInt.setFormat</a> for the integer format options.</li>
 <li>See <a href="#Core_StrConv_ConvertFormatFloat_setFormat">Core.StrConv.ConvertFormatFloat.setFormat</a> for the floating-point format options.</li>
 </ul>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toString</span>(fmt: <span class="STpe">string</span>, values: ...)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Core_Format_CheckedArguments">CheckedArguments</a>]</span>
+<span class="SKwd">func</span> <span class="SFct">toString</span>(fmt: <span class="STpe">string</span>, values: ...)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Time_FrameTiming_pause" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FrameTiming.pause</span> <a class="api-item-permalink" href="#Core_Time_FrameTiming_pause" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/time/frametiming.swg#L56">src</a></div>
@@ -38402,9 +38481,10 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.appendFormat</span> <a class="api-item-permalink" href="#Core_String_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L685">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.appendFormat</span> <a class="api-item-permalink" href="#Core_String_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L690">src</a></div>
 <p>Appends <span class="code-inline">format</span> formatted with <span class="code-inline">values</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">appendFormat</span>(format: <span class="STpe">string</span>, values: ...)
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#namespace_Core_Format">Format</a>.<a href="#Core_Format_CheckedArguments">CheckedArguments</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">appendFormat</span>(format: <span class="STpe">string</span>, values: ...)
     <span class="SLgc">where</span> ends .buffer</span></div>
 </section>
 <section class="api-symbol">
@@ -38785,10 +38865,12 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_StrConv_StringBuilder_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StringBuilder.appendFormat</span> <a class="api-item-permalink" href="#Core_StrConv_StringBuilder_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/stringbuilder.swg#L58">src</a></div>
+<div class="api-item api-item-func"><span id="Core_StrConv_StringBuilder_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StringBuilder.appendFormat</span> <a class="api-item-permalink" href="#Core_StrConv_StringBuilder_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/stringbuilder.swg#L60">src</a></div>
 <p>Appends <span class="code-inline">fmt</span> formatted with <span class="code-inline">values</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">appendFormat</span>(fmt: <span class="STpe">string</span>, values: ...)
-    <span class="SLgc">where</span> ends .buffer</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#namespace_Core_Format">Format</a>.<a href="#Core_Format_CheckedArguments">CheckedArguments</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">appendFormat</span>(fmt: <span class="STpe">string</span>, values: ...)
+    <span class="SLgc">where</span> ends .buffer
+    <span class="SLgc">where</span> .buffer apart from fmt, values</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_StrConv_StringBuilder_appendRune" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StringBuilder.appendRune</span> <a class="api-item-permalink" href="#Core_StrConv_StringBuilder_appendRune" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/stringbuilder.swg#L43">src</a></div>
@@ -42766,6 +42848,9 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "s|Core.Guid64|Core_Guid64|Stores a compact 64-bit identifier.",
 "v|Core.Guid64.value|Core_Guid64_value|Raw 64-bit representation.",
 "s|Core.NativeLibrary|Core_NativeLibrary|Owns one dynamically loaded native library.",
+"s|Core.Format.ArgumentUse|Core_Format_ArgumentUse|An argument check and the zero-based index of a missing or unused argument.",
+"v|Core.Format.ArgumentUse.index|Core_Format_ArgumentUse_index|",
+"v|Core.Format.ArgumentUse.kind|Core_Format_ArgumentUse_kind|",
 "s|Core.StrConv.ConvertFormat|Core_StrConv_ConvertFormat|Holds the default formats of the numbers a conversion writes.",
 "v|Core.StrConv.ConvertFormat.formatFloat|Core_StrConv_ConvertFormat_formatFloat|Format of floating-point numbers.",
 "v|Core.StrConv.ConvertFormat.formatInt|Core_StrConv_ConvertFormat_formatInt|Format of integers.",
@@ -43430,6 +43515,11 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "e|Core.CharacterSet|Core_CharacterSet|Selects which letters a case conversion maps.",
 "k|Core.CharacterSet.Latin1|Core_CharacterSet_Latin1|ASCII and Latin-1 letters only, keeping the byte count.",
 "k|Core.CharacterSet.Unicode|Core_CharacterSet_Unicode|Every letter with a Unicode simple case mapping.",
+"e|Core.Format.ArgumentUseKind|Core_Format_ArgumentUseKind|Describes the first problem with the arguments of a format string.",
+"k|Core.Format.ArgumentUseKind.MalformedIndex|Core_Format_ArgumentUseKind_MalformedIndex|",
+"k|Core.Format.ArgumentUseKind.MissingArgument|Core_Format_ArgumentUseKind_MissingArgument|",
+"k|Core.Format.ArgumentUseKind.UnusedArgument|Core_Format_ArgumentUseKind_UnusedArgument|",
+"k|Core.Format.ArgumentUseKind.Valid|Core_Format_ArgumentUseKind_Valid|",
 "e|Core.Latin1.CharAttribute|Core_Latin1_CharAttribute|Classifies a Latin-1 byte.",
 "k|Core.Latin1.CharAttribute.BinDigit|Core_Latin1_CharAttribute_BinDigit|Binary digit, '0' or '1'.",
 "k|Core.Latin1.CharAttribute.Control|Core_Latin1_CharAttribute_Control|Control character.",
@@ -43714,6 +43804,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "t|Core.Serialization.TypeKey|Core_Serialization_TypeKey|Defines the stable, human-readable wire identity of a serialized struct type.",
 "t|Core.Serialization.Version|Core_Serialization_Version|Defines the version number written with a serialized struct.",
 "t|Core.CommandLine.ArgParams|Core_CommandLine_ArgParams|Overrides the command-line name of a reflected field, hides the field, or explains it.",
+"t|Core.Format.CheckedArguments|Core_Format_CheckedArguments|Checks this formatter's argument use when its format and argument count are known.",
 "f|Core.orderMaxMin|Core_orderMaxMin|Swaps the values that x and y point to when x is smaller, so that x holds the greater one.",
 "f|Core.orderMinMax|Core_orderMinMax|Swaps the values that x and y point to when x is greater, so that x holds the smaller one.",
 "f|Core.swap|Core_swap|Swaps the values that x and y point to.",
@@ -45817,7 +45908,8 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.Base64.encode|Core_Base64_encode|Encodes bytes as standard base64 text, with = padding and no line breaks.",
 "f|Core.Format.append|Core_Format_append|Appends fmt formatted with values to buf, following the rules of Core.Format.toString.",
 "f|Core.Format.byteSize|Core_Format_byteSize|Formats a byte count as a compact human-readable size, such as \"312 B\", \"4.10 KB\" or \"13.4 MB\".",
-"f|Core.Format.checkFormat|Core_Format_checkFormat|Raises a compiler error when fmt does not have exactly one placeholder per value.",
+"f|Core.Format.checkFormat|Core_Format_checkFormat|Raises a compiler error when a format selects a missing argument or leaves an argument unused.",
+"f|Core.Format.checkArguments|Core_Format_checkArguments|Checks that every placeholder selects a supplied argument and every supplied argument is used.",
 "f|Core.Format.countPercent|Core_Format_countPercent|Returns the number of '%' placeholders in fmt.",
 "f|Core.Format.replaceString|Core_Format_replaceString|Replaces dest with fmt formatted with values, reusing its capacity when sufficient.",
 "f|Core.Format.toString|Core_Format_toString|Returns a new Core.String holding fmt with each '%' placeholder replaced by the next value.",

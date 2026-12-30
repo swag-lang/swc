@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -64,9 +65,10 @@ impl BodyGroups
 {
     // Returns the bodies of a group.
     mtd const at(index: u64)->[..] const u32
+        where result from .bodies
     {
         let first = index != 0 ? .ends[index - 1] : 0_u64
-        return Swag.makeSlice(.bodies.storage() + first, .ends[index] - first)
+        return .bodies.toSlice()[first until .ends[index]]
     }
 
     // Finds the function declarations that follow each other.
@@ -74,6 +76,7 @@ impl BodyGroups
         where ends .bodies
         where ends .candidates
         where ends .ends
+        where ends .items
     {
         .clear()
         if not isAligned(mode)

@@ -57,9 +57,7 @@ func addWidthLoop(module: *IrModule, it: WidthCase)
     }
 
     b.store(it.written, place(ref b, 1, i, it.written), value)
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(i, 2, loop, done)
     b.ret(i)
 }
 

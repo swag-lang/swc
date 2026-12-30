@@ -81,9 +81,7 @@ private func buildWeave(module: *IrModule, shape: WeaveShape, type: IrType, stri
         }
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 3, loop, done)
     b.ret(NoValue)
 }
 
@@ -151,9 +149,7 @@ private func buildMix(module: *IrModule, type: IrType, stride, first, ahead: u32
         b.store(type, place, b.op(.Truncate, type, b.op(.ShrU, .I32, sum, b.integer(.I32, 3))))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 3, loop, done)
     b.ret(NoValue)
 }
 
@@ -180,6 +176,31 @@ private func mix(from: [*] const u8, into: [*] u8, count: u64, size, stride, fir
 
 private const Bytes = 1024
 
+// Runs the loop of a program on two arrays apart, then on the same one at several distances. It must write what `stmt`
+// writes.
+#[Swag.Macro]
+private func requireLoop(program: *const JitProgram, value, count: u64, name: string, stmt: #code(from: [*] const u8, into: [*] u8))
+{
+    for distance in [512_u64, 0, 1, 2, 3, 4, 5, 9, 24, 40]
+    {
+        var bytes, wanted: [Bytes] u8
+        for i in Bytes
+        {
+            bytes[i] = cast #wrap(u8, i * 167 + (i >> 5))
+        }
+
+        wanted = bytes
+        for isAfter in [false, true]
+        {
+            let first  = isAfter ? distance : 0_u64
+            let second = isAfter ? 0_u64 : distance
+            discard cast(Loop, program.address(0))(ref bytes[first], ref bytes[second], value, count)
+            #inject(stmt, from = ref wanted[first], into = ref wanted[second])
+            Swag.require(bytes == wanted, name)
+        }
+    }
+}
+
 // The neighbor elements that a loop writes one by one, in any order, and nothing past the last one.
 #test
 {
@@ -203,24 +224,9 @@ private const Bytes = 1024
                     let program = expect JitProgram.compile(ref module)
                     for count in [1_u64, 2, 7, 8, 9, 16, 17, 31, 33, 50, 64, 100]
                     {
-                        // The two arrays apart, then the same one at several distances.
-                        for distance in [512_u64, 0, 1, 2, 3, 4, 5, 9, 24, 40]
+                        requireLoop(ref program, 0x1C7, count, name.toString())
                         {
-                            var bytes, wanted: [Bytes] u8
-                            for i in Bytes
-                            {
-                                bytes[i] = cast #wrap(u8, i * 167 + (i >> 5))
-                            }
-
-                            wanted = bytes
-                            for isAfter in [false, true]
-                            {
-                                let from = isAfter ? distance : 0_u64
-                                let into = isAfter ? 0_u64 : distance
-                                discard cast(Loop, program.address(0))(ref bytes[from], ref bytes[into], 0x1C7, count)
-                                weave(ref wanted[from], ref wanted[into], 0x1C7, count, size, stride, step, first, seed, isLate)
-                                Swag.require(bytes == wanted, name.toString())
-                            }
+                            weave(from, into, 0x1C7, count, size, stride, step, first, seed, isLate)
                         }
                     }
                 }
@@ -248,23 +254,9 @@ private const Bytes = 1024
                 let program = expect JitProgram.compile(ref module)
                 for count in [1_u64, 2, 7, 8, 9, 16, 17, 33, 64, 100]
                 {
-                    for distance in [512_u64, 0, 1, 2, 3, 4, 5, 9, 24, 40]
+                    requireLoop(ref program, 0, count, name.toString())
                     {
-                        var bytes, wanted: [Bytes] u8
-                        for i in Bytes
-                        {
-                            bytes[i] = cast #wrap(u8, i * 167 + (i >> 5))
-                        }
-
-                        wanted = bytes
-                        for isAfter in [false, true]
-                        {
-                            let from = isAfter ? distance : 0_u64
-                            let into = isAfter ? 0_u64 : distance
-                            discard cast(Loop, program.address(0))(ref bytes[from], ref bytes[into], 0, count)
-                            mix(ref wanted[from], ref wanted[into], count, size, stride, first, ahead)
-                            Swag.require(bytes == wanted, name.toString())
-                        }
+                        mix(from, into, count, size, stride, first, ahead)
                     }
                 }
             }
@@ -337,9 +329,7 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
         b.store(type, into, b.op(.SwapBytes, type, b.op(.Load, type, from)))
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 3, loop, done)
     b.ret(NoValue)
 }
 
@@ -403,9 +393,7 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
             let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
             let place = b.op(.Add, .I64, from, b.integer(.I64, field * 8))
             b.store(type, into, b.op(.Load, type, place))
-            b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-            b.branch(b.op(.LtU, .I64, index, 3), loop, done)
-            b.begin(done)
+            b.nextTurn(index, 3, loop, done)
             b.ret(NoValue)
             Swag.require(verifyModule(ref module).isValid())
             Swag.require(countVectorLoops(ref module) == 1)

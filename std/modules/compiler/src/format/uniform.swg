@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -7,6 +8,7 @@ using Core
 //
 // Returns whether something changed. The text must then be parsed again, since tokens come and go.
 func uniformBodies(model: *Model)->bool
+    where ends model.text
 {
     var groups: BodyGroups
     var shapes: Array!{BodyShape}
@@ -106,7 +108,7 @@ private func addBraces(model: *Model, body: FunctionBody, shape: BodyShape)
     // The piece can be a number, whose text would be rewritten.
     let last  = ref model.pieces[shape.last]
     let close = model.textEnd()
-    discard model.addText(model.view(last.text))
+    model.appendSpan(last.text)
     discard model.addText(model.lineEnding())
     discard model.addText("}")
     last.text = model.textSince(close)

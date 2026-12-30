@@ -223,9 +223,7 @@ private func requireResult(module: *const IrModule, arguments: [2] u64, expected
     b.begin(loop)
     let turn = addVariable(ref b, b.op(.Add, .I64, b.op(.Load, .I64, total), i))
     b.store(.I64, total, b.op(.Load, .I64, turn))
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 0), loop, end)
-    b.begin(end)
+    b.nextTurn(i, 0, loop, end)
     b.ret(b.op(.Load, .I64, total))
 
     // `total` is dead between its last read and its write, so one place is enough.

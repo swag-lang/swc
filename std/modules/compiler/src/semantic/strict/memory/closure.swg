@@ -461,12 +461,17 @@ impl MemoryChecker
             return false
         }
 
-        var place  = StrictPlace{root: .Param, index: info.paramCount, count: 1}
+        .tellCaptureApart(ended, other)
+        return true
+    }
+
+    private mtd tellCaptureApart(ended, other: u64)
+    {
+        var place  = StrictPlace{root: .Param, index: .info!.paramCount, count: 1}
         var source = place
         place.steps[0]  = {ended, 8}
         source.steps[0] = {other, 8}
         .addFound(StrictFact{kind: .Apart, place: place, source: source})
-        return true
     }
 
     // Refuses a closure that keeps what a parameter shows in what it captured, or in a variable of the program. The type of a closure does not
@@ -563,6 +568,8 @@ impl MemoryChecker
         var isShared = views.isEmpty() or
                        .staying.contains(function) or
                        not .isKeptIn(.graph.find(closure.region))
+        let canForward = views.count == 1 and .info!.isClosure and .isInferred()
+        var needsProof: bool
         for e in count until .events.count
         {
             // The regions that an event ends are listed for the ones of the instructions only, before this.
@@ -571,18 +578,135 @@ impl MemoryChecker
             for ref view in views where not isShared
             {
                 .startEnded(ref event)
-                let size = .types.sizeOf(.graph.regions[.graph.find(view.target)].type)
+                let size  = .types.sizeOf(.graph.regions[.graph.find(view.target)].type)
                 let shown = size != 0 ? size : WholeSize
-                isShared = .leadsToEnded(ref event, .graph.find(view.target), view.shift, shown) or
-                           .canLeadToEnded(ref event, view.shift, shown, .All, NoValue)
+                isShared = .leadsToEnded(ref event, .graph.find(view.target), view.shift, shown)
+                if not isShared and not needsProof and .canLeadToEnded(ref event, view.shift, shown, .All, NoValue)
+                {
+                    needsProof = canForward
+                    isShared   = not canForward
+                }
             }
         }
 
         .events.resize(count)
-        if isShared
+        if isShared or needsProof and not .tellNestedCaptureApart(function, closure, ended, other)
         {
             .report(.StrictErrSharedCapture, at, {"value", String.from(program.names.get(.captureAtStart(function, ended).name))}, {"sym", String.from(program.names.get(capture.name))})
         }
+    }
+
+    // Leaves a nested closure's requirement to the creator of this closure when both captures were forwarded and the same ends are known.
+    private mtd tellNestedCaptureApart(function: u32, closure: MemoryPlace, ended, other: u64)->bool
+    {
+        let info = unwrap .info
+        if .captures == NoValue or .joinsPlaces(NoValue, 0)
+        {
+            return false
+        }
+
+        let from  = .forwardedCapture(function, closure, ended)
+        let stays = .forwardedCapture(function, closure, other)
+        if from == AnyOffset or stays == AnyOffset or from == stays
+        {
+            return false
+        }
+
+        let inner = ref .program!.functions[function]
+        for ref fact in .signatures!.of(function).found where fact.kind == .Ends and
+                                                              fact.place.root == .Param and
+                                                              fact.place.index == inner.paramCount and
+                                                              fact.place.count != 0 and
+                                                              .captureRange(function, fact.place.steps[0].first).first == ended
+        {
+            if fact.place.isDeep or fact.place.steps[0].first != ended
+            {
+                return false
+            }
+
+            var place = fact.place
+            place.index          = info.paramCount
+            place.steps[0].first = from
+            var isKnown: bool
+            for ref own in .facts where own.kind == .Ends and samePlace(ref own.place, ref place)
+            {
+                isKnown = true
+                break
+            }
+
+            if not isKnown
+            {
+                return false
+            }
+        }
+
+        .tellCaptureApart(from, stays)
+        return true
+    }
+
+    // Returns the enclosing capture that a nested closure copied by value, when its address still shows that same place.
+    private mtd forwardedCapture(function: u32, closure: MemoryPlace, offset: u64)->u64
+    {
+        let capture = .captureAtStart(function, offset)
+        let kind    = .program!.types.storageKind(capture.type)
+        if not capture.isFixed or kind != .Pointer and kind != .Slice
+        {
+            return AnyOffset
+        }
+
+        let inner = .graph.find(closure.region)
+        let outer = .graph.find(.captures)
+        let first = shifted(closure.first, 8 + offset)
+        let index = .graph.wordOf(inner, first)
+        if first == AnyOffset or index == NoValue
+        {
+            return AnyOffset
+        }
+
+        let word   = ref .graph.words[index]
+        let target = .graph.find(word.target)
+        let item   = ref .graph.regions[target]
+        if word.offset != first or word.use != .View or word.shift != 0 or
+           item.flags != .Zero or item.firstAlias != NoValue or item.isMixed or item.isLost or item.isLoose
+        {
+            return AnyOffset
+        }
+
+        var from = AnyOffset
+        var at   = item.firstLink
+        while at != NoValue
+        {
+            let link   = ref .graph.links[at]
+            let holder = .graph.find(link.region)
+            at = link.next
+            if link.kind == .Shown and holder == inner and link.first == first
+            {
+                continue
+            }
+
+            if link.kind != .Shown or holder != outer or link.first == AnyOffset or from != AnyOffset and from != link.first
+            {
+                return AnyOffset
+            }
+
+            from = link.first
+        }
+
+        let program = .program
+        for ref original in program.capturesOf(unwrap .info) where original.offset == from and original.isFixed and original.type == capture.type
+        {
+            let outerIndex = .graph.wordOf(outer, from)
+            if outerIndex != NoValue
+            {
+                let outerWord = ref .graph.words[outerIndex]
+                if outerWord.offset == from and outerWord.use == .View and outerWord.shift == 0 and .graph.find(outerWord.target) == target
+                {
+                    return from
+                }
+            }
+        }
+
+        return AnyOffset
     }
 
     // Refuses the closures that leave the function when their type does not say what they end or keep. The ones of its own variables are

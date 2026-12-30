@@ -329,7 +329,7 @@ func lowerInit(body: *Body, node: NodeId)
     for i in cast(u64, values.count) until isWhole ? 0_u64 : cast(u64, layout.fieldCount)
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if isRequired(body, field)
         {
             discard rejectDefault(body, type, what)
             return

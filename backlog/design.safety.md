@@ -918,7 +918,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 67 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 502 of 565 | 357 of 408 |
+  | `compiler` | 502 of 565 | 354 of 410 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.

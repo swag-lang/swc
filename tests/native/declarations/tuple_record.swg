@@ -31,14 +31,14 @@ func makePair()->(s32, s32) => (runtimeValue(10), runtimeValue(20))
     Swag.require(point.x == 30 and point.y == 40)
     let expected = {y: runtimeValue(40), x: runtimeValue(30)}
     Swag.require(point == expected)
-    {y: point.x, x: point.y} = point
+    destructure {y: point.x, x: point.y} = point
     Swag.require(point.x == 40 and point.y == 30)
 }
 
 #test
 {
     var pair: (s32, s32) = makePair()
-    (pair.item1, pair.item0) = pair
+    destructure (pair.item1, pair.item0) = pair
     Swag.require(pair.item0 == 20 and pair.item1 == 10)
 }
 
@@ -76,7 +76,7 @@ func makeReorderedRecord()->struct {y: s32, x: s32} => {y: runtimeValue(60), x: 
     let (first, {y, x}) = nested
     Swag.require(first == 1 and y == 20 and x == 10)
     var a, b, c: s32
-    (a, {y: c, x: b}) = nested
+    destructure (a, {y: c, x: b}) = nested
     Swag.require(a == 1 and b == 10 and c == 20)
 }
 
@@ -175,7 +175,7 @@ func countRecords(counter: maybe *RecordCounter)->s32
 #test
 {
     var point: struct {x: s32, y: s32}
-    (point,) = ({y: 20, x: 10},)
+    destructure (point,) = ({y: 20, x: 10},)
     Swag.require(point.x == 10 and point.y == 20)
 }
 
@@ -183,6 +183,25 @@ func countRecords(counter: maybe *RecordCounter)->s32
 {
     var calls: s32
     var point: struct {x: s32, y: s32}
-    (point,) = (evaluateRecord(ref calls),)
+    destructure (point,) = (evaluateRecord(ref calls),)
     Swag.require(calls == 1 and point.x == 10 and point.y == 20)
+}
+
+#test
+{
+    #[Swag.Macro]
+    func applyBlock(body: #code)
+    {
+        #inject(body)
+    }
+
+    var first, second: s32
+    (first) = 7
+    applyBlock()
+    {
+        second = 9
+    }
+
+    destructure (first, {value: second}) = (second, {value: first})
+    Swag.require(first == 9 and second == 7)
 }

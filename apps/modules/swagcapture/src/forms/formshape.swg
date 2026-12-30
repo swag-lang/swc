@@ -157,7 +157,7 @@ impl IForm for FormShape
 
         if .subKind == .PixSel
         {
-            {bSize, dash} = .applyPixSelStyle(painter, cxt)
+            destructure {bSize, dash} = .applyPixSelStyle(painter, cxt)
             bk.a = 5
         }
 

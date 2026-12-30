@@ -366,7 +366,7 @@ func visitFailureTemporary() fail
     var pair = makeOwnerPair(8, 9)
     DropCount = 0
     DropTrace = 0
-    {first: pair.first, second: pair.second} = makeOwnerPair(4, 5)
+    destructure {first: pair.first, second: pair.second} = makeOwnerPair(4, 5)
     Swag.require(DropCount == 2)
     Swag.require(DropTrace == 89)
     Swag.require(pair.first.value == 4)
@@ -380,7 +380,7 @@ func visitFailureTemporary() fail
     var pair = makeOwnerPair(8, 9)
     DropCount = 0
     DropTrace = 0
-    {first: pair.first, second: _} = makeOwnerPair(4, 5)
+    destructure {first: pair.first, second: _} = makeOwnerPair(4, 5)
     Swag.require(DropCount == 2)
     Swag.require(DropTrace == 85)
     Swag.require(pair.first.value == 4)
@@ -396,7 +396,7 @@ func visitFailureTemporary() fail
     DropCount     = 0
     PostCopyCount = 0
     PostMoveCount = 0
-    {first: target.first, second: target.second} = source
+    destructure {first: target.first, second: target.second} = source
     Swag.require(DropCount == 2)
     Swag.require(PostCopyCount == 2)
     Swag.require(PostMoveCount == 0)
@@ -416,7 +416,7 @@ func visitFailureTemporary() fail
     DropCount     = 0
     PostCopyCount = 0
     PostMoveCount = 0
-    {first: target.first, second: target.second} = makeTransferPair(4, 5)
+    destructure {first: target.first, second: target.second} = makeTransferPair(4, 5)
     Swag.require(DropCount == 2)
     Swag.require(PostCopyCount == callPostCopyCount)
     Swag.require(PostMoveCount == callPostMoveCount + 2)

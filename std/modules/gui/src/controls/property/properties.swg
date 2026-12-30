@@ -1286,7 +1286,7 @@ impl Properties
 
             if mustShow
             {
-                {
+                destructure {
                     visible: mustShow, enable: mustEnable
                 } = .itemState(item)
             }
@@ -1353,7 +1353,7 @@ impl Properties
             {
                 scan.line.show()
 
-                {visible: _, enable: mustEnable} = .itemState(scan)
+                destructure {visible: _, enable: mustEnable} = .itemState(scan)
                 scan.line.enable(mustEnable)
 
                 scan = scan.parent

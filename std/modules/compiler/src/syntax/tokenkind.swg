@@ -120,6 +120,7 @@ enum TokenKind: u8
     KwdUnwrap          // `unwrap`
     KwdFail            // `fail`
     KwdDiscard         // `discard`
+    KwdDestructure     // `destructure`
     KwdMaybe           // `maybe`
     KwdRef             // `ref`
     KwdDeref           // `deref`
@@ -374,6 +375,7 @@ private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKin
     table.set(.KwdUnwrap, "unwrap")
     table.set(.KwdFail, "fail")
     table.set(.KwdDiscard, "discard")
+    table.set(.KwdDestructure, "destructure")
     table.set(.KwdMaybe, "maybe")
     table.set(.KwdRef, "ref")
     table.set(.KwdDeref, "deref")

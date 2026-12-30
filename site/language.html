@@ -751,13 +751,13 @@ indent-style = spaces</span></div>
 <h3 id="_002_007_keywords_swg_Language_Keyword_Index">Language Keyword Index</h3>
 <p>Keywords are reserved bare words. They cannot be reused as identifiers. This page is an index; the surrounding chapters explain each active construct.</p>
 <h3 id="_002_007_keywords_swg_Declarations_and_Organization">Declarations and Organization</h3>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span>  <span class="SKwd">attr</span>  <span class="SKwd">const</span>  <span class="SKwd">enum</span>  <span class="SKwd">func</span>  <span class="SKwd">global</span>  <span class="SKwd">impl</span>  <span class="SKwd">interface</span>  <span class="SKwd">internal</span>  <span class="SKwd">late</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span>  <span class="SKwd">attr</span>  <span class="SKwd">const</span>  <span class="SKwd">enum</span>  <span class="SKwd">func</span>  <span class="SKwd">global</span>  <span class="SKwd">groupshared</span>  <span class="SKwd">impl</span>  <span class="SKwd">interface</span>  <span class="SKwd">internal</span>  <span class="SKwd">late</span>
 <span class="SKwd">let</span>  <span class="SKwd">mtd</span>  <span class="SKwd">namespace</span>  <span class="SKwd">private</span>  <span class="SKwd">public</span>  <span class="SKwd">readonly</span>  <span class="SKwd">struct</span>  <span class="SKwd">tls</span>  <span class="SKwd">union</span>  <span class="SKwd">using</span>  <span class="SKwd">var</span>  <span class="SKwd">with</span></span></div>
 <p><span class="code-inline">readonly</span> applies to an aggregate field only.</p>
 <p><span class="code-inline">me</span> names the receiver inside methods.</p>
 <p><span class="code-inline">_</span> is the unnamed binding: it holds the position of a parameter, a loop value, a destructured field, or a <span class="code-inline">#code</span> binder that the code does not use, and nothing can refer to it.</p>
 <h3 id="_002_007_keywords_swg_Control_Flow_and_Expressions">Control Flow and Expressions</h3>
-<div class="code-block"><span class="SCde"><span class="SLgc">and</span>  <span class="SLgc">as</span>  <span class="SLgc">break</span>  <span class="SLgc">case</span>  <span class="SLgc">continue</span>  <span class="SLgc">default</span>  <span class="SLgc">defer</span>  <span class="SLgc">else</span>
+<div class="code-block"><span class="SCde"><span class="SLgc">and</span>  <span class="SLgc">as</span>  <span class="SLgc">break</span>  <span class="SLgc">case</span>  <span class="SLgc">continue</span>  <span class="SLgc">default</span>  <span class="SLgc">defer</span>  <span class="SKwd">destructure</span>  <span class="SLgc">else</span>
 <span class="SLgc">fallthrough</span>  <span class="SLgc">for</span>  <span class="SLgc">if</span>  <span class="SLgc">in</span>  <span class="SLgc">is</span>  <span class="STpe">me</span>  <span class="SLgc">not</span>  <span class="SLgc">or</span>  <span class="SLgc">orelse</span>  <span class="SLgc">parallel</span>  <span class="SLgc">return</span>
 <span class="SLgc">scope</span>  <span class="SLgc">switch</span>  <span class="SLgc">to</span>  <span class="SLgc">unreachable</span>  <span class="SLgc">until</span>  <span class="SLgc">where</span>  <span class="SLgc">while</span>  <span class="SKwd">_</span></span></div>
 <p>The words of a signature clause, after <span class="code-inline">where</span>, are not keywords: <span class="code-inline">drops</span>, <span class="code-inline">ends</span>, <span class="code-inline">holds</span>, <span class="code-inline">keeps</span>, <span class="code-inline">lends</span>, <span class="code-inline">locks</span>, <span class="code-inline">never</span>, <span class="code-inline">on</span>, <span class="code-inline">result</span> and <span class="code-inline">waits</span> are ordinary names anywhere else. So is <span class="code-inline">reduce</span>, which starts a capture of a <span class="code-inline">parallel for</span>.</p>
@@ -792,6 +792,7 @@ indent-style = spaces</span></div>
 <p>Modifiers refine the type, operand, conversion, literal, or statement that follows them. They annotate what carries no symbol; a declaration takes an attribute instead.</p>
 <div class="code-block"><span class="SCde"><span class="SItr">#bit</span>  <span class="SItr">#complete</span>  <span class="SItr">#copy</span>  <span class="SItr">#fail</span>  <span class="SItr">#fwd</span>  <span class="SItr">#move</span>  <span class="SItr">#nodrop</span>  <span class="SItr">#nofail</span>
 <span class="SItr">#prom</span>  <span class="SItr">#raw</span>  <span class="SItr">#relocate</span>  <span class="SItr">#simd</span>  <span class="SItr">#unconst</span>  <span class="SItr">#wrap</span></span></div>
+<p>Immediately after 'parallel for', <span class="code-inline">#cpu</span> chooses CPU execution and <span class="code-inline">#gpu</span> requests hardware compute. In an expression <span class="code-inline">#cpu</span> still names the target CPU.</p>
 <h3 id="_002_007_keywords_swg_Runtime_and_Compiler_Intrinsics">Runtime and Compiler Intrinsics</h3>
 <p>Intrinsic values:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.<span class="SFct">args</span>()  <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>()  <span class="SNsp">Swag</span>.<span class="SFct">jit</span>()
@@ -801,7 +802,7 @@ indent-style = spaces</span></div>
 .count  .buffer  <span class="SNsp">Swag</span>.drop  <span class="SNsp">Swag</span>.getContext  <span class="SNsp">Swag</span>.init
 <span class="SNsp">Swag</span>.kindOf  <span class="SNsp">Swag</span>.makeAny  <span class="SNsp">Swag</span>.makeInterface  <span class="SNsp">Swag</span>.makeSlice  <span class="SNsp">Swag</span>.makeString  <span class="SNsp">Swag</span>.panic
 <span class="SNsp">Swag</span>.postCopy  <span class="SNsp">Swag</span>.postMove  <span class="SNsp">Swag</span>.print  <span class="SNsp">Swag</span>.prove  <span class="SNsp">Swag</span>.require  <span class="SNsp">Swag</span>.safetyPanic  <span class="SNsp">Swag</span>.setContext
-<span class="SNsp">Swag</span>.stringCmp  <span class="SNsp">Swag</span>.tableOf  <span class="SNsp">Swag</span>.typeCmp</span></div>
+<span class="SNsp">Swag</span>.shaderOf  <span class="SNsp">Swag</span>.stringCmp  <span class="SNsp">Swag</span>.tableOf  <span class="SNsp">Swag</span>.typeCmp</span></div>
 <p>Math and bit intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.abs  <span class="SNsp">Swag</span>.acos  <span class="SNsp">Swag</span>.asin  <span class="SNsp">Swag</span>.atan  <span class="SNsp">Swag</span>.atan2  <span class="SNsp">Swag</span>.byteSwap  <span class="SNsp">Swag</span>.ceil  <span class="SNsp">Swag</span>.cos
 <span class="SNsp">Swag</span>.cosh  <span class="SNsp">Swag</span>.countOnes  <span class="SNsp">Swag</span>.exp  <span class="SNsp">Swag</span>.exp2  <span class="SNsp">Swag</span>.floor  <span class="SNsp">Swag</span>.fusedMulAdd
@@ -2648,7 +2649,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_004_001_array_swg_Static_Arrays_in_Swag">Static Arrays in Swag</h3>
 <p>Static arrays are fixed-size arrays where the size is known at compile time. Unlike dynamic arrays from the standard <span class="code-inline">core</span> module, they cannot grow or shrink during execution. Static arrays are ideal when size and memory usage are deterministic.</p>
 <h3 id="_004_001_array_swg_Declaring_a_Static_Array">Declaring a Static Array</h3>
-<p>A static array is declared using the syntax '[N] type', where <span class="code-inline">N</span> is the number of elements.</p>
+<p>A static array is declared using the syntax '[N] type', where <span class="code-inline">N</span> is the number of elements. This form is used where the grammar asks for a type, such as a variable declaration or a cast destination. Write <span class="code-inline">#type [N] T</span> when an expression needs the type itself, such as <span class="code-inline">#sizeof(#type [4] s32)</span> or <span class="code-inline">Array!{#type [4] s32}</span>. The same rule applies to <span class="code-inline">[..] T</span>, <span class="code-inline">[*] T</span> and <span class="code-inline">[?] T</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> array: [<span class="SNum">2</span>] <span class="STpe">s32</span>
@@ -2679,12 +2680,14 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(array[<span class="SNum">1</span>] == <span class="SNum">2</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Array_Literals">Array Literals</h3>
-<p>An array literal is a list of elements enclosed in brackets '[A, B, ...]'.</p>
+<p>An array literal is a list of elements enclosed in brackets '[A, B, ...]'. An opening bracket in an expression starts this list. Index it directly as <span class="code-inline">[10, 20][1]</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> arr = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
     <span class="SCmp">#assert</span>(arr.count == <span class="SNum">4</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(arr) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>)
+    <span class="SKwd">let</span> picked = [<span class="SNum">10</span>, <span class="SNum">20</span>][<span class="SNum">1</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(picked == <span class="SNum">20</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Type_Deduction_in_Arrays">Type Deduction in Arrays</h3>
 <p>Swag can deduce array size and element type from the initialization expression.</p>
@@ -2741,10 +2744,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(mixed) == <span class="SItr">#type</span> [<span class="SNum">2</span>] <span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Multi-Dimensional_Arrays">Multi-Dimensional Arrays</h3>
-<p>Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where each number represents a dimension.</p>
+<p>Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where each number represents a dimension. The dimension list accepts a trailing comma.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> array: [<span class="SNum">2</span>, <span class="SNum">2</span>] <span class="STpe">s32</span>
+    <span class="SKwd">var</span> array: [<span class="SNum">2</span>, <span class="SNum">2</span>,] <span class="STpe">s32</span>
     array[<span class="SNum">0</span>, <span class="SNum">0</span>] = <span class="SNum">1</span>
     array[<span class="SNum">0</span>, <span class="SNum">1</span>] = <span class="SNum">2</span>
     array[<span class="SNum">1</span>, <span class="SNum">0</span>] = <span class="SNum">3</span>
@@ -2995,7 +2998,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(name == <span class="SStr">"name"</span> <span class="SLgc">and</span> count == <span class="SNum">42</span>)
 
     <span class="SKwd">var</span> pair: (<span class="STpe">s32</span>, <span class="STpe">s32</span>) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
-    (pair.item1, pair.item0) = pair
+    <span class="SKwd">destructure</span> (pair.item1, pair.item0) = pair
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pair.item0 == <span class="SNum">20</span> <span class="SLgc">and</span> pair.item1 == <span class="SNum">10</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_One-Element_Tuples_and_Grouping">One-Element Tuples and Grouping</h3>
@@ -3071,15 +3074,15 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">1.0</span> <span class="SLgc">and</span> r == <span class="SNum">0.5</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_Destructuring_Assignment">Destructuring Assignment</h3>
-<p>The same patterns assign to existing storage. The source is evaluated once and its values are preserved before the targets are overwritten. This also permits exchanging fields.</p>
+<p>Write <span class="code-inline">destructure</span> before a tuple or record pattern to assign to existing storage. The source is evaluated once and its values are preserved before the targets are overwritten. This also permits exchanging fields.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> first, second: <span class="STpe">s32</span>
-    (first, second) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
+    <span class="SKwd">destructure</span> (first, second) = (<span class="SNum">10</span>, <span class="SNum">20</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(first == <span class="SNum">10</span> <span class="SLgc">and</span> second == <span class="SNum">20</span>)
 
     <span class="SKwd">var</span> point = {x: <span class="SNum">30</span>, y: <span class="SNum">40</span>}
-    {y: point.x, x: point.y} = point
+    <span class="SKwd">destructure</span> {y: point.x, x: point.y} = point
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(point.x == <span class="SNum">40</span> <span class="SLgc">and</span> point.y == <span class="SNum">30</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_Ignoring_Named_Fields">Ignoring Named Fields</h3>
@@ -10144,6 +10147,23 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(drained == <span class="SNum">4</span>)
 }</span></div>
+<h3 id="_011_002_defer_swg_Temporary_State">Temporary State</h3>
+<p>Save the original value before changing it, then use <span class="code-inline">defer</span> to restore it. The return expression is evaluated before the deferred assignment runs. Put the temporary change in a smaller <span class="code-inline">scope</span> when following work needs the original value.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">func</span> <span class="SFct">readTemporary</span>(state: *<span class="STpe">s32</span>, replacement: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
+    {
+        <span class="SKwd">let</span> saved = <span class="SKwd">deref</span> state
+        <span class="SKwd">deref</span> state = replacement
+        <span class="SLgc">defer</span> <span class="SKwd">deref</span> state = saved
+        <span class="SLgc">return</span> <span class="SKwd">deref</span> state
+    }
+
+    <span class="SKwd">var</span> state = <span class="SNum">3</span>
+    <span class="SKwd">let</span> value = <span class="SFct">readTemporary</span>(<span class="SKwd">ref</span> state, <span class="SNum">11</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SNum">11</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(state == <span class="SNum">3</span>)
+}</span></div>
 <h3 id="_011_002_defer_swg_Deferred_Execution_Order">Deferred Execution Order</h3>
 <p>When multiple <span class="code-inline">defer</span> statements exist, they execute in reverse declaration order. The most recent defer runs first when the scope ends.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
@@ -13501,6 +13521,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|The defer Statement|_011_002_defer_swg_The__defer__Statement|",
 "h|Deferring a Block|_011_002_defer_swg_Deferring_a_Block|",
 "h|defer and Control Flow|_011_002_defer_swg__defer__and_Control_Flow|",
+"h|Temporary State|_011_002_defer_swg_Temporary_State|",
 "h|Deferred Execution Order|_011_002_defer_swg_Deferred_Execution_Order|",
 "h|Example: Resource Management|_011_002_defer_swg_Example__Resource_Management|",
 "h|Example: Error Handling|_011_002_defer_swg_Example__Error_Handling|",

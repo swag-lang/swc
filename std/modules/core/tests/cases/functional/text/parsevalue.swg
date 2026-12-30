@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
 
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states"),
+  Swag.Trusted("The address shows a value of the type that comes with it: the caller answers for it")]
 func checkParseValue(addr: *void, type: typeinfo, text: string) fail { discard try StrConv.parseValue(addr, type, text) }
 
 struct ParseInner
@@ -29,10 +32,16 @@ enum ParseValueFlags: u32
 #test
 {
     var flags = ParseValueFlags.Exec
-    discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read | Write")
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read | Write")
+    }
     Swag.require(flags == ParseValueFlags.Read | ParseValueFlags.Write)
 
-    discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read")
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read")
+    }
     Swag.require(flags == ParseValueFlags.Read)
 }
 
@@ -40,7 +49,11 @@ enum ParseValueFlags: u32
 #test
 {
     var value: ParseOuter
-    let rest = expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1 29 27 27} 13 false} tail")
+    var rest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        rest = expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1 29 27 27} 13 false} tail")
+    }
     Swag.require(value.rect.x == 1)
     Swag.require(value.rect.y == 29)
     Swag.require(value.rect.w == 27)
@@ -54,7 +67,10 @@ enum ParseValueFlags: u32
 #test
 {
     var value: ParseOuter
-    discard expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1, 2, 3, 4} 5}")
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        discard expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1, 2, 3, 4} 5}")
+    }
     Swag.require(value.rect.h == 4)
     Swag.require(value.corner == 5)
     Swag.require(value.keep)
@@ -64,9 +80,15 @@ enum ParseValueFlags: u32
 #test
 {
     var value: ParseOuter
-    requireError(try checkParseValue(ref value, #typeof(ParseOuter), "1 2 3"), Errors.InvalidFormatError)
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        requireError(try checkParseValue(ref value, #typeof(ParseOuter), "1 2 3"), Errors.InvalidFormatError)
+    }
 
-    requireError(try checkParseValue(ref value, #typeof(ParseOuter), "{{1 2 3 4} 5"), Errors.InvalidFormatError)
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        requireError(try checkParseValue(ref value, #typeof(ParseOuter), "{{1 2 3 4} 5"), Errors.InvalidFormatError)
+    }
 }
 
 // A struct field parses from a tweak line, which is what theme sheets rely on.
@@ -91,7 +113,11 @@ enum ParseValueFlags: u32
 func expectParsedNumber!{T}(text: string, expected: T)
 {
     var value: T
-    let rest = expect StrConv.parseValue(ref value, #typeof(T), text)
+    var rest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        rest = expect StrConv.parseValue(ref value, #typeof(T), text)
+    }
     Swag.require(value == expected)
     Swag.require(rest == " tail")
 }
@@ -114,7 +140,10 @@ func expectParsedNumber!{T}(text: string, expected: T)
 func expectNumericOverflow!{T}(text: string, initial: T)
 {
     var value = initial
-    requireError(try checkParseValue(ref value, #typeof(T), text), Errors.OverflowError)
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        requireError(try checkParseValue(ref value, #typeof(T), text), Errors.OverflowError)
+    }
     Swag.require(value == initial)
 }
 
@@ -138,32 +167,55 @@ func expectNumericOverflow!{T}(text: string, initial: T)
 {
     var dynamic: Array!{s32}
     dynamic.add(9)
-    let dynamicRest = expect StrConv.parseValue(ref dynamic, #typeof(dynamic), "1 2 3 # palette")
+    var dynamicRest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        dynamicRest = expect StrConv.parseValue(ref dynamic, #typeof(dynamic), "1 2 3 # palette")
+    }
     Swag.require(Slice.equals(dynamic.toSlice(), [9, 1, 2, 3]))
     Swag.require(dynamicRest == "# palette")
 
     var fixed: [3] u8
-    let fixedRest = expect StrConv.parseValue(ref fixed, #typeof(fixed), "4 5 6 #next")
+    var fixedRest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        fixedRest = expect StrConv.parseValue(ref fixed, #typeof(fixed), "4 5 6 #next")
+    }
     Swag.require(Slice.equals(fixed, [4, 5, 6]))
     Swag.require(fixedRest == "#next")
 
-    requireError(try StrConv.parseValue(ref fixed, #typeof(fixed), "1 2 3 4"), Errors.InvalidFormatError)
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        requireError(try StrConv.parseValue(ref fixed, #typeof(fixed), "1 2 3 4"), Errors.InvalidFormatError)
+    }
 }
 
 // Basic dispatch also parses strings, booleans and a multibyte rune without consuming its suffix.
 #test
 {
     var text: String
-    let textRest = expect StrConv.parseValue(ref text, #typeof(String), "\"hello\" tail")
+    var textRest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        textRest = expect StrConv.parseValue(ref text, #typeof(String), "\"hello\" tail")
+    }
     Swag.require(text == "hello")
     Swag.require(textRest == " tail")
 
     var enabled  = false
-    let boolRest = expect StrConv.parseValue(ref enabled, #typeof(bool), "True,rest")
+    var boolRest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        boolRest = expect StrConv.parseValue(ref enabled, #typeof(bool), "True,rest")
+    }
     Swag.require(enabled and boolRest == ",rest")
 
     var character: rune
-    let runeRest = expect StrConv.parseValue(ref character, #typeof(rune), "😀tail")
+    var runeRest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        runeRest = expect StrConv.parseValue(ref character, #typeof(rune), "😀tail")
+    }
     Swag.require(character == '\U0001F600'_rune)
     Swag.require(runeRest == "tail")
 }

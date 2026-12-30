@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func filledBytes(count: u64, value: u8)->Array!{u8}
@@ -20,7 +21,11 @@ func expectLengthRejected(password, salt, associatedData: [..] const u8, destina
 #test
 {
     var source      = [0_u8]
-    let oversized   = Swag.makeSlice(source.buffer, cast(u64, Swag.U32.Max) + 1)
+    var oversized: [..] u8
+    #[Swag.Trusted("Only calls that reject its length before they read anything get this slice")]
+    {
+        oversized = Swag.makeSlice(source.buffer, cast(u64, Swag.U32.Max) + 1)
+    }
     let password    = cast([..] const u8, "password")
     let salt        = cast([..] const u8, "12345678")
     var destination = [0_u8, 0, 0, 0]

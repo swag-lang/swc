@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core.Math
@@ -107,7 +108,13 @@ struct FirstUsedInScratch
 {
     var scratch: ScratchPlanAllocator
     let type = assume cast(*const Swag.TypeInfoStruct, FirstUsedInScratch)
-    Memory.withAllocator(ref scratch)
+    var allocator: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test, which outlives the block that uses it")]
+    {
+        allocator = ref scratch
+    }
+
+    Memory.withAllocator(allocator)
     {
         discard expect Serialization.planFor(type)
         discard expect Serialization.tagBinPlanFor(type)

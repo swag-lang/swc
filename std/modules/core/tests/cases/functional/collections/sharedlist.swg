@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -39,7 +40,13 @@ struct SharedListWord
 
     let baseline = allocator.stats().countAlloc
     var list: SharedList!{u64}
-    Memory.withAllocator(ref allocator)
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        backing = ref allocator
+    }
+
+    Memory.withAllocator(backing)
     {
         list.add(12)
     }
@@ -48,7 +55,10 @@ struct SharedListWord
     scope
     {
         var own: SharedList!{u64}
-        own.allocator = ref allocator
+        #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+        {
+            own.allocator = ref allocator
+        }
         for index in 100_u64
         {
             own.add(index)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -24,7 +25,10 @@ using Swag
     exactBucket.zeroTerminate()
     let bytes = unwrap exactBucket.buffer.toSlice()
     Swag.require(exactBucket.count() == 4)
-    Swag.require(bytes.buffer[4] == 0)
+    #[Swag.Trusted("zeroTerminate wrote the byte that follows the four of the text")]
+    {
+        Swag.require(bytes.buffer[4] == 0)
+    }
 }
 
 #test
@@ -32,7 +36,11 @@ using Swag
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = ref allocator
+    var backing: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        backing = ref allocator
+    }
 
     scope
     {

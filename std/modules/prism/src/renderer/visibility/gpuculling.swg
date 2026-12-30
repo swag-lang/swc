@@ -328,6 +328,7 @@ struct GpuCulling
     cutOcclusion:       ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
     clusterViews:       Array!{Shading.CutView}              // The views the current frame cuts,
     clusterItems:       Array!{ClusterCutItem}               // and the draw of each.
+    clusterViewWords:   u64                                  // The words those views take in the cut buffer ([[reserveClusterView]]).
     classicCameraPages: Array!{u8}                           // Mirroring bits for the seeded draws kept classic while their paged passes cook.
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     forceResidentClusters: bool   // Keep drawable pages when a bind limit forces this view onto the CPU.
@@ -640,6 +641,25 @@ impl GpuCulling
     {
         let start = clusters * .startCasters
         return primitive < .casterRooms.count ? .casterRooms[primitive].of(start) : start
+    }
+
+    // Reports whether one more queued view of a mesh of `groups` groups and `clusters` clusters
+    // keeps the queued views within `limit` words of the cut buffer, and counts it when it does.
+    mtd reserveClusterView(groups, clusters, limit: u64)->bool
+    {
+        if .clusterViews.isEmpty()
+        {
+            .clusterViewWords = 0
+        }
+
+        let words = GpuClusterCut.queuedViewWords(groups, clusters)
+        if words > limit - Math.min(.clusterViewWords, limit)
+        {
+            return false
+        }
+
+        .clusterViewWords += words
+        return true
     }
 
     // Returns the draws each cluster bucket of primitive `primitive` holds for the camera's seeded

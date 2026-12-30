@@ -1072,6 +1072,14 @@ internal impl Optimizer
             .renumber(module, function)
         }
 
+        var prefix: MinPrefix
+        if not .mover.isForDevice and prefix.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()

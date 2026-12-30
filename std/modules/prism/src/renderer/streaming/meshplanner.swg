@@ -53,6 +53,8 @@ struct MeshPlanScratch
 
 impl MeshPlanScratch
 {
+    const ClusterShare = 4_u64     // Part of the bytes left to the clusters: one in this many.
+
     // Plans the finest level each primitive with levels keeps within `budget` bytes of GPU
     // memory (`target`). The bytes no plan takes back come first: the primitives drawn whole and
     // the coarsest level of each, down to its proxy level when the traced scene takes one. Then the finer levels of every primitive, most needed first, a
@@ -62,8 +64,12 @@ impl MeshPlanScratch
     // the screen needs or a draw still shows (`needed`); one it did not draw keeps its resident
     // levels as candidates, least needed of all, until their memory goes to others.
     //
-    // The roots of the visible cluster hierarchies are set aside before the finer levels, up to half
-    // of the bytes: a root replaces those levels, and until it is resident the camera asks for them.
+    // The proxy levels the traced scene has yet to take are bounded first ([[coarsenProxies]]).
+    //
+    // With visible cluster hierarchies, their roots, or a share of the bytes when it is more
+    // (`ClusterShare`), are set aside before the finer levels, up to half of the bytes: clusters
+    // replace those levels, and until a root is resident the camera asks for them. Room for the roots
+    // alone would leave the page pool none to spare: each mesh that arrives would evict a root.
     // Returns the bytes left to the clusters, those of the roots included.
     mtd planMeshes!{T}(meshes: [..] T, active: [..] const u32, budget, wholeBytes: u64, levelError, shadowError: f32)->u64
         where ends .keys
@@ -77,8 +83,10 @@ impl MeshPlanScratch
             roots += meshes[index].rootBytes
         }
 
-        let aside  = Math.min(roots, (budget - Math.min(budget, wholeBytes)) / 2)
+        let free   = budget - Math.min(budget, wholeBytes)
+        let aside  = roots ? Math.min(Math.max(roots, free / ClusterShare), free / 2) : 0
         let levels = budget - aside
+        coarsenProxies!{T}(meshes, active, levels - Math.min(levels, wholeBytes))
         .steps.clear()
         .keys.clear()
         for index in active where meshes[index].levels.count
@@ -188,6 +196,53 @@ impl MeshPlanScratch
     }
 }
 
+// Moves the proxy levels the traced scene has yet to take to coarser ones, the heaviest first,
+// until together they need at most half of what the coarsest levels leave of `room` bytes.
+//
+// The error of a proxy is chosen for the probe spacing alone. In a scene of many dense meshes, the
+// proxies would exceed the memory, and since every plan holds them, leave none to what the camera
+// sees. A proxy never becomes finer again, so that a primitive does not wait for a level that moves.
+func coarsenProxies!{T}(meshes: [..] T, active: [..] const u32, room: u64)
+{
+    var coarsest, proxies, largest = 0_u64
+    for index in active where meshes[index].levels.count
+    {
+        let streamed = ref meshes[index]
+        let last     = cast(u32, streamed.levels.count - 1)
+        coarsest += streamed.levels[last].bytes
+        for level in streamed.base() until last
+        {
+            proxies += streamed.levels[level].bytes
+            largest = Math.max(largest, streamed.levels[level].bytes)
+        }
+    }
+
+    let share = (room - Math.min(room, coarsest)) / 2
+    var limit = largest
+    while proxies > share and limit
+    {
+        limit   /= 2
+        proxies = 0
+        for index in active where meshes[index].levels.count
+        {
+            let streamed = ref meshes[index]
+            let last     = cast(u32, streamed.levels.count - 1)
+            for level in streamed.base() until last
+            {
+                if streamed.levels[level].bytes > limit
+                {
+                    streamed.proxy = level + 1
+                }
+            }
+
+            for level in streamed.base() until last
+            {
+                proxies += streamed.levels[level].bytes
+            }
+        }
+    }
+}
+
 func meshNeed!{T}(streamed: *const T)->f32
 {
     if streamed.priority <= 0
@@ -274,6 +329,7 @@ struct MeshPlanEntry
 
     stage:    StreamedMeshStage
     seen:     bool
+    traced:   bool     // Whether the traced scene held its proxy already, which `proxy` then leaves out.
     proxy:    u32
     resident: u32
     drawn:    u32
@@ -597,7 +653,7 @@ impl MeshPlanner
 
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
-                          stage: mesh.stage, seen: mesh.seen, proxy: mesh.base(),
+                          stage: mesh.stage, seen: mesh.seen, traced: mesh.traced, proxy: mesh.base(),
                           resident: mesh.resident, drawn: mesh.drawn, recentLevels: mesh.recentLevels,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority, rootBytes: mesh.rootBytes})
             for level in mesh.levels
@@ -678,6 +734,7 @@ impl Renderer
                 }
 
                 mesh.target       = entry.target
+                mesh.proxy        = mesh.traced or entry.traced ? mesh.proxy : Math.max(mesh.proxy, entry.proxy)
                 mesh.needed       = entry.needed
                 mesh.recentLevels = entry.recentLevels
                 .dropMeshLevelsOf(streaming, mesh)

@@ -1072,6 +1072,17 @@ impl GpuClusterCut
     func gatedPoolLimit(memory: DeviceMemory)->u64
         => memory.heapCount ? Math.max(memory.localSize() / GatedPoolShare / #sizeof(u32), 1024 * 1024) : Swag.U64.Max
 
+    // Returns the most seeds of the gated views: their resolved records take twice the room of a pool
+    // of gated values. An instance that finds no seed draws its classic level, while a record for
+    // every instance of a forest in every view would take gigabytes before a frame measures them.
+    func gatedSeedLimit(memory: DeviceMemory)->u64
+        => memory.heapCount ? gatedPoolLimit(memory) * 2 / ResolvedWords : Swag.U64.Max
+
+    // Returns the words of the cut buffer that a view the CPU queues takes: the values of its
+    // groups, their places in the queue, its resolved record, and its clusters in a bucket.
+    func queuedViewWords(groups, clusters: u64)->u64
+        => groups * (ViewGroupWords + 2) + ResolvedWords + clusters * (ArgumentWords + 2)
+
     // Header words of the cut buffer that count the groups the traversal of every view visited,
     // the clusters in view their normal cones left out, the most workgroups a step dispatched,
     // and the frames whose resident cuts needed a workgroup per view.
@@ -2382,7 +2393,9 @@ impl Renderer
     // [[measureMeshClusters]] draws it, and reports whether the instance draws clusters; false
     // draws its classic level. The undeformed instances of the primitives the instance culling
     // seeds never come here ([[refreshClusterSeeds]]): this is the path of the other instances,
-    // and of every instance when the frame does not cull on the GPU.
+    // and of every instance when the frame does not cull on the GPU. The queued views share the
+    // room of a pool of gated values ([[GpuClusterCut.gatedPoolLimit]]): the next ones draw their
+    // classic level.
     mtd queueClusterCut(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32)->bool
     {
         .gpuCulling.cpuClusterDraws += 1
@@ -2399,7 +2412,8 @@ impl Renderer
         let dag = ref streamed.clusters
         // While a root loads, most draws of a large scene stop here: decide it before any matrix.
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
+           not .clusterTables.isResident(meshIndex, dag.root()) or
+           not .gpuCulling.reserveClusterView(dag.groups.count, dag.clusters.count, GpuClusterCut.gatedPoolLimit(.deviceMemory))
         {
             return false
         }
@@ -2449,6 +2463,8 @@ impl Renderer
     //
     // The casters of the primitives the instance culling seeds never come here in a frame that
     // culls its shadow views on the GPU: the cut decides for them in the frame ([[ClusterSeeding]]).
+    // Every caster comes here in a frame that cannot seed them, as while a shadow pipeline builds:
+    // past the room of the queued views, which [[queueClusterCut]] shares, they draw classic levels.
     mtd queueShadowClusterCut(world: *const RenderWorld, view: *const ShadowView, index: u64, item: DrawItem, pipeline: u32)->bool
     {
         .gpuCulling.cpuClusterDraws += 1
@@ -2482,7 +2498,8 @@ impl Renderer
         let dag = ref streamed.clusters
         // While a root loads, most draws of a large scene stop here: decide it before any matrix.
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
+           not .clusterTables.isResident(meshIndex, dag.root()) or
+           not .gpuCulling.reserveClusterView(dag.groups.count, dag.clusters.count, GpuClusterCut.gatedPoolLimit(.deviceMemory))
         {
             return false
         }
@@ -3253,13 +3270,15 @@ impl Renderer
             // The seeds and the camera's values of the gated views, where an instance short of
             // them draws a classic level, are bounded by the share of them earlier frames asked
             // for. Those of a primitive that is not gated follow, with room for every instance:
-            // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]).
+            // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]). The same limits hold
+            // for them: while the classic pipelines of a forest build, most of its instances wait
+            // for a frame that gates them, rather than ask for gigabytes.
             seeds.seedsFull  = seeds.seeds
             seeds.poolFull   = seeds.poolWords
-            seeds.gatedSeeds = culling.seedRoom.ofShare(seeds.seeds)
+            seeds.gatedSeeds = Math.min(culling.seedRoom.ofShare(seeds.seeds), GpuClusterCut.gatedSeedLimit(.deviceMemory))
             seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords), poolLimit)
-            seeds.seeds      = seeds.gatedSeeds + ungatedSeeds
-            seeds.poolWords  = seeds.gatedPool + ungatedPool
+            seeds.seeds      = seeds.gatedSeeds + Math.min(ungatedSeeds, GpuClusterCut.gatedSeedLimit(.deviceMemory))
+            seeds.poolWords  = seeds.gatedPool + Math.min(ungatedPool, poolLimit)
 
             let viewBuckets = shadowCasters.count * cast(u64, chunks) + classicLevels
             for index, ordinal in shadowViews where shadowCasters.count
@@ -3512,20 +3531,23 @@ impl Renderer
         culling.overflowCasters = 0
         culling.classicCameras  = 0
         culling.overflowCameras = 0
-        let unseeded = header[GpuClusterCut.UnseededWord]
+        // Seeds or a pool at their limit give all they can: what does not fit there is no shortage
+        // to repair, and drawing the shadows again would find the same room.
+        let seedLimit = GpuClusterCut.gatedSeedLimit(.deviceMemory)
+        let unseeded  = last.gatedSeeds >= seedLimit ? 0 : header[GpuClusterCut.UnseededWord]
         culling.overflowSeeds = unseeded & ~GpuClusterCut.ShadowFallback
         if last.casters.count * GpuClusterCut.FeedbackWords != words.count
         {
             return
         }
 
-        // A pool at its limit gives all it can: what does not fit there is no shortage to repair.
-        let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        let poolLimit   = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        let castersFull = last.gatedSeeds >= seedLimit or last.casterPoolWords >= poolLimit
         func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
         if last.seedsFull
         {
-            shortSeeds  = culling.seedRoom.observeShare(header[GpuClusterCut.SeedsWord], last.gatedSeeds, last.seedsFull)
+            shortSeeds  = culling.seedRoom.observeShare(asked(header[GpuClusterCut.SeedsWord], last.gatedSeeds, seedLimit), last.gatedSeeds, last.seedsFull)
             shortCamera = culling.cameraPool.observeShare(asked(header[GpuClusterCut.CameraPoolWord], last.gatedPool, poolLimit), last.gatedPool, last.poolFull)
         }
 
@@ -3582,10 +3604,12 @@ impl Renderer
                     }
                 }
 
-                culling.classicCasters  += feedback.classic
-                culling.overflowCasters += feedback.overflow
-                if feedback.overflow
+                // Casters that lack only seeds or values, both at their limit, keep the classic
+                // level they drew: their pages drawn again would find the same room.
+                culling.classicCasters += feedback.classic
+                if feedback.overflow and (feedback.run > caster.room or not castersFull)
                 {
+                    culling.overflowCasters += feedback.overflow
                     discard .shadows.virtual.fallbackCasters.add(caster.primitive)
                 }
 

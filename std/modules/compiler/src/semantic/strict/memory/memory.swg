@@ -1067,9 +1067,9 @@ impl MemoryChecker
                 at = 1
             }
 
-            for i in info.paramCount
+            for ref param in .program.paramsOf(info)
             {
-                let type = types.plainOf(.program.params[info.firstParam + i].type)
+                let type = types.plainOf(param.type)
                 let kind = types.storageKind(type)
                 let goal = TypeTable.isAggregate(kind) ? type : kind == .Pointer ? .types.targetOf(type) : 0_u32
                 if at < args.count and goal != Native.Invalid and slotOf[args[at]] != NoValue

@@ -170,9 +170,8 @@ impl MemoryChecker
         }
 
         let layout = program.types.structOf(owner)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            let field = ref program.types.fields[i]
             .graph.steps += 1
             if levels.guardOf(program, field.uses) != name
             {
@@ -200,9 +199,8 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             let place = start + field.offset
             if isLock(.program, field.type) and place == offset
             {

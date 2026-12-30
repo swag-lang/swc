@@ -150,9 +150,8 @@ private func visit(program: *const Program, type: TypeId, offset: u64, result: *
             }
         }
 
-        for i in layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[layout.firstField + i]
             visit(program, field.type, offset + field.offset, result)
         }
 
@@ -258,9 +257,9 @@ private func holdsVector(program: *const Program, type: TypeId)->bool
     }
 
     let layout = types.structOf(type)
-    for i in layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        if holdsVector(program, types.fields[layout.firstField + i].type)
+        if holdsVector(program, field.type)
         {
             return true
         }

@@ -219,7 +219,7 @@ func addStated(program: *Program, summaries: *BorrowSummaries)
         for ref param in program.paramsOf(index)
         {
             places.add(place)
-            place += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
+            place += program.types.argumentCount(param.type)
         }
 
         if summary.observes

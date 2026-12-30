@@ -121,6 +121,7 @@ private func fastIsPlainStruct(type: maybe typeinfo)->bool
     if not type or
        not Reflection.isStruct(type) or
        Reflection.isTuple(type) or
+       isTagBinTaggedUnion(type) or
        type == Core.String or
        Reflection.dynamicArrayElementType(type)
     {
@@ -477,7 +478,7 @@ private func fastPlanForNested(type: *const Swag.TypeInfoStruct, builder: *FastB
 #[Swag.NoDoc]
 public func fastPlanFor(type: *const Swag.TypeInfoStruct)->maybe *const FastRecord fail
 {
-    if g_FastDisabled.load() != 0
+    if g_FastDisabled.load() != 0 or isTagBinTaggedUnion(type)
     {
         return null
     }

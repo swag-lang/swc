@@ -121,7 +121,7 @@ func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
     }
 
     let layout = types.structOf(target)
-    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    for ref field in types.fieldsOf(layout)
     {
         if not canWrite(body, target, field) or isForeign(body, layout, field)
         {
@@ -137,7 +137,7 @@ func acceptsFields(body: *Body, source, target: TypeId, node: NodeId)->bool
 private func findBlock(types: *const TypeTable, type: TypeId)->NameId
 {
     let layout = types.structOf(type)
-    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    for ref field in types.fieldsOf(layout)
     {
         var inner = types.plainOf(field.type)
         while types.kindOf(inner) == .Array
@@ -265,7 +265,7 @@ private func holdsNumber(types: *const TypeTable, type: TypeId)->bool
     }
 
     let layout = types.structOf(plain)
-    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount) where not field.isPrivate and not field.isReadOnly
+    for ref field in types.fieldsOf(layout) where not field.isPrivate and not field.isReadOnly
     {
         if holdsNumber(types, field.type)
         {

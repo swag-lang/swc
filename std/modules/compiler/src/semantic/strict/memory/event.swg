@@ -3653,9 +3653,9 @@ impl MemoryChecker
         // Without a clause, the function has another error, unless its callers have nothing to know. They have no view of hidden storage.
         let isTold = isSaid or isAny and not .isHandedOver(event.effect) and not .isOwn(event) and not .isToldByOwner()
         var at     = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type   = program.types.plainOf(program.params[info.firstParam + i].type)
+            let type   = program.types.plainOf(param.type)
             let kind   = program.types.storageKind(type)
             let isPair = TypeTable.isPair(kind)
             if at < args.count and .isAddress(args[at])
@@ -4402,9 +4402,8 @@ impl MemoryChecker
 
             let layout = types.structOf(item)
             var next   = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            for ref field in types.fieldsOf(layout)
             {
-                let field = ref types.fields[i]
                 if field.offset <= rest and
                    rest + size <= field.offset + types.sizeOf(field.type) and
                    (text.isEmpty() or not field.isPrivate) and

@@ -334,9 +334,9 @@ func hasCases(program: *const Program, type: TypeId, depth: u32)->bool
         return true
     }
 
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        if hasCases(program, types.fields[i].type, depth + 1)
+        if hasCases(program, field.type, depth + 1)
         {
             return true
         }

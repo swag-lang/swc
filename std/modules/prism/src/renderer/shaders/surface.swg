@@ -385,7 +385,13 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 
         #static if SurfaceOptions{Options}.hasMotion()
         {
-            let previous = bufferAt!{Columns4x4}(frame.previousTransforms.x)[given.instance]
+            // Without a table, no instance moved.
+            var previous = draw.model
+            if frame.previousTransforms.x != 0
+            {
+                previous = bufferAt!{Columns4x4}(frame.previousTransforms.x)[given.instance]
+            }
+
             let bent     = before + windBend(frame.previousWind, draw.wind, previous, before).offset
             result.currentClip  = transform(frame.unjitteredViewProjection, world)
             result.previousClip = transform(frame.previousViewProjection, withAlpha(transform(previous, withAlpha(bent, 1)).xyz, 1))

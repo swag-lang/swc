@@ -124,13 +124,30 @@ impl CommandList
     // Reports whether this list contains no recorded commands.
     mtd const isEmpty()->bool => .commands.isEmpty()
 
+    // Commands and bytes a cleared list keeps room for whatever it last held.
+    private const KeptCommands = 256_u64
+    private const KeptBytes    = 16 * 1024_u64
+
     // Forgets every recorded command.
+    //
+    // A list recorded again and again keeps the memory it needs. It gives back what a much longer
+    // recording left, four times what the last one used.
     mtd clear()
         where ends .commands
         where ends .data
         where ends .barrierData
         where ends .viewData
     {
+        if .commands.capacity > Math.max(KeptCommands, .commands.count * 4)
+        {
+            .commands.free()
+        }
+
+        if .data.capacity > Math.max(KeptBytes, .data.count * 4)
+        {
+            .data.free()
+        }
+
         .passName = ""
         .commands.clear()
         .data.clear()

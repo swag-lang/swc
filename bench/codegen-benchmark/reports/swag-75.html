@@ -35,14 +35,14 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>6,4 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:76.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 57 fois</div><div class="bad">Le concurrent gagne 18 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>6,8 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:77.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 58 fois</div><div class="bad">Le concurrent gagne 17 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,3 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:80.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 60 fois</div><div class="bad">Release-safe gagne 15 fois</div></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,4 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:81.33333%"></i></div>
+<div class="line score"><div class="ok">Release gagne 61 fois</div><div class="bad">Release-safe gagne 14 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>0,1 %</b> de temps en plus</span></div>
@@ -84,7 +84,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>hull</td><td><b class="ok">188,396</b></td><td>220,082</td><td>Clang O2</td><td>208,061</td></tr>
 <tr><td>imix</td><td>39,330</td><td>41,672</td><td>GCC O3 v3</td><td><b class="ok">35,924</b></td></tr>
 <tr><td>json</td><td>239,868</td><td>296,681</td><td>Clang O2</td><td><b class="ok">235,350</b></td></tr>
-<tr><td>kmeans</td><td>260,372</td><td><b class="ok">222,249</b></td><td>GCC O3 v3</td><td>234,926</td></tr>
+<tr><td>kmeans</td><td><b class="ok">166,483</b></td><td>201,672</td><td>Clang O3 v3</td><td>221,054</td></tr>
 <tr><td>knapsack</td><td><b class="ok">42,211</b></td><td>48,556</td><td>Rust</td><td>71,718</td></tr>
 <tr><td>label</td><td>133,635</td><td><b class="ok">131,560</b></td><td>Rust</td><td>149,690</td></tr>
 <tr><td>lexer</td><td><b class="ok">198,617</b></td><td>206,911</td><td>Clang O2</td><td>219,693</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 68985c7db5, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour dct (50c2f8aa80), wrap (ff75151b34), adpcm, chacha, median, radix et raster (0ed9ccf81b). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 68985c7db5, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour dct (50c2f8aa80), wrap (ff75151b34), adpcm, chacha, median, radix et raster (0ed9ccf81b), puis kmeans (0a0d92d201). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

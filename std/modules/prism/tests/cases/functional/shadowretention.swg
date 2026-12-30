@@ -126,12 +126,13 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
 // Runs the single-view frame graph with its normal hand-off and alternating mirrors.
 func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, request: RenderView)->Pixel.Image
 {
-    let slot = worlds.nextSlot()
-    let prepare = func|worlds, view, renderer, slot|(_: Threading.TaskJob) fail
+    let work  = ViewSceneWork{}
+    let world = worlds.nextWorld(renderer, true, ref work)
+    let prepare = func|worlds, view, renderer|(_: Threading.TaskJob) fail
     {
-        worlds.prepare(view, renderer, true, slot)
+        worlds.prepare(view, renderer, true)
     }
-    expect renderer.renderPrepared(ref worlds.slots[slot].world, prepare, request)
+    expect renderer.renderPrepared(world, prepare, request)
     return expect Prism.readTarget(renderer.device, request.target)
 }
 

@@ -1380,7 +1380,7 @@ internal impl RayScene
     {
         let transform = world.transforms[slot]
         // The rows of the normal matrix are the inverse's columns for the shader.
-        let inverse = world.normalMatrices[slot].m
+        let inverse = world.normalMatrix(slot).m
         let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
                                      {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
                                      {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]

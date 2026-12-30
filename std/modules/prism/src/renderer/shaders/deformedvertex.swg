@@ -118,7 +118,12 @@ impl DeformedPush
     mtd const previousArray(range: S32x4, instance: u32)->u32
     {
         let frame  = bufferAt!{FrameConstants}(.forward.frame)
-        let isKept = bufferAt!{Columns4x4}(frame.previousTransforms.x)[instance][3].w != 0
+        var isKept = false
+        if frame.previousTransforms.x != 0
+        {
+            isKept = bufferAt!{Columns4x4}(frame.previousTransforms.x)[instance][3].w != 0
+        }
+
         return isKept and range.x < .skin.y ? .buffers.z : .buffers.x
     }
 

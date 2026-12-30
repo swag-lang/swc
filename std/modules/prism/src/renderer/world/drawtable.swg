@@ -20,7 +20,7 @@ struct DrawTable
 {
     buffer:   ElementArray                      // Each instance's `Shading.DrawConstants`.
     drawPages: RecordPages                       // Descriptors of the draw records when paged.
-    records:  Array!{Shading.DrawConstants}     // Staging of `buffer`, as last uploaded, kept between frames.
+    records:  Array!{Shading.DrawConstants}     // Staging of `buffer`, as last uploaded, kept between frames; empty once a still world is uploaded.
     revision: u64                               // Transform revision mirrored by the table.
     cursor:   ChangeCursor                      // Change log of the world the table mirrors, read up to here.
     changes:     Array!{u32}                    // Slots the world changed since `cursor`.
@@ -154,13 +154,22 @@ impl DrawTable
             return
         }
 
+        // The records of a still world stay as uploaded, whatever else must be written again.
+        let written = world.still and revision and revision == .revision and drawPages == .drawPages.active
         let previousCullCount = .cullRecords.count
         scope
         {
             let preparing = profiler?.beginJob("prepare draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(preparing)
             .changes.clear()
-            if .records.count and world.changedSlots(.cursor, ref .changes)
+            if written
+            {
+                if culling
+                {
+                    .refreshAllCulls(world)
+                }
+            }
+            else if .records.count and world.changedSlots(.cursor, ref .changes)
             {
                 .refreshChanged(world)
             }
@@ -170,20 +179,24 @@ impl DrawTable
                 // writing any new records. Reserve bounded space when those mirrors are empty.
                 if .records.isEmpty() and count >= BackgroundTreeSlots
                 {
-                    .records.reserve(count + Math.min(count, DrawMirrorHeadroom))
-                    .cullRecords.reserve(count + Math.min(count, CullMirrorHeadroom))
+                    .records.reserve(world.still ? count : count + Math.min(count, DrawMirrorHeadroom))
+                    .cullRecords.reserve(world.still ? count : count + Math.min(count, CullMirrorHeadroom))
                 }
 
                 .refreshAll(world)
             }
         }
 
-        scope
+        if not written
         {
             let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
             let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
             try writeRecordStorage(device, ref .buffer, ref .drawPages, ref .dirty, records, DrawElements, DrawHeadroom)
+            if world.still
+            {
+                .records.free()
+            }
         }
 
         if culling

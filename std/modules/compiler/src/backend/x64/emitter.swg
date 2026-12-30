@@ -2679,7 +2679,7 @@ private impl Emitter
         {
             // The machine faults on the smallest integer divided by minus one, which wraps here.
             var done = 0_u32
-            if not isNarrow
+            if not isNarrow and inst.form != .BoundedDiv
             {
                 asm.aluImm(.Cmp, wide, divisor, -1)
                 let divide = asm.skipIf(.NotEqual)

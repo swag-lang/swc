@@ -135,6 +135,7 @@ enum InstForm: u8
     Packed          // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled          // `Add`: `a + (b << imm)`
     SwapBytes       // `Load` and `Store`: the first byte is the highest one
+    BoundedDiv      // Neither zero nor minus one can be the divisor
     CheckedDiv      // Trap at position `imm` if signed division overflows
     Checked         // `Add`, `Sub` and `Mul`: a test after it reads its flags
     Overflow        // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
@@ -2063,7 +2064,8 @@ private impl Body
                 .foldDivisionGuard(inst, block)
             }
 
-            if .isCheckedDivisor(inst.b, block)
+            .boundDivisor(inst)
+            if not (inst.flags & .NonZero) and .isCheckedDivisor(inst.b, block)
             {
                 inst.flags |= .NonZero
             }
@@ -2095,6 +2097,77 @@ private impl Body
                     inst.op  = .And
                     inst.imm = mask
                 }
+            }
+        }
+    }
+
+    // A small unsigned term added to or subtracted from a constant
+    // can exclude both exceptional divisors. Compare distances modulo
+    // the operand width so a wrapped offset cannot hide either value.
+    mtd boundDivisor(inst: *Inst)
+    {
+        let type = inst.type
+        if type != .I32 and type != .I64
+        {
+            return
+        }
+
+        let def = .onlyDef(inst.b)
+        if not def or def.form != .None or def.type != type
+        {
+            return
+        }
+
+        var constant: u64
+        var term:     u32
+        if def.op == .Add and def.flags == .ImmB
+        {
+            constant = def.imm
+            term     = def.a
+        }
+        else if def.op == .Sub and def.flags == .Zero and .constantOf(def.a, ref constant)
+        {
+            term = def.b
+        }
+        else
+        {
+            return
+        }
+
+        let part = .onlyDef(term)
+        if not part or part.form != .None or part.type != type
+        {
+            return
+        }
+
+        let mask = zeroExtend(type, Swag.U64.Max)
+        var most: u64
+        if part.op == .ExtendU and part.flags == .Zero
+        {
+            most = zeroExtend(.values[part.a].type, Swag.U64.Max)
+        }
+        else if part.op == .And and part.flags == .ImmB
+        {
+            most = part.imm & mask
+        }
+        else if part.op == .ShrU and part.flags == .ImmB
+        {
+            most = mask >> cast(u32, part.imm)
+        }
+        else
+        {
+            return
+        }
+
+        constant &= mask
+        let zero     = def.op == .Sub ? constant : (0 - #wrap constant) & mask
+        let minusOne = def.op == .Sub ? (constant + #wrap 1) & mask : mask - constant
+        if most < zero
+        {
+            inst.flags |= .NonZero
+            if most < minusOne and (inst.op == .DivS or inst.op == .RemS)
+            {
+                inst.form = .BoundedDiv
             }
         }
     }

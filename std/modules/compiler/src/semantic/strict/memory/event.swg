@@ -2111,6 +2111,7 @@ impl MemoryChecker
         .hasCarried = false
         .walks.clear()
         .resultShows.clear()
+        .resultEscapes.clear()
         .madeAt = NoValue
         for i in .stores.count where not .graph.isOver()
         {
@@ -2512,7 +2513,7 @@ impl MemoryChecker
             .climbGoal = .Own
             .climb(store.source, store.first, store.size, [], store.base)
             .climbGoal = .All
-            if .hasLocal(store.at)
+            if .hasLocal(store, goal)
             {
                 .resultShows.add(.graph.find(store.source))
                 return
@@ -2953,10 +2954,23 @@ impl MemoryChecker
     }
 
     // Reports a view of a variable of the function that leaves it.
-    private mtd hasLocal(at: u32)->bool
+    private mtd hasLocal(store: *const MemoryStore, goal: *const MemoryRoot)->bool
     {
+        let at = store.at
         for ref root in .climbed where root.shown == NoValue and (root.flags & .Local or root.flags & .Given)
         {
+            let isResult = goal.flags == .Result and goal.index == 0
+            if isResult and not store.isCallResult
+            {
+                for ref escape in .resultEscapes where escape.at == at and escape.word == store.wordFirst and
+                                                     escape.flags == root.flags and escape.index == root.index and
+                                                     escape.first == root.first and escape.size == root.size
+                {
+                    return true
+                }
+            }
+
+            let firstFinding = .findings!.count
             let name = root.flags & .Local ? .slotName[root.index] : .program!.params[.info!.firstParam + root.index].name
             if root.flags & .Local and root.index == .code!.slots.count
             {
@@ -2971,10 +2985,58 @@ impl MemoryChecker
                 .report(.StrictErrEscapingView, at)
             }
 
+            if isResult and store.isCallResult and .findings.count != firstFinding
+            {
+                let copy = .returnedCopy(at)
+                if copy != NoValue
+                {
+                    .resultEscapes.add({copy, root.flags, root.index, root.first, root.size, store.wordFirst})
+                }
+            }
+
             return true
         }
 
         return false
+    }
+
+    // Returns a copy that gives the result the same bytes after a choice saved an in-place call's result in a temporary.
+    private mtd const returnedCopy(at: u32)->u32
+    {
+        let code = unwrap .code
+        if at + 1 >= code.code.count or code.code[at + 1].op != .Jump
+        {
+            return NoValue
+        }
+
+        let block = ref code.blocks[code.code[at + 1].a]
+        if block.count != 3
+        {
+            return NoValue
+        }
+
+        let slot = ref code.code[block.first]
+        let save = ref code.code[block.first + 1]
+        let jump = ref code.code[block.first + 2]
+        let into = code.arguments[code.code[at].b]
+        if slot.op != .SlotAddress or save.op != .MemCopy or save.a != slot.dst or save.b != into or jump.op != .Jump
+        {
+            return NoValue
+        }
+
+        let next = ref code.blocks[jump.a]
+        if next.count != 2
+        {
+            return NoValue
+        }
+
+        let give = ref code.code[next.first]
+        if give.op != .MemCopy or give.a != into or give.b != slot.dst or give.imm != save.imm or code.code[next.first + 1].op != .Return
+        {
+            return NoValue
+        }
+
+        return next.first
     }
 
     private mtd judgeResult(store: *const MemoryStore)

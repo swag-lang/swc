@@ -389,6 +389,13 @@ internal impl Optimizer
         {
             .countBits(module, function)
             .removeGuards(module, function)
+            .graph.build(function)
+            var records: RecordDispatch
+            if records.run(function, ref .graph, module, .plan.places.toSlice())
+            {
+                .renumber(module, function)
+            }
+
             .unrollLoops(module, function)
             .splitEdges(module, function)
             .moveInvariants(module, function)

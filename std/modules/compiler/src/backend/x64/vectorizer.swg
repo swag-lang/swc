@@ -2019,7 +2019,27 @@ private impl Vectorizer
                .setVector(inst.dst, fact.index)
     }
 
-    // Converts integers of at most 32 bits to floats.
+    // Each low bit is worth 1 at 2^52 and 2^32 at 2^84. Split the input at
+    // bit 32 and place the two halves in those ranges. The high bias includes
+    // the low one, so the subtraction is exact and only the final sum rounds.
+    mtd integerToDouble(a: u32, isSigned: bool)->u32
+    {
+        const Low      = 0x4330_0000_0000_0000_u64
+        const High     = 0x4530_0000_0000_0000_u64
+        const Together = 0x4530_0000_0010_0000_u64
+
+        let lower = .binaryOp(.And, .I64, a, .constantOp(.I64, 0xFFFF_FFFF))
+        let low   = .binaryOp(.Or, .I64, lower, .constantOp(.I64, Low))
+        let upper = .shiftOp(.ShrU, .I64, a, 32)
+
+        // Flipping the original sign bit adds 2^63, which the bias removes.
+        let sign = isSigned ? 0x8000_0000_u64 : 0
+        let bits = .binaryOp(.Xor, .I64, upper, .constantOp(.I64, High | sign))
+        let high = .binaryOp(.SubF, .F64, bits, .constantOp(.F64, Together | sign))
+        return .binaryOp(.AddF, .F64, high, low)
+    }
+
+    // Converts integers to floats.
     mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
     {
         const Convert   = VectorCode{.None, .Op0F, 0x5B}
@@ -2030,7 +2050,13 @@ private impl Vectorizer
         let from = .body().values[inst.a].type
         if from == .I64
         {
-            return false
+            if inst.type != .F64
+            {
+                return false
+            }
+
+            let value = .operand(inst.a, from, at)
+            return value != NoValue and .setVector(inst.dst, .integerToDouble(value, inst.op == .IntToFloatS))
         }
 
         if inst.op == .IntToFloatS and from == .I32 and .convertLoad(inst, at, .I32)

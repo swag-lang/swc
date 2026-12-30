@@ -241,6 +241,59 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// The final addition rounds once, even at a midpoint whose low word is not zero.
+#test
+{
+    var input: [1030] u64
+    var dice = IrDice{107}
+    for ref x in input
+    {
+        deref x = dice.next()
+    }
+
+    input[0] = 0
+    input[1] = 1
+    input[2] = Swag.U64.Max
+    input[3] = 0x8000_0000_0000_0000
+    input[4] = 0x7FFF_FFFF_FFFF_FFFF
+    for bit in 53_u32 to 63
+    {
+        let base = 1_u64 << bit
+        let half = 1_u64 << (bit - 53)
+        let at   = 5 + (bit - 53) * 8
+        for i in 4_u32
+        {
+            input[at + i]     = base + half + i - 1
+            input[at + i + 4] = 0_u64 - #wrap input[at + i]
+        }
+    }
+
+    for op in [IrOp.IntToFloatS, .IntToFloatU]
+    {
+        var module: IrModule
+        buildLoop(ref module, 8, func|op|(b, offset)
+        {
+            let x = b.op(.Load, .I64, b.op(.Add, .I64, 1, offset))
+            b.store(.F64, b.op(.Add, .I64, 0, offset), b.op(op, .F64, x))
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        for count in [1_u64, 3, 4, 7, 8, 15, 16, 33, 1029]
+        {
+            var out: [1030] f64
+            cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+            for i in count
+            {
+                let expected = op == .IntToFloatS ? cast(f64, cast #bit(s64, input[i])) : cast(f64, input[i])
+                Swag.require(cast #bit(u64, out[i]) == cast #bit(u64, expected))
+            }
+
+            Swag.require(out[count] == 0)
+        }
+    }
+}
+
 // Every signed or unsigned input of up to 32 bits has an exact double, including
 // the two values on each side of the bit where the sign changes.
 #test

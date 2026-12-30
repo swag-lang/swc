@@ -900,7 +900,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 162 | 28 of 170 |
-  | `video` | 105 of 316 | 139 of 203 |
+  | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 551 | 350 of 396 |
 
@@ -1041,10 +1041,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
   as already ended. A local temporary and explicit provenance from the sink buffer did not remove
   the refusal. Preserve the in-place write and check both memory and file output when fixing it.
-  The H.264 `slice.weights` fixture still sets the slice header and bit reader directly. Strict
-  code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
-  block. Give the fixture an existing bounded initialization path, or make active references a
-  bounded field before enabling the marker.
+- Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
+  bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
+  Linux, and the Video semantic and public clause checks pass on both targets.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with

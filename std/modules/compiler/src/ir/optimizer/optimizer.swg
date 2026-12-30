@@ -1065,6 +1065,13 @@ internal impl Optimizer
         }
 
         .jamLoops(module, function)
+        var bisect: Bisection
+        if not .mover.isForDevice and bisect.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
         if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()
@@ -1074,6 +1081,20 @@ internal impl Optimizer
 
         var prefix: MinPrefix
         if not .mover.isForDevice and prefix.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .forwarder.packMaskSlot(module, function, ref .graph)
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        var product: WordProduct
+        if not .mover.isForDevice and product.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()
             discard .cfg.run(function)

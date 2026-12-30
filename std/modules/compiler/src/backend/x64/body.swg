@@ -1695,7 +1695,7 @@ private impl Body
         let inst = ref .insts[at]
         if inst.form != .None or
            inst.flags != .ImmB or
-           inst.imm <= 1 or
+           inst.imm == 0 or
            inst.imm > 31 or
            (inst.type != .I32 and inst.type != .I64)
         {
@@ -1764,6 +1764,14 @@ private impl Body
             }
 
             .values[value].uses += 1
+            if inst.imm == 1
+            {
+                // For division by two the correction is just the original sign bit.
+                .release(correction.a)
+                correction.a = value
+                return
+            }
+
             .release(inst.a)
             inst.a    = value
             inst.form = .RoundShift

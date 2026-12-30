@@ -88,7 +88,23 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(not (expect layout.hasTopLevelClusterAt(bytes, layout.cues[0].clusterOffset)))
 }
 
-// A file key preview verifies cue boundaries through the requested cluster.
+// A cue position is judged on its own cluster and on what follows it.
+#test
+{
+    const Bytes: [20] u8 = [0x1F, 0x43, 0xB6, 0x75, 0x83, 0xE7, 0x81, 0x01,
+                            0x1F, 0x43, 0xB6, 0x75, 0x83, 0xE7, 0x81, 0x02,
+                            0x42, 0x42, 0x81, 0x00]
+    let bytes = Swag.makeSlice(ref Bytes[0], Bytes.count)
+    var layout: Matroska.Layout
+    layout.segment = {0, 0, Bytes.count, false}
+
+    Swag.require(layout.isCueCluster(bytes, 0))
+    Swag.require(not layout.isCueCluster(bytes, 5))
+    Swag.require(not layout.isCueCluster(bytes, 8))
+    Swag.require(not layout.isCueCluster(bytes, Bytes.count))
+}
+
+// A file key preview goes straight to the cluster its cue names, without walking to it.
 #test
 {
     const Times        = [449.4, 179.8]
@@ -103,8 +119,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     discard expect video.open(ref source)
 
     var result: PlanarFrame
-    let layout      = unwrap decoder.fileIndex!.progressive
-    var verifiedEnd = 0_u64
+    let layout = unwrap decoder.fileIndex!.progressive
     for index in Times.count
     {
         Swag.require(expect key.seekKeyPicture(ref source, Times[index]))
@@ -116,15 +131,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(Hash.Crc32.compute(result.luma.toSlice()) == 0xE0C7B625)
         Swag.require(Hash.Crc32.compute(result.chromaB.toSlice()) == 0x758F5E39)
         Swag.require(Hash.Crc32.compute(result.chromaR.toSlice()) == 0xA2CD73DF)
-        if index == 0
-        {
-            verifiedEnd = layout.clusterScanPosition
-            Swag.require(verifiedEnd > layout.segment.data and verifiedEnd < layout.segment.end)
-        }
-        else
-        {
-            Swag.require(layout.clusterScanPosition == verifiedEnd)
-        }
+        Swag.require(not layout.clusterScanPosition)
     }
 }
 

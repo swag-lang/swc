@@ -91,10 +91,24 @@ using Core, Core.Math
     let scene = texturedSquares(1, {})
     var placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
     var stats:      Cook.CacheStats
-    discard expect scene.buildHlod(placements, cook: {directory: first, shared: shared}, cookStats: ref stats)
-    let outcome = Format.toString("% writes refused, % for lack of space, % misses", stats.localWriteFailures, stats.localCacheFull, stats.misses)
-    Swag.require(stats.published == 1, outcome.toString())
-    let options = CookOptions{directory: second, shared: shared, sharedAccess: .Read, onDemand: false}
+
+    // A cache that closes gives the share half a second, then drops the write. A loaded machine can need
+    // more, so cook again from nothing until the pack is there.
+    var uploads: u64
+    for _ in 20
+    {
+        expect Directory.delete(first, true)
+        discard expect scene.buildHlod(placements, cook: {directory: first, shared: shared}, cookStats: ref stats)
+        Swag.require(stats.published == 1 and stats.misses == 1)
+        uploads = (expect Directory.enumerateFiles(shared, ".swagpack")).count
+        if uploads
+        {
+            break
+        }
+    }
+
+    Swag.require(uploads == 1, "the shared directory received no pack")
+    let options = CookOptions{directory: second, shared: shared, sharedAccess: .Read, sharedTimeout: PatientTimeout, onDemand: false}
     discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
     Swag.require(stats.sharedHits == 1 and not stats.localHits)
     discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)

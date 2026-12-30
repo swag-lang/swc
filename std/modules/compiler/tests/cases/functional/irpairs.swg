@@ -11,6 +11,15 @@ struct PairCase
     isWriting: bool     // It counts its calls in a variable of the module
     isKnown:   bool     // The second parameter is a constant
     callers:   u32
+    calls:     PairCalls
+}
+
+// When the function makes a call of its own.
+enum PairCalls
+{
+    Never
+    Sometimes
+    Always
 }
 
 // Writes the module of `pair`. The last function calls the ones that call the first one, and adds their results.
@@ -38,7 +47,39 @@ func buildPair(b: *IrBuilder, pair: PairCase)
         b.store(.I64, place, b.binary(.Add, .I64, b.load(.I64, place), b.constant(.I64, 1)))
     }
 
+    var inner = 0_u32
+    if pair.calls != .Never
+    {
+        inner = cast(u32, b.module.functions.count)
+        let done = b.newBlock()
+        if pair.calls == .Sometimes
+        {
+            let other = b.newBlock()
+            b.branch(b.compare(.LtU, .I64, 1, b.constant(.I64, 1000)), done, other)
+            b.enter(other)
+        }
+
+        discard b.call(.Call, .I64, inner, [0, 1])
+        b.jump(done)
+        b.enter(done)
+    }
+
     b.ret(.I64, sum)
+    if inner
+    {
+        // Too large to be copied, and it counts its calls.
+        discard b.begin("inner", .I64, [.I64, .I64])
+        let place = b.emit(.GlobalAddress, .I64, .I64, imm: 64)
+        var count = b.load(.I64, place)
+        for i in 60
+        {
+            count = b.binary(i & 1 ? .Add : .Mul, .I64, count, b.constant(.I64, i | 3))
+        }
+
+        b.store(.I64, place, count)
+        b.ret(.I64, count)
+    }
+
     var callers: Array!{u32}
     for i in pair.callers
     {
@@ -124,4 +165,16 @@ func check(pair: PairCase, isCopied: bool)
     check(PairCase{steps: 30, constants: 90, isWriting: false, isKnown: true, callers: 3}, false)
     check(PairCase{steps: 60, constants: 30, isWriting: false, isKnown: true, callers: 2}, false)
     check(PairCase{steps: 90, constants: 160, isWriting: false, isKnown: true, callers: 2}, false)
+}
+
+// A function that always makes a call stays called in the loops of its many callers. One that has a way without a call,
+// few callers, or constants that remove a third of it, is copied.
+#test
+{
+    check(PairCase{steps: 4, isKnown: false, callers: 5, calls: .Always}, false)
+    check(PairCase{steps: 4, isKnown: false, callers: 4, calls: .Always}, true)
+    check(PairCase{steps: 4, isKnown: false, callers: 5, calls: .Sometimes}, true)
+    check(PairCase{steps: 4, isKnown: false, callers: 5}, true)
+    check(PairCase{steps: 4, constants: 40, isKnown: true, callers: 5, calls: .Always}, true)
+    check(PairCase{steps: 4, constants: 40, isKnown: false, callers: 5, calls: .Always}, false)
 }

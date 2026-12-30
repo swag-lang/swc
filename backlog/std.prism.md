@@ -1454,18 +1454,25 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: a later probe attributes that buffer to the visibility history of the cluster cut.
   `GpuClusterCut.reserveVisibility` counts every instance slot times the words of the largest seeded mesh, and
   `GpuCullBuffer.grownWords` adds half. One run asked for 1124, 1125 and 3868 MB. A bound for it is being tested.
-- Evidence: the cut buffer (`GpuClusterCut.prepare`) had four rooms without a bound, each now within a share of the
-  device: the views the CPU queues (1.3 million, 5 GB), the resolved records of the seeds (1.8 GB), the groups of the
-  views that nothing gates (2.9 GB), and a repair of the shadow pages at every frame once the seeds were at their limit.
+- Evidence: the cut buffer (`GpuClusterCut.prepare`) had three rooms without a bound, each now within a share of the
+  device, and a repair without end: the views the CPU queues (1.3 million, 5 GB), the resolved records of the seeds (1.8 GB), the groups of the
+  views that nothing gates (2.9 GB), and the repair of the shadow pages at every frame once the seeds were at their limit.
 - Evidence: a fourth loss, with a change not yet published, came right after a gated view could write its values past
   the pool. The CPU test of the shader showed that write, and it is corrected. One trial of 41 s and one of 43 s
   followed without a loss, which does not prove the cause. The three first losses had not this change.
 - Evidence: the longest pass measured on the GPU took 378 ms, and a frame up to 2.6 s.
-- Evidence: the cut buffer still takes about 500 MB on this level, half more once it grows, in each of the two frame
-  slots, and never shrinks: the device reaches 5.1 GB of 5.1 and the budget of the geometry falls to zero.
-- Next: grow a large cut buffer by less, let it shrink, and share it between the frame slots if its first barrier can
-  wait for the draws of the frame before. Give the classic levels of a primitive one room for all, rather than one for
-  every instance in each level, which is most of the buffer. Then repeat the openings.
+- Evidence: a large cut buffer now grows by less and shrinks, and one instanced command draws each classic level. The
+  largest cut of a trial falls from 883 to 694 and 679 MB, and the largest buffer from 1692 to 738 and 721 MB. Two
+  trials of 55 s had no loss. The frames did not get faster.
+- Evidence: in these trials most frames take 0.7 to 2.8 s. The virtual shadow rows take about 750 ms of the GPU, the
+  G-buffer 155 ms and the virtual shadow allocation 125 ms. No shadow page view is retained from a frame to the next.
+  Classic buckets of more than 8192 casters are not listed for each page, so each page draws all of them.
+- Evidence: the process commits 9 to 10 GB on a machine of 13.7 GB, with about 5 GB in its working set.
+- Evidence: on Linux, `renderer.meshpages.swg:1202` fails at times with "no caster cut the hierarchy" (2 of 3 full
+  release runs at 67fc7c19af). The bounds of the cluster views are suspected, without a bisection.
+- Next: explain that test failure first. Find why no shadow page is retained while the scene streams, and bound what a
+  page draws of a large classic bucket. Give the classic levels of a primitive one room for all, rather than one for
+  every instance in each level. Then repeat the openings.
 - Done when: the cause of each is known, and repeated openings of such a level keep the device and bounded buffers.
 
 ## Previous entry identifiers

@@ -546,10 +546,25 @@ private impl ClusterCutPush
         let draw    = Swag.Shader.atomicAdd(ref outputs[bucket.count], 1)
         if draw >= bucket.capacity
         {
+            // The count of an instanced bucket is what its command draws.
+            if bucket.isInstanced()
+            {
+                discard Swag.Shader.atomicAdd(ref outputs[bucket.count], 0xFFFFFFFF)
+            }
+
             return CutNone
         }
 
-        deref recordTo!{ClusterDraw}(outputs, bucket.commands + draw * 5) = {indices, 1, first, vertex, named == CutNone ? draw : named}
+        if bucket.isInstanced()
+        {
+            outputs[bucket.commands]     = indices
+            outputs[bucket.commands + 2] = first
+        }
+        else
+        {
+            deref recordTo!{ClusterDraw}(outputs, bucket.commands + draw * 5) = {indices, 1, first, vertex, named == CutNone ? draw : named}
+        }
+
         outputs[bucket.slots + draw] = slot
         outputs[bucket.slots + bucket.capacity + draw] = cast #bit (u32, offset)
 

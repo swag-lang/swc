@@ -1,0 +1,499 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math, Core.Errors
+
+// The operations a material graph applies to its texels, once its parameters are known.
+// Their values are part of the cooked texture programs.
+enum TexelOperator: u8
+{
+    Constant     // `value`.
+    Sample       // Image `a`, with the decoding of `SampleDecoding` in `b`.
+    Add
+    Subtract
+    Multiply
+    Divide
+    Power
+    Minimum
+    Maximum
+    Modulo
+    Step           // One where `b` reaches `a`.
+    Lerp           // From `a` to `b` by `c`.
+    Select         // `b` where `a` is not zero, else `c`.
+    SmoothStep     // From `a` to `b`, for `c`.
+    Absolute
+    Saturate
+    Round
+    Floor
+    Ceiling
+    Truncate
+    Fraction
+    Sign
+    SquareRoot
+    Sine
+    Cosine
+    Dot
+    Cross
+    Length
+    Normalize
+    Swizzle     // The lanes of `a` named by the bytes of `lanes`.
+    Append      // The `offset` first lanes of `a`, then those of `b`.
+}
+
+enum SampleDecoding: u32
+{
+    Values
+    TangentNormal
+}
+
+// Selects no lane of a swizzled value: the result is zero there.
+const NoTexelLane = 4_u8
+
+// One operation of a texel graph. Its operands are indices of earlier nodes.
+//
+// A value holds four lanes. A scalar fills them all, and a vector leaves zero after its width,
+// so that every operation applies to whole values.
+struct TexelNode
+{
+    operator: TexelOperator
+    width:    u8 = 1
+    offset:   u8
+    lanes:    [4] u8
+    a, b, c:  u32
+    value:    Vector4
+}
+
+// A texture read by a texel graph.
+struct TexelImage
+{
+    path:       String
+    color:      bool     // Read as a color, which its file may encode.
+    coordinate: u32
+    scale:      Vector2 = {1, 1}
+    offset:     Vector2
+}
+
+// An image computed from the texels of others: the graph, and the node it stores.
+struct TexelProgram
+{
+    nodes:  Array!{TexelNode}
+    images: Array!{TexelImage}
+    result: u32
+}
+
+// Applies `node` to its operands. The same operations fold constants and compute texels.
+#[Swag.Inline]
+func texelOperation(node: *const TexelNode, a, b, c: Vector4)->Vector4
+{
+    var result: Vector4
+    switch node.operator
+    {
+    case .Constant, .Sample:
+        return node.value
+
+    case .Add:
+        result = a + b
+
+    case .Subtract:
+        result = a - b
+
+    case .Multiply:
+        result = a * b
+
+    case .Divide:
+        result = {a.x / b.x, a.y / b.y, a.z / b.z, a.w / b.w}
+
+    case .Power:
+
+        // The slowest operation skips the lanes that nothing reads.
+        let first = texelPower(a.x, b.x)
+        result = node.width == 1 ? {first, first, first, first} :
+                 {first, texelPower(a.y, b.y), node.width > 2 ? texelPower(a.z, b.z) : 0, node.width > 3 ? texelPower(a.w, b.w) : 0}
+
+    case .Minimum:
+        result = Vector4.min(a, b)
+
+    case .Maximum:
+        result = Vector4.max(a, b)
+
+    case .Modulo:
+        result = {texelModulo(a.x, b.x), texelModulo(a.y, b.y), texelModulo(a.z, b.z), texelModulo(a.w, b.w)}
+
+    case .Step:
+        result = {b.x >= a.x ? 1 : 0, b.y >= a.y ? 1 : 0, b.z >= a.z ? 1 : 0, b.w >= a.w ? 1 : 0}
+
+    case .Lerp:
+        result = a + (b - a) * c
+
+    case .Select:
+        result = {a.x != 0 ? b.x : c.x, a.y != 0 ? b.y : c.y, a.z != 0 ? b.z : c.z, a.w != 0 ? b.w : c.w}
+
+    case .SmoothStep:
+        result = {texelSmoothStep(a.x, b.x, c.x), texelSmoothStep(a.y, b.y, c.y),
+                  texelSmoothStep(a.z, b.z, c.z), texelSmoothStep(a.w, b.w, c.w)}
+
+    case .Absolute:
+        result = a.absolute()
+
+    case .Saturate:
+        result = {Math.saturate(a.x), Math.saturate(a.y), Math.saturate(a.z), Math.saturate(a.w)}
+
+    case .Round:
+        result = {Math.floor(a.x + 0.5), Math.floor(a.y + 0.5), Math.floor(a.z + 0.5), Math.floor(a.w + 0.5)}
+
+    case .Floor:
+        result = {Math.floor(a.x), Math.floor(a.y), Math.floor(a.z), Math.floor(a.w)}
+
+    case .Ceiling:
+        result = {Math.ceil(a.x), Math.ceil(a.y), Math.ceil(a.z), Math.ceil(a.w)}
+
+    case .Truncate:
+        result = {Math.trunc(a.x), Math.trunc(a.y), Math.trunc(a.z), Math.trunc(a.w)}
+
+    case .Fraction:
+        result = {a.x - Math.floor(a.x), a.y - Math.floor(a.y), a.z - Math.floor(a.z), a.w - Math.floor(a.w)}
+
+    case .Sign:
+        result = a.sign()
+
+    case .SquareRoot:
+        result = {Math.sqrt(a.x), Math.sqrt(a.y), Math.sqrt(a.z), Math.sqrt(a.w)}
+
+    case .Sine:
+        result = {Math.sin(a.x), Math.sin(a.y), Math.sin(a.z), Math.sin(a.w)}
+
+    case .Cosine:
+        result = {Math.cos(a.x), Math.cos(a.y), Math.cos(a.z), Math.cos(a.w)}
+
+    case .Dot:
+        let total = a.dot(b)
+        return {total, total, total, total}
+
+    case .Cross:
+        result = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0}
+
+    case .Length:
+        let size = a.length()
+        return {size, size, size, size}
+
+    case .Normalize:
+        result = a * (1 / Math.sqrt(Math.max(a.lengthSquared(), 1e-16)))
+
+    case .Swizzle:
+        let source: [5] f32 = [a.x, a.y, a.z, a.w, 0]
+        result = {source[node.lanes[0]], source[node.lanes[1]], source[node.lanes[2]], source[node.lanes[3]]}
+
+    case .Append:
+        let first  = [a.x, a.y, a.z, a.w]
+        let second = [b.x, b.y, b.z, b.w]
+        var lanes: [4] f32
+        for lane in cast(u32, node.width)
+        {
+            lanes[lane] = lane < node.offset ? first[lane] : second[lane - node.offset]
+        }
+
+        result = {lanes[0], lanes[1], lanes[2], lanes[3]}
+    }
+
+    // Division and power leave no value in the lanes a vector does not have.
+    switch node.width
+    {
+    case 2:  return {result.x, result.y, 0, 0}
+    case 3:  return {result.x, result.y, result.z, 0}
+    default: return result
+    }
+}
+
+private func texelPower(base, exponent: f32)->f32  => base <= 2.980233e-8 ? 0 : Math.pow(base, exponent)
+private func texelModulo(value, divisor: f32)->f32 => value - divisor * Math.trunc(value / divisor)
+
+private func texelSmoothStep(low, high, value: f32)->f32
+{
+    let t = Math.saturate((value - low) / (high - low))
+    return t * t * (3 - 2 * t)
+}
+
+impl TexelProgram
+{
+    // Identifies the image, whatever the path that led to its graph.
+    mtd const key()->String
+    {
+        var result = Format.toString("texels%", .result)
+        for ref image in .images
+        {
+            result += Format.toString("|%", image.path)
+        }
+
+        for ref node in .nodes
+        {
+            result += Format.toString("|%,%,%,%,%,%,%,%",
+                                      cast(u32, node.operator),
+                                      node.width,
+                                      node.offset,
+                                      Math.make32(node.lanes[0], node.lanes[1], node.lanes[2], node.lanes[3]),
+                                      node.a,
+                                      node.b,
+                                      node.c,
+                                      texelValueKey(node.value))
+        }
+
+        return #move result
+    }
+
+    // Leaves only what computes `root`, and its images.
+    mtd const extracted(root: u32)->TexelProgram
+    {
+        var used: Array!{bool}
+        used.resize(.nodes.count)
+        used[root] = true
+        var result: TexelProgram
+        for step in root + 1
+        {
+            let index = root - step
+            if used[index]
+            {
+                let node     = ref .nodes[index]
+                let operands = [node.a, node.b, node.c]
+                for place in texelOperandCount(node.operator)
+                {
+                    used[operands[place]] = true
+                }
+            }
+        }
+
+        var places, imagePlaces: Array!{u32}
+        places.resize(.nodes.count)
+        for _ in .images.count
+        {
+            imagePlaces.add(Swag.U32.Max)
+        }
+
+        for index in root + 1 where used[index]
+        {
+            var node = .nodes[index]
+            if node.operator == .Sample
+            {
+                if imagePlaces[node.a] == Swag.U32.Max
+                {
+                    imagePlaces[node.a] = cast(u32, result.images.count)
+                    result.images.add(.images[node.a])
+                }
+
+                node.a = imagePlaces[node.a]
+            }
+            else
+            {
+                node.a = places[node.a]
+                node.b = places[node.b]
+                node.c = places[node.c]
+            }
+
+            places[index] = cast(u32, result.nodes.count)
+            result.nodes.add(node)
+        }
+
+        result.result = places[root]
+        return #move result
+    }
+
+    // Reports whether one image can hold the result: its textures share a single layout.
+    mtd const hasOneLayout()->bool
+    {
+        for ref image in .images
+        {
+            let first = ref .images[0]
+            if image.coordinate != first.coordinate or
+               image.scale != first.scale or
+               image.offset != first.offset
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
+func texelOperandCount(operator: TexelOperator)->u32
+{
+    switch operator
+    {
+    case .Constant, .Sample: return 0
+    case .Lerp, .Select, .SmoothStep: return 3
+
+    case .Add, .Subtract, .Multiply, .Divide, .Power, .Minimum,
+         .Maximum, .Modulo, .Step, .Dot, .Cross, .Append:
+        return 2
+
+    default: return 1
+    }
+}
+
+private func texelValueKey(value: Vector4)->String
+{
+    return Format.toString("%,%,%,%", cast #bit(u32, value.x), cast #bit(u32, value.y), cast #bit(u32, value.z), cast #bit(u32, value.w))
+}
+
+// Computes the texels of `program` from its images, one per entry of `program.images`.
+//
+// The result covers the largest image. The others are magnified with the wrapping filter a
+// repeated texture has.
+func computeTexels(program: *const TexelProgram, images: [..] const SourceTexture, usage: ImageUsage)->Pixel.Image fail
+{
+    // A short run keeps every register in the cache, and the operator out of the inner loop.
+    const Run = 128_u64
+    var width, height = 1_s32
+    for ref texture in images
+    {
+        width  = Math.max(width, texture.image.width)
+        height = Math.max(height, texture.image.height)
+    }
+
+    var linear: [256] f32
+    var even:   [256] f32
+    for code in linear.count
+    {
+        linear[code] = Pixel.Color{r: cast(u8, code)}.toLinear().x
+        even[code]   = code / 255.0
+    }
+
+    // The curve of a byte costs more than the graph. These steps are finer than any of its codes.
+    var shades: Array!{u8}
+    if usage == .Color
+    {
+        shades.resize(ShadeCount)
+        for index in ShadeCount
+        {
+            shades[index] = Pixel.linearToSrgbByte(cast(f32, index) / (ShadeCount - 1))
+        }
+    }
+
+    var registers: Array!{Vector4}
+    registers.resize(program.nodes.count * Run)
+    for ref node, index in program.nodes where node.operator == .Constant
+    {
+        for place in Run
+        {
+            registers[index * Run + place] = node.value
+        }
+    }
+
+    var result = Pixel.Image.create(width, height, .RGBA8)
+    for y in cast(u64, height)
+    {
+        try checkCancellation()
+        for run in (cast(u64, width) + Run - 1) / Run
+        {
+            let start = run * Run
+            let count = Math.min(Run, cast(u64, width) - start)
+            for ref node, index in program.nodes where node.operator != .Constant
+            {
+                let output = registers.toSlice()[index * Run until index * Run + count]
+                if node.operator == .Sample
+                {
+                    let texture = ref images[node.a]
+                    let codes   = Swag.makeSlice(cast([*] const f32, texture.srgb ? ref linear[0] : ref even[0]), 256)
+                    for place in count
+                    {
+                        output[place] = decodeTexel(texture, start + place, y, width, height, codes, node.b)
+                    }
+
+                    continue
+                }
+
+                let a = registers.toSlice()[node.a * Run until node.a * Run + count]
+                let b = registers.toSlice()[node.b * Run until node.b * Run + count]
+                let c = registers.toSlice()[node.c * Run until node.c * Run + count]
+                for place in count
+                {
+                    output[place] = texelOperation(node, a[place], b[place], c[place])
+                }
+            }
+
+            let values = registers.toSlice()[program.result * Run until program.result * Run + count]
+            for place in count
+            {
+                let at    = (y * cast(u64, width) + start + place) * 4
+                let texel = encodeTexel(values[place], usage, shades.toSlice())
+                result.pixels[at]     = texel[0]
+                result.pixels[at + 1] = texel[1]
+                result.pixels[at + 2] = texel[2]
+                result.pixels[at + 3] = 255
+            }
+        }
+    }
+
+    return #move result
+}
+
+private func decodeTexel(texture: *const SourceTexture, x, y: u64, width, height: s32, codes: [..] const f32, decoding: u32)->Vector4
+{
+    let image = ref texture.image
+    var value: Vector4
+    if image.width == width and image.height == height
+    {
+        value = readTexel(image, x, y, codes)
+    }
+    else
+    {
+        // Texel centers, so that a power of two of the size keeps its phase.
+        let across = (cast(f32, x) + 0.5) * image.width / width - 0.5
+        let down   = (cast(f32, y) + 0.5) * image.height / height - 0.5
+        let left   = Math.floor(across)
+        let top    = Math.floor(down)
+        let x0     = cast(u64, cast(s32, left) + image.width) % cast(u64, image.width)
+        let y0     = cast(u64, cast(s32, top) + image.height) % cast(u64, image.height)
+        let x1     = (x0 + 1) % cast(u64, image.width)
+        let y1     = (y0 + 1) % cast(u64, image.height)
+        let upper  = Vector4.lerp(readTexel(image, x0, y0, codes), readTexel(image, x1, y0, codes), across - left)
+        let lower  = Vector4.lerp(readTexel(image, x0, y1, codes), readTexel(image, x1, y1, codes), across - left)
+        value = Vector4.lerp(upper, lower, down - top)
+    }
+
+    if texture.flipGreen
+    {
+        value.y = 1 - value.y
+    }
+
+    if decoding != cast(u32, SampleDecoding.TangentNormal)
+    {
+        return value
+    }
+
+    // A normal map stores two components, and the third one follows from its unit length.
+    let nx = value.x * 2 - 1
+    let ny = value.y * 2 - 1
+    return {nx, ny, Math.sqrt(Math.saturate(1 - nx * nx - ny * ny)), 1}
+}
+
+private func readTexel(image: *const Pixel.Image, x, y: u64, codes: [..] const f32)->Vector4
+{
+    let at = (y * cast(u64, image.width) + x) * 4
+    return {codes[image.pixels[at]], codes[image.pixels[at + 1]], codes[image.pixels[at + 2]], image.pixels[at + 3] / 255.0}
+}
+
+private const ShadeCount = 65536_u64
+
+private func shade(value: f32, shades: [..] const u8)->u8 => shades[cast(u64, Math.saturate(value) * (ShadeCount - 1) + 0.5)]
+
+private func encodeTexel(value: Vector4, usage: ImageUsage, shades: [..] const u8)->[3] u8
+{
+    switch usage
+    {
+    case .Color:
+        return [shade(value.x, shades), shade(value.y, shades), shade(value.z, shades)]
+
+    case .Data:
+        return [texelByte(value.x), texelByte(value.y), texelByte(value.z)]
+
+    case .Normal:
+
+        // Unreal's green points down the image, and Prism's points up.
+        let length = Math.sqrt(value.x * value.x + value.y * value.y + value.z * value.z)
+        let scale  = length > 1e-6 ? 0.5 / length : 0
+        return length > 1e-6 ? [texelByte(value.x * scale + 0.5), texelByte(0.5 - value.y * scale), texelByte(value.z * scale + 0.5)] :
+               [128, 128, 255]
+    }
+}
+
+private func texelByte(value: f32)->u8 => cast(u8, Math.saturate(value) * 255 + 0.5)

@@ -462,8 +462,25 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader
   evaluation.
+  Electric Dreams describes its surfaces with Substrate. The reader now evaluates the whole graph
+  of an approximated material, through functions, static switches, static component masks,
+  material attributes, Substrate legacy conversions, slabs and decals. Each input becomes a
+  constant, a texture with a factor, or an image computed from its textures when it is cooked.
+  On `ElectricDreams_Env`, 297 of the 368 materials remain approximate, down from 361. The
+  report names every blocked input with the expression that stops it. The first obstacles of
+  the remaining ones are:
+  world-aligned layers and distance-field occlusion for 117 `M_MS_Default_Material_VT` variants;
+  the atmosphere, time and scene depth for 74 mist cards;
+  the two-sided foliage model for 68 plants, 48 of which also need more, mostly wind or a
+  random value per instance; material attribute layers for 18 cliffs.
+  Images grow from 393 to 796, 153 of them for a specular level read from the albedo,
+  and 79 of them only inputs of a packed map that no material binds.
+  Measured by importing the map without a renderer: no image of the scene was compared.
   [Material translation](../apps/modules/swagscope/src/viewers/model/unreal/material.swg)
   · [Graph reader](../apps/modules/swagscope/src/viewers/model/unreal/materialsource.swg)
+- Evidence: the computed images are not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
+  evaluation, without the specular maps, had one frame of 18 s and frames of 3 to 5 s. Two without it stayed at 1 to
+  2.9 s. That is too few to name a cause; the compilation of the pipelines took only 0.2 s of a whole trial.
 - Next: trace one material instance through its parent, function outputs and texture parameters.
   Use Treatment Station's layered material and a two-UV roughness/metallic fixture to identify
   the first unsupported expression feeding each visible input. Check masked and blended variants.

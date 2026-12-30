@@ -259,8 +259,16 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
 
     for bucket in ClassicBuckets
     {
+        // One command draws all the casters of a bucket of the last view, and counts them as its instances.
         let start = drawsAt + bucket * DrawRoom * 7
-        addWords(ref cut, Shading.CutBucket{countsAt + bucket, start, start + DrawRoom * 5, DrawRoom})
+        if bucket >= CameraClassicBuckets + (Views - 1) * Levels
+        {
+            addWords(ref cut, Shading.CutBucket{start + 1, start, start + 5, DrawRoom})
+        }
+        else
+        {
+            addWords(ref cut, Shading.CutBucket{countsAt + bucket, start, start + DrawRoom * 5, DrawRoom})
+        }
     }
 
     push.seedBase     = HeaderWords
@@ -336,7 +344,8 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
 
     for bucket in ClassicBuckets
     {
-        classic += seeded[countsAt + bucket]
+        let isInstanced = bucket >= CameraClassicBuckets + (Views - 1) * Levels
+        classic += seeded[isInstanced ? drawsAt + bucket * DrawRoom * 7 + 1 : countsAt + bucket]
     }
 
     if isShadow
@@ -349,16 +358,18 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
             let expected = 1 + view
             for level in Levels
             {
-                let bucket = first + level
-                let draws  = seeded[countsAt + bucket]
+                let bucket      = first + level
+                let isInstanced = view == Views - 1
+                let commands    = drawsAt + bucket * DrawRoom * 7
+                let draws       = seeded[isInstanced ? commands + 1 : countsAt + bucket]
                 if level == expected
                 {
                     Swag.require(draws > 0, Format.toString("no classic casters for shadow view % at level %", view, level))
-                    let commands = drawsAt + bucket * DrawRoom * 7
-                    for draw in draws
+                    for draw in isInstanced ? 1_u32 : draws
                     {
                         Swag.require(seeded[commands + draw * 5] == 300 - level * 90 and
-                                     seeded[commands + draw * 5 + 2] == level * 1000)
+                                     seeded[commands + draw * 5 + 2] == level * 1000 and
+                                     seeded[commands + draw * 5 + 4] == draw)
                     }
                 }
                 else

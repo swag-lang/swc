@@ -1,0 +1,409 @@
+#global private
+
+using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
+
+// Builds the package of a material, one expression at a time.
+private struct GraphWriter
+{
+    package: Package
+    start:   u64
+}
+
+private impl GraphWriter
+{
+    func create()->GraphWriter
+    {
+        var result = GraphWriter{package: {version: 1012}}
+        discard result.name("None")
+        return #move result
+    }
+
+    mtd name(text: string)->u32
+    {
+        for known, index in .package.names where known == text
+        {
+            return cast(u32, index)
+        }
+
+        .package.names.add(String.from(text))
+        return cast(u32, .package.names.count - 1)
+    }
+
+    // Returns the reference to an object of another package.
+    mtd imported(path: string)->s32
+    {
+        .package.imports.add({nameIndex: .name(path)})
+        return -cast(s32, .package.imports.count)
+    }
+
+    mtd begin()
+    {
+        .start = .package.data.count
+        .package.data.add(0)
+    }
+
+    // Closes the object that `begin` opened, and returns its reference.
+    mtd end(kind: string, outer = 0_s32)->u32
+    {
+        .package.data.addLittleEndian(0_u64)
+        let class = .imported(kind)
+        .package.exports.add({classIndex: class, nameIndex: .name(kind), outer: outer, offset: .start, size: .package.data.count - .start})
+        return cast(u32, .package.exports.count)
+    }
+
+    mtd tag(bytes: *Array!{u8}, field, kind: string, data: [..] const u8, flags = 0_u8)
+    {
+        for word in [.name(field), 0, .name(kind), 0, 0, cast(u32, data.count)]
+        {
+            bytes.addLittleEndian(word)
+        }
+
+        bytes.add(flags)
+        bytes.add(data)
+    }
+
+    mtd property(field, kind: string, data: [..] const u8, flags = 0_u8)
+    {
+        .tag(ref .package.data, field, kind, data, flags)
+    }
+
+    mtd scalar(field: string, value: f32)
+    {
+        var bytes: Array!{u8}
+        bytes.addLittleEndian(cast #bit(u32, value))
+        .property(field, "FloatProperty", bytes.toSlice())
+    }
+
+    mtd vector(field: string, x, y, z: f32)
+    {
+        var bytes: Array!{u8}
+        for lane in [x, y, z, 1_f32]
+        {
+            bytes.addLittleEndian(cast #bit(u32, lane))
+        }
+
+        .property(field, "StructProperty", bytes.toSlice())
+    }
+
+    mtd named(field, value: string)
+    {
+        var bytes: Array!{u8}
+        bytes.addLittleEndian(cast(u64, .name(value)))
+        .property(field, "NameProperty", bytes.toSlice())
+    }
+
+    mtd object(field: string, reference: s32)
+    {
+        var bytes: Array!{u8}
+        bytes.addLittleEndian(reference)
+        .property(field, "ObjectProperty", bytes.toSlice())
+    }
+
+    // Stores an input the way an expression does, without tags.
+    mtd link(field: string, expression: u32, output = 0_u32)
+    {
+        .property(field, "StructProperty", nativeLink(expression, output).toSlice())
+    }
+
+    // Stores the input of a front material, which has tags.
+    mtd front(expression: u32)
+    {
+        var bytes, reference: Array!{u8}
+        reference.addLittleEndian(expression)
+        .tag(ref bytes, "Expression", "ObjectProperty", reference.toSlice())
+        bytes.addLittleEndian(0_u64)
+        .property("FrontMaterial", "StructProperty", bytes.toSlice())
+    }
+
+    mtd constant(value: f32)->u32
+    {
+        .begin()
+        .scalar("R", value)
+        return .end("MaterialExpressionConstant")
+    }
+
+    mtd color(x, y, z: f32)->u32
+    {
+        .begin()
+        .vector("Constant", x, y, z)
+        return .end("MaterialExpressionConstant3Vector")
+    }
+
+    mtd texture(path, sampler: string, coordinates = 0_u32)->u32
+    {
+        let reference = .imported(path)
+        .begin()
+        .object("Texture", reference)
+        .named("SamplerType", sampler)
+        if coordinates
+        {
+            .link("Coordinates", coordinates)
+        }
+
+        return .end("MaterialExpressionTextureSample")
+    }
+
+    mtd binary(kind: string, a, b: u32, outputA = 0_u32)->u32
+    {
+        .begin()
+        .link("A", a, outputA)
+        .link("B", b)
+        return .end(kind)
+    }
+
+    mtd bake(settings: BakeSettings = {tangentNormal: true})->MaterialBake
+    {
+        var mounts:     ProjectMounts
+        var parameters: MaterialParameters
+        let last   = .package.exports[.package.exports.count - 1]
+        var result = expect bakeMaterial(ref mounts, ref .package, last, ref parameters, settings)
+        return #move result.bake
+    }
+}
+
+private func nativeLink(expression, output: u32)->Array!{u8}
+{
+    var bytes: Array!{u8}
+    for word in [expression, output, 0, 0, 0, 0, 0, 0, 0]
+    {
+        bytes.addLittleEndian(word)
+    }
+
+    return #move bytes
+}
+
+private func solidTexture(color: [4] u8, srgb = false)->SourceTexture
+{
+    var result = SourceTexture{image: Pixel.Image.create(2, 2, .RGBA8), srgb: srgb}
+    for index in result.image.pixels.count
+    {
+        result.image.pixels[index] = color[index % 4]
+    }
+
+    return #move result
+}
+
+private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const SurfaceValue
+{
+    Swag.require((bake.known & (1_u32 << cast(u32, input))) != 0)
+    return ref bake.values[cast(u32, input)]
+}
+
+// A Substrate conversion node carries the pins of an older surface. A constant that multiplies a
+// texture stays a factor, and any other graph becomes an image.
+#test
+{
+    var graph    = GraphWriter.create()
+    let albedo   = graph.texture("/Game/Albedo", "SAMPLERTYPE_Color")
+    let masks    = graph.texture("/Game/Masks", "SAMPLERTYPE_Masks")
+    let tint     = graph.color(0.5, 0.25, 1)
+    let color    = graph.binary("MaterialExpressionMultiply", albedo, tint)
+    let half     = graph.constant(0.5)
+    let specular = graph.constant(0.25)
+    let rough    = graph.binary("MaterialExpressionAdd", masks, half, 2)
+    graph.begin()
+    graph.link("BaseColor", color)
+    graph.link("Specular", specular)
+    graph.link("Roughness", rough)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.isEmpty() and not bake.unlit)
+    let base = pinValue(ref bake, .BaseColor)
+    Swag.require(base.texture == "/Game/Albedo" and base.texels.nodes.isEmpty())
+    Swag.require(base.factor.x == 0.5 and base.factor.y == 0.25 and base.factor.z == 1)
+    Swag.require(bake.specular.present and bake.specular.factor.x == 0.25)
+
+    let baked = pinValue(ref bake, .Roughness)
+    Swag.require(baked.texels.images.count == 1 and baked.texels.images[0].path == "/Game/Masks")
+    var sources: Array!{SourceTexture}
+    sources.add(solidTexture([255, 51, 0, 255]))
+    let image = expect computeTexels(ref baked.texels, sources.toSlice(), .Data)
+    Swag.require(image.width == 2 and image.pixels[0] == 179 and image.pixels[1] == 179)
+}
+
+// An input that depends on the scene names what stops it, and the others keep their value. A
+// product with zero depends on nothing.
+#test
+{
+    var graph  = GraphWriter.create()
+    let albedo = graph.texture("/Game/Albedo", "SAMPLERTYPE_Color")
+    graph.begin()
+    let position = graph.end("MaterialExpressionWorldPosition")
+    let zero     = graph.constant(0)
+    let color    = graph.binary("MaterialExpressionMultiply", albedo, position)
+    let offset   = graph.binary("MaterialExpressionMultiply", position, zero)
+    let metallic = graph.constant(0.75)
+    graph.begin()
+    graph.link("BaseColor", color)
+    graph.link("Metallic", metallic)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    graph.link("WorldPositionOffset", offset)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.count == 1 and bake.problems[0] == "Base color needs WorldPosition.")
+    Swag.require((bake.known & (1_u32 << cast(u32, SurfaceInput.BaseColor))) == 0)
+    Swag.require(pinValue(ref bake, .Metallic).factor.x == 0.75)
+}
+
+// Attributes travel in one link. A node replaces some of them, and another reads one.
+#test
+{
+    var graph = GraphWriter.create()
+    let red   = graph.color(1, 0, 0)
+    let rough = graph.constant(0.125)
+    graph.begin()
+    graph.link("BaseColor", red)
+    let made = graph.end("MaterialExpressionMakeMaterialAttributes")
+
+    // The first input is the set of attributes, and the identifier of roughness names the second.
+    var inputs, types: Array!{u8}
+    inputs.addLittleEndian(2_u32)
+    inputs.add(nativeLink(made, 0).toSlice())
+    inputs.add(nativeLink(rough, 0).toSlice())
+    for word in [1_u32, 0xD1DD967C, 0, 0, 0]
+    {
+        types.addLittleEndian(word)
+    }
+
+    graph.begin()
+    graph.property("Inputs", "ArrayProperty", inputs.toSlice())
+    graph.property("AttributeSetTypes", "ArrayProperty", types.toSlice())
+    let changed = graph.end("MaterialExpressionSetMaterialAttributes")
+    graph.begin()
+    graph.link("MaterialAttributes", changed)
+    let read = graph.end("MaterialExpressionBreakMaterialAttributes")
+    graph.begin()
+    graph.link("BaseColor", read)
+    graph.link("Metallic", read, 1)
+    graph.link("Roughness", read, 3)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.isEmpty())
+    let base = pinValue(ref bake, .BaseColor)
+    Swag.require(base.factor == Vector4{1, 0, 0, 1})
+    Swag.require(pinValue(ref bake, .Metallic).factor.x == 0)
+    Swag.require(pinValue(ref bake, .Roughness).factor.x == 0.125)
+}
+
+// Scaled and moved coordinates become the layout of the texture, without its whole turns.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    let place  = graph.end("MaterialExpressionTextureCoordinate")
+    let scaled = graph.binary("MaterialExpressionMultiply", place, graph.constant(4))
+    let moved  = graph.binary("MaterialExpressionAdd", scaled, graph.constant(2.25))
+    let albedo = graph.texture("/Game/Albedo", "SAMPLERTYPE_Color", moved)
+    graph.begin()
+    graph.link("BaseColor", albedo)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.isEmpty())
+    let layout = pinValue(ref bake, .BaseColor).transform
+    Swag.require(layout.scale == Vector2{4, 4} and layout.offset == Vector2{0.25, 0.25})
+}
+
+// An instance chooses the channel that a static mask keeps.
+#test
+{
+    var graph = GraphWriter.create()
+    let color = graph.color(0.125, 0.25, 0.5)
+    graph.begin()
+    graph.link("Input", color)
+    graph.named("ParameterName", "Channel")
+    graph.property("DefaultR", "BoolProperty", [], 0x10)
+    let mask = graph.end("MaterialExpressionStaticComponentMaskParameter")
+    graph.begin()
+    graph.link("Roughness", mask)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    let material = graph.end("Material")
+
+    var info, chosen, masks: Array!{u8}
+    var name: Array!{u8}
+    name.addLittleEndian(cast(u64, graph.name("Channel")))
+    graph.tag(ref info, "Name", "NameProperty", name.toSlice())
+    info.addLittleEndian(0_u64)
+    chosen.addLittleEndian(1_u32)
+    graph.tag(ref chosen, "B", "BoolProperty", [], 0x10)
+    graph.tag(ref chosen, "bOverride", "BoolProperty", [], 0x10)
+    graph.tag(ref chosen, "ParameterInfo", "StructProperty", info.toSlice())
+    chosen.addLittleEndian(0_u64)
+    graph.tag(ref masks, "StaticComponentMaskParameters", "ArrayProperty", chosen.toSlice())
+    masks.addLittleEndian(0_u64)
+    graph.begin()
+    graph.object("Parent", cast(s32, material))
+    graph.property("StaticParameters", "StructProperty", masks.toSlice())
+    let instance = graph.end("MaterialInstanceConstant")
+
+    var mounts: ProjectMounts
+    let source = expect readSurface(ref mounts, ref graph.package, graph.package.exports[instance - 1])
+    Swag.require(not source.approximate)
+    Swag.require(source.values[cast(u32, SurfaceInput.Roughness)].factor.x == 0.5)
+}
+
+// A specular level of one reflects twice what a white tint does in Prism. The report names the
+// shading model that Prism does not have.
+#test
+{
+    var graph    = GraphWriter.create()
+    let specular = graph.constant(0.25)
+    for model in ["MSM_DefaultLit", "MSM_TwoSidedFoliage"]
+    {
+        graph.begin()
+        graph.link("Specular", specular)
+        graph.named("ShadingModelOverride", model)
+        let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+        graph.begin()
+        graph.front(surface)
+        let object = graph.end("Material")
+
+        var scene:   Prism.Scene
+        var library: MaterialLibrary
+        var mounts:  ProjectMounts
+        let material = library.material(ref scene, ref mounts, ref graph.package, cast(s32, object))
+        Swag.require(scene.materials[material].specular.color == Vector3{0.5, 0.5, 0.5})
+        if model == "MSM_DefaultLit"
+        {
+            Swag.require(library.report.issues.isEmpty())
+        }
+        else
+        {
+            Swag.require(library.report.issues.count == 1)
+            Swag.require(Utf8.contains(library.report.issues[0].detail, "Prism has no equivalent of the shading model MSM_TwoSidedFoliage."))
+        }
+    }
+}
+
+// A specular level read from a color is an image too, encoded like the slot that receives it.
+#test
+{
+    var graph  = GraphWriter.create()
+    let albedo = graph.texture("/Game/Albedo", "SAMPLERTYPE_Color")
+    let shares = graph.color(0.5, 0.5, 0.5)
+    let level  = graph.binary("MaterialExpressionDotProduct", albedo, shares)
+    graph.begin()
+    graph.link("Specular", level)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.isEmpty() and bake.specular.texture == "/Game/Albedo")
+    var sources: Array!{SourceTexture}
+    sources.add(solidTexture([51, 51, 0, 255]))
+    let image    = expect computeTexels(ref bake.specular.texels, sources.toSlice(), .Color)
+    let expected = Pixel.linearToSrgbByte(0.2)
+    Swag.require(image.pixels[0] == expected and image.pixels[1] == expected and image.pixels[2] == expected)
+}

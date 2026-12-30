@@ -363,11 +363,25 @@ private impl InstanceCullPush
         let draw   = Swag.Shader.atomicAdd(ref output[target.count], 1)
         if draw >= target.capacity
         {
+            if target.isInstanced()
+            {
+                discard Swag.Shader.atomicAdd(ref output[target.count], 0xFFFFFFFF)
+            }
+
             return
         }
 
         let drawn = recordAt!{CutLevel}(cut, first + level * LevelWords)
-        deref recordTo!{IndexedDraw}(output, target.commands + draw * 5) = {drawn.indices, 1, drawn.first, 0, draw}
+        if target.isInstanced()
+        {
+            output[target.commands]     = drawn.indices
+            output[target.commands + 2] = drawn.first
+        }
+        else
+        {
+            deref recordTo!{IndexedDraw}(output, target.commands + draw * 5) = {drawn.indices, 1, drawn.first, 0, draw}
+        }
+
         output[target.slots + draw] = slot
         output[target.slots + target.capacity + draw] = cast #bit (u32, offset)
     }

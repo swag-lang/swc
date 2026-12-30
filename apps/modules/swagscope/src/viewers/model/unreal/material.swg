@@ -242,7 +242,7 @@ impl MaterialLibrary
 
     private mtd readMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, path: string)->u32 fail
     {
-        let input    = try readSurface(mounts, package, object)
+        var input    = try readSurface(mounts, package, object)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
                                       vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
@@ -319,6 +319,14 @@ impl MaterialLibrary
             material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 
+        let level = ref input.specular
+        if level.present and not material.unlit
+        {
+            // Unreal reflects 0.08 of the light at a level of one, and Prism 0.04 with a white tint.
+            material.specular.color = Vector3{level.factor.x, level.factor.y, level.factor.z} * 2
+            material.setTexture(.SpecularColor, .texture(scene, mounts, level, .Color))
+        }
+
         if normal.present and not normal.texture.isEmpty()
         {
             material.normalScale = Math.max(0, normal.factor.x)
@@ -373,7 +381,11 @@ impl MaterialLibrary
             if maps.image.isPresent()
             {
                 material.setTexture(.MetallicRoughness, maps.image)
-                approximate = approximate or maps.differentCoordinates
+                if maps.differentCoordinates
+                {
+                    approximate = true
+                    input.problems.add("The roughness and metallic maps use different coordinates.")
+                }
             }
         }
 
@@ -383,7 +395,12 @@ impl MaterialLibrary
             var detail = input.unavailableParent.isEmpty() ?
                          String.from("Some Unreal material inputs could only be approximated.") :
                          Format.toString("Material parent '%' could not be opened. Previewed the saved instance parameters.", input.unavailableParent)
-            if not shader.blockedNode.isEmpty()
+            for problem in input.problems
+            {
+                detail += Format.toString(" %", problem)
+            }
+
+            if input.problems.isEmpty() and not shader.blockedNode.isEmpty()
             {
                 detail += Format.toString(" % shader translation stopped at '%'.", shader.blockedInput, shader.blockedNode)
             }
@@ -415,7 +432,8 @@ impl MaterialLibrary
             return {}
         }
 
-        var key = Format.toString("%#%", value.texture, cast(u32, usage))
+        let isComputed = not value.texels.nodes.isEmpty()
+        var key        = Format.toString("%#%", isComputed ? value.texels.key() : value.texture, cast(u32, usage))
         var first, second: Prism.TextureRef
         if not value.blend.isEmpty()
         {
@@ -470,7 +488,11 @@ impl MaterialLibrary
         var problem = String.from("The Unreal package has no Texture2D export.")
         catch
         {
-            if value.blend.isEmpty()
+            if isComputed
+            {
+                index = try .texelImage(scene, mounts, value, usage)
+            }
+            else if value.blend.isEmpty()
             {
                 let package = try loadMountedAsset(mounts, value.texture)
                 for object in package.exports where package.className(object) == "Texture2D"
@@ -514,6 +536,31 @@ impl MaterialLibrary
 
         .textures[key] = #move loaded
         return {texture: index, texCoord: value.coordinate, transform: value.transform}
+    }
+
+    // Records the image that the graph of a material computes from its textures.
+    private mtd texelImage(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage)->u32 fail
+    {
+        var inputs: Array!{TextureProgram}
+        for ref image in value.texels.images
+        {
+            let package = try loadMountedAsset(mounts, image.path)
+            let count   = inputs.count
+            for object in package.exports where package.className(object) == "Texture2D"
+            {
+                let stored = try locateTexture(ref package, object)
+                inputs.add(TextureProgram.fromSource(ref stored))
+                break
+            }
+
+            if inputs.count == count
+            {
+                fail UnsupportedFormatError{Errors.mkString(Format.toString("The Unreal package '%' has no Texture2D export.", image.path))}
+            }
+        }
+
+        let name = Format.toString("%/%", Path.fileName(value.texture), usage)
+        return try .recordProgram(scene, TextureProgram.texels(inputs.toSlice(), ref value.texels, usage), name)
     }
 
     private mtd redChannel(scene: *Prism.Scene, mounts: *ProjectMounts, input: *const SurfaceValue)->Prism.TextureRef fail

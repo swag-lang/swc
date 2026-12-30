@@ -1234,7 +1234,16 @@ private impl VirtualCullPush
                     let list = Bins[slot] + 4
                     if job.chunk == NoDraw
                     {
-                        deref recordTo!{IndexedDraw}(draws, list + rank * 5) = deref recordAt!{IndexedDraw}(cut, job.arguments + draw * 5)
+                        // One command draws all the instances of a level: the list takes a draw for each one that reaches the tile.
+                        let isInstanced = job.count == job.arguments + 1
+                        var listed      = deref recordAt!{IndexedDraw}(cut, isInstanced ? job.arguments : job.arguments + draw * 5)
+                        if isInstanced
+                        {
+                            listed.instances = 1
+                            listed.instance  = draw
+                        }
+
+                        deref recordTo!{IndexedDraw}(draws, list + rank * 5) = listed
                     }
                     else
                     {
